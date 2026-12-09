@@ -4,6 +4,9 @@
 use devx_codecs::gltf_scene::GltfSceneOptions;
 use devx_core::AssetCatalog;
 use devx_exporter::bevy_export::{BevyExportOptions, export_bevy_project};
+use devx_exporter::cdn_download::{
+    CdnDownloadMode, CdnDownloadOptions, execute_cdn_download, plan_cdn_download,
+};
 use devx_exporter::hierarchy::{
     HierarchyExportFormat, collect_loaded_animation_clips, derive_bundle_stem,
     discover_hierarchy_groups, export_all_hierarchies_with_format, export_hierarchy_with_format,
@@ -26,7 +29,7 @@ use devx_scripts::{
 };
 use devx_unity_io::{WorkspaceLoadOptions, load_path_with_options, read_object, unity_value_to_json};
 use std::env;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Instant;
@@ -39,18 +42,19 @@ Usage:
   devx_cli extract-ab <input> <out_dir> [--filter <substr>]
   devx_cli unpack <input> <out_dir> [--class <ClassName>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--tex png|jpg|webp|bmp|tga|dds] [--mesh obj|fbx|glb|dae|ply|stl] [--limit <N>]
   devx_cli decompile-shaders <input> <out_dir> [--bundle-filter <substr>] [--all-bundles]
-  devx_cli export-glb <input> <out.glb> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
+  devx_cli export-glb <input> <out.glb> [--bundle-filter <substr>] [--anim-bundle <substr>] [--anim-clip <substr|=exact>]... [--with-deps] [--all-bundles] [--max-tex <px>] [--zero-root] [--skip-secondary-lods]
   devx_cli export-fbx <input> <out.fbx> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
   devx_cli export-gltf <input> <out.gltf> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
   devx_cli export-dae <input> <out.dae> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
   devx_cli export-hierarchy <input> <out_dir> [--format glb|gltf|fbx|dae|obj] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--limit <N>] [--max-tex <px>]
   devx_cli export-prefab <input> <out_dir_or_pkg> [--name <stem>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--unitypackage] [--no-companions]
   devx_cli export-scene <input> <out_dir_or_pkg> [--name <stem>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--unitypackage] [--no-companions]
-  devx_cli export-bevy <input> <out_dir> [--name <pkg>] [--scene <substr>]... [--char <substr>]... [--prop <substr>]... [--anim <substr>]... [--audio <substr>]... [--ui-sprite <substr>]... [--ui-panel <substr>]... [--max-scenes <N>] [--max-chars <N>] [--max-props <N>] [--max-audio <N>] [--max-fonts <N>] [--max-ui-sprites <N>] [--max-ui-panels <N>] [--max-tex <px>] [--assets-only]
+  devx_cli export-bevy <input> <out_dir> [--name <pkg>] [--scene <substr>]... [--char <substr>]... [--prop <substr>]... [--anim <substr>]... [--audio <substr>]... [--ui-sprite <substr>]... [--ui-panel <substr>]... [--max-scenes <N>] [--max-chars <N>] [--max-props <N>] [--max-audio <N>] [--max-fonts <N>] [--max-ui-sprites <N>] [--max-ui-panels <N>] [--max-tex <px>] [--ui-sprite-subdirs] [--assets-only]
   devx_cli export-unity-project <input> <out_dir> [--bundle-filter <substr>] [--all-bundles] [--max-scenes <N>] [--max-prefabs <N>] [--no-scripts]
   devx_cli dump-il2cpp <input> <out_dir> [--disasm] [--pseudo-c] [--fold-ifix] [--full-dump] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--dummy-dll] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names] [--filter-asm <name>]... [--filter-type <name>]...
   devx_cli disasm-il2cpp <input> (--rva <0xHEX> | --type <TypeName>... | --search <substr>) [--method <MethodName>] [--asm <Assembly>] [--all] [--limit <N>] [--disasm] [--pseudo-c] [--fold-ifix] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names]
-  devx_cli decode-oc <input> <out_dir> [--filter <substr>]... [--raw <substr>]... [--compact] [--summary] [--strict]"
+  devx_cli decode-oc <input> <out_dir> [--filter <substr>]... [--raw <substr>]... [--compact] [--summary] [--strict]
+  devx_cli download-cdn <input> [out_dir] [--mode our-version|all-missing|full] [--vehicles] [--filter <substr|a|b>]... [--pkg-type <N>] [--jobs <N>] [--limit <N>] [--list-only] [--address-config <path>]"
     );
 }
 
@@ -78,6 +82,7 @@ fn main() -> ExitCode {
         "dump-il2cpp" => cmd_dump_il2cpp(&args[1..]),
         "disasm-il2cpp" => cmd_disasm_il2cpp(&args[1..]),
         "decode-oc" => cmd_decode_oc(&args[1..]),
+        "download-cdn" => cmd_download_cdn(&args[1..]),
         other => Err(format!("unknown subcommand `{other}`")),
     };
 
@@ -564,8 +569,8 @@ fn load_workspace_for_hierarchy(
 fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -> Result<(), String> {
     let pos = positional_args(
         args,
-        &["--bundle-filter", "--max-tex"],
-        &["--all-bundles", "--with-deps"],
+        &["--bundle-filter", "--max-tex", "--anim-bundle", "--anim-clip"],
+        &["--all-bundles", "--with-deps", "--zero-root", "--skip-secondary-lods"],
     );
     let ext = format.extension();
     let input = pos
@@ -575,6 +580,12 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
         .get(1)
         .ok_or_else(|| format!("export-{ext} requires <out.{ext}>"))?;
     let bundle_filter = flag_value(args, "--bundle-filter")?;
+    let anim_bundle = flag_value(args, "--anim-bundle")?;
+    let anim_clip_filters: Vec<String> = flag_values(args, "--anim-clip")?
+        .into_iter()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
     let max_tex = flag_value(args, "--max-tex")?
         .map(|s| s.parse::<u32>().map_err(|e| e.to_string()))
         .transpose()?;
@@ -582,7 +593,7 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
     let with_deps = has_flag(args, "--with-deps") || !all_bundles;
 
     let t0 = Instant::now();
-    let ws = load_workspace_for_hierarchy(
+    let mut ws = load_workspace_for_hierarchy(
         input,
         bundle_filter.as_deref(),
         all_bundles,
@@ -598,9 +609,58 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
     }
 
     let roots: Vec<AssetRef> = groups.into_iter().flat_map(|g| g.roots).collect();
-    let extra_clips = collect_loaded_animation_clips(&ws);
+    let pre_anim_files = ws.files.len();
+    if let Some(ab) = anim_bundle.as_deref()
+        && !ws.deferred_bundles.is_empty()
+    {
+        let n = ws
+            .load_deferred_bundles_filtered(Some(ab))
+            .map_err(|e| e.to_string())?;
+        println!("Loaded {n} extra animation bundle(s) matching `{ab}`");
+    }
+
+    let extra_clips = if anim_clip_filters.is_empty() && anim_bundle.is_none() {
+        collect_loaded_animation_clips(&ws)
+    } else {
+        let mut filtered = Vec::new();
+        let mut seen_names = std::collections::HashSet::new();
+        for clip_ref in collect_loaded_animation_clips(&ws) {
+            let Some(file) = ws.files.get(clip_ref.file_index) else {
+                continue;
+            };
+            let is_anim_source = clip_ref.file_index >= pre_anim_files
+                || file.virtual_path.to_ascii_lowercase().contains("animationbundle");
+            let clip_name_low = file
+                .file
+                .objects
+                .iter()
+                .find(|o| o.path_id == clip_ref.path_id)
+                .and_then(|o| read_object(file, o).ok())
+                .and_then(|obj| obj.name().map(|n| n.trim().to_ascii_lowercase()))
+                .unwrap_or_default();
+            if is_anim_source && !anim_clip_filters.is_empty() {
+                let matched = anim_clip_filters.iter().any(|pat| {
+                    if let Some(exact) = pat.strip_prefix('=') {
+                        clip_name_low == exact
+                    } else {
+                        clip_name_low.contains(pat.as_str())
+                    }
+                });
+                if !matched {
+                    continue;
+                }
+            }
+            if !clip_name_low.is_empty() && !seen_names.insert(clip_name_low) {
+                continue;
+            }
+            filtered.push(clip_ref);
+        }
+        filtered
+    };
     let opts = GltfSceneOptions {
         max_texture_dim: max_tex,
+        zero_root_transform: has_flag(args, "--zero-root"),
+        skip_secondary_lods: has_flag(args, "--skip-secondary-lods"),
         ..Default::default()
     };
 
@@ -673,6 +733,8 @@ fn cmd_export_hierarchy(args: &[String]) -> Result<(), String> {
 
     let opts = GltfSceneOptions {
         max_texture_dim: max_tex,
+        zero_root_transform: has_flag(args, "--zero-root"),
+        skip_secondary_lods: has_flag(args, "--skip-secondary-lods"),
         ..Default::default()
     };
     let reports = export_all_hierarchies_with_format(
@@ -842,7 +904,7 @@ fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
             "--max-ui-panels",
             "--max-tex",
         ],
-        &["--assets-only"],
+        &["--assets-only", "--ui-sprite-subdirs"],
     );
     let input = pos.first().ok_or("export-bevy requires <input> <out_dir>")?;
     let out_dir = pos.get(1).ok_or("export-bevy requires <out_dir>")?;
@@ -857,6 +919,7 @@ fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
     opts.anim_filters = flag_values(args, "--anim")?;
     opts.audio_filters = flag_values(args, "--audio")?;
     opts.ui_sprite_filters = flag_values(args, "--ui-sprite")?;
+    opts.preserve_sprite_bundle_subdir = has_flag(args, "--ui-sprite-subdirs");
     opts.ui_panel_filters = flag_values(args, "--ui-panel")?;
     opts.assets_only = has_flag(args, "--assets-only");
     if let Some(v) = flag_value(args, "--max-scenes")? {
@@ -1778,6 +1841,151 @@ fn cmd_decode_oc(args: &[String]) -> Result<(), String> {
     }
     if strict && !decoded.errors.is_empty() {
         return Err(format!("decode-oc failed with {} error(s) in --strict mode", decoded.errors.len()));
+    }
+    Ok(())
+}
+
+fn cmd_download_cdn(args: &[String]) -> Result<(), String> {
+    let pos = positional_args(
+        args,
+        &["--mode", "--filter", "--pkg-type", "--jobs", "--limit", "--address-config"],
+        &["--vehicles", "--list-only"],
+    );
+    let input = pos
+        .first()
+        .ok_or("download-cdn requires <apk_or_dir> [out_dir]")?;
+    let list_only = has_flag(args, "--list-only");
+    let out_dir = pos
+        .get(1)
+        .map(PathBuf::from);
+    if !list_only && out_dir.is_none() {
+        return Err("download-cdn requires <out_dir> unless --list-only is passed".to_owned());
+    }
+
+    let mode = match flag_value(args, "--mode")? {
+        Some(raw) => CdnDownloadMode::parse(&raw)?,
+        None => CdnDownloadMode::OurVersionMissing,
+    };
+    let vehicles_only = has_flag(args, "--vehicles");
+    let filters = flag_values(args, "--filter")?;
+    let pkg_type = match flag_value(args, "--pkg-type")? {
+        Some(raw) => Some(
+            raw.parse::<i32>()
+                .map_err(|_| format!("invalid --pkg-type `{raw}`"))?,
+        ),
+        None => None,
+    };
+    let jobs = match flag_value(args, "--jobs")? {
+        Some(raw) => raw
+            .parse::<usize>()
+            .map_err(|_| format!("invalid --jobs `{raw}`"))?
+            .clamp(1, 16),
+        None => 4,
+    };
+    let limit = match flag_value(args, "--limit")? {
+        Some(raw) => Some(
+            raw.parse::<usize>()
+                .map_err(|_| format!("invalid --limit `{raw}`"))?,
+        ),
+        None => None,
+    };
+    let address_config_override = flag_value(args, "--address-config")?.map(PathBuf::from);
+
+    let opts = CdnDownloadOptions {
+        mode,
+        filters,
+        vehicles_only,
+        pkg_type,
+        jobs,
+        limit,
+        address_config_override,
+    };
+
+    let t0 = Instant::now();
+    let plan = plan_cdn_download(Path::new(input), &opts).map_err(|e| e.to_string())?;
+    println!("Official CDN base: {}", plan.res_base_url);
+    println!("CDN FileList URL : {}", plan.filelist_url);
+    if let Some(upd) = &plan.address_config.upd_server_address {
+        let lan_note = if plan.address_config.upd_server_is_private_lan {
+            " (internal private LAN IP — non-public; using public HTTP AndroidResAddr CDN)"
+        } else {
+            ""
+        };
+        println!("UpdServerAddress : {upd}{lan_note}");
+    }
+    if let Some(lv) = &plan.local_version {
+        println!(
+            "Local Version    : strV={} code={} codeVersion={}",
+            lv.str_v, lv.code, lv.code_version
+        );
+    }
+    if let Some(sv) = &plan.server_version {
+        println!(
+            "Server Version   : strV={} code={} codeVersion={}",
+            sv.str_v, sv.code, sv.code_version
+        );
+    }
+    println!(
+        "Inventory        : in_apk={} .ab | apk_filelist={} | cdn_filelist={} | apk_res_divide={} | matched={} ({:.2} MB, mode={})",
+        plan.local_asset_count,
+        plan.local_filelist_count,
+        plan.server_filelist_count,
+        plan.version_dlc_path_count,
+        plan.items.len(),
+        plan.total_bytes as f64 / 1_000_000.0,
+        mode.as_str(),
+    );
+
+    if list_only {
+        println!("Category breakdown:");
+        for (cat, (count, bytes)) in &plan.category_counts {
+            println!("  {cat:<20} {count:>5} files  ({:>7.2} MB)", *bytes as f64 / 1_000_000.0);
+        }
+        println!("Sample items (up to 40):");
+        for item in plan.items.iter().take(40) {
+            println!(
+                "  {:<52} {:>8.2} MB  pkgType={}  url={}",
+                item.entry.path,
+                item.entry.size as f64 / 1_000_000.0,
+                item.entry.packege_type,
+                item.url
+            );
+        }
+        return Ok(());
+    }
+
+    let target_dir = out_dir.expect("checked above");
+    let report = execute_cdn_download(
+        &plan,
+        &target_dir,
+        jobs,
+        Some(|ev: devx_exporter::cdn_download::CdnProgressEvent| {
+            let tag = if ev.cached { "CACHED" } else { "OK" };
+            println!(
+                "[{}/{}] {tag:<6} {} ({:.2} MB)",
+                ev.completed,
+                ev.total,
+                ev.path,
+                ev.bytes as f64 / 1_000_000.0
+            );
+        }),
+    )
+    .map_err(|e| e.to_string())?;
+
+    println!(
+        "CDN download done in {:.2?}: downloaded={}, skipped_cached={}, failed={}, net_bytes={:.2} MB -> `{}`",
+        t0.elapsed(),
+        report.downloaded,
+        report.skipped_existing,
+        report.failed,
+        report.bytes_downloaded as f64 / 1_000_000.0,
+        report.output_dir.display()
+    );
+    for err in &report.errors {
+        eprintln!("  error: {err}");
+    }
+    if report.failed > 0 {
+        return Err(format!("download-cdn finished with {} failed file(s)", report.failed));
     }
     Ok(())
 }

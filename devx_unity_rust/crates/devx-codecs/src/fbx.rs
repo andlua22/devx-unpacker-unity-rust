@@ -38,6 +38,8 @@ pub fn export_mesh_to_fbx(mesh: &DecodedMesh) -> CodecResult<Vec<u8>> {
             mesh_idx: Some(0),
             skin_idx: None,
             is_bone: false,
+            is_static_batched: false,
+            static_batch_root: None,
         }],
         meshes: vec![SceneMesh {
             name: mesh.name.clone(),
@@ -1186,6 +1188,8 @@ mod tests {
                     mesh_idx: None,
                     skin_idx: None,
                     is_bone: false,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 },
                 SceneNode {
                     name: "BodyMesh".into(),
@@ -1198,6 +1202,8 @@ mod tests {
                     mesh_idx: Some(0),
                     skin_idx: Some(0),
                     is_bone: false,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 },
                 SceneNode {
                     name: "Spine".into(),
@@ -1210,6 +1216,8 @@ mod tests {
                     mesh_idx: None,
                     skin_idx: None,
                     is_bone: true,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 },
             ],
             meshes: vec![SceneMesh {

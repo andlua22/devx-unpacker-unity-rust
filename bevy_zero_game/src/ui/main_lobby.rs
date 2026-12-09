@@ -8,28 +8,31 @@ use std::collections::{HashMap, HashSet};
 use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::text::{FontSize, FontSource};
-use bevy::ui::ScrollPosition;
+use bevy::text::FontSource;
 use bevy::ui_widgets::{Activate, Button, observe};
 
-use crate::actor_rig::{select_weapon_prop, selectable_weapon_prop_indices};
 use crate::auth::{AuthMgr, NAME_ERR_EMPTY, NAME_ERR_SPECIAL, PlatformMgr, check_name};
 use crate::config::{
-    GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave, PlayerProfileStorage,
-    PlayerSessionPrefs,
+    BaseSaveData, GameConfigs, KeybindProfile, LobbyStoreItemSave, LocalizationDb,
+    PlayerProfileSave, PlayerProfileStorage, PlayerSessionPrefs, SavedBlueprintSlot,
+    SavedChatEntry, SavedFriendEntry,
 };
 use crate::lobby::{LobbyHeroPortraitRt, MainLobbyStageState};
+use crate::net::protocol::{
+    LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CLAIM_MAIL, LOBBY_OP_CREATE_OR_JOIN_LEGION,
+    LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT,
+};
 use crate::net::transport::NetClientState;
 use crate::states::AppState;
 use crate::ui::panel_loader::{
-    BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelAnimator, UiPanelDoc, UiPanelFrame,
-    UiPanelGraphicDto, UiPanelNodeDto, UiRetainedOptions, UiTextureDto,
-    compute_panel_canvas_metrics, compute_panel_fit_scale, find_panel_node_dto, load_ui_panel_doc,
+    BoundUiClick, BoundUiPanel, UiPanelAnimator, UiPanelDoc, UiPanelFrame, UiPanelGraphicDto,
+    UiPanelNodeDto, UiRetainedOptions, UiTextureDto, compute_panel_canvas_metrics,
+    compute_panel_fit_scale, find_panel_node_dto, find_panel_node_mut, load_ui_panel_doc,
     spawn_retained_panel_into,
 };
 use crate::ui::widgets::{
-    UiScrollArea, UiSliderChanged, UiTextInput, UiTextInputChanged, UiTextInputPlaceholder,
-    UiToggleChanged, attach_text_input_observers,
+    UiSliderChanged, UiTextInput, UiTextInputChanged, UiTextInputPlaceholder, UiToggleChanged,
+    attach_text_input_observers,
 };
 
 #[path = "lobby_panels.rs"]
@@ -56,9 +59,16 @@ pub(crate) struct MainLobbyUiState {
     pub(crate) force_create: bool,
     pub(crate) dirty: bool,
     status_toast: String,
-    settings_subtab: u8,
-    native_panel_page: i32,
-    store_selected_instance: Option<i32>,
+    pub(crate) settings_subtab: u8,
+    pub(crate) language_modal_open: bool,
+    pub(crate) native_panel_page: i32,
+    pub(crate) native_secondary_idx: i32,
+    pub(crate) store_selected_instance: Option<i32>,
+    pub(crate) role_input_text: String,
+    pub(crate) chat_input_text: String,
+    pub(crate) cdk_input_text: String,
+    pub(crate) selected_mail_id: u32,
+    pub(crate) emote_drawer_open: bool,
     editing_native_key: Option<(i32, usize)>,
     native_key_capture_frame: bool,
     footer_pose: MainPanelFooterPose,
@@ -67,6 +77,13 @@ pub(crate) struct MainLobbyUiState {
     name_recommendation_index: usize,
     /// Native `_currentSkinSet` is a preview until create/remodel confirmation.
     establish_preview: Option<EstablishProfilePreview>,
+    pub(crate) selected_talent_group_id: i32,
+    pub(crate) selected_combine_id: i32,
+    pub(crate) selected_skill_id: i32,
+    pub(crate) talent_title_tab: u8,
+    pub(crate) talent_scheme_dropdown_open: bool,
+    pub(crate) help_topic_id: i32,
+    pub(crate) help_return_panel: Option<NativeLobbyPanel>,
 }
 
 #[derive(Debug, Clone)]
@@ -104,6 +121,60 @@ impl EstablishProfilePreview {
 }
 
 impl MainLobbyUiState {
+    fn smoke_panel_by_name(name: &str) -> Option<NativeLobbyPanel> {
+        match name {
+            "Mail" => Some(NativeLobbyPanel::Mail),
+            "Achievement" => Some(NativeLobbyPanel::Achievement),
+            "Shop" => Some(NativeLobbyPanel::Shop),
+            "ShopRecharge" => Some(NativeLobbyPanel::ShopRecharge),
+            "Store" | "StoreArmor" | "StoreVehicles" | "StoreVehiclesHeli" => {
+                Some(NativeLobbyPanel::Store)
+            }
+            "RoleInfo" => Some(NativeLobbyPanel::RoleInfo),
+            "RoleInfoChange" => Some(NativeLobbyPanel::RoleInfoChange),
+            "Talent" => Some(NativeLobbyPanel::Talent),
+            "TalentOperate" => Some(NativeLobbyPanel::TalentOperate),
+            "TalentSkill" => Some(NativeLobbyPanel::TalentSkill),
+            "TalentCombine" => Some(NativeLobbyPanel::TalentCombine),
+            "TalentTitle" => Some(NativeLobbyPanel::TalentTitle),
+            "TalentResetConfirm" => Some(NativeLobbyPanel::TalentResetConfirm),
+            "TalentGet" => Some(NativeLobbyPanel::TalentGet),
+            "Help" => Some(NativeLobbyPanel::Help),
+            "Blueprints" => Some(NativeLobbyPanel::Blueprints),
+            "Friends" => Some(NativeLobbyPanel::Friends),
+            "UnionJoin" => Some(NativeLobbyPanel::UnionJoin),
+            "Leaderboard" => Some(NativeLobbyPanel::Leaderboard),
+            "Chat" => Some(NativeLobbyPanel::Chat),
+            "Activity" => Some(NativeLobbyPanel::Activity),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn open_smoke_native_panel(&mut self, name: &str) {
+        if let Some(panel) = Self::smoke_panel_by_name(name) {
+            let already_on_store =
+                self.active_tab == LobbyTab::Native(NativeLobbyPanel::Store)
+                    && panel == NativeLobbyPanel::Store;
+            self.active_tab = LobbyTab::Native(panel);
+            self.native_panel_page = match name {
+                "StoreArmor" => 10,
+                "StoreVehicles" | "StoreVehiclesHeli" => 14,
+                _ => panel.default_page(),
+            };
+            self.native_secondary_idx = 0;
+            self.store_selected_instance = None;
+            self.language_modal_open = false;
+            if !already_on_store {
+                self.dirty = true;
+            }
+        }
+    }
+
+    pub(crate) fn is_native_panel_active(&self, name: &str) -> bool {
+        Self::smoke_panel_by_name(name)
+            .is_some_and(|panel| self.active_tab == LobbyTab::Native(panel))
+    }
+
     fn begin_establish_preview(&mut self, profile: &PlayerProfileSave) {
         if self.active_tab != LobbyTab::Establish {
             return;
@@ -230,17 +301,96 @@ impl MainPanelFooter {
 
 #[allow(dead_code)]
 #[derive(Component, Clone, Copy)]
-enum LobbyAction {
+pub(crate) enum LobbyAction {
     SwitchTab(LobbyTab),
     OpenNativePanel(NativeLobbyPanel),
+    OpenStoreVehicles,
+    ShowLobbyHelp,
+    ToggleEmoteDrawer,
+    PlayLobbyEmote(i32),
+    SelectRoleInfoTab(u8),
+    OpenRoleInfoChange(u8),
+    SelectRoleChangeTab(u8),
+    PickPendingRoleAsset(i32),
+    SubmitRoleInfoChange,
+    CancelRoleInfoChange,
+    ConfirmRoleRename,
+    ToggleHideBackpack,
+    CopyRoleId,
     OpenWarChoice(u8),
     NativeServiceUnavailable(&'static str),
     SetNativeSetting(&'static str, f32),
     AdjustNativeSlider(&'static str, i8),
     SetNativePanelPage(i32),
+    SetStoreSubTab(i32),
+    ToggleStoreTopTabScroll,
+    ToggleStoreOption(u8),
+    SelectStoreCellIndex(usize),
     SelectStoreInstance(i32),
     UseStoreItem,
+    StoreSellSelected,
+    StoreDismantleSelected,
     CloseStoreDescription,
+    ShopSelectTopTab(u8),
+    ShopSelectSubTab(u8),
+    ShopAdjustQty(i8),
+    ShopSetMaxQty,
+    SelectShopIdx(i32),
+    ShopBuyItem(i32),
+    PurchaseRechargePack(u32),
+    UpgradeTalentTier(u8),
+    UnlockNextTalent(i32),
+    ResetTalents,
+    OpenTalentOperate(i32),
+    LearnOrUpgradeTalent(i32),
+    ToggleEquipTalent(i32),
+    OpenTalentCombine(i32),
+    OpenTalentSkill,
+    SelectTalentSkill(i32),
+    ToggleEquipTalentSkill(i32),
+    OpenTalentTitle,
+    SelectTalentTitleTab(u8),
+    PickTalentTitlePrefix(i32),
+    PickTalentTitleSuffix(i32),
+    OpenTalentResetConfirm,
+    ConfirmResetTalents(bool),
+    OpenTalentGet,
+    DrawTalentPoints(u8),
+    ToggleTalentSchemeDropdown,
+    SelectTalentScheme(u8),
+    OpenHelpPanel(i32),
+    CloseHelpPanel,
+    SaveBlueprintSlot,
+    DeleteBlueprintSlot,
+    UpgradeBlueprintSlot,
+    ClaimAchievementReward,
+    ClaimAchievementById(i32),
+    SelectMailId(u32),
+    ClaimMailReward,
+    DeleteReadMail,
+    AddSampleFriend,
+    RemoveFirstFriend,
+    AddLeaderboardFriend,
+    ApplyOrCreateLegion(bool),
+    RefreshLeaderboardOrLegions,
+    SendChatQuickMessage,
+    SubmitChatMessage,
+    ToggleChatEmojiDrawer,
+    InsertChatEmojiIndex(usize),
+    CycleChatHornMode,
+    CycleChatBubbleSkin,
+    SelectChatVisibleRowPlayer(usize),
+    CloseChatPlayerMenu,
+    ChatPlayerAction(u8),
+    ClaimDailySignIn,
+    ClaimDailySignInDay(u32),
+    ClaimActivityById(i32),
+    SpinActivityWheel,
+    RedeemCdkCode,
+    ClaimDailyGift,
+    ClaimFirstPunch,
+    ClaimVipDaily,
+    CycleLobbyTitleOrBg,
     BeginNativeKeyEdit(i32, usize),
     ResetNativeKeys,
     SetSettingsSubtab(u8),
@@ -262,6 +412,9 @@ enum LobbyAction {
     EquipWeapon(usize),
     CycleFpsTier,
     CycleQualityTier,
+    OpenLanguageModal,
+    CloseLanguageModal,
+    SelectLanguage(i32),
     CycleLanguage,
     CycleKeybindPreset,
     CycleInteractKey,
@@ -271,7 +424,6 @@ enum LobbyAction {
     ConfirmCreateRole,
     ResetDefaults,
     DeployMatch,
-    EnterSandbox,
     BackToLogin,
 }
 
@@ -293,6 +445,7 @@ impl Plugin for MainLobbyUiPlugin {
                     handle_lobby_bound_clicks,
                     lobby_panels::sync_native_settings,
                     lobby_panels::sync_native_store,
+                    bridge_lobby_toast_to_alert_box,
                     update_main_panel_footer,
                     handle_main_panel_footer_clicks,
                     rebuild_main_lobby_ui_if_dirty,
@@ -349,9 +502,10 @@ fn handle_main_lobby_shortcuts(
     if ctx.ui_state.editing_native_key.is_some() || ctx.ui_state.native_key_capture_frame {
         return;
     }
-    if keys.just_pressed(KeyCode::F12) {
-        execute_lobby_action(LobbyAction::EnterSandbox, &mut commands, &mut ctx);
-    } else if keys.just_pressed(KeyCode::Escape) {
+    if keys.just_pressed(KeyCode::Escape) {
+        if ctx.gm_panel.as_deref().is_some_and(|g| g.open) {
+            return;
+        }
         execute_lobby_action(LobbyAction::BackToLogin, &mut commands, &mut ctx);
     }
 }
@@ -366,10 +520,19 @@ struct LobbyActionCtx<'w> {
     ui_state: ResMut<'w, MainLobbyUiState>,
     stage_state: ResMut<'w, MainLobbyStageState>,
     client: ResMut<'w, NetClientState>,
+    client_gs: Option<ResMut<'w, crate::net::gs::Client2Gs>>,
     next_state: ResMut<'w, NextState<AppState>>,
     auth: ResMut<'w, AuthMgr>,
     platform: ResMut<'w, PlatformMgr>,
     war_choice: ResMut<'w, crate::war_choice::WarChoiceState>,
+    audio: Option<ResMut<'w, crate::audio_mgr::AudioManager>>,
+    role_mgr: Option<ResMut<'w, crate::role_mgr::RoleMgr>>,
+    store_mgr: Option<ResMut<'w, crate::store_mgr::StoreMgr>>,
+    reward_mgr: Option<ResMut<'w, crate::ui::reward_panel::RewardShowMgr>>,
+    alert_mgr: Option<ResMut<'w, crate::ui::alert_box::AlertMgr>>,
+    chat_mgr: Option<ResMut<'w, crate::chat_mgr::ChatMgr>>,
+    gm_panel: Option<ResMut<'w, crate::ui::gm_panel::GmPanelState>>,
+    time: Option<Res<'w, Time>>,
 }
 
 fn handle_lobby_bound_clicks(
@@ -383,6 +546,19 @@ fn handle_lobby_bound_clicks(
             .iter()
             .find_map(|bindings| bindings.action(ev))
         {
+            if let Some(ref mut a) = ctx.audio {
+                match action {
+                    LobbyAction::DeployMatch | LobbyAction::OpenWarChoice(_) => {
+                        crate::audio_mgr::SoundEffectMgr::play_start_fight_btn(a);
+                    }
+                    LobbyAction::CloseEstablishPanel
+                    | LobbyAction::CloseLanguageModal
+                    | LobbyAction::BackToLogin => {
+                        crate::audio_mgr::SoundEffectMgr::play_close_btn(a);
+                    }
+                    _ => crate::audio_mgr::SoundEffectMgr::play_common_btn(a),
+                }
+            }
             execute_lobby_action(action, &mut commands, &mut ctx);
             continue;
         }
@@ -394,9 +570,22 @@ fn handle_lobby_bound_clicks(
             ("EstablishPanel", "btn_female") => Some(LobbyAction::SetGenderMale(false)),
             ("EstablishPanel", "btn_reset_role") => Some(LobbyAction::ResetEstablishRole),
             ("BagAndBuildPanel", "btn_back") => Some(LobbyAction::SwitchTab(LobbyTab::Overview)),
+            ("LanguagePanel", "btn_close_rec") => Some(LobbyAction::CloseLanguageModal),
+            ("LanguagePanel", name) => {
+                crate::ui::language_panel::parse_language_cell_click(name)
+                    .map(LobbyAction::SelectLanguage)
+            }
             _ => None,
         };
         if let Some(a) = act {
+            if let Some(ref mut au) = ctx.audio {
+                match a {
+                    LobbyAction::CloseEstablishPanel | LobbyAction::CloseLanguageModal => {
+                        crate::audio_mgr::SoundEffectMgr::play_close_btn(au);
+                    }
+                    _ => crate::audio_mgr::SoundEffectMgr::play_common_btn(au),
+                }
+            }
             execute_lobby_action(a, &mut commands, &mut ctx);
         }
     }
@@ -532,13 +721,24 @@ fn handle_lobby_widget_events(
     mut ui_state: ResMut<MainLobbyUiState>,
 ) {
     for ev in text_edits.read() {
-        if ev.tag == "establish_callsign"
-            && ui_state.active_tab == LobbyTab::Establish
-            && ui_state.force_create
-        {
-            ui_state.begin_establish_preview(&profile);
-            // Only creation exposes a nickname field; remodel leaves the owned name intact.
-            profile.role_name = ev.value.clone();
+        match ev.tag.as_str() {
+            "establish_callsign"
+                if ui_state.active_tab == LobbyTab::Establish && ui_state.force_create =>
+            {
+                ui_state.begin_establish_preview(&profile);
+                // Only creation exposes a nickname field; remodel leaves the owned name intact.
+                profile.role_name = ev.value.clone();
+            }
+            "role_rename_inp" => {
+                ui_state.role_input_text = ev.value.clone();
+            }
+            "chat_msg_inp" => {
+                ui_state.chat_input_text = ev.value.clone();
+            }
+            "cdk_redeem_inp" => {
+                ui_state.cdk_input_text = ev.value.clone();
+            }
+            _ => {}
         }
     }
     let mut settings_changed = false;
@@ -576,14 +776,19 @@ fn handle_lobby_widget_events(
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
-struct LobbyUiReadCtx<'w> {
-    asset_server: Res<'w, AssetServer>,
-    configs: Res<'w, GameConfigs>,
-    l10n: Res<'w, LocalizationDb>,
-    prefs: Res<'w, PlayerSessionPrefs>,
-    profile: Res<'w, PlayerProfileSave>,
-    manifest: Res<'w, crate::config::AssetManifest>,
-    hero_rt: Option<Res<'w, LobbyHeroPortraitRt>>,
+pub(crate) struct LobbyUiReadCtx<'w> {
+    pub(crate) asset_server: Res<'w, AssetServer>,
+    pub(crate) configs: Res<'w, GameConfigs>,
+    pub(crate) l10n: Res<'w, LocalizationDb>,
+    pub(crate) prefs: Res<'w, PlayerSessionPrefs>,
+    pub(crate) profile: Res<'w, PlayerProfileSave>,
+    pub(crate) manifest: Res<'w, crate::config::AssetManifest>,
+    pub(crate) hero_rt: Option<Res<'w, LobbyHeroPortraitRt>>,
+    pub(crate) net_client: Option<Res<'w, NetClientState>>,
+    pub(crate) client_gs: Option<Res<'w, crate::net::gs::Client2Gs>>,
+    pub(crate) role_mgr: Option<Res<'w, crate::role_mgr::RoleMgr>>,
+    pub(crate) store_mgr: Option<Res<'w, crate::store_mgr::StoreMgr>>,
+    pub(crate) chat_mgr: Option<Res<'w, crate::chat_mgr::ChatMgr>>,
 }
 
 fn rebuild_main_lobby_ui_if_dirty(
@@ -610,7 +815,10 @@ fn rebuild_main_lobby_ui_if_dirty(
         .unwrap_or(Vec2::new(1280.0, 720.0));
 
     let fit_scale = compute_panel_fit_scale(1920.0, 1080.0, win_size, true);
-    let root_bg = if ui_state.active_tab == LobbyTab::Overview {
+    let root_bg = if matches!(
+        ui_state.active_tab,
+        LobbyTab::Overview | LobbyTab::Native(NativeLobbyPanel::Chat)
+    ) {
         Color::NONE
     } else {
         Color::srgb(0.03, 0.04, 0.06)
@@ -656,46 +864,35 @@ fn rebuild_main_lobby_ui_if_dirty(
                     }
                     LobbyTab::Armory => spawn_armory_tab_panel(stage, &ctx, win_size, &font),
                     LobbyTab::Settings => {
-                        spawn_settings_tab_panel(stage, &ui_state, &ctx, win_size, &font)
+                        spawn_settings_tab_panel(stage, &ui_state, &ctx, win_size, &font);
+                        if ui_state.language_modal_open {
+                            crate::ui::language_panel::spawn_native_language_modal(
+                                stage,
+                                &ctx.asset_server,
+                                &ctx.l10n,
+                                win_size,
+                                &font,
+                            );
+                        }
                     }
                     LobbyTab::Native(panel) => lobby_panels::spawn_native_lobby_panel(
                         stage, panel, &ui_state, &ctx, win_size, &font,
                     ),
                 }
-
-                if !ui_state.status_toast.is_empty() {
-                    stage
-                        .spawn((
-                            ZIndex(30),
-                            Pickable::IGNORE,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                top: Val::Percent(5.8),
-                                right: Val::Percent(1.4),
-                                padding: UiRect::axes(Val::Px(12.0), Val::Px(6.0)),
-                                border: UiRect::all(Val::Px(1.0)),
-                                border_radius: BorderRadius::all(Val::Px(6.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.10, 0.24, 0.16, 0.92)),
-                            BorderColor::all(Color::srgb(0.42, 0.85, 0.56)),
-                        ))
-                        .with_children(|t| {
-                            t.spawn((
-                                Text::new(ui_state.status_toast.clone()),
-                                TextFont {
-                                    font: font.clone(),
-                                    font_size: FontSize::Px(13.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-                }
             });
         })
         .id();
     let _ = root_e;
+}
+
+fn bridge_lobby_toast_to_alert_box(
+    mut ui_state: ResMut<MainLobbyUiState>,
+    mut alert_mgr: ResMut<crate::ui::alert_box::AlertMgr>,
+) {
+    if !ui_state.status_toast.is_empty() {
+        let msg = std::mem::take(&mut ui_state.status_toast);
+        alert_mgr.show(msg);
+    }
 }
 
 fn spawn_overview_main_panel(
@@ -705,7 +902,65 @@ fn spawn_overview_main_panel(
     win_size: Vec2,
     font: &FontSource,
 ) {
-    let doc_opt = load_ui_panel_doc("ui_panels/MainPanel.json").ok();
+    let mut doc_opt = load_ui_panel_doc("ui_panels/MainPanel.json").ok();
+    if let Some(ref mut doc) = doc_opt {
+        if ctx.l10n.selected_lang_index >= 0
+            && let Some(laxin) = find_panel_node_mut(&mut doc.root, "btn_laxin")
+            && let Some(txt) = find_panel_node_mut(laxin, "text")
+            && let Some(crate::ui::panel_loader::UiPanelGraphicDto::Text { ref mut text, .. }) =
+                txt.graphic
+        {
+            *text = "Invite Event".to_owned();
+        }
+        if ui_state.emote_drawer_open {
+            let mut extra_icons = Vec::new();
+            let actions: Vec<_> = ctx.configs.action_cfgs.iter().take(6).collect();
+            if let Some(scp) = find_panel_node_mut(&mut doc.root, "scp_action")
+                && let Some(content) = find_panel_node_mut(scp, "content")
+                && let Some(template) = find_panel_node_dto(content, "m_cell").cloned()
+            {
+                let mut rebuilt = Vec::new();
+                for (idx, act) in actions.iter().enumerate() {
+                    let mut cell = template.clone();
+                    lobby_panels::clear_cloned_go_refs_recursive(&mut cell);
+                    cell.name = format!("emote_cell_{idx}");
+                    cell.active_self = true;
+                    cell.is_interactive = true;
+                    cell.widget_kind = Some("Button".to_owned());
+                    let col = (idx % 2) as f32;
+                    let row = (idx / 2) as f32;
+                    crate::ui::panel_loader::shift_node_subtree(&mut cell, col * 96.0, row * 102.0);
+                    lobby_panels::set_node_text(&mut cell, "m_name", &format!("Pose {}", idx + 1));
+                    let icon = crate::store_mgr::StoreMgr::resolve_category_icon(
+                        crate::store_mgr::StoreCategory::Actions,
+                        act.id,
+                        &act.icon,
+                    )
+                    .unwrap_or_else(|| "ui/icons/dongzuo/dz_haikenv.png".to_owned());
+                    extra_icons.push((cell.name.clone(), icon));
+                    rebuilt.push(cell);
+                }
+                content.children = rebuilt;
+            }
+            for (cell_name, icon) in extra_icons {
+                if let Some(cell) = find_panel_node_mut(&mut doc.root, &cell_name) {
+                    lobby_panels::set_doc_node_icon_in_node(&mut doc.textures, cell, "m_icon", &icon);
+                }
+            }
+        }
+        lobby_panels::mark_nodes_interactive_recursive(
+            &mut doc.root,
+            &["m_head_icon", "m_touxiangk", "txt_player_name", "txt_id"],
+        );
+        if let Some(ding) = find_panel_node_mut(&mut doc.root, "m_ding")
+            && let Some(zuo) = find_panel_node_mut(ding, "zuo")
+            && let Some(outer_head) = find_panel_node_mut(zuo, "head")
+            && let Some(inner_head) = find_panel_node_mut(outer_head, "head")
+        {
+            inner_head.is_interactive = true;
+            inner_head.widget_kind = Some("Button".to_owned());
+        }
+    }
     let ref_w = doc_opt
         .as_ref()
         .map(|d| d.reference_width.max(64.0))
@@ -729,7 +984,7 @@ fn spawn_overview_main_panel(
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .unwrap_or_else(|| "Localhost 100P".to_owned());
+        .unwrap_or_else(|| "Lite_review".to_owned());
 
     let mut text_overrides = HashMap::new();
     text_overrides.insert("txt_player_name".to_owned(), ctx.profile.role_name.clone());
@@ -738,27 +993,60 @@ fn spawn_overview_main_panel(
     text_overrides.insert("txt_gold".to_owned(), ctx.profile.gold.to_string());
     text_overrides.insert("txt_coupons".to_owned(), ctx.profile.coupons.to_string());
     text_overrides.insert("txt_myq".to_owned(), ctx.profile.diamond.to_string());
-    text_overrides.insert("txt_mail_count".to_owned(), "1".to_owned());
-    text_overrides.insert("txt_current_server".to_owned(), srv_name);
     text_overrides.insert(
-        "txt_chat".to_owned(),
-        "100P UDP Ready | Drag Hero to Orbit".to_owned(),
+        "txt_mail_count".to_owned(),
+        ctx.profile.lobby_meta.unclaimed_mail_count().to_string(),
     );
+    text_overrides.insert(
+        "txt_epithet".to_owned(),
+        ctx.profile.lobby_meta.active_title.clone(),
+    );
+    text_overrides.insert("txt_current_server".to_owned(), srv_name);
+    let chat_banner = ctx
+        .profile
+        .lobby_meta
+        .chat_history
+        .last()
+        .map(|entry| format!("[{}] {}", entry.sender, entry.text))
+        .unwrap_or_else(|| "Welcome to Survival Island.".to_owned());
+    text_overrides.insert("txt_chat".to_owned(), chat_banner);
 
     // Keep authentic 1:1 MainPanel chrome (`m_ding`, `m_zuobian`, `m_zuoxia`, `m_youshangjiao`,
     // `m_youxiajiao`, `down`); hide only inactive popups, red-dot badges, and GM test widgets.
-    let mut hidden_nodes = HashSet::from([
+    // Note: `btn_hide`/`btn_show`/`m_btns_holder` are toggled runtime-side via `MainPanelFooter`
+    // rather than `hidden_nodes` so layout-group reflow never shifts `btn_rank..btn_skinupgrade`
+    // into `btn_hide`'s slot.
+    let unclaimed_mail = ctx.profile.lobby_meta.unclaimed_mail_count();
+    let unclaimed_ach = ctx
+        .configs
+        .achievement_tasks
+        .iter()
+        .take(12)
+        .any(|t| !ctx.profile.lobby_meta.claimed_achievement_ids.contains(&t.id));
+    let unclaimed_gift = ctx.profile.lobby_meta.claimed_daily_gifts.len() < 5;
+    let unclaimed_act = ctx.profile.lobby_meta.signed_in_days.len() < 7;
+
+    let hidden_nodes = HashSet::from([
         "m_posture_tip".to_owned(),
         "btn_Gm".to_owned(),
         "btn_Back_to_game".to_owned(),
-        "m_action".to_owned(),
-        "scp_action".to_owned(),
+        if ui_state.emote_drawer_open {
+            "__keep_m_action__"
+        } else {
+            "m_action"
+        }
+        .to_owned(),
+        if ui_state.emote_drawer_open {
+            "__keep_scp_action__"
+        } else {
+            "scp_action"
+        }
+        .to_owned(),
         "btn_pay_activity".to_owned(),
         "m_pay_activity".to_owned(),
         "m_lucky_activities".to_owned(),
         "m_Nostalgia".to_owned(),
         "btn_openserver".to_owned(),
-        "txt_epithet".to_owned(),
         "btn_worldcup2022".to_owned(),
         "btn_vivoright".to_owned(),
         "btn_Shoujihyz".to_owned(),
@@ -768,10 +1056,14 @@ fn spawn_overview_main_panel(
         "btn_oldUser".to_owned(),
         "btn_panelJump".to_owned(),
         "btn_qitianle".to_owned(),
-        "btn_actMgrStore".to_owned(),
         "btn_cj".to_owned(),
         "m_skin_red".to_owned(),
-        "m_email_red".to_owned(),
+        if unclaimed_mail == 0 {
+            "m_email_red"
+        } else {
+            "__keep_email_red__"
+        }
+        .to_owned(),
         "m_community_red".to_owned(),
         "m_teQuanDingYue_red".to_owned(),
         "m_yueka_red".to_owned(),
@@ -785,14 +1077,61 @@ fn spawn_overview_main_panel(
         "m_cheku_red".to_owned(),
         "m_friend_red".to_owned(),
         "m_union_red".to_owned(),
-        "m_mail_num".to_owned(),
+        if unclaimed_mail == 0 {
+            "m_mail_num"
+        } else {
+            "__keep_mail_num__"
+        }
+        .to_owned(),
+        "btn_bluediamond".to_owned(),
+        "m_bdtips".to_owned(),
+        "m_qqgametips".to_owned(),
+        "btn_download".to_owned(),
+        "m_headk_red".to_owned(),
+        "m_face_red".to_owned(),
+        "m_download_red".to_owned(),
+        if unclaimed_gift {
+            "__keep_daily_gift_red__"
+        } else {
+            "m_DailyGiftReddot"
+        }
+        .to_owned(),
+        if unclaimed_gift {
+            "__keep_daily_gift_red2__"
+        } else {
+            "DailyGiftReddot"
+        }
+        .to_owned(),
+        "m_laxinReddot".to_owned(),
+        "m_shequ_redimage".to_owned(),
+        "m_Vip_red_yuekan".to_owned(),
+        "m_Vip_red".to_owned(),
+        "m_red".to_owned(),
+        "m_Ladder_red".to_owned(),
+        if unclaimed_act {
+            "__keep_activity_red__"
+        } else {
+            "m_activityreddot"
+        }
+        .to_owned(),
+        "m_store_red".to_owned(),
+        "m_red_union".to_owned(),
+        "m_red_dot_chat".to_owned(),
+        if unclaimed_ach {
+            "__keep_ach_red__"
+        } else {
+            "m_Achievement_Red"
+        }
+        .to_owned(),
+        "m_competition_red".to_owned(),
+        "m_firepowerRedDot".to_owned(),
+        "m_communityServerRedDot".to_owned(),
+        "m_NostalgiaServerRedDot".to_owned(),
+        "m_lobbymarket_red".to_owned(),
+        "m_oldUser_red".to_owned(),
+        "m_qitianle_red".to_owned(),
+        "m_bluevipIcon".to_owned(),
     ]);
-    if ui_state.footer_pose == MainPanelFooterPose::Expanded {
-        hidden_nodes.insert("btn_show".to_owned());
-    } else {
-        hidden_nodes.insert("m_btns_holder".to_owned());
-        hidden_nodes.insert("btn_hide".to_owned());
-    }
 
     let interactive_whitelist = Some(HashSet::from([
         "btn_start_game".to_owned(),
@@ -805,8 +1144,13 @@ fn spawn_overview_main_panel(
         "btn_show".to_owned(),
         "btn_hide".to_owned(),
         "btn_face".to_owned(),
+        "btn_Achievement".to_owned(),
+        "btn_chat".to_owned(),
+        "head".to_owned(),
         "m_head_icon".to_owned(),
         "m_touxiangk".to_owned(),
+        "txt_player_name".to_owned(),
+        "txt_id".to_owned(),
         "btn_talent".to_owned(),
         "btn_server".to_owned(),
         "btn_rank".to_owned(),
@@ -827,10 +1171,17 @@ fn spawn_overview_main_panel(
         "btn_community".to_owned(),
         "btn_friend".to_owned(),
         "btn_union".to_owned(),
-        "btn_bluediamond".to_owned(),
         "btn_dailygift".to_owned(),
         "btn_laxin".to_owned(),
         "btn_active".to_owned(),
+        "btn_actMgrStore".to_owned(),
+        "btn_action".to_owned(),
+        "emote_cell_0".to_owned(),
+        "emote_cell_1".to_owned(),
+        "emote_cell_2".to_owned(),
+        "emote_cell_3".to_owned(),
+        "emote_cell_4".to_owned(),
+        "emote_cell_5".to_owned(),
     ]));
 
     if let Some(ref doc) = doc_opt {
@@ -853,30 +1204,35 @@ fn spawn_overview_main_panel(
         if let Some(entity) = bound.by_canvas_path("")
             && let Some(footer) = MainPanelFooter::from_panel(&bound, ui_state.footer_pose)
         {
+            let expanded = ui_state.footer_pose == MainPanelFooterPose::Expanded;
+            lobby_panels::set_active(&mut root.commands(), footer.holder, expanded);
+            lobby_panels::set_active(&mut root.commands(), footer.hide_button, expanded);
+            lobby_panels::set_active(&mut root.commands(), footer.show_button, !expanded);
             root.commands().entity(entity).insert(footer);
         } else {
             warn!("MainPanel footer GameObjectData slots 92, 94 or 116 are missing");
         }
 
-        // Sync top-left avatar (`m_head_icon`) to the player's selected `EstablishRole` portrait.
-        let role_opt = ctx
-            .configs
-            .establish_roles
-            .iter()
-            .find(|r| r.id == ctx.profile.role_preset_id)
-            .or_else(|| {
-                ctx.configs
-                    .establish_roles
-                    .iter()
-                    .find(|r| r.sex == ctx.profile.sex_male)
-            });
-        if let Some(role) = role_opt
-            && let Some(head_e) = bound.first("m_head_icon")
-        {
-            let icon_path = ctx.configs.starter_icon_asset_path(&role.icon);
+        // Sync top-left avatar (`m_head_icon`) and avatar frame (`m_touxiangk`) from RoleMgr.
+        if let Some(head_e) = bound.first("m_head_icon") {
+            let icon_path = ctx
+                .role_mgr
+                .as_deref()
+                .map(|rm| rm.resolve_avatar_icon(&ctx.configs))
+                .unwrap_or_else(|| ctx.configs.default_role_head_asset_path(ctx.profile.sex_male));
             let mut img = ImageNode::new(ctx.asset_server.load(icon_path));
             img.image_mode = NodeImageMode::Stretch;
             root.commands().entity(head_e).insert(img);
+        }
+        if let Some(frame_e) = bound.first("m_touxiangk")
+            && let Some(frame_path) = ctx
+                .role_mgr
+                .as_deref()
+                .and_then(|rm| rm.resolve_frame_icon(&ctx.configs))
+        {
+            let mut img = ImageNode::new(ctx.asset_server.load(frame_path));
+            img.image_mode = NodeImageMode::Stretch;
+            root.commands().entity(frame_e).insert(img);
         }
     }
 }
@@ -890,6 +1246,9 @@ fn spawn_establish_tab_panel(
 ) {
     let is_create_mode = ui_state.force_create;
     let mut doc_opt = load_ui_panel_doc("ui_panels/EstablishPanel.json").ok();
+    if let Some(ref mut doc) = doc_opt {
+        lobby_panels::frame_hero_portrait_nodes(&mut doc.root, [760.0, 60.0, 768.0, 960.0]);
+    }
     let choices = doc_opt
         .as_mut()
         .map(|doc| instantiate_establish_choices(doc, &ctx.configs, &ctx.profile))
@@ -918,14 +1277,18 @@ fn spawn_establish_tab_panel(
         ctx.configs.recreate_role_money().to_string(),
     );
 
-    let interactive_whitelist = Some(HashSet::from([
+    let mut whitelist = HashSet::from([
         "btn_close".to_owned(),
         "btn_creat".to_owned(),
         "btn_name".to_owned(),
         "btn_male".to_owned(),
         "btn_female".to_owned(),
         "btn_reset_role".to_owned(),
-    ]));
+    ]);
+    for (choice_name, _) in &choices {
+        whitelist.insert(choice_name.clone());
+    }
+    let interactive_whitelist = Some(whitelist);
 
     let mut hidden_nodes = HashSet::from(["m_cell".to_owned(), "m_cell_1".to_owned()]);
     // Mirror `EstablishPanel.onShow(type)`: type 1 = mandatory creation (`btn_creat`),
@@ -948,7 +1311,7 @@ fn spawn_establish_tab_panel(
             preview_mode: false,
             text_overrides,
             hidden_nodes,
-            passthrough_nodes: HashSet::from(["RawImage".to_owned(), "m_hero_tex".to_owned()]),
+            passthrough_nodes: HashSet::from(["m_hero_tex".to_owned()]),
             interactive_whitelist,
             render_targets,
             ..default()
@@ -967,29 +1330,19 @@ fn spawn_establish_tab_panel(
             &mut root.commands(),
         );
         for (name, action) in choices {
-            if let Some(entity) = bound.first(&name) {
-                root.commands().entity(entity).insert((
-                    Pickable::default(),
-                    Button,
-                    Hovered::default(),
-                    action,
-                    observe(on_lobby_action),
-                ));
+            for &entity in bound.all(&name) {
+                for target in bound.subtree_entities(entity) {
+                    root.commands().entity(target).insert((
+                        Pickable::default(),
+                        Button,
+                        Hovered::default(),
+                        action,
+                        observe(on_lobby_action),
+                    ));
+                }
             }
         }
     }
-}
-
-fn find_panel_node_mut<'a>(
-    node: &'a mut UiPanelNodeDto,
-    name: &str,
-) -> Option<&'a mut UiPanelNodeDto> {
-    if node.name == name {
-        return Some(node);
-    }
-    node.children
-        .iter_mut()
-        .find_map(|child| find_panel_node_mut(child, name))
 }
 
 // Clone the APK cell hierarchy rather than rebuilding its art, padding and selection overlays.
@@ -1097,6 +1450,8 @@ fn instantiate_establish_colors(
         if let Some(color) = find_panel_node_mut(toggle, "m_color") {
             let key = format!("{name}_choice_{id}");
             color.name = key.clone();
+            color.is_interactive = true;
+            color.widget_kind = Some("Button".to_owned());
             if let Some(UiPanelGraphicDto::Image { color, .. }) = &mut color.graphic
                 && let Some(config) = configs.skin_color_by_id(id)
             {
@@ -1163,6 +1518,8 @@ fn instantiate_establish_strip(
         move_clone(&mut cell, delta);
         cell.name = name.clone();
         cell.active_self = true;
+        cell.is_interactive = true;
+        cell.widget_kind = Some("Button".to_owned());
         if let Some(select) = find_panel_node_mut(&mut cell, "m_select") {
             select.active_self = selected;
         }
@@ -1264,177 +1621,7 @@ fn spawn_armory_tab_panel(
     win_size: Vec2,
     font: &FontSource,
 ) {
-    let doc_opt = load_ui_panel_doc("ui_panels/BagAndBuildPanel.json").ok();
-    let ref_w = doc_opt
-        .as_ref()
-        .map(|d| d.reference_width.max(64.0))
-        .unwrap_or(1920.0);
-    let ref_h = doc_opt
-        .as_ref()
-        .map(|d| d.reference_height.max(64.0))
-        .unwrap_or(1080.0);
-    let fit_scale = compute_panel_fit_scale(ref_w, ref_h, win_size, true);
-
-    if let Some(ref doc) = doc_opt {
-        let opts = UiRetainedOptions {
-            fullscreen: true,
-            fit_scale,
-            localize_text: true,
-            preview_mode: false,
-            hidden_nodes: HashSet::from([
-                "m_cell".to_owned(),
-                "m_produce_page".to_owned(),
-                "m_weapon".to_owned(),
-                "m_equip_desc".to_owned(),
-                "m_desc".to_owned(),
-                "m_cofferTitle".to_owned(),
-                "scp_coffer".to_owned(),
-                "m_shortcut_bar".to_owned(),
-                "m_equipment".to_owned(),
-                "m_bag_zone".to_owned(),
-                "m_role_bg".to_owned(),
-                "m_bagTitle".to_owned(),
-                "txt_bag_num".to_owned(),
-            ]),
-            interactive_whitelist: Some(HashSet::from(["btn_back".to_owned()])),
-            ..default()
-        };
-        let _ =
-            spawn_retained_panel_into(root, doc, &ctx.asset_server, Some(&ctx.l10n), font, &opts);
-    }
-
-    root.spawn((
-        ZIndex(22),
-        Pickable::IGNORE,
-        Node {
-            position_type: PositionType::Absolute,
-            top: Val::Percent(1.2),
-            left: Val::Percent(20.0),
-            flex_direction: FlexDirection::Row,
-            column_gap: Val::Px(8.0),
-            ..default()
-        },
-    ))
-    .with_children(|nav| {
-        spawn_tab_buttons(nav, LobbyTab::Armory, font);
-        spawn_lobby_btn(
-            nav,
-            "Deploy Match",
-            LobbyAction::DeployMatch,
-            accent_palette(),
-            font,
-        );
-    });
-
-    // Scrollable Weapon Loadout Grid overlaid cleanly inside BagAndBuildPanel left frame.
-    root.spawn((
-        ZIndex(22),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Percent(5.5),
-            top: Val::Percent(15.5),
-            width: Val::Percent(54.0),
-            height: Val::Percent(76.0),
-            padding: UiRect::all(Val::Px(14.0)),
-            flex_direction: FlexDirection::Row,
-            flex_wrap: FlexWrap::Wrap,
-            align_content: AlignContent::FlexStart,
-            column_gap: Val::Px(10.0),
-            row_gap: Val::Px(10.0),
-            overflow: Overflow::scroll_y(),
-            border: UiRect::all(Val::Px(1.0)),
-            border_radius: BorderRadius::all(Val::Px(8.0)),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.06, 0.09, 0.14, 0.90)),
-        BorderColor::all(Color::srgba(0.38, 0.56, 0.78, 0.78)),
-        UiScrollArea { speed_px: 1.0 },
-        Hovered::default(),
-        ScrollPosition::default(),
-    ))
-    .with_children(|grid| {
-        for prop_idx in selectable_weapon_prop_indices(&ctx.manifest) {
-            let prop = &ctx.manifest.props[prop_idx];
-            let equipped = prop_idx == ctx.profile.equipped_prop_idx;
-            let meta = ctx
-                .configs
-                .weapon_catalog
-                .get(prop_idx % ctx.configs.weapon_catalog.len().max(1));
-            let id = meta.map(|w| w.item_id).unwrap_or(0);
-            let dmg = meta.map(|w| w.base_damage).unwrap_or(14);
-            let cat = meta.map(|w| ctx.l10n.tr(&w.category_cn)).unwrap_or("Rifle");
-            let name_tag = meta.map(|w| ctx.l10n.tr(&w.name_cn)).unwrap_or(&prop.name);
-            let sfx = meta.map(|w| w.sound_hint.as_str()).unwrap_or("gunshot.ab");
-            let q = meta.map(|w| w.quality).unwrap_or(1);
-            let lbl = format!(
-                "{} #{} {} ({name_tag}) [{cat} Q{q}] | DMG {dmg} | {sfx} | {}t",
-                if equipped { "[EQ]" } else { "    " },
-                id,
-                prop.name,
-                prop.triangle_count
-            );
-            spawn_lobby_btn(
-                grid,
-                &lbl,
-                LobbyAction::EquipWeapon(prop_idx),
-                if equipped {
-                    accent_palette()
-                } else {
-                    UiPaletteButton::default()
-                },
-                font,
-            );
-        }
-    });
-
-    // Right Equipped Weapon Telemetry card alongside Armory list.
-    if let Some(eq_prop) = select_weapon_prop(&ctx.manifest, ctx.profile.equipped_prop_idx) {
-        let meta = ctx
-            .configs
-            .weapon_catalog
-            .get(ctx.profile.equipped_prop_idx % ctx.configs.weapon_catalog.len().max(1));
-        let item_id = meta.map(|w| w.item_id).unwrap_or(0);
-        let dmg = meta.map(|w| w.base_damage).unwrap_or(14);
-        let q = meta.map(|w| w.quality).unwrap_or(1);
-        let cat = meta.map(|w| ctx.l10n.tr(&w.category_cn)).unwrap_or("Rifle");
-        let name_tag = meta
-            .map(|w| ctx.l10n.tr(&w.name_cn))
-            .unwrap_or(&eq_prop.name);
-        let sfx = meta.map(|w| w.sound_hint.as_str()).unwrap_or("gunshot.ab");
-        root.spawn((
-            ZIndex(22),
-            Pickable::IGNORE,
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Percent(61.5),
-                top: Val::Percent(15.5),
-                width: Val::Percent(32.5),
-                padding: UiRect::all(Val::Px(16.0)),
-                row_gap: Val::Px(10.0),
-                flex_direction: FlexDirection::Column,
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.06, 0.09, 0.14, 0.92)),
-            BorderColor::all(Color::srgba(0.42, 0.62, 0.85, 0.82)),
-        ))
-        .with_children(|card| {
-            card.spawn((
-                Text::new(format!(
-                    "Equipped Loadout\n\nWeapon: {name_tag}\nAsset: {}\nCatalog ID: #{item_id} [{cat} | Q{q}]\nBase Damage: {dmg}\nAudio Bank: {sfx}\nMesh Triangles: {}",
-                    eq_prop.name, eq_prop.triangle_count
-                )),
-                TextFont {
-                    font: font.clone(),
-                    font_size: FontSize::Px(13.5),
-                    ..default()
-                },
-                TextColor(Color::srgb(0.90, 0.94, 0.98)),
-            ));
-            spawn_lobby_btn(card, "Deploy With Loadout", LobbyAction::DeployMatch, accent_palette(), font);
-        });
-    }
+    lobby_panels::spawn_native_weapons_institute(root, ctx, win_size, font);
 }
 
 fn spawn_settings_tab_panel(
@@ -1445,73 +1632,6 @@ fn spawn_settings_tab_panel(
     font: &FontSource,
 ) {
     lobby_panels::spawn_native_settings(root, ui_state, ctx, win_size, font);
-}
-
-fn spawn_tab_buttons(parent: &mut ChildSpawnerCommands, active: LobbyTab, font: &FontSource) {
-    for (tab, lbl) in [
-        (LobbyTab::Overview, "Main"),
-        (LobbyTab::Establish, "Character"),
-        (LobbyTab::Armory, "Armory"),
-        (LobbyTab::Settings, "Settings"),
-    ] {
-        spawn_lobby_btn(
-            parent,
-            lbl,
-            LobbyAction::SwitchTab(tab),
-            if tab == active {
-                accent_palette()
-            } else {
-                UiPaletteButton::default()
-            },
-            font,
-        );
-    }
-}
-
-fn spawn_lobby_btn(
-    parent: &mut ChildSpawnerCommands,
-    label: &str,
-    action: LobbyAction,
-    palette: UiPaletteButton,
-    font: &FontSource,
-) {
-    parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            action,
-            palette,
-            Node {
-                padding: UiRect::axes(Val::Px(11.0), Val::Px(5.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(palette.normal),
-            BorderColor::all(Color::srgb(0.38, 0.52, 0.74)),
-            observe(on_lobby_action),
-        ))
-        .with_children(|btn| {
-            btn.spawn((
-                Text::new(label.to_owned()),
-                TextFont {
-                    font: font.clone(),
-                    font_size: FontSize::Px(12.5),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ));
-        });
-}
-
-fn accent_palette() -> UiPaletteButton {
-    UiPaletteButton {
-        normal: Color::srgb(0.84, 0.39, 0.14),
-        hovered: Color::srgb(0.95, 0.49, 0.20),
-        pressed: Color::srgb(1.0, 0.62, 0.28),
-    }
 }
 
 fn parse_hex_rgb(hex: &str) -> Color {
@@ -1556,6 +1676,14 @@ fn activate_selected_server_role(server_id: u32, ctx: &mut LobbyActionCtx) -> bo
         },
     );
     has_role
+}
+
+fn dispatch_lobby_op(ctx: &mut LobbyActionCtx, op: u8, target_id: i32, param: i32, text: &str) {
+    if let Some(ref mut gs) = ctx.client_gs {
+        gs.send_lobby_op(op, target_id, param, text);
+    } else {
+        ctx.client.send_lobby_op(op, target_id, param, text);
+    }
 }
 
 fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut LobbyActionCtx) {
@@ -1621,6 +1749,11 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             return;
         }
         LobbyAction::AdjustNativeSlider(tag, step) => {
+            let max_val = if matches!(tag, "micValume" | "speakerVlume") {
+                2.0
+            } else {
+                1.0
+            };
             let value = match tag {
                 "music_vol" => &mut ctx.profile.music_volume,
                 "sfx_vol" => &mut ctx.profile.sfx_volume,
@@ -1630,7 +1763,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     .entry(key.to_owned())
                     .or_insert(1.0),
             };
-            *value = (*value + f32::from(step) * 0.01).clamp(0.0, 1.0);
+            *value = (*value + f32::from(step) * 0.01).clamp(0.0, max_val);
             if let Err(error) = ctx.profile.save_to_disk(&ctx.profile_storage.0) {
                 ctx.ui_state.status_toast = format!("Settings could not be saved: {error}");
                 ctx.ui_state.dirty = true;
@@ -1645,51 +1778,393 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     ctx.ui_state.cancel_establish_preview(&mut ctx.profile);
                 ctx.ui_state.active_tab = LobbyTab::Native(panel);
                 ctx.ui_state.native_panel_page = panel.default_page();
+                ctx.ui_state.native_secondary_idx = 0;
                 ctx.ui_state.store_selected_instance = None;
+                if panel == NativeLobbyPanel::Store
+                    && let Some(ref mut sm) = ctx.store_mgr
+                {
+                    sm.store_category =
+                        crate::store_mgr::StoreCategory::from_page(panel.default_page());
+                    sm.selected_instance_id = None;
+                } else if panel == NativeLobbyPanel::RoleRename {
+                    ctx.ui_state.role_input_text = ctx.profile.role_name.clone();
+                } else if panel == NativeLobbyPanel::Mail && ctx.ui_state.selected_mail_id == 0 {
+                    ctx.ui_state.selected_mail_id = 1;
+                }
                 ctx.ui_state.status_toast.clear();
             }
         }
-        LobbyAction::SetNativePanelPage(page) => {
-            ctx.ui_state.native_panel_page = page;
+        LobbyAction::OpenStoreVehicles => {
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::Store);
+            ctx.ui_state.native_panel_page = 12;
+            ctx.ui_state.native_secondary_idx = 0;
             ctx.ui_state.store_selected_instance = None;
+            if let Some(ref mut sm) = ctx.store_mgr {
+                sm.store_category = crate::store_mgr::StoreCategory::Swim;
+                sm.store_sub_tab = 3;
+                sm.selected_instance_id = None;
+            }
+            ctx.ui_state.status_toast.clear();
         }
-        LobbyAction::SelectStoreInstance(instance) => {
-            if ctx
-                .profile
-                .lobby_store_items
-                .iter()
-                .any(|item| item.instance_id == instance && item.count > 0)
-            {
-                ctx.ui_state.store_selected_instance = Some(instance);
+        LobbyAction::ShowLobbyHelp => {
+            ctx.ui_state.help_topic_id = 0;
+            ctx.ui_state.help_return_panel = match ctx.ui_state.active_tab {
+                LobbyTab::Native(p) if p != NativeLobbyPanel::Help => Some(p),
+                _ => None,
+            };
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::Help);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::ToggleEmoteDrawer => {
+            ctx.ui_state.emote_drawer_open = !ctx.ui_state.emote_drawer_open;
+        }
+        LobbyAction::PlayLobbyEmote(action_id) => {
+            if let Some(ref mut rm) = ctx.role_mgr {
+                let dur = ctx
+                    .configs
+                    .action_cfgs
+                    .iter()
+                    .find(|a| a.id == action_id)
+                    .map(|a| a.time)
+                    .unwrap_or(5.0);
+                rm.trigger_emote(action_id, dur);
+            }
+            ctx.ui_state.emote_drawer_open = false;
+            ctx.ui_state.status_toast = format!("Playing pose #{action_id}");
+        }
+        LobbyAction::SelectRoleInfoTab(tab) => {
+            if let Some(ref mut rm) = ctx.role_mgr {
+                rm.role_info_tab = tab;
             }
         }
-        LobbyAction::CloseStoreDescription => ctx.ui_state.store_selected_instance = None,
-        LobbyAction::UseStoreItem => {
-            if let Some(instance) = ctx.ui_state.store_selected_instance {
-                if let Some(item) = ctx
-                    .profile
-                    .lobby_store_items
-                    .iter()
-                    .find(|item| item.instance_id == instance && item.count > 0)
-                {
-                    let item_id = item.item_id;
-                    if ctx
-                        .configs
-                        .item_cfgs
-                        .iter()
-                        .any(|cfg| cfg.id == item_id && !cfg.model_path.is_empty())
-                    {
-                        ctx.profile.lobby_equipped_instance_id = Some(instance);
-                        ctx.stage_state.socket_synced = false;
+        LobbyAction::OpenRoleInfoChange(tab) => {
+            if let Some(ref mut rm) = ctx.role_mgr {
+                rm.pending_change_tab = tab;
+                rm.pending_avatar_id = Some(rm.info.avatar_id);
+                rm.pending_frame_id = Some(rm.info.avatar_frame_id);
+            }
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::RoleInfoChange);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::SelectRoleChangeTab(tab) => {
+            if let Some(ref mut rm) = ctx.role_mgr {
+                rm.pending_change_tab = tab;
+            }
+        }
+        LobbyAction::PickPendingRoleAsset(asset_id) => {
+            if let Some(ref mut rm) = ctx.role_mgr {
+                match rm.pending_change_tab {
+                    1 => rm.pending_frame_id = Some(asset_id),
+                    2 => {
+                        rm.toggle_showcase_achievement(asset_id, &mut ctx.profile);
                         persist_profile_with_toast(
                             &ctx.profile,
                             &ctx.profile_storage.0,
                             &mut ctx.ui_state,
-                            "Equipped.",
+                            &format!("Updated showcase achievement #{asset_id}."),
                         );
+                    }
+                    _ => rm.pending_avatar_id = Some(asset_id),
+                }
+            }
+        }
+        LobbyAction::SubmitRoleInfoChange => {
+            if let Some(ref mut rm) = ctx.role_mgr {
+                if let Some(av) = rm.pending_avatar_id {
+                    rm.select_avatar(av, &mut ctx.profile);
+                }
+                if let Some(fr) = rm.pending_frame_id {
+                    rm.select_frame(fr, &mut ctx.profile);
+                }
+            }
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::RoleInfo);
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Saved survivor portrait & frame!",
+            );
+        }
+        LobbyAction::CancelRoleInfoChange => {
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::RoleInfo);
+        }
+        LobbyAction::ConfirmRoleRename => {
+            let max_len = ctx.configs.role_name_limit();
+            let raw = ctx.ui_state.role_input_text.clone();
+            let res = if let Some(ref mut rm) = ctx.role_mgr {
+                rm.apply_rename(&raw, max_len, &mut ctx.profile)
+            } else {
+                let t = raw.trim().to_owned();
+                if t.is_empty() {
+                    Err("Role name cannot be empty.".to_owned())
+                } else {
+                    ctx.profile.role_name = t.clone();
+                    Ok(t)
+                }
+            };
+            match res {
+                Ok(new_name) => {
+                    ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::RoleInfo);
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        &format!("Renamed survivor to {new_name}!"),
+                    );
+                }
+                Err(err) => {
+                    ctx.ui_state.status_toast = err;
+                }
+            }
+        }
+        LobbyAction::ToggleHideBackpack => {
+            let hidden = if let Some(ref mut rm) = ctx.role_mgr {
+                rm.toggle_hide_backpack(&mut ctx.profile)
+            } else {
+                ctx.profile.lobby_meta.hide_backpack = !ctx.profile.lobby_meta.hide_backpack;
+                ctx.profile.lobby_meta.hide_backpack
+            };
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                if hidden {
+                    "Backpack hidden on profile."
+                } else {
+                    "Backpack visible on profile."
+                },
+            );
+            if ctx.ui_state.active_tab == LobbyTab::Native(NativeLobbyPanel::Store) {
+                return;
+            }
+        }
+        LobbyAction::CopyRoleId => {
+            let rid = ctx
+                .role_mgr
+                .as_deref()
+                .map(|r| r.info.role_id)
+                .unwrap_or(100_042_001);
+            ctx.ui_state.status_toast = format!("Copied Survivor ID #{rid}");
+        }
+        LobbyAction::SetNativePanelPage(page) => {
+            ctx.ui_state.native_panel_page = page;
+            ctx.ui_state.native_secondary_idx = 0;
+            ctx.ui_state.store_selected_instance = None;
+            if ctx.ui_state.active_tab == LobbyTab::Native(NativeLobbyPanel::Chat)
+                && let Some(ref mut cm) = ctx.chat_mgr
+            {
+                let ch = crate::chat_mgr::ChatChannel::from_u8(page.clamp(0, 7) as u8);
+                cm.set_active_channel(ch);
+            }
+            if ctx.ui_state.active_tab == LobbyTab::Native(NativeLobbyPanel::Store) {
+                if let Some(ref mut sm) = ctx.store_mgr {
+                    sm.store_category = crate::store_mgr::StoreCategory::from_page(page);
+                    sm.store_sub_tab = 0;
+                    sm.selected_instance_id = None;
+                }
+                return;
+            }
+        }
+        LobbyAction::SetStoreSubTab(sub) => {
+            ctx.ui_state.store_selected_instance = None;
+            if let Some(ref mut sm) = ctx.store_mgr {
+                sm.store_sub_tab = sub;
+                sm.selected_instance_id = None;
+            }
+            return;
+        }
+        LobbyAction::ToggleStoreTopTabScroll => {
+            if let Some(ref mut sm) = ctx.store_mgr {
+                sm.store_top_scroll_right = !sm.store_top_scroll_right;
+            }
+            return;
+        }
+        LobbyAction::ToggleStoreOption(opt_idx) => {
+            match opt_idx {
+                0 => {
+                    if let Some(ref mut sm) = ctx.store_mgr {
+                        sm.show_fashion_in_lobby = !sm.show_fashion_in_lobby;
+                    }
+                }
+                1 => {
+                    if let Some(ref mut sm) = ctx.store_mgr {
+                        sm.show_armor_in_lobby = !sm.show_armor_in_lobby;
+                    }
+                }
+                2 => {
+                    let hidden = if let Some(ref mut rm) = ctx.role_mgr {
+                        rm.toggle_hide_backpack(&mut ctx.profile)
+                    } else {
+                        ctx.profile.lobby_meta.hide_backpack = !ctx.profile.lobby_meta.hide_backpack;
+                        ctx.profile.lobby_meta.hide_backpack
+                    };
+                    let _ = hidden;
+                }
+                _ => {
+                    if let Some(ref mut sm) = ctx.store_mgr {
+                        sm.show_gun_in_hand = !sm.show_gun_in_hand;
                     }
                 }
             }
+            return;
+        }
+        LobbyAction::SelectStoreCellIndex(cell_idx) => {
+            let cat = crate::store_mgr::StoreCategory::from_page(ctx.ui_state.native_panel_page);
+            let sub = ctx
+                .store_mgr
+                .as_deref()
+                .map(|sm| sm.store_sub_tab)
+                .unwrap_or(0);
+            let picked = ctx.store_mgr.as_deref().and_then(|sm| {
+                sm.store_items_for_category_filtered(cat, sub, &ctx.configs, &ctx.profile)
+                    .get(cell_idx)
+                    .cloned()
+            });
+            if let Some(item) = picked {
+                if let Some(ref mut sm) = ctx.store_mgr {
+                    sm.selected_instance_id = Some(item.instance_id);
+                }
+                ctx.ui_state.store_selected_instance = Some(item.instance_id);
+                if let Some(act_id) = item.action_id
+                    && let Some(ref mut rm) = ctx.role_mgr
+                {
+                    rm.trigger_emote(act_id, 5.0);
+                }
+            }
+            return;
+        }
+        LobbyAction::SelectStoreInstance(instance) => {
+            if let Some(ref mut sm) = ctx.store_mgr {
+                sm.selected_instance_id = Some(instance);
+            }
+            ctx.ui_state.store_selected_instance = Some(instance);
+            return;
+        }
+        LobbyAction::CloseStoreDescription => {
+            ctx.ui_state.store_selected_instance = None;
+            return;
+        }
+        LobbyAction::UseStoreItem => {
+            let cat = crate::store_mgr::StoreCategory::from_page(ctx.ui_state.native_panel_page);
+            let sub = ctx
+                .store_mgr
+                .as_deref()
+                .map(|sm| sm.store_sub_tab)
+                .unwrap_or(0);
+            let fallback_inst = ctx
+                .store_mgr
+                .as_deref()
+                .and_then(|sm| {
+                    sm.store_items_for_category_filtered(cat, sub, &ctx.configs, &ctx.profile)
+                        .first()
+                        .map(|it| it.instance_id)
+                })
+                .or_else(|| {
+                    ctx.profile
+                        .lobby_store_items
+                        .first()
+                        .map(|it| it.instance_id)
+                });
+            if let Some(instance) = ctx.ui_state.store_selected_instance.or(fallback_inst) {
+                ctx.ui_state.store_selected_instance = Some(instance);
+                if let Some(ref mut sm) = ctx.store_mgr {
+                    sm.store_category = cat;
+                    sm.selected_instance_id = Some(instance);
+                    match sm.equip_or_use_item(instance, &ctx.configs, &mut ctx.profile) {
+                        Ok((act_opt, msg)) => {
+                            if let Some(act_id) = act_opt
+                                && let Some(ref mut rm) = ctx.role_mgr
+                            {
+                                rm.trigger_emote(act_id, 5.0);
+                            }
+                            ctx.stage_state.socket_synced = false;
+                            ctx.stage_state.hero_dirty = true;
+                            persist_profile_with_toast(
+                                &ctx.profile,
+                                &ctx.profile_storage.0,
+                                &mut ctx.ui_state,
+                                &msg,
+                            );
+                        }
+                        Err(err) => ctx.ui_state.status_toast = err,
+                    }
+                } else if ctx
+                    .profile
+                    .lobby_store_items
+                    .iter()
+                    .any(|item| item.instance_id == instance && item.count > 0)
+                {
+                    ctx.profile.lobby_equipped_instance_id = Some(instance);
+                    ctx.stage_state.socket_synced = false;
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        "Equipped.",
+                    );
+                }
+            }
+            return;
+        }
+        LobbyAction::StoreSellSelected => {
+            let cat = crate::store_mgr::StoreCategory::from_page(ctx.ui_state.native_panel_page);
+            let sub = ctx
+                .store_mgr
+                .as_deref()
+                .map(|sm| sm.store_sub_tab)
+                .unwrap_or(0);
+            if let Some(ref mut sm) = ctx.store_mgr {
+                if sm.selected_instance_id.is_none() {
+                    sm.selected_instance_id = ctx.ui_state.store_selected_instance.or_else(|| {
+                        sm.store_items_for_category_filtered(cat, sub, &ctx.configs, &ctx.profile)
+                            .first()
+                            .map(|it| it.instance_id)
+                    });
+                }
+                match sm.sell_selected_item(&ctx.configs, &mut ctx.profile) {
+                    Ok(msg) => {
+                        ctx.ui_state.store_selected_instance = sm.selected_instance_id;
+                        persist_profile_with_toast(
+                            &ctx.profile,
+                            &ctx.profile_storage.0,
+                            &mut ctx.ui_state,
+                            &msg,
+                        );
+                    }
+                    Err(err) => ctx.ui_state.status_toast = err,
+                }
+            }
+            return;
+        }
+        LobbyAction::StoreDismantleSelected => {
+            let cat = crate::store_mgr::StoreCategory::from_page(ctx.ui_state.native_panel_page);
+            let sub = ctx
+                .store_mgr
+                .as_deref()
+                .map(|sm| sm.store_sub_tab)
+                .unwrap_or(0);
+            if let Some(ref mut sm) = ctx.store_mgr {
+                if sm.selected_instance_id.is_none() {
+                    sm.selected_instance_id = ctx.ui_state.store_selected_instance.or_else(|| {
+                        sm.store_items_for_category_filtered(cat, sub, &ctx.configs, &ctx.profile)
+                            .first()
+                            .map(|it| it.instance_id)
+                    });
+                }
+                match sm.dismantle_selected_item(&mut ctx.profile) {
+                    Ok(msg) => {
+                        ctx.ui_state.store_selected_instance = sm.selected_instance_id;
+                        persist_profile_with_toast(
+                            &ctx.profile,
+                            &ctx.profile_storage.0,
+                            &mut ctx.ui_state,
+                            &msg,
+                        );
+                    }
+                    Err(err) => ctx.ui_state.status_toast = err,
+                }
+            }
+            return;
         }
         LobbyAction::NativeServiceUnavailable(service) => {
             ctx.ui_state.status_toast = format!("{service} is unavailable on this server.");
@@ -1706,6 +2181,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                         ctx.ui_state.cancel_establish_preview(&mut ctx.profile);
                 }
                 ctx.ui_state.active_tab = tab;
+                ctx.ui_state.language_modal_open = false;
                 if tab == LobbyTab::Settings {
                     ctx.ui_state.settings_subtab = 1;
                 }
@@ -1880,6 +2356,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             {
                 pair[0] = sc_id;
             }
+            ctx.stage_state.hero_dirty = true;
         }
         LobbyAction::SelectHairColorId(hc_id) => {
             ctx.profile.hair_color_id = hc_id;
@@ -1890,6 +2367,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             {
                 pair[1] = hc_id;
             }
+            ctx.stage_state.hero_dirty = true;
         }
         LobbyAction::ResetEstablishRole => {
             if ctx.ui_state.force_create {
@@ -1972,18 +2450,45 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     ctx.ui_state.cancel_establish_preview(&mut ctx.profile);
                 ctx.ui_state.active_tab = LobbyTab::Overview;
             }
-            ctx.profile.gold = ctx.profile.gold.saturating_add(500);
-            ctx.profile.diamond = ctx.profile.diamond.saturating_add(20);
-            ctx.profile.exp = ctx.profile.exp.saturating_add(50);
-            if ctx.profile.exp >= 200 {
-                ctx.profile.exp -= 200;
-                ctx.profile.level = ctx.profile.level.saturating_add(1);
+            let grants = vec![
+                crate::ui::reward_panel::RewardItemGrant {
+                    drop_type: 0,
+                    item_id: 1,
+                    count: 500,
+                    is_binding: false,
+                    name: "Gold".to_owned(),
+                    icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
+                    quality: 3,
+                },
+                crate::ui::reward_panel::RewardItemGrant {
+                    drop_type: 2,
+                    item_id: 2,
+                    count: 20,
+                    is_binding: false,
+                    name: "Diamonds".to_owned(),
+                    icon_path: crate::config::resolve_ui_icon_path("shop/shop_xz_dzs_1"),
+                    quality: 4,
+                },
+                crate::ui::reward_panel::RewardItemGrant {
+                    drop_type: 16,
+                    item_id: 10,
+                    count: 50,
+                    is_binding: false,
+                    name: "Battle EXP".to_owned(),
+                    icon_path: crate::config::resolve_ui_icon_path("common/common_huoyue"),
+                    quality: 3,
+                },
+            ];
+            crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+            let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+            if let Some(ref mut rm) = ctx.reward_mgr {
+                rm.show_rewards("Daily Supply Drop", grants);
             }
             persist_profile_with_toast(
                 &ctx.profile,
                 &ctx.profile_storage.0,
                 &mut ctx.ui_state,
-                "Claimed daily supplies!",
+                &format!("Claimed daily supplies ({summary})!"),
             );
         }
         LobbyAction::EquipWeapon(idx) => {
@@ -1993,6 +2498,23 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
         LobbyAction::CycleFpsTier => ctx.profile.fps_tier = (ctx.profile.fps_tier + 1) % 4,
         LobbyAction::CycleQualityTier => {
             ctx.profile.quality_tier = (ctx.profile.quality_tier + 1) % 3
+        }
+        LobbyAction::OpenLanguageModal => {
+            ctx.ui_state.language_modal_open = true;
+        }
+        LobbyAction::CloseLanguageModal => {
+            ctx.ui_state.language_modal_open = false;
+        }
+        LobbyAction::SelectLanguage(lang_idx) => {
+            ctx.l10n.selected_lang_index = lang_idx;
+            ctx.profile.lang_index = lang_idx;
+            ctx.ui_state.language_modal_open = false;
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Language updated.",
+            );
         }
         LobbyAction::CycleLanguage => {
             if !ctx.l10n.index_entries.is_empty() {
@@ -2101,13 +2623,81 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 ctx.configs.version.str_v.as_str()
             };
             ctx.prefs.account_name = ctx.profile.account_name.clone();
-            if let Err(err) = ctx.client.connect_to_server_entry(
-                commands,
-                &srv,
-                ver,
-                &ctx.profile.account_name,
-                ctx.l10n.selected_lang_index,
-            ) {
+            let handoff_dto = ctx
+                .client_gs
+                .as_deref()
+                .and_then(|gs| gs.default_bs_for_deploy())
+                .map(|bs| {
+                    let weapon_id = ctx
+                        .profile
+                        .lobby_equipped_instance_id
+                        .and_then(|inst_id| {
+                            ctx.profile
+                                .lobby_store_items
+                                .iter()
+                                .find(|it| it.instance_id == inst_id)
+                                .map(|it| it.item_id)
+                        })
+                        .unwrap_or(0);
+                    let role_name = if ctx.profile.role_name.trim().is_empty() {
+                        ctx.profile.account_name.clone()
+                    } else {
+                        ctx.profile.role_name.clone()
+                    };
+                    crate::net::protocol::GsToBsHandoffDto {
+                        ticket_id: 1,
+                        bs_id: bs.bs_id,
+                        game_mode: bs.mode,
+                        map_id: bs.map_id,
+                        region_id: bs.region_id,
+                        account_name: ctx.profile.account_name.clone(),
+                        role_name,
+                        sex_male: ctx.profile.sex_male,
+                        role_preset_id: ctx.profile.role_preset_id,
+                        equipped_weapon_id: weapon_id,
+                        talent_physique_lv: ctx.profile.lobby_meta.talent_physique_lv.min(255)
+                            as u8,
+                        talent_mental_lv: ctx.profile.lobby_meta.talent_mental_lv.min(255) as u8,
+                        unlocked_talent_count: ctx
+                            .profile
+                            .lobby_meta
+                            .unlocked_talent_ids
+                            .len()
+                            .min(255) as u8,
+                        blueprint_count: ctx
+                            .profile
+                            .lobby_meta
+                            .saved_blueprints
+                            .len()
+                            .min(255) as u8,
+                        bs_ip: bs.ip.clone(),
+                        bs_port: bs.port,
+                    }
+                });
+            let connect_res = if let Some(dto) = handoff_dto {
+                ctx.war_choice.selected_battle = Some(crate::war_choice::BattleSelection {
+                    server_id: dto.bs_id,
+                    region_id: i32::from(dto.region_id),
+                    game_mode: dto.game_mode,
+                    map_id: i32::from(dto.map_id),
+                });
+                ctx.client.connect_to_bs_handoff(
+                    commands,
+                    &dto,
+                    &ctx.configs,
+                    ver,
+                    ctx.l10n.selected_lang_index,
+                )
+            } else {
+                ctx.client.connect_to_server_entry(
+                    commands,
+                    &srv,
+                    ver,
+                    &ctx.profile.account_name,
+                    ctx.l10n.selected_lang_index,
+                )
+            };
+            if let Err(err) = connect_res {
                 ctx.ui_state.status_toast = err;
                 ctx.ui_state.dirty = true;
                 return;
@@ -2115,15 +2705,1397 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             let _ = ctx.profile.save_to_disk(&ctx.profile_storage.0);
             ctx.next_state.set_if_different(AppState::LoadingScene);
         }
-        LobbyAction::EnterSandbox => {
-            ctx.stage_state.hero_dirty |= ctx.ui_state.cancel_establish_preview(&mut ctx.profile);
-            ctx.ui_state.active_tab = LobbyTab::Overview;
-            ctx.next_state.set_if_different(AppState::DevSandbox);
-        }
         LobbyAction::BackToLogin => {
             ctx.stage_state.hero_dirty |= ctx.ui_state.cancel_establish_preview(&mut ctx.profile);
             ctx.ui_state.active_tab = LobbyTab::Overview;
             ctx.next_state.set_if_different(AppState::LoginLobby);
+        }
+        LobbyAction::ShopSelectTopTab(tab) => {
+            if let Some(ref mut sm) = ctx.store_mgr {
+                sm.shop_top_tab = crate::store_mgr::ShopTopTab::from_index(tab);
+                sm.selected_shop_id = None;
+                sm.shop_qty = 1;
+            }
+            ctx.ui_state.native_secondary_idx = 0;
+        }
+        LobbyAction::ShopSelectSubTab(sub) => {
+            if let Some(ref mut sm) = ctx.store_mgr {
+                sm.shop_sub_tab = crate::store_mgr::ShopSubTab::from_index(sub);
+                sm.selected_shop_id = None;
+                sm.shop_qty = 1;
+            }
+            ctx.ui_state.native_panel_page = i32::from(sub);
+            ctx.ui_state.native_secondary_idx = 0;
+        }
+        LobbyAction::ShopAdjustQty(delta) => {
+            if let Some(ref mut sm) = ctx.store_mgr {
+                let next = (sm.shop_qty as i32 + i32::from(delta)).clamp(1, 99) as u32;
+                sm.shop_qty = next;
+            }
+        }
+        LobbyAction::ShopSetMaxQty => {
+            if let Some(ref mut sm) = ctx.store_mgr {
+                let offers = sm.shop_offers(&ctx.configs, &ctx.profile);
+                let sel_idx = (ctx.ui_state.native_secondary_idx.max(0) as usize)
+                    .min(offers.len().saturating_sub(1));
+                if let Some(o) = offers.get(sel_idx) {
+                    let rem = (o.buy_limit - o.bought_count).max(1) as u32;
+                    let bal = match o.money_type {
+                        1 => ctx.profile.gold,
+                        3 => ctx.profile.coupons,
+                        _ => ctx.profile.diamond,
+                    };
+                    let afford = (bal / o.final_price.max(1) as u64).clamp(1, u64::from(rem)) as u32;
+                    sm.shop_qty = afford.min(99);
+                }
+            }
+        }
+        LobbyAction::SelectShopIdx(idx) => {
+            ctx.ui_state.native_secondary_idx = idx.max(0);
+            if let Some(ref mut sm) = ctx.store_mgr {
+                let offers = sm.shop_offers(&ctx.configs, &ctx.profile);
+                sm.selected_shop_id = offers.get(idx.max(0) as usize).map(|o| o.shop_id);
+                sm.shop_qty = 1;
+            }
+        }
+        LobbyAction::ShopBuyItem(shop_id) => {
+            let qty = ctx
+                .store_mgr
+                .as_deref()
+                .map(|sm| sm.shop_qty)
+                .unwrap_or(1);
+            let res = if let Some(ref mut sm) = ctx.store_mgr {
+                sm.purchase_shop_offer(shop_id, qty, &ctx.configs, &mut ctx.profile)
+            } else {
+                let (item_id, price, money_type) = ctx
+                    .configs
+                    .shop_cfgs
+                    .iter()
+                    .find(|s| s.shop_id == shop_id)
+                    .map(|s| (s.shop_to_item_id, s.price.max(1) as u64, s.money_type))
+                    .unwrap_or((shop_id, 500, 1));
+                let paid = match money_type {
+                    1 if ctx.profile.gold >= price => {
+                        ctx.profile.gold -= price;
+                        true
+                    }
+                    3 if ctx.profile.coupons >= price => {
+                        ctx.profile.coupons -= price;
+                        true
+                    }
+                    t if t != 1 && t != 3 && ctx.profile.diamond >= price => {
+                        ctx.profile.diamond -= price;
+                        true
+                    }
+                    _ => false,
+                };
+                if paid {
+                    let next_inst = ctx
+                        .profile
+                        .lobby_store_items
+                        .iter()
+                        .map(|i| i.instance_id)
+                        .max()
+                        .unwrap_or(1000)
+                        + 1;
+                    ctx.profile.lobby_store_items.push(LobbyStoreItemSave {
+                        instance_id: next_inst,
+                        item_id,
+                        count: 1,
+                    });
+                    Ok((item_id, price, format!("Purchased item #{item_id}!")))
+                } else {
+                    Err("Insufficient currency balance.".to_owned())
+                }
+            };
+            match res {
+                Ok((_item_id, total_cost, msg)) => {
+                    dispatch_lobby_op(ctx, LOBBY_OP_SHOP_BUY, shop_id, total_cost as i32, "");
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        &msg,
+                    );
+                }
+                Err(err) => ctx.ui_state.status_toast = err,
+            }
+        }
+        LobbyAction::PurchaseRechargePack(pack_id) => {
+            let gained = if let Some(ref mut sm) = ctx.store_mgr {
+                sm.purchase_recharge_pack(pack_id, &mut ctx.profile)
+            } else {
+                ctx.profile.coupons += 60;
+                60
+            };
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                &format!("Credited +{gained} Coupons!"),
+            );
+        }
+        LobbyAction::UpgradeTalentTier(tier) => {
+            if ctx.profile.lobby_meta.talent_points == 0 {
+                ctx.ui_state.status_toast = "No talent points available.".to_owned();
+            } else {
+                ctx.profile.lobby_meta.talent_points -= 1;
+                let lv = if tier == 0 {
+                    ctx.profile.lobby_meta.talent_physique_lv += 1;
+                    ctx.profile.lobby_meta.talent_physique_lv
+                } else {
+                    ctx.profile.lobby_meta.talent_mental_lv += 1;
+                    ctx.profile.lobby_meta.talent_mental_lv
+                };
+                dispatch_lobby_op(ctx, LOBBY_OP_UPGRADE_TALENT, tier as i32, lv as i32, "");
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Upgraded tier to Lv.{lv}!"),
+                );
+            }
+        }
+        LobbyAction::UnlockNextTalent(cat) => {
+            let target_style = cat.clamp(0, 2) + 1;
+            let next_v2 = ctx
+                .configs
+                .talent_cfgs2
+                .iter()
+                .filter(|t| {
+                    !t.is_forbidden
+                        && t.star == 1
+                        && (cat >= 3 || t.talent_style == target_style)
+                        && !ctx.profile.lobby_meta.unlocked_talent_ids.contains(&t.id)
+                        && !ctx
+                            .profile
+                            .lobby_meta
+                            .talent_levels
+                            .contains_key(&t.group_id)
+                })
+                .map(|t| (t.id, t.group_id, t.cost.max(1) as u32))
+                .next();
+            if let Some((tid, gid, cost)) = next_v2 {
+                if ctx.profile.lobby_meta.talent_points < cost {
+                    ctx.ui_state.status_toast = "Not enough talent points.".to_owned();
+                } else {
+                    ctx.profile.lobby_meta.talent_points -= cost;
+                    ctx.profile.lobby_meta.unlocked_talent_ids.push(tid);
+                    ctx.profile.lobby_meta.talent_levels.insert(gid, 1);
+                    if !ctx.profile.lobby_meta.equipped_talent_ids.contains(&tid) {
+                        ctx.profile.lobby_meta.equipped_talent_ids.push(tid);
+                    }
+                    dispatch_lobby_op(ctx, LOBBY_OP_UPGRADE_TALENT, tid, 1, "");
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        &format!("Unlocked & equipped talent #{tid}!"),
+                    );
+                }
+            } else {
+                let target_cat = cat.clamp(0, 3) + 1;
+                let next_talent = ctx
+                    .configs
+                    .talent_cfgs
+                    .iter()
+                    .filter(|t| {
+                        (t.category == target_cat || t.category == cat.clamp(0, 3))
+                            && !ctx.profile.lobby_meta.unlocked_talent_ids.contains(&t.id)
+                    })
+                    .map(|t| (t.id, t.upgrade_tian_fu_quan.max(1) as u32))
+                    .next()
+                    .or_else(|| {
+                        ctx.configs
+                            .talent_cfgs
+                            .iter()
+                            .find(|t| !ctx.profile.lobby_meta.unlocked_talent_ids.contains(&t.id))
+                            .map(|t| (t.id, t.upgrade_tian_fu_quan.max(1) as u32))
+                    });
+                if let Some((tid, cost)) = next_talent {
+                    if ctx.profile.lobby_meta.talent_points < cost {
+                        ctx.ui_state.status_toast = "Not enough talent points.".to_owned();
+                    } else {
+                        ctx.profile.lobby_meta.talent_points -= cost;
+                        ctx.profile.lobby_meta.unlocked_talent_ids.push(tid);
+                        dispatch_lobby_op(ctx, LOBBY_OP_UPGRADE_TALENT, tid, 1, "");
+                        persist_profile_with_toast(
+                            &ctx.profile,
+                            &ctx.profile_storage.0,
+                            &mut ctx.ui_state,
+                            &format!("Unlocked talent #{tid}!"),
+                        );
+                    }
+                } else {
+                    ctx.ui_state.status_toast = "All talents unlocked.".to_owned();
+                }
+            }
+        }
+        LobbyAction::ResetTalents => {
+            let refunded = ctx.profile.lobby_meta.talent_physique_lv
+                + ctx.profile.lobby_meta.talent_mental_lv
+                + ctx.profile.lobby_meta.unlocked_talent_ids.len() as u32
+                + ctx
+                    .profile
+                    .lobby_meta
+                    .talent_levels
+                    .values()
+                    .map(|&v| u32::from(v))
+                    .sum::<u32>();
+            ctx.profile.lobby_meta.talent_physique_lv = 1;
+            ctx.profile.lobby_meta.talent_mental_lv = 1;
+            ctx.profile.lobby_meta.unlocked_talent_ids.clear();
+            ctx.profile.lobby_meta.equipped_talent_ids.clear();
+            ctx.profile.lobby_meta.talent_levels.clear();
+            for s in &mut ctx.profile.lobby_meta.talent_schemes {
+                s.clear();
+            }
+            ctx.profile.lobby_meta.talent_points =
+                (ctx.profile.lobby_meta.talent_points + refunded).max(50);
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Reset talent allocation.",
+            );
+        }
+        LobbyAction::OpenTalentOperate(gid) => {
+            ctx.ui_state.selected_talent_group_id = gid;
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentOperate);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::LearnOrUpgradeTalent(gid) => {
+            let cur_star = ctx
+                .profile
+                .lobby_meta
+                .talent_levels
+                .get(&gid)
+                .copied()
+                .unwrap_or(0);
+            let next_star = i32::from(cur_star) + 1;
+            if let Some(entry) = ctx
+                .configs
+                .talent_cfgs2
+                .iter()
+                .filter(|t| !t.is_forbidden && (t.group_id == gid || t.id == gid))
+                .find(|t| t.star == next_star)
+                .cloned()
+            {
+                let pt_cost = entry.up_talent_cost.max(entry.cost).max(1) as u32;
+                if ctx.profile.lobby_meta.talent_points < pt_cost {
+                    ctx.ui_state.status_toast = "Insufficient talent points.".to_owned();
+                } else {
+                    ctx.profile.lobby_meta.talent_points -= pt_cost;
+                    ctx.profile
+                        .lobby_meta
+                        .talent_levels
+                        .insert(entry.group_id, next_star.min(255) as u8);
+                    if !ctx
+                        .profile
+                        .lobby_meta
+                        .unlocked_talent_ids
+                        .contains(&entry.id)
+                    {
+                        ctx.profile.lobby_meta.unlocked_talent_ids.push(entry.id);
+                    }
+                    if !ctx
+                        .profile
+                        .lobby_meta
+                        .equipped_talent_ids
+                        .contains(&entry.id)
+                    {
+                        ctx.profile.lobby_meta.equipped_talent_ids.push(entry.id);
+                    }
+                    dispatch_lobby_op(ctx, LOBBY_OP_UPGRADE_TALENT, entry.id, next_star, "");
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        &format!("Upgraded talent to Star {next_star}!"),
+                    );
+                }
+            } else {
+                ctx.ui_state.status_toast = "Talent already at max star level.".to_owned();
+            }
+        }
+        LobbyAction::ToggleEquipTalent(gid) => {
+            let star = ctx
+                .profile
+                .lobby_meta
+                .talent_levels
+                .get(&gid)
+                .copied()
+                .unwrap_or(0)
+                .max(1);
+            let entry_opt = ctx
+                .configs
+                .talent_cfgs2
+                .iter()
+                .filter(|t| !t.is_forbidden && (t.group_id == gid || t.id == gid))
+                .max_by_key(|t| i32::from(t.star <= i32::from(star)) * 100 + t.star)
+                .cloned();
+            if let Some(entry) = entry_opt {
+                let unlocked = ctx.profile.lobby_meta.talent_levels.contains_key(&entry.group_id)
+                    || ctx.profile.lobby_meta.unlocked_talent_ids.contains(&entry.id);
+                if !unlocked {
+                    ctx.ui_state.status_toast = "Learn this talent first.".to_owned();
+                } else if let Some(pos) = ctx
+                    .profile
+                    .lobby_meta
+                    .equipped_talent_ids
+                    .iter()
+                    .position(|&id| id == entry.id)
+                {
+                    ctx.profile.lobby_meta.equipped_talent_ids.remove(pos);
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        "Unequipped talent.",
+                    );
+                } else {
+                    ctx.profile.lobby_meta.equipped_talent_ids.push(entry.id);
+                    persist_profile_with_toast(
+                        &ctx.profile,
+                        &ctx.profile_storage.0,
+                        &mut ctx.ui_state,
+                        "Equipped talent into active loadout!",
+                    );
+                }
+            }
+        }
+        LobbyAction::OpenTalentCombine(cid) => {
+            ctx.ui_state.selected_combine_id = cid;
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentCombine);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::OpenTalentSkill => {
+            if ctx.ui_state.selected_skill_id == 0 {
+                ctx.ui_state.selected_skill_id = ctx
+                    .configs
+                    .active_skill_cfgs
+                    .iter()
+                    .find(|s| !s.is_forbidden)
+                    .map(|s| s.id)
+                    .unwrap_or(1);
+            }
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentSkill);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::SelectTalentSkill(sid) => {
+            ctx.ui_state.selected_skill_id = sid;
+        }
+        LobbyAction::ToggleEquipTalentSkill(sid) => {
+            if ctx.profile.lobby_meta.talent_selected_skill_id == sid {
+                ctx.profile.lobby_meta.talent_selected_skill_id = 0;
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Unequipped active skill.",
+                );
+            } else {
+                ctx.profile.lobby_meta.talent_selected_skill_id = sid;
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Equipped active talent skill!",
+                );
+            }
+        }
+        LobbyAction::OpenTalentTitle => {
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentTitle);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::SelectTalentTitleTab(tab) => {
+            ctx.ui_state.talent_title_tab = tab.min(1);
+        }
+        LobbyAction::PickTalentTitlePrefix(pid) => {
+            ctx.profile.lobby_meta.talent_title_prefix_id = pid;
+            let pre = ctx
+                .configs
+                .talent_title_prefix_cfgs
+                .iter()
+                .find(|p| p.id == pid)
+                .map(|p| ctx.l10n.tr(&p.name).to_owned())
+                .unwrap_or_default();
+            let suf = ctx
+                .configs
+                .talent_title_suffix_cfgs
+                .iter()
+                .find(|s| s.id == ctx.profile.lobby_meta.talent_title_suffix_id)
+                .map(|s| ctx.l10n.tr(&s.name).to_owned())
+                .unwrap_or_default();
+            if !pre.is_empty() || !suf.is_empty() {
+                ctx.profile.lobby_meta.active_title = format!("{pre} {suf}").trim().to_owned();
+            }
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Updated talent title prefix!",
+            );
+        }
+        LobbyAction::PickTalentTitleSuffix(sid) => {
+            ctx.profile.lobby_meta.talent_title_suffix_id = sid;
+            let pre = ctx
+                .configs
+                .talent_title_prefix_cfgs
+                .iter()
+                .find(|p| p.id == ctx.profile.lobby_meta.talent_title_prefix_id)
+                .map(|p| ctx.l10n.tr(&p.name).to_owned())
+                .unwrap_or_default();
+            let suf = ctx
+                .configs
+                .talent_title_suffix_cfgs
+                .iter()
+                .find(|s| s.id == sid)
+                .map(|s| ctx.l10n.tr(&s.name).to_owned())
+                .unwrap_or_default();
+            if !pre.is_empty() || !suf.is_empty() {
+                ctx.profile.lobby_meta.active_title = format!("{pre} {suf}").trim().to_owned();
+            }
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Updated talent title suffix!",
+            );
+        }
+        LobbyAction::OpenTalentResetConfirm => {
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentResetConfirm);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::ConfirmResetTalents(use_coupons) => {
+            let cost = ctx
+                .configs
+                .talent_reset_cfgs
+                .first()
+                .map(|c| c.cost_monty_num.max(0) as u64)
+                .unwrap_or(500);
+            if use_coupons && ctx.profile.coupons < cost && ctx.profile.gold < cost {
+                ctx.ui_state.status_toast = "Insufficient currency to reset talents.".to_owned();
+                return;
+            }
+            if use_coupons {
+                if ctx.profile.coupons >= cost {
+                    ctx.profile.coupons -= cost;
+                } else {
+                    ctx.profile.gold = ctx.profile.gold.saturating_sub(cost);
+                }
+            }
+            let refunded = ctx.profile.lobby_meta.talent_physique_lv
+                + ctx.profile.lobby_meta.talent_mental_lv
+                + ctx.profile.lobby_meta.unlocked_talent_ids.len() as u32
+                + ctx
+                    .profile
+                    .lobby_meta
+                    .talent_levels
+                    .values()
+                    .map(|&v| u32::from(v))
+                    .sum::<u32>();
+            ctx.profile.lobby_meta.talent_physique_lv = 1;
+            ctx.profile.lobby_meta.talent_mental_lv = 1;
+            ctx.profile.lobby_meta.unlocked_talent_ids.clear();
+            ctx.profile.lobby_meta.equipped_talent_ids.clear();
+            ctx.profile.lobby_meta.talent_levels.clear();
+            for s in &mut ctx.profile.lobby_meta.talent_schemes {
+                s.clear();
+            }
+            ctx.profile.lobby_meta.talent_points =
+                (ctx.profile.lobby_meta.talent_points + refunded).max(50);
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::Talent);
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Reset all talents and refunded points!",
+            );
+        }
+        LobbyAction::OpenTalentGet => {
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentGet);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::DrawTalentPoints(mode) => {
+            let lot = ctx.configs.talent_lottery_cfgs.get(usize::from(mode >= 2));
+            let (cost, pulls) = match mode {
+                1 => (lot.map(|l| l.more_counst.max(100) as u64).unwrap_or(4500), 10_u32),
+                2 => (lot.map(|l| l.once_coust.max(100) as u64).unwrap_or(500), 1),
+                3 => (lot.map(|l| l.more_counst.max(200) as u64).unwrap_or(2250), 5),
+                _ => (lot.map(|l| l.once_coust.max(50) as u64).unwrap_or(500), 1),
+            };
+            let is_gold = mode >= 2;
+            if is_gold && ctx.profile.gold < cost {
+                ctx.ui_state.status_toast = "Insufficient Gold for talent draw.".to_owned();
+            } else if !is_gold && ctx.profile.coupons < cost {
+                ctx.ui_state.status_toast = "Insufficient Coupons for talent draw.".to_owned();
+            } else {
+                if is_gold {
+                    ctx.profile.gold -= cost;
+                } else {
+                    ctx.profile.coupons -= cost;
+                }
+                let gained = pulls * 5;
+                ctx.profile.lobby_meta.talent_points += gained;
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Acquired +{gained} Talent Points!"),
+                );
+            }
+        }
+        LobbyAction::ToggleTalentSchemeDropdown => {
+            ctx.ui_state.talent_scheme_dropdown_open = !ctx.ui_state.talent_scheme_dropdown_open;
+        }
+        LobbyAction::SelectTalentScheme(idx) => {
+            let idx = idx.min(2);
+            if ctx.profile.lobby_meta.talent_schemes.len() < 3 {
+                ctx.profile.lobby_meta.talent_schemes.resize(3, Vec::new());
+            }
+            let cur = usize::from(ctx.profile.lobby_meta.talent_active_scheme.min(2));
+            ctx.profile.lobby_meta.talent_schemes[cur] =
+                ctx.profile.lobby_meta.equipped_talent_ids.clone();
+            ctx.profile.lobby_meta.talent_active_scheme = idx;
+            ctx.profile.lobby_meta.equipped_talent_ids =
+                ctx.profile.lobby_meta.talent_schemes[usize::from(idx)].clone();
+            ctx.ui_state.talent_scheme_dropdown_open = false;
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                &format!("Switched to Talent Scheme {}", idx + 1),
+            );
+        }
+        LobbyAction::OpenHelpPanel(topic_id) => {
+            ctx.ui_state.help_topic_id = topic_id;
+            ctx.ui_state.help_return_panel = match ctx.ui_state.active_tab {
+                LobbyTab::Native(p) if p != NativeLobbyPanel::Help => Some(p),
+                _ => None,
+            };
+            ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::Help);
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::CloseHelpPanel => {
+            if let Some(ret) = ctx.ui_state.help_return_panel.take() {
+                ctx.ui_state.active_tab = LobbyTab::Native(ret);
+            } else {
+                ctx.ui_state.active_tab = LobbyTab::Overview;
+            }
+            ctx.ui_state.status_toast.clear();
+        }
+        LobbyAction::SaveBlueprintSlot => {
+            let disk_base = BaseSaveData::load_from_disk(&BaseSaveData::resolve_save_path());
+            let next_id = ctx
+                .profile
+                .lobby_meta
+                .saved_blueprints
+                .iter()
+                .map(|b| b.id)
+                .max()
+                .unwrap_or(0)
+                + 1;
+            let part_count = disk_base.as_ref().map_or(24, |b| (b.structures.len() as u32).max(12));
+            let slot = SavedBlueprintSlot {
+                id: next_id,
+                name: format!("Fortress Blueprint #{next_id}"),
+                part_count,
+                floor_count: (part_count / 4).max(2),
+                wood_cost: disk_base.as_ref().map_or(240, |b| b.wood.max(120)),
+                stone_cost: disk_base.as_ref().map_or(140, |b| b.stone.max(80)),
+            };
+            if ctx.profile.lobby_meta.saved_blueprints.len() < 12 {
+                ctx.profile.lobby_meta.saved_blueprints.push(slot);
+            }
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                &format!("Saved blueprint #{next_id}."),
+            );
+        }
+        LobbyAction::DeleteBlueprintSlot => {
+            if ctx.profile.lobby_meta.saved_blueprints.len() > 1 {
+                ctx.profile.lobby_meta.saved_blueprints.pop();
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Removed last blueprint slot.",
+                );
+            } else {
+                ctx.ui_state.status_toast = "Keep at least one starter blueprint.".to_owned();
+            }
+        }
+        LobbyAction::UpgradeBlueprintSlot => {
+            if ctx.profile.gold >= 200 && !ctx.profile.lobby_meta.saved_blueprints.is_empty() {
+                ctx.profile.gold -= 200;
+                if let Some(first) = ctx.profile.lobby_meta.saved_blueprints.first_mut() {
+                    first.part_count += 4;
+                    first.floor_count += 1;
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Expanded blueprint capacity!",
+                );
+            } else {
+                ctx.ui_state.status_toast = "Need 200 Gold to upgrade blueprint.".to_owned();
+            }
+        }
+        LobbyAction::ClaimAchievementReward => {
+            let next_id = ctx
+                .configs
+                .achievement_tasks
+                .iter()
+                .map(|a| a.id)
+                .find(|id| !ctx.profile.lobby_meta.claimed_achievement_ids.contains(id))
+                .unwrap_or(1);
+            if !ctx
+                .profile
+                .lobby_meta
+                .claimed_achievement_ids
+                .contains(&next_id)
+            {
+                ctx.profile
+                    .lobby_meta
+                    .claimed_achievement_ids
+                    .push(next_id);
+                let (title, grants) = resolve_achievement_reward(&ctx.configs, &ctx.l10n, next_id);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards(&title, grants);
+                }
+                dispatch_lobby_op(ctx, LOBBY_OP_CLAIM_ACHIEVEMENT, next_id, 0, "");
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed {title} ({summary})!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = "Achievement rewards already claimed.".to_owned();
+            }
+        }
+        LobbyAction::ClaimAchievementById(ach_id) => {
+            if !ctx
+                .profile
+                .lobby_meta
+                .claimed_achievement_ids
+                .contains(&ach_id)
+            {
+                ctx.profile.lobby_meta.claimed_achievement_ids.push(ach_id);
+                let (title, grants) = resolve_achievement_reward(&ctx.configs, &ctx.l10n, ach_id);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards(&title, grants);
+                }
+                dispatch_lobby_op(ctx, LOBBY_OP_CLAIM_ACHIEVEMENT, ach_id, 0, "");
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed {title} ({summary})!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = format!("Achievement #{ach_id} already claimed.");
+            }
+        }
+        LobbyAction::SelectMailId(mail_id) => {
+            ctx.ui_state.selected_mail_id = mail_id;
+        }
+        LobbyAction::ClaimMailReward => {
+            let target_id = if ctx.ui_state.selected_mail_id > 0 {
+                ctx.ui_state.selected_mail_id
+            } else {
+                1
+            };
+            let mut grants: Vec<crate::ui::reward_panel::RewardItemGrant> = Vec::new();
+            for mid in [target_id, 1, 2, 3] {
+                if !ctx.profile.lobby_meta.deleted_mail_ids.contains(&mid)
+                    && !ctx.profile.lobby_meta.claimed_mail_ids.contains(&mid)
+                {
+                    ctx.profile.lobby_meta.claimed_mail_ids.push(mid);
+                    let mail_drop_idx = (mid as usize).saturating_sub(1);
+                    let resolved = ctx
+                        .configs
+                        .drop_item_cfgs
+                        .get(mail_drop_idx)
+                        .map(|d| {
+                            crate::ui::reward_panel::resolve_drop_id_rewards(
+                                &ctx.configs,
+                                &ctx.l10n,
+                                d.id,
+                            )
+                        })
+                        .filter(|g| !g.is_empty())
+                        .unwrap_or_else(|| {
+                            vec![crate::ui::reward_panel::RewardItemGrant {
+                                drop_type: 0,
+                                item_id: 1,
+                                count: if mid == 1 { 500 } else { 250 },
+                                is_binding: false,
+                                name: "Gold".to_owned(),
+                                icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
+                                quality: 3,
+                            }]
+                        });
+                    grants.extend(resolved);
+                    dispatch_lobby_op(ctx, LOBBY_OP_CLAIM_MAIL, mid as i32, 0, "");
+                    if mid == target_id && ctx.ui_state.selected_mail_id > 0 {
+                        break;
+                    }
+                }
+            }
+            if !grants.is_empty() {
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards("HQ Mail Attachments", grants);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed {summary} from HQ Mail!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = "Mail attachment already claimed.".to_owned();
+            }
+        }
+        LobbyAction::DeleteReadMail => {
+            let mut deleted = 0;
+            for mid in [1_u32, 2, 3] {
+                if !ctx.profile.lobby_meta.deleted_mail_ids.contains(&mid) {
+                    ctx.profile.lobby_meta.deleted_mail_ids.push(mid);
+                    if !ctx.profile.lobby_meta.claimed_mail_ids.contains(&mid) {
+                        ctx.profile.lobby_meta.claimed_mail_ids.push(mid);
+                    }
+                    deleted += 1;
+                    break;
+                }
+            }
+            if deleted > 0 {
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Deleted read mail.",
+                );
+            }
+        }
+        LobbyAction::AddSampleFriend => {
+            let idx = ctx.profile.lobby_meta.friends.len() + 1;
+            let name = format!("Survivor_{idx:02}");
+            if !ctx
+                .profile
+                .lobby_meta
+                .friends
+                .iter()
+                .any(|f| f.name == name)
+            {
+                ctx.profile.lobby_meta.friends.push(SavedFriendEntry {
+                    name: name.clone(),
+                    note: "Island Squad".to_owned(),
+                    online: true,
+                    relation_lv: 1,
+                });
+                dispatch_lobby_op(ctx, LOBBY_OP_FRIEND_ACTION, idx as i32, 1, &name);
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Added friend {name}."),
+                );
+            }
+        }
+        LobbyAction::RemoveFirstFriend => {
+            if !ctx.profile.lobby_meta.friends.is_empty() {
+                let removed = ctx.profile.lobby_meta.friends.remove(0);
+                dispatch_lobby_op(ctx, LOBBY_OP_FRIEND_ACTION, 0, 0, &removed.name);
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Removed friend {}.", removed.name),
+                );
+            } else {
+                ctx.ui_state.status_toast = "Friend list is empty.".to_owned();
+            }
+        }
+        LobbyAction::AddLeaderboardFriend => {
+            let name = "Commander_UA".to_owned();
+            if !ctx
+                .profile
+                .lobby_meta
+                .friends
+                .iter()
+                .any(|f| f.name == name)
+            {
+                ctx.profile.lobby_meta.friends.push(SavedFriendEntry {
+                    name: name.clone(),
+                    note: "Leaderboard Top".to_owned(),
+                    online: true,
+                    relation_lv: 2,
+                });
+                dispatch_lobby_op(ctx, LOBBY_OP_FRIEND_ACTION, 1, 1, &name);
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Added Commander_UA to friends!",
+                );
+            } else {
+                ctx.ui_state.status_toast = "Commander_UA is already your friend.".to_owned();
+            }
+        }
+        LobbyAction::ApplyOrCreateLegion(create) => {
+            if create {
+                let legion = "Nova Survivors".to_owned();
+                ctx.profile.lobby_meta.joined_legion_id = Some(901);
+                ctx.profile.lobby_meta.legion_name = legion.clone();
+                ctx.profile.lobby_meta.legion_notice = "Recruiting active survivors!".to_owned();
+                dispatch_lobby_op(ctx, LOBBY_OP_CREATE_OR_JOIN_LEGION, 0, 1, &legion);
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Created legion Nova Survivors!",
+                );
+            } else {
+                let legion = "Rust Vanguard".to_owned();
+                ctx.profile.lobby_meta.joined_legion_id = Some(101);
+                ctx.profile.lobby_meta.legion_name = legion.clone();
+                ctx.profile.lobby_meta.legion_notice = "Joined Rust Vanguard.".to_owned();
+                dispatch_lobby_op(ctx, LOBBY_OP_CREATE_OR_JOIN_LEGION, 101, 0, &legion);
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Joined legion Rust Vanguard!",
+                );
+            }
+        }
+        LobbyAction::RefreshLeaderboardOrLegions => {
+            dispatch_lobby_op(ctx, LOBBY_OP_QUERY_LEADERBOARD, 0, 0, "");
+            ctx.ui_state.status_toast = "Synced rankings & legions with GS.".to_owned();
+        }
+        LobbyAction::SendChatQuickMessage => {
+            let channel = ctx.ui_state.native_panel_page.clamp(0, 6) as u8;
+            let n = ctx.profile.lobby_meta.chat_history.len() + 1;
+            let phrase = crate::chat_mgr::QUICK_CHAT_PHRASES
+                [(n - 1) % crate::chat_mgr::QUICK_CHAT_PHRASES.len()];
+            let text = if n <= 2 {
+                format!("Squad check #{n}: ready to deploy!")
+            } else {
+                format!("Squad check #{n}: {phrase}")
+            };
+            let sender = ctx.profile.role_name.clone();
+            let now = ctx.time.as_deref().map_or(0.0, |t| t.elapsed_secs_f64());
+            let ch_enum = crate::chat_mgr::ChatChannel::from_u8(channel);
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                let b_id = cm.equipped_bubble_id;
+                let h_kind = cm.horn_mode;
+                cm.record_local_sent(ch_enum, 1, &sender, &text, h_kind, b_id, now);
+            }
+            ctx.profile.lobby_meta.chat_history.push(SavedChatEntry {
+                channel,
+                sender: sender.clone(),
+                text: text.clone(),
+            });
+            if ctx.profile.lobby_meta.chat_history.len() > 24 {
+                ctx.profile.lobby_meta.chat_history.remove(0);
+            }
+            if let Some(ref mut gs) = ctx.client_gs {
+                gs.send_chat(channel, &sender, &text);
+            } else {
+                ctx.client.send_chat(channel, &text);
+            }
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                "Sent lobby chat message.",
+            );
+        }
+        LobbyAction::SubmitChatMessage => {
+            let typed = ctx.ui_state.chat_input_text.trim().to_owned();
+            let raw = if typed.is_empty() {
+                let n = ctx.profile.lobby_meta.chat_history.len() + 1;
+                format!("Squad check #{n}: ready to deploy!")
+            } else {
+                typed
+            };
+            let now = ctx.time.as_deref().map_or(100.0, |t| t.elapsed_secs_f64());
+            let has_legion = !ctx.profile.lobby_meta.legion_name.trim().is_empty()
+                || ctx.profile.lobby_meta.joined_legion_id.is_some();
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                match cm.validate_and_prepare_send(&raw, now, has_legion, &ctx.configs) {
+                    Ok(crate::chat_mgr::ChatSendAction::Slash(cmd)) => {
+                        ctx.ui_state.chat_input_text.clear();
+                        match cmd {
+                            crate::chat_mgr::ChatSlashCommand::ToggleGmPanel => {
+                                if let Some(ref mut gm) = ctx.gm_panel {
+                                    gm.toggle_open();
+                                    ctx.ui_state.status_toast =
+                                        format!("GM Console: {}", if gm.open { "Open" } else { "Closed" });
+                                }
+                            }
+                            crate::chat_mgr::ChatSlashCommand::ExecGm(cmd_str) => {
+                                if let Some(ref mut gm) = ctx.gm_panel {
+                                    let mut gm_ctx = crate::ui::gm_panel::GmCmdCtx {
+                                        configs: &ctx.configs,
+                                        l10n: &ctx.l10n,
+                                        profile: &mut ctx.profile,
+                                        reward_mgr: ctx.reward_mgr.as_deref_mut(),
+                                        alert_mgr: ctx.alert_mgr.as_deref_mut(),
+                                        gm: gm.as_mut(),
+                                    };
+                                    let res = crate::ui::gm_panel::execute_gm_command(
+                                        &cmd_str,
+                                        &mut gm_ctx,
+                                    );
+                                    persist_profile_with_toast(
+                                        &ctx.profile,
+                                        &ctx.profile_storage.0,
+                                        &mut ctx.ui_state,
+                                        &res,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    Ok(crate::chat_mgr::ChatSendAction::Broadcast {
+                        channel,
+                        text,
+                        horn_kind,
+                        bubble_id,
+                    }) => {
+                        ctx.ui_state.chat_input_text.clear();
+                        let sender = ctx.profile.role_name.clone();
+                        cm.record_local_sent(channel, 1, &sender, &text, horn_kind, bubble_id, now);
+                        ctx.profile.lobby_meta.chat_history.push(SavedChatEntry {
+                            channel: channel.as_u8(),
+                            sender: sender.clone(),
+                            text: text.clone(),
+                        });
+                        if ctx.profile.lobby_meta.chat_history.len() > 24 {
+                            ctx.profile.lobby_meta.chat_history.remove(0);
+                        }
+                        if let Some(ref mut gs) = ctx.client_gs {
+                            gs.send_chat(channel.as_u8(), &sender, &text);
+                        } else {
+                            ctx.client.send_chat(channel.as_u8(), &text);
+                        }
+                        persist_profile_with_toast(
+                            &ctx.profile,
+                            &ctx.profile_storage.0,
+                            &mut ctx.ui_state,
+                            "Sent lobby chat message.",
+                        );
+                    }
+                    Err(err) => {
+                        let tip = err.display_tip();
+                        if let Some(ref mut al) = ctx.alert_mgr {
+                            match err {
+                                crate::chat_mgr::ChatSendError::ForbiddenWord { str_id, .. } => {
+                                    let loc = ctx.configs.get_string(&ctx.l10n, str_id, &[]);
+                                    if loc.trim().is_empty() {
+                                        al.show(tip.clone());
+                                    } else {
+                                        al.force_show_str_id(&ctx.configs, &ctx.l10n, str_id, &[]);
+                                    }
+                                }
+                                _ => al.show(tip.clone()),
+                            }
+                        }
+                        ctx.ui_state.status_toast = tip;
+                    }
+                }
+            } else {
+                let channel = ctx.ui_state.native_panel_page.clamp(0, 6) as u8;
+                ctx.ui_state.chat_input_text.clear();
+                let sender = ctx.profile.role_name.clone();
+                ctx.profile.lobby_meta.chat_history.push(SavedChatEntry {
+                    channel,
+                    sender: sender.clone(),
+                    text: raw.clone(),
+                });
+                if ctx.profile.lobby_meta.chat_history.len() > 24 {
+                    ctx.profile.lobby_meta.chat_history.remove(0);
+                }
+                if let Some(ref mut gs) = ctx.client_gs {
+                    gs.send_chat(channel, &sender, &raw);
+                } else {
+                    ctx.client.send_chat(channel, &raw);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    "Sent lobby chat message.",
+                );
+            }
+        }
+        LobbyAction::ToggleChatEmojiDrawer => {
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                cm.emoji_drawer_open = !cm.emoji_drawer_open;
+            }
+        }
+        LobbyAction::InsertChatEmojiIndex(idx) => {
+            if let Some(&(token, _)) = crate::chat_mgr::CHAT_EMOJI_TOKENS.get(idx) {
+                if !ctx.ui_state.chat_input_text.is_empty()
+                    && !ctx.ui_state.chat_input_text.ends_with(' ')
+                {
+                    ctx.ui_state.chat_input_text.push(' ');
+                }
+                ctx.ui_state.chat_input_text.push_str(token);
+                if let Some(ref mut cm) = ctx.chat_mgr {
+                    cm.emoji_drawer_open = false;
+                }
+                ctx.ui_state.status_toast = format!("Added emoji {token}");
+            }
+        }
+        LobbyAction::CycleChatHornMode => {
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                let mode = cm.cycle_horn_mode();
+                let label = match mode {
+                    1 => "Small Horn (100 chars)",
+                    2 => "Big Horn (100 chars)",
+                    _ => "Normal Chat (60 chars)",
+                };
+                ctx.ui_state.status_toast = format!("Chat Mode: {label}");
+            }
+        }
+        LobbyAction::CycleChatBubbleSkin => {
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                let bid = cm.cycle_bubble_skin();
+                let style = crate::chat_mgr::ChatMgr::resolve_bubble_style(bid, &ctx.configs);
+                ctx.ui_state.status_toast = format!("Chat Bubble: {}", style.name);
+            }
+        }
+        LobbyAction::SelectChatVisibleRowPlayer(row_idx) => {
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                let ch = cm.active_channel;
+                let msgs = cm.messages_for(ch);
+                let skip = msgs.len().saturating_sub(16);
+                if let Some(m) = msgs.iter().skip(skip).nth(row_idx) {
+                    cm.selected_player = Some((m.sender_id, m.sender_name.clone()));
+                }
+            }
+        }
+        LobbyAction::CloseChatPlayerMenu => {
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                cm.selected_player = None;
+            }
+        }
+        LobbyAction::ChatPlayerAction(act_idx) => {
+            let target = ctx.chat_mgr.as_deref().and_then(|cm| cm.selected_player.clone());
+            if let Some((pid, pname)) = target {
+                match act_idx {
+                    0 => {
+                        ctx.ui_state.status_toast =
+                            format!("Inspector: {pname} (ID #{pid})");
+                    }
+                    1 => {
+                        if !ctx
+                            .profile
+                            .lobby_meta
+                            .friends
+                            .iter()
+                            .any(|f| f.name == pname)
+                        {
+                            ctx.profile.lobby_meta.friends.push(SavedFriendEntry {
+                                name: pname.clone(),
+                                note: "From World Chat".to_owned(),
+                                online: true,
+                                relation_lv: 1,
+                            });
+                            persist_profile_with_toast(
+                                &ctx.profile,
+                                &ctx.profile_storage.0,
+                                &mut ctx.ui_state,
+                                &format!("Added {pname} to friends."),
+                            );
+                        }
+                    }
+                    2 => {
+                        if let Some(ref mut cm) = ctx.chat_mgr {
+                            cm.private_target = Some((pid, pname.clone()));
+                            cm.set_active_channel(crate::chat_mgr::ChatChannel::Private);
+                        }
+                        ctx.ui_state.native_panel_page = 1;
+                        ctx.ui_state.status_toast = format!("Whispering @{pname}");
+                    }
+                    3 => {
+                        ctx.ui_state.status_toast = format!("Sent squad invite to {pname}!");
+                        if let Some(ref mut al) = ctx.alert_mgr {
+                            al.show(format!("Invited {pname} to your squad."));
+                        }
+                    }
+                    4 => {
+                        if let Some(ref mut cm) = ctx.chat_mgr {
+                            cm.blocked_ids.insert(pid);
+                        }
+                        if !ctx.profile.lobby_meta.blacklisted_names.contains(&pname) {
+                            ctx.profile.lobby_meta.blacklisted_names.push(pname.clone());
+                        }
+                        persist_profile_with_toast(
+                            &ctx.profile,
+                            &ctx.profile_storage.0,
+                            &mut ctx.ui_state,
+                            &format!("Muted & blocked {pname}."),
+                        );
+                    }
+                    _ => {
+                        if let Some(ref mut al) = ctx.alert_mgr {
+                            al.show(format!("Submitted report against {pname}."));
+                        }
+                        ctx.ui_state.status_toast = format!("Reported {pname} for review.");
+                    }
+                }
+            }
+            if let Some(ref mut cm) = ctx.chat_mgr {
+                cm.selected_player = None;
+            }
+        }
+        LobbyAction::SpinActivityWheel => {
+            let grants = crate::ui::reward_panel::resolve_drop_id_rewards(&ctx.configs, &ctx.l10n, 3413);
+            let grants = if grants.is_empty() {
+                vec![
+                    crate::ui::reward_panel::RewardItemGrant {
+                        drop_type: 0,
+                        item_id: 1,
+                        count: 300,
+                        is_binding: false,
+                        name: "Gold".to_owned(),
+                        icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
+                        quality: 3,
+                    },
+                    crate::ui::reward_panel::RewardItemGrant {
+                        drop_type: 2,
+                        item_id: 2,
+                        count: 15,
+                        is_binding: false,
+                        name: "Diamonds".to_owned(),
+                        icon_path: crate::config::resolve_ui_icon_path("shop/shop_xz_dzs_1"),
+                        quality: 4,
+                    },
+                ]
+            } else {
+                grants
+            };
+            crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+            let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+            if let Some(ref mut rm) = ctx.reward_mgr {
+                rm.show_rewards("Lucky Supply Wheel", grants);
+            }
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                &format!("Lucky Wheel Spin: {summary}!"),
+            );
+        }
+        LobbyAction::RedeemCdkCode => {
+            let code = ctx.ui_state.cdk_input_text.trim().to_owned();
+            if code.is_empty() {
+                ctx.ui_state.status_toast = "Enter a CDK gift code first.".to_owned();
+            } else {
+                ctx.ui_state.cdk_input_text.clear();
+                let grants = vec![
+                    crate::ui::reward_panel::RewardItemGrant {
+                        drop_type: 0,
+                        item_id: 1,
+                        count: 500,
+                        is_binding: false,
+                        name: "Gold".to_owned(),
+                        icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
+                        quality: 3,
+                    },
+                    crate::ui::reward_panel::RewardItemGrant {
+                        drop_type: 19,
+                        item_id: 4,
+                        count: 25,
+                        is_binding: false,
+                        name: "Coupons".to_owned(),
+                        icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_hz_cq"),
+                        quality: 4,
+                    },
+                ];
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards(format!("CDK: {code}"), grants);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Redeemed CDK `{code}` ({summary})!"),
+                );
+            }
+        }
+        LobbyAction::ClaimDailySignIn => {
+            let next_day = (1u32..=7)
+                .find(|d| !ctx.profile.lobby_meta.signed_in_days.contains(d));
+            if let Some(day) = next_day {
+                claim_signin_day(day, ctx);
+            } else {
+                ctx.ui_state.status_toast = "All 7 sign-in days claimed.".to_owned();
+            }
+        }
+        LobbyAction::ClaimDailySignInDay(day) => {
+            if !ctx.profile.lobby_meta.signed_in_days.contains(&day) {
+                claim_signin_day(day, ctx);
+            } else {
+                ctx.ui_state.status_toast = format!("Day {day} reward already claimed.");
+            }
+        }
+        LobbyAction::ClaimActivityById(act_id) => {
+            if !ctx.profile.lobby_meta.claimed_activity_ids.contains(&act_id) {
+                ctx.profile.lobby_meta.claimed_activity_ids.push(act_id);
+                let grants = ctx
+                    .configs
+                    .activity_tasks
+                    .iter()
+                    .find(|a| a.id == act_id)
+                    .and_then(|a| a.task_ids.first().copied())
+                    .map(|tid| {
+                        crate::ui::reward_panel::resolve_task_rewards(&ctx.configs, &ctx.l10n, tid)
+                    })
+                    .filter(|g| !g.is_empty())
+                    .unwrap_or_else(|| fallback_gold_grant(200));
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards(format!("Event Task #{act_id}"), grants);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed Event #{act_id} ({summary})!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = format!("Event #{act_id} already claimed.");
+            }
+        }
+        LobbyAction::ClaimDailyGift => {
+            let next_gift = (1u32..=5)
+                .find(|id| !ctx.profile.lobby_meta.claimed_daily_gifts.contains(id));
+            if let Some(gift_id) = next_gift {
+                ctx.profile.lobby_meta.claimed_daily_gifts.push(gift_id);
+                let drop_id = ctx
+                    .configs
+                    .daily_gift_cfgs
+                    .iter()
+                    .find(|d| d.id as u32 == gift_id)
+                    .map(|d| d.drop_id)
+                    .or_else(|| {
+                        ctx.configs
+                            .base_everyday_gift_cfgs
+                            .get((gift_id as usize).saturating_sub(1))
+                            .map(|b| b.drop_id)
+                    })
+                    .unwrap_or(3413);
+                let mut grants =
+                    crate::ui::reward_panel::resolve_drop_id_rewards(&ctx.configs, &ctx.l10n, drop_id);
+                if grants.is_empty() {
+                    grants = fallback_gold_grant(250);
+                }
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards(format!("Daily Gift #{gift_id}"), grants);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed Daily Gift #{gift_id} ({summary})!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = "Daily gifts claimed for today.".to_owned();
+            }
+        }
+        LobbyAction::ClaimFirstPunch => {
+            if !ctx.profile.lobby_meta.first_punch_claimed {
+                ctx.profile.lobby_meta.first_punch_claimed = true;
+                let mut grants =
+                    crate::ui::reward_panel::resolve_drop_id_rewards(&ctx.configs, &ctx.l10n, 40006);
+                if grants.is_empty() {
+                    grants = fallback_gold_grant(500);
+                }
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards("First Recharge Starter Pack", grants);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed First Recharge Starter Pack ({summary})!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = "Starter pack already claimed.".to_owned();
+            }
+        }
+        LobbyAction::ClaimVipDaily => {
+            if !ctx.profile.lobby_meta.vip_daily_claimed {
+                ctx.profile.lobby_meta.vip_daily_claimed = true;
+                let drop_id = ctx
+                    .configs
+                    .blue_diamond_gift_cfgs
+                    .first()
+                    .map(|b| b.drop_id)
+                    .unwrap_or(7049);
+                let mut grants =
+                    crate::ui::reward_panel::resolve_drop_id_rewards(&ctx.configs, &ctx.l10n, drop_id);
+                if grants.is_empty() {
+                    grants = fallback_gold_grant(300);
+                }
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+                if let Some(ref mut rm) = ctx.reward_mgr {
+                    rm.show_rewards("Daily VIP Crate", grants);
+                }
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &format!("Claimed Daily VIP Crate ({summary})!"),
+                );
+            } else {
+                ctx.ui_state.status_toast = "Daily VIP Crate already claimed.".to_owned();
+            }
+        }
+        LobbyAction::CycleLobbyTitleOrBg => {
+            const TITLES: &[&str] = &[
+                "Island Survivor",
+                "Port Commander",
+                "Helicopter Hunter",
+                "Master Builder",
+            ];
+            let idx = TITLES
+                .iter()
+                .position(|t| *t == ctx.profile.lobby_meta.active_title)
+                .map(|i| (i + 1) % TITLES.len())
+                .unwrap_or(0);
+            ctx.profile.lobby_meta.active_title = TITLES[idx].to_owned();
+            let bg_count = ctx.configs.main_bgs.len().max(1);
+            ctx.profile.selected_bg_idx = (ctx.profile.selected_bg_idx + 1) % bg_count;
+            persist_profile_with_toast(
+                &ctx.profile,
+                &ctx.profile_storage.0,
+                &mut ctx.ui_state,
+                &format!("Equipped title: {}", TITLES[idx]),
+            );
         }
     }
     ctx.ui_state.dirty = true;
@@ -2139,6 +4111,66 @@ fn on_lobby_action(
         return;
     };
     execute_lobby_action(act, &mut commands, &mut ctx);
+}
+
+fn fallback_gold_grant(count: u64) -> Vec<crate::ui::reward_panel::RewardItemGrant> {
+    vec![crate::ui::reward_panel::RewardItemGrant {
+        drop_type: 0,
+        item_id: 1,
+        count,
+        is_binding: false,
+        name: "Gold".to_owned(),
+        icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
+        quality: 3,
+    }]
+}
+
+fn resolve_achievement_reward(
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+    ach_id: i32,
+) -> (String, Vec<crate::ui::reward_panel::RewardItemGrant>) {
+    if let Some(ach) = configs.achievement_tasks.iter().find(|a| a.id == ach_id) {
+        let title_raw = crate::ui::panel_loader::strip_rich_text_tags(l10n.tr(&ach.name));
+        let title = if title_raw.trim().is_empty() {
+            format!("Achievement #{ach_id}")
+        } else {
+            format!("Achievement: {}", title_raw.trim())
+        };
+        if let Some(tid) = ach.task_ids.first().copied() {
+            let grants = crate::ui::reward_panel::resolve_task_rewards(configs, l10n, tid);
+            if !grants.is_empty() {
+                return (title, grants);
+            }
+        }
+        return (title, fallback_gold_grant(250));
+    }
+    (format!("Achievement #{ach_id}"), fallback_gold_grant(250))
+}
+
+fn claim_signin_day(day: u32, ctx: &mut LobbyActionCtx) {
+    ctx.profile.lobby_meta.signed_in_days.push(day);
+    let mut grants = ctx
+        .configs
+        .seven_day_signins
+        .iter()
+        .find(|d| d.id as u32 == day)
+        .map(|d| crate::ui::reward_panel::resolve_drop_id_rewards(&ctx.configs, &ctx.l10n, d.drop_id))
+        .unwrap_or_default();
+    if grants.is_empty() {
+        grants = fallback_gold_grant(150);
+    }
+    crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+    let summary = crate::ui::reward_panel::format_reward_summary(&grants);
+    if let Some(ref mut rm) = ctx.reward_mgr {
+        rm.show_rewards(format!("7-Day Sign-In: Day {day}"), grants);
+    }
+    persist_profile_with_toast(
+        &ctx.profile,
+        &ctx.profile_storage.0,
+        &mut ctx.ui_state,
+        &format!("Checked in Day {day} ({summary})!"),
+    );
 }
 
 fn persist_profile_with_toast(
@@ -2171,7 +4203,7 @@ mod establish_tests {
     #[derive(Resource)]
     struct EstablishFixture(BoundUiPanel);
 
-    fn character_action_app(path: std::path::PathBuf) -> App {
+    pub(super) fn character_action_app(path: std::path::PathBuf) -> App {
         let mut app = App::new();
         app.init_resource::<GameConfigs>()
             .init_resource::<LocalizationDb>()
@@ -2185,6 +4217,8 @@ mod establish_tests {
             .init_resource::<NextState<AppState>>()
             .init_resource::<AuthMgr>()
             .init_resource::<PlatformMgr>()
+            .init_resource::<crate::role_mgr::RoleMgr>()
+            .init_resource::<crate::store_mgr::StoreMgr>()
             .add_message::<UiTextInputChanged>()
             .add_message::<UiSliderChanged>()
             .add_message::<UiToggleChanged>()
@@ -2201,7 +4235,7 @@ mod establish_tests {
         app
     }
 
-    fn act(app: &mut App, action: LobbyAction) {
+    pub(super) fn act(app: &mut App, action: LobbyAction) {
         app.world_mut()
             .run_system_once(move |mut commands: Commands, mut ctx: LobbyActionCtx| {
                 execute_lobby_action(action, &mut commands, &mut ctx);
@@ -2242,7 +4276,7 @@ mod establish_tests {
                 gate_url: "127.0.0.1".into(),
                 port: 0,
                 status: ServerStatus::Smooth,
-                is_local_loopback: false,
+                shenhe: 0,
             })
             .collect();
         {
@@ -2448,7 +4482,6 @@ mod establish_tests {
             LobbyAction::CloseEstablishPanel,
             LobbyAction::SwitchTab(LobbyTab::Settings),
             LobbyAction::BackToLogin,
-            LobbyAction::EnterSandbox,
         ]
         .into_iter()
         .enumerate()
@@ -3327,5 +5360,144 @@ mod footer_tests {
             !animator.playing,
             "restoring a panel must sample the final pose without replaying it"
         );
+    }
+
+    #[test]
+    fn main_panel_collapsed_reflow_keeps_btn_skinupgrade_clear_of_btn_hide() {
+        let mut doc = load_ui_panel_doc("ui_panels/MainPanel.json").unwrap();
+        let opts = UiRetainedOptions {
+            fullscreen: true,
+            fit_scale: 1.0,
+            localize_text: false,
+            preview_mode: false,
+            hidden_nodes: HashSet::from([
+                "m_posture_tip".to_owned(),
+                "btn_Gm".to_owned(),
+                "btn_Back_to_game".to_owned(),
+            ]),
+            ..default()
+        };
+        crate::ui::panel_loader::reflow_panel_layout_groups(&mut doc, None, &opts);
+        let skin = find_panel_node_dto(&doc.root, "btn_skinupgrade").unwrap();
+        let hide = find_panel_node_dto(&doc.root, "btn_hide").unwrap();
+        assert!(
+            skin.canvas_rect[0] + skin.canvas_rect[2] <= hide.canvas_rect[0] - 1.0,
+            "btn_skinupgrade {:?} must remain left of btn_hide {:?}",
+            skin.canvas_rect,
+            hide.canvas_rect
+        );
+    }
+
+    #[test]
+    fn lobby_service_actions_mutate_and_persist_lobby_meta_via_role_snapshot() {
+        use super::establish_tests::{act, character_action_app};
+
+        let tmp = std::env::temp_dir().join("bevy_zero_game_lobby_meta_actions_test.json");
+        let _ = std::fs::remove_file(&tmp);
+
+        let mut app = character_action_app(tmp.clone());
+        let configs = crate::config::load_small_configs_for_tests();
+        let shop_id = configs
+            .shop_cfgs
+            .first()
+            .map(|s| s.shop_id)
+            .unwrap_or(5);
+        *app.world_mut().resource_mut::<GameConfigs>() = configs;
+
+        {
+            let mut profile = app.world_mut().resource_mut::<PlayerProfileSave>();
+            profile.activate_role("LobbyTestAcc", 10);
+            profile.role_name = "LobbyHero".into();
+            profile.gold = 20_000;
+            profile.coupons = 500;
+            profile.diamond = 500;
+            profile.complete_role_creation("LobbyTestAcc", 10);
+        }
+
+        act(&mut app, LobbyAction::ShopBuyItem(shop_id));
+        act(&mut app, LobbyAction::UpgradeTalentTier(0));
+        act(&mut app, LobbyAction::UnlockNextTalent(0));
+        act(&mut app, LobbyAction::SaveBlueprintSlot);
+        act(&mut app, LobbyAction::ClaimMailReward);
+        act(&mut app, LobbyAction::ClaimAchievementReward);
+        act(&mut app, LobbyAction::AddSampleFriend);
+        act(&mut app, LobbyAction::ApplyOrCreateLegion(true));
+        act(&mut app, LobbyAction::SendChatQuickMessage);
+        act(&mut app, LobbyAction::ClaimDailySignIn);
+        act(&mut app, LobbyAction::CycleLobbyTitleOrBg);
+
+        let before = app.world().resource::<PlayerProfileSave>().clone();
+        assert!(!before.lobby_store_items.is_empty(), "ShopBuyItem should grant item");
+        assert_eq!(before.lobby_meta.talent_physique_lv, 2);
+        assert!(!before.lobby_meta.unlocked_talent_ids.is_empty());
+        assert!(before.lobby_meta.saved_blueprints.len() >= 2);
+        assert!(before.lobby_meta.claimed_mail_ids.contains(&1));
+        assert!(!before.lobby_meta.claimed_achievement_ids.is_empty());
+        assert!(before
+            .lobby_meta
+            .friends
+            .iter()
+            .any(|f| f.name.starts_with("Survivor_")));
+        assert_eq!(before.lobby_meta.legion_name, "Nova Survivors");
+        assert!(before
+            .lobby_meta
+            .chat_history
+            .iter()
+            .any(|m| m.sender == "LobbyHero" && m.text.contains("Squad check")));
+        assert!(before.lobby_meta.signed_in_days.contains(&2));
+        assert_ne!(
+            before.lobby_meta.active_title,
+            crate::config::LobbyMetaSave::default().active_title
+        );
+
+        let mut restored = PlayerProfileSave::load_from_disk_or_default(&tmp);
+        assert!(restored.activate_role("LobbyTestAcc", 10));
+        assert_eq!(restored.lobby_meta, before.lobby_meta);
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    #[test]
+    fn clicking_main_panel_head_icon_opens_role_info_panel() {
+        let mut doc = load_ui_panel_doc("ui_panels/MainPanel.json").unwrap();
+        lobby_panels::mark_nodes_interactive_recursive(
+            &mut doc.root,
+            &["m_head_icon", "m_touxiangk", "txt_player_name", "txt_id"],
+        );
+        let head_icon = find_panel_node_dto(&doc.root, "m_head_icon").unwrap();
+        assert!(head_icon.is_interactive, "m_head_icon must be interactive");
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let root_e = app.world_mut().spawn_empty().id();
+        let e = app.world_mut().spawn_empty().id();
+        let mut bound = BoundUiPanel {
+            panel_name: "MainPanel".to_owned(),
+            ..default()
+        };
+        bound.by_path.insert(String::new(), root_e);
+        bound
+            .by_path
+            .insert("m_ding/zuo/head/head/m_head_icon".to_owned(), e);
+        bound
+            .nodes
+            .entry("m_head_icon".to_owned())
+            .or_default()
+            .push(e);
+        lobby_panels::bind_main_panel(&bound, app.world_mut().commands());
+        app.update();
+
+        let b = app
+            .world()
+            .get::<NativeLobbyBindings>(root_e)
+            .expect("MainPanel bindings must attach to root");
+        let act = b.action(&BoundUiClick {
+            panel_name: "MainPanel".to_owned(),
+            node_name: "m_head_icon".to_owned(),
+            entity: e,
+        });
+        assert!(matches!(
+            act,
+            Some(LobbyAction::OpenNativePanel(NativeLobbyPanel::RoleInfo))
+        ));
     }
 }

@@ -131,7 +131,17 @@ pub struct UiWidgetPropsDto {
     #[serde(default)]
     pub colors: Option<[[f32; 4]; 4]>,
     #[serde(default)]
+    pub target_graphic_ref: Option<UiAssetRefDto>,
+    #[serde(default)]
     pub slider_range: Option<[f32; 3]>,
+    #[serde(default)]
+    pub slider_fill_ref: Option<UiAssetRefDto>,
+    #[serde(default)]
+    pub slider_handle_ref: Option<UiAssetRefDto>,
+    #[serde(default)]
+    pub slider_direction: Option<u8>,
+    #[serde(default)]
+    pub slider_whole_numbers: bool,
     #[serde(default)]
     pub is_on: Option<bool>,
     #[serde(default)]
@@ -146,6 +156,54 @@ pub struct UiWidgetPropsDto {
     pub char_limit: Option<i32>,
     #[serde(default)]
     pub is_password: bool,
+}
+
+/// Unity uGUI `HorizontalLayoutGroup` / `VerticalLayoutGroup` / `GridLayoutGroup` metadata.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct UiLayoutGroupDto {
+    #[serde(default)]
+    pub kind: String,
+    #[serde(default)]
+    pub padding: [f32; 4],
+    #[serde(default)]
+    pub spacing: [f32; 2],
+    #[serde(default)]
+    pub child_alignment: i32,
+    #[serde(default)]
+    pub child_control_width: bool,
+    #[serde(default)]
+    pub child_control_height: bool,
+    #[serde(default)]
+    pub child_force_expand_width: bool,
+    #[serde(default)]
+    pub child_force_expand_height: bool,
+    #[serde(default)]
+    pub child_scale_width: bool,
+    #[serde(default)]
+    pub child_scale_height: bool,
+    #[serde(default)]
+    pub reverse_arrangement: bool,
+    #[serde(default)]
+    pub cell_size: [f32; 2],
+    #[serde(default)]
+    pub start_corner: i32,
+    #[serde(default)]
+    pub start_axis: i32,
+    #[serde(default)]
+    pub constraint: i32,
+    #[serde(default)]
+    pub constraint_count: i32,
+}
+
+/// Unity uGUI `ContentSizeFitter` fit modes (`0 = Unconstrained, 1 = MinSize, 2 = PreferredSize`).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct UiContentSizeFitterDto {
+    #[serde(default)]
+    pub horizontal_fit: i32,
+    #[serde(default)]
+    pub vertical_fit: i32,
 }
 
 /// Single UI node extracted from a Unity `RectTransform` hierarchy.
@@ -204,6 +262,10 @@ pub struct UiPanelNodeDto {
     #[serde(default)]
     pub widget_props: Option<UiWidgetPropsDto>,
     #[serde(default)]
+    pub layout_group: Option<UiLayoutGroupDto>,
+    #[serde(default)]
+    pub content_size_fitter: Option<UiContentSizeFitterDto>,
+    #[serde(default)]
     pub graphic: Option<UiPanelGraphicDto>,
     #[serde(default)]
     pub children: Vec<UiPanelNodeDto>,
@@ -242,6 +304,10 @@ pub enum UiPanelGraphicDto {
         preserve_aspect: bool,
         #[serde(default = "default_one")]
         fill_amount: f32,
+        #[serde(default)]
+        fill_method: Option<u8>,
+        #[serde(default)]
+        fill_origin: Option<u8>,
         #[serde(default)]
         border: [f32; 4],
         #[serde(default)]
@@ -290,6 +356,7 @@ impl Default for UiPaletteButton {
 }
 
 /// Marker on spawned 1:1 exported panel preview roots inside `DevSandbox`.
+#[allow(dead_code)]
 #[derive(Component)]
 pub struct UiPanelPreviewRoot;
 
@@ -583,10 +650,10 @@ pub struct BoundUiClick {
 }
 
 #[derive(Component, Clone, Debug)]
-struct BoundNodeButtonMeta {
-    panel_name: String,
-    node_name: String,
-    preview_mode: bool,
+pub struct BoundNodeButtonMeta {
+    pub panel_name: String,
+    pub node_name: String,
+    pub preview_mode: bool,
 }
 
 /// Live entity-binding registry attached to a spawned runtime UI panel root entity (`SC.UI.View`).
@@ -599,6 +666,7 @@ pub struct BoundUiPanel {
     pub nodes: HashMap<String, Vec<Entity>>,
     pub by_path: HashMap<String, Entity>,
     pub by_go_ref: HashMap<UiAssetRefDto, Entity>,
+    pub children_of: HashMap<Entity, Vec<Entity>>,
     pub text_nodes: HashMap<String, Vec<Entity>>,
     pub node_text_child: HashMap<Entity, Entity>,
     pub tex_handles: HashMap<String, Handle<Image>>,
@@ -661,12 +729,29 @@ impl BoundUiPanel {
         self.nodes.get(name).map(Vec::as_slice).unwrap_or(&[])
     }
 
+    /// Collects `root` and all of its recursive UI child entities recorded during panel spawn.
+    pub fn subtree_entities(&self, root: Entity) -> Vec<Entity> {
+        let mut out = vec![root];
+        let mut cursor = 0;
+        while cursor < out.len() {
+            let current = out[cursor];
+            cursor += 1;
+            if let Some(children) = self.children_of.get(&current) {
+                out.extend(children.iter().copied());
+            }
+        }
+        out
+    }
+
     /// Unity `Extensions.SetActiveBetter(go, active)` equivalent on a specific entity.
-    pub fn set_entity_active(
+    pub fn set_entity_active<
+        F1: bevy::ecs::query::QueryFilter,
+        F2: bevy::ecs::query::QueryFilter,
+    >(
         entity: Entity,
         active: bool,
-        vis_q: &mut Query<&mut Visibility>,
-        node_q: &mut Query<&mut Node>,
+        vis_q: &mut Query<&mut Visibility, F1>,
+        node_q: &mut Query<&mut Node, F2>,
     ) {
         if let Ok(mut vis) = vis_q.get_mut(entity) {
             *vis = if active {
@@ -681,12 +766,12 @@ impl BoundUiPanel {
     }
 
     /// Unity `GameObject.SetActive(bool)` equivalent: updates both `Visibility` and `Node::display`.
-    pub fn set_active(
+    pub fn set_active<F1: bevy::ecs::query::QueryFilter, F2: bevy::ecs::query::QueryFilter>(
         &self,
         name: &str,
         active: bool,
-        vis_q: &mut Query<&mut Visibility>,
-        node_q: &mut Query<&mut Node>,
+        vis_q: &mut Query<&mut Visibility, F1>,
+        node_q: &mut Query<&mut Node, F2>,
     ) {
         for &e in self.all(name) {
             Self::set_entity_active(e, active, vis_q, node_q);
@@ -797,6 +882,7 @@ impl Default for UiRetainedOptions {
 }
 
 /// Summary returned by [`spawn_ui_panel_preview`] for Sandbox UI HUD telemetry.
+#[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
 pub struct UiPanelPreviewSummary {
     pub name: String,
@@ -914,7 +1000,49 @@ pub fn apply_panel_default_view_rules(
             }
         }
         "BattlePanel" => {
-            for overlay in ["m_waterEffect", "m_tips", "BlackBase", "m_qiangzhan"] {
+            for overlay in [
+                "m_waterEffect",
+                "m_tips",
+                "BlackBase",
+                "m_qiangzhan",
+                "m_stealthGrassTips",
+                "m_reduceHpFull",
+                "m_reduceHpFullWhite",
+                "m_reduceHp10",
+                "m_addHp",
+                "m_jieEffect",
+                "m_ReduceHpImage",
+                "btn_freeBuildModel",
+                "m_swimPanel",
+                "m_dolphinBtns",
+                "m_PulmonaryPanel",
+                "m_plantFinishTimeSlider",
+                "m_enterEscape",
+                "m_qiuqian",
+                "m_Turret_tips",
+                "m_charge_tip",
+                "m_yuyin_xiangguan",
+                "m_redUserTips",
+                "m_redUserLevelTips",
+                "btn_autoRun",
+                "m_jing",
+                "btn_crouching2",
+                "btn_paing2",
+                "m_killNumIcon",
+                "m_killTypeIcon",
+                "m_xueDir",
+                "m_shanghaizhunxing",
+                "m_flyEffect",
+                "btn_HelpOther",
+                "m_PatiziImage",
+                "m_cell",
+                "m_lingdiguibuzu",
+                "m_boss_headInfo",
+                "m_operatesPanel",
+                "m_buildBaseBtns",
+                "m_buildPartTypes",
+                "m_shuixia",
+            ] {
                 opts.hidden_nodes.insert(overlay.to_owned());
             }
         }
@@ -946,7 +1074,7 @@ pub fn load_ui_panel_doc(rel_asset_path: &str) -> Result<UiPanelDoc, String> {
         .map_err(|e| format!("failed to parse UI panel `{}`: {e}", full.display()))
 }
 
-/// Finds a mutable/immutable node DTO recursively by exact case-insensitive name.
+/// Finds an immutable node DTO recursively by exact case-insensitive name.
 #[allow(dead_code)]
 pub fn find_panel_node_dto<'a>(
     node: &'a UiPanelNodeDto,
@@ -961,6 +1089,35 @@ pub fn find_panel_node_dto<'a>(
         }
     }
     None
+}
+
+/// Finds a mutable node DTO recursively by exact name.
+pub fn find_panel_node_mut<'a>(
+    node: &'a mut UiPanelNodeDto,
+    target: &str,
+) -> Option<&'a mut UiPanelNodeDto> {
+    if node.name == target {
+        return Some(node);
+    }
+    node.children
+        .iter_mut()
+        .find_map(|ch| find_panel_node_mut(ch, target))
+}
+
+/// Translates `node` and all descendants by `(dx, dy)` in solved canvas coordinates.
+pub fn shift_node_subtree(node: &mut UiPanelNodeDto, dx: f32, dy: f32) {
+    if dx.abs() < 1e-5 && dy.abs() < 1e-5 {
+        return;
+    }
+    node.canvas_rect[0] += dx;
+    node.canvas_rect[1] += dy;
+    if let Some(ref mut r) = node.canvas_render_rect {
+        r[0] += dx;
+        r[1] += dy;
+    }
+    for ch in &mut node.children {
+        shift_node_subtree(ch, dx, dy);
+    }
 }
 
 /// Searches `doc` depth-first for a node matching any case-insensitive exact name (or substring) in
@@ -1413,6 +1570,231 @@ fn subtree_intersects_canvas(node: &UiPanelNodeDto, ref_w: f32, ref_h: f32) -> b
         .any(|ch| subtree_intersects_canvas(ch, ref_w, ref_h))
 }
 
+/// Resolves the final displayed string for a text node given overrides and localization.
+fn resolve_panel_text(
+    node_name: &str,
+    raw_text: &str,
+    rich_text: bool,
+    l10n: Option<&LocalizationDb>,
+    opts: &UiRetainedOptions,
+) -> String {
+    opts.text_overrides
+        .get(node_name)
+        .cloned()
+        .unwrap_or_else(|| {
+            let clean = if rich_text && raw_text.contains('<') {
+                strip_rich_text_tags(raw_text)
+            } else {
+                raw_text.to_owned()
+            };
+            if opts.localize_text
+                && let Some(db) = l10n
+            {
+                db.tr(clean.trim()).to_owned()
+            } else {
+                clean
+            }
+        })
+}
+
+fn char_width_units(ch: char) -> f32 {
+    let cp = ch as u32;
+    if cp > 0x2E7F {
+        1.00
+    } else if ch == ' ' {
+        0.28
+    } else if matches!(ch, 'i' | 'l' | 'I' | 't' | 'f' | 'r' | '.' | ',' | ':' | ';') {
+        0.34
+    } else if ch.is_ascii_uppercase() {
+        0.65
+    } else {
+        0.53
+    }
+}
+
+fn estimate_single_line_width(text: &str, font_size: f32) -> f32 {
+    let units: f32 = text
+        .lines()
+        .map(|line| line.chars().map(char_width_units).sum::<f32>())
+        .fold(0.0, f32::max);
+    units * font_size.max(8.0)
+}
+
+fn fit_text_font_px(text: &str, base_px: f32, orig_w: f32, orig_h: f32) -> f32 {
+    let mut px = base_px;
+    if orig_w <= 24.0 || orig_h <= 10.0 {
+        return px;
+    }
+    let max_word_units: f32 = text
+        .split_whitespace()
+        .map(|w| w.chars().map(char_width_units).sum::<f32>())
+        .fold(0.0, f32::max);
+    if max_word_units * px > orig_w * 0.96 && max_word_units > 0.1 {
+        px = px.min(((orig_w * 0.93) / max_word_units).max(10.0));
+    }
+    let explicit_lines = text.lines().count().max(1) as f32;
+    let total_units: f32 = text.chars().map(char_width_units).sum::<f32>();
+    for _ in 0..8 {
+        let wrap_lines = (total_units * px / (orig_w * 0.93)).ceil().max(1.0);
+        let est_lines = wrap_lines.max(explicit_lines);
+        if est_lines * px * 1.18 <= orig_h * 0.94 || px <= 10.0 {
+            break;
+        }
+        let target_h = (orig_h * 0.92) / (est_lines * 1.18);
+        px = target_h.clamp(10.0, px - 0.5);
+    }
+    px
+}
+
+/// Re-packs `HorizontalLayoutGroup` / `VerticalLayoutGroup` subtrees whenever hidden children
+/// or localized text expansion change child visibility or width (`MainPanel`, `SettingPanel`).
+pub fn reflow_panel_layout_groups(
+    doc: &mut UiPanelDoc,
+    l10n: Option<&LocalizationDb>,
+    opts: &UiRetainedOptions,
+) {
+    reflow_layout_group_recursive(&mut doc.root, false, l10n, opts);
+}
+
+fn reflow_layout_group_recursive(
+    node: &mut UiPanelNodeDto,
+    parent_forced: bool,
+    l10n: Option<&LocalizationDb>,
+    opts: &UiRetainedOptions,
+) {
+    let forced_here = parent_forced || opts.force_active_subtrees.contains(&node.name);
+    for ch in &mut node.children {
+        reflow_layout_group_recursive(ch, forced_here, l10n, opts);
+    }
+    let Some(ref lg) = node.layout_group else {
+        return;
+    };
+    if lg.kind != "horizontal" && lg.kind != "vertical" {
+        return;
+    }
+
+    let mut visible: Vec<usize> = Vec::new();
+    let mut any_hidden = false;
+    let mut text_expanded = false;
+    let horiz_preferred = node
+        .content_size_fitter
+        .as_ref()
+        .is_some_and(|f| f.horizontal_fit == 2);
+
+    for (idx, ch) in node.children.iter_mut().enumerate() {
+        let ch_forced = forced_here || opts.force_active_subtrees.contains(&ch.name);
+        if !ch.active_self && !ch_forced {
+            continue;
+        }
+        if opts.hidden_nodes.contains(&ch.name) && !ch_forced {
+            any_hidden = true;
+            continue;
+        }
+        if lg.kind == "horizontal"
+            && lg.child_control_width
+            && horiz_preferred
+            && let Some(UiPanelGraphicDto::Text {
+                text,
+                font_size,
+                rich_text,
+                ..
+            }) = &ch.graphic
+        {
+            let resolved = resolve_panel_text(&ch.name, text, *rich_text, l10n, opts);
+            let raw_w = estimate_single_line_width(&resolved, *font_size);
+            if raw_w > ch.canvas_rect[2] * 1.05 {
+                let target_w = (raw_w + 8.0).clamp(ch.canvas_rect[2], 420.0);
+                ch.canvas_rect[2] = target_w;
+                if let Some(ref mut rr) = ch.canvas_render_rect {
+                    rr[2] = target_w;
+                }
+                text_expanded = true;
+            }
+        }
+        visible.push(idx);
+    }
+
+    if visible.is_empty() || (!any_hidden && !text_expanded) {
+        return;
+    }
+    if lg.reverse_arrangement {
+        visible.reverse();
+    }
+
+    let [pad_l, pad_t, pad_r, pad_b] = lg.padding;
+    if lg.kind == "horizontal" {
+        let total_w: f32 = visible
+            .iter()
+            .map(|&i| node.children[i].canvas_rect[2].max(0.0))
+            .sum();
+        let gaps = lg.spacing[0] * visible.len().saturating_sub(1) as f32;
+        let pref_w = pad_l + pad_r + total_w + gaps;
+        if horiz_preferred {
+            let pivot_x = node.pivot.map_or(0.5, |p| p[0]);
+            let old_x = node.canvas_rect[0];
+            let old_w = node.canvas_rect[2];
+            let new_x = old_x + (old_w - pref_w) * pivot_x;
+            node.canvas_rect[0] = new_x;
+            node.canvas_rect[2] = pref_w;
+            if let Some(ref mut rr) = node.canvas_render_rect {
+                let rx = rr[0] + (rr[2] - pref_w) * pivot_x;
+                rr[0] = rx;
+                rr[2] = pref_w;
+            }
+        }
+        let extra = (node.canvas_rect[2] - pref_w).max(0.0);
+        let align_x = match lg.child_alignment % 3 {
+            1 => 0.5,
+            2 => 1.0,
+            _ => 0.0,
+        };
+        let mut cursor_x = node.canvas_rect[0] + pad_l + extra * align_x;
+        for idx in visible {
+            let old_cx = node.children[idx].canvas_rect[0];
+            let cw = node.children[idx].canvas_rect[2].max(0.0);
+            shift_node_subtree(&mut node.children[idx], cursor_x - old_cx, 0.0);
+            cursor_x += cw + lg.spacing[0];
+        }
+    } else {
+        let vert_preferred = node
+            .content_size_fitter
+            .as_ref()
+            .is_some_and(|f| f.vertical_fit == 2);
+        let total_h: f32 = visible
+            .iter()
+            .map(|&i| node.children[i].canvas_rect[3].max(0.0))
+            .sum();
+        let gaps = lg.spacing[1] * visible.len().saturating_sub(1) as f32;
+        let pref_h = pad_t + pad_b + total_h + gaps;
+        if vert_preferred {
+            let pivot_y = node.pivot.map_or(0.5, |p| p[1]);
+            let old_y = node.canvas_rect[1];
+            let old_h = node.canvas_rect[3];
+            let new_y = old_y + (old_h - pref_h) * (1.0 - pivot_y);
+            node.canvas_rect[1] = new_y;
+            node.canvas_rect[3] = pref_h;
+            if let Some(ref mut rr) = node.canvas_render_rect {
+                let ry = rr[1] + (rr[3] - pref_h) * (1.0 - pivot_y);
+                rr[1] = ry;
+                rr[3] = pref_h;
+            }
+        }
+        let extra = (node.canvas_rect[3] - pref_h).max(0.0);
+        let align_y = match lg.child_alignment / 3 {
+            1 => 0.5,
+            2 => 1.0,
+            _ => 0.0,
+        };
+        let mut cursor_y = node.canvas_rect[1] + pad_t + extra * align_y;
+        for idx in visible {
+            let old_cy = node.children[idx].canvas_rect[1];
+            let ch = node.children[idx].canvas_rect[3].max(0.0);
+            shift_node_subtree(&mut node.children[idx], 0.0, cursor_y - old_cy);
+            cursor_y += ch + lg.spacing[1];
+        }
+    }
+}
+
 /// Spawns a complete retained Unity uGUI hierarchy under `frame`, returning [`BoundUiPanel`] with
 /// every named entity, `GameObjectData` slot, hierarchy path, and animation clip bound.
 pub fn spawn_retained_panel_into(
@@ -1423,17 +1805,18 @@ pub fn spawn_retained_panel_into(
     font_source: &FontSource,
     opts: &UiRetainedOptions,
 ) -> BoundUiPanel {
-    let source_doc = doc.clone();
+    let mut source_doc = doc.clone();
+    reflow_panel_layout_groups(&mut source_doc, l10n, opts);
     let mut spawn_doc = source_doc.clone();
     let mut spawn_opts = opts.clone();
     let native_canvas = opts.fullscreen && doc.scale_mode == "scale_with_screen_size";
     let metrics = opts
         .viewport_size
-        .map(|viewport| compute_panel_canvas_metrics(doc, viewport, opts.fullscreen));
+        .map(|viewport| compute_panel_canvas_metrics(&source_doc, viewport, opts.fullscreen));
     if let Some(metrics) = metrics {
         spawn_opts.fit_scale = metrics.scale;
         if native_canvas {
-            spawn_doc = reflow_panel_doc(doc, metrics.canvas_size);
+            spawn_doc = reflow_panel_doc(&source_doc, metrics.canvas_size);
         }
     }
     let doc = &spawn_doc;
@@ -1467,12 +1850,20 @@ pub fn spawn_retained_panel_into(
     let ref_h = doc.reference_height.max(64.0);
     let mut tex_handles: HashMap<String, Handle<Image>> = HashMap::new();
     let mut tex_dims: HashMap<String, [u32; 2]> = HashMap::new();
+    let mut injected_tex: HashSet<String> = HashSet::new();
     for tex in &doc.textures {
         if let Some(ref rel_path) = tex.asset_path {
             tex_handles.insert(tex.key.clone(), asset_server.load(rel_path.clone()));
         }
         if tex.width > 0 && tex.height > 0 {
             tex_dims.insert(tex.key.clone(), [tex.width, tex.height]);
+        } else if let Some(ref rel_path) = tex.asset_path {
+            // Runtime-injected icon (item/skin/vehicle/store): read the real PNG size so the
+            // swapped sprite keeps its aspect ratio instead of stretching into a square slot.
+            injected_tex.insert(tex.key.clone());
+            if let Some(dims) = probe_png_dimensions(rel_path) {
+                tex_dims.insert(tex.key.clone(), dims);
+            }
         }
     }
 
@@ -1494,6 +1885,7 @@ pub fn spawn_retained_panel_into(
         l10n,
         tex_handles: &tex_handles,
         tex_dims: &tex_dims,
+        injected_tex: &injected_tex,
         opts,
         frame_entity,
         node_indices: &node_indices,
@@ -1509,6 +1901,7 @@ pub fn spawn_retained_panel_into(
         [0.0, 0.0, ref_w, ref_h],
         false,
         None,
+        false,
         None,
         &ctx,
         &mut bound,
@@ -1674,6 +2067,80 @@ fn bind_panel_scripts(bound: &mut BoundUiPanel, doc: &UiPanelDoc) {
     }
 }
 
+/// Marks a live-swapped icon `ImageNode`; [`fit_aspect_icons_system`] letterboxes it inside its
+/// original box so atlas-trimmed/non-square sprites are never stretched.
+#[derive(Component, Default)]
+pub struct AspectFitIcon {
+    orig: Option<[f32; 4]>,
+    box_aspect: f32,
+    last_dims: Option<UVec2>,
+    last_asset: Option<AssetId<Image>>,
+}
+
+fn node_percent_rect(node: &Node) -> Option<[f32; 4]> {
+    match (node.left, node.top, node.width, node.height) {
+        (Val::Percent(l), Val::Percent(t), Val::Percent(w), Val::Percent(h)) => Some([l, t, w, h]),
+        _ => None,
+    }
+}
+
+pub fn fit_aspect_icons_system(
+    images: Option<Res<Assets<Image>>>,
+    mut icons: Query<(&ImageNode, &mut Node, &ComputedNode, &mut AspectFitIcon)>,
+) {
+    let Some(images) = images.as_deref() else {
+        return;
+    };
+    for (image_node, mut node, computed, mut fit) in &mut icons {
+        if fit.orig.is_none() {
+            let size = computed.size();
+            if size.x < 1.0 || size.y < 1.0 {
+                continue;
+            }
+            let Some(rect) = node_percent_rect(&node) else {
+                continue;
+            };
+            fit.orig = Some(rect);
+            fit.box_aspect = size.x / size.y;
+        }
+        let asset_id = image_node.image.id();
+        let Some(img) = images.get(&image_node.image) else {
+            continue;
+        };
+        let dims = UVec2::new(img.texture_descriptor.size.width, img.texture_descriptor.size.height);
+        if dims.x == 0 || dims.y == 0 || (fit.last_asset == Some(asset_id) && fit.last_dims == Some(dims)) {
+            continue;
+        }
+        fit.last_asset = Some(asset_id);
+        fit.last_dims = Some(dims);
+        let [l, t, w, h] = fit.orig.unwrap_or_default();
+        let img_aspect = dims.x as f32 / dims.y as f32;
+        let (fw, fh) = if img_aspect > fit.box_aspect {
+            (1.0, fit.box_aspect / img_aspect)
+        } else {
+            (img_aspect / fit.box_aspect, 1.0)
+        };
+        node.left = Val::Percent(l + w * (1.0 - fw) * 0.5);
+        node.top = Val::Percent(t + h * (1.0 - fh) * 0.5);
+        node.width = Val::Percent(w * fw);
+        node.height = Val::Percent(h * fh);
+    }
+}
+
+/// Reads `(width, height)` from a PNG IHDR under the assets root without decoding pixels.
+pub(crate) fn probe_png_dimensions(rel_path: &str) -> Option<[u32; 2]> {
+    use std::io::Read;
+    let mut file = std::fs::File::open(crate::config::resolve_assets_root().join(rel_path)).ok()?;
+    let mut head = [0u8; 24];
+    file.read_exact(&mut head).ok()?;
+    if &head[0..8] != b"\x89PNG\r\n\x1a\n" || &head[12..16] != b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes([head[16], head[17], head[18], head[19]]);
+    let h = u32::from_be_bytes([head[20], head[21], head[22], head[23]]);
+    (w > 0 && h > 0).then_some([w, h])
+}
+
 struct RetainedSpawnCtx<'a> {
     panel_name: &'a str,
     ref_w: f32,
@@ -1682,6 +2149,7 @@ struct RetainedSpawnCtx<'a> {
     l10n: Option<&'a LocalizationDb>,
     tex_handles: &'a HashMap<String, Handle<Image>>,
     tex_dims: &'a HashMap<String, [u32; 2]>,
+    injected_tex: &'a HashSet<String>,
     opts: &'a UiRetainedOptions,
     frame_entity: Entity,
     node_indices: &'a HashMap<usize, Vec<usize>>,
@@ -1754,14 +2222,15 @@ fn spawn_retained_node_recursive(
     parent_rect: [f32; 4],
     parent_forced: bool,
     inherited_button_name: Option<&str>,
+    inherited_needs_hitbox: bool,
     inherited_scroll_axes: Option<[bool; 2]>,
     ctx: &RetainedSpawnCtx<'_>,
     bound: &mut BoundUiPanel,
     anim_meta: &mut HashMap<Entity, SpawnedAnimMeta>,
-) {
+) -> Option<Entity> {
     let forced_here = parent_forced || ctx.opts.force_active_subtrees.contains(&node.name);
     if !node.active_self && !forced_here {
-        return;
+        return None;
     }
 
     let zero_scaled = (node.scale[0].abs() < 1e-4 || node.scale[1].abs() < 1e-4) && !forced_here;
@@ -1790,10 +2259,14 @@ fn spawn_retained_node_recursive(
     // Compute preserve_aspect box separately so child coordinates stay anchored to `orig_rect`.
     let mut aspect_box: Option<[f32; 4]> = None;
     if let Some(UiPanelGraphicDto::Image {
-        preserve_aspect: true,
+        preserve_aspect,
+        image_type,
         texture_key: Some(key),
         ..
     }) = node.graphic.as_ref()
+        && (*preserve_aspect
+            || (ctx.injected_tex.contains(key)
+                && (image_type.is_empty() || image_type.eq_ignore_ascii_case("simple"))))
         && has_sized_rect
         && let Some(&[tw, th]) = ctx.tex_dims.get(key)
         && th > 0
@@ -1951,6 +2424,7 @@ fn spawn_retained_node_recursive(
             Hovered::default(),
             ScrollPosition::default(),
         ));
+        crate::ui::widgets::attach_scroll_drag_observers(&mut entity_cmd);
     }
 
     let draw_graphic = node.graphic_enabled && (!node.clips_children || node.show_mask_graphic);
@@ -2081,44 +2555,24 @@ fn spawn_retained_node_recursive(
                 } => {
                     let alpha = (color[3] * node.effective_alpha).clamp(0.0, 1.0);
                     if alpha > 0.004 {
-                        let initial = ctx
-                            .opts
-                            .text_overrides
-                            .get(&node.name)
-                            .cloned()
-                            .unwrap_or_else(|| {
-                                let clean = if *rich_text && text.contains('<') {
-                                    strip_rich_text_tags(text)
-                                } else {
-                                    text.clone()
-                                };
-                                if ctx.opts.localize_text
-                                    && let Some(l10n) = ctx.l10n
-                                {
-                                    l10n.tr(clean.trim()).to_owned()
-                                } else {
-                                    clean
-                                }
-                            });
+                        let initial = resolve_panel_text(
+                            &node.name,
+                            text,
+                            *rich_text,
+                            ctx.l10n,
+                            ctx.opts,
+                        );
                         let justify = match alignment.as_str() {
                             "upper_center" | "middle_center" | "lower_center" => Justify::Center,
                             "upper_right" | "middle_right" | "lower_right" => Justify::Right,
                             _ => Justify::Left,
                         };
-                        let mut base_px = if *best_fit {
+                        let raw_px = if *best_fit {
                             (*font_size).clamp(8.0, (orig_h * 0.72).max(10.0))
                         } else {
                             (*font_size).max(8.0)
                         };
-                        let char_count = initial.chars().count();
-                        if char_count > 6 && orig_w > 40.0 {
-                            let est_width = char_count as f32 * base_px * 0.52;
-                            if est_width > orig_w * 1.15 && orig_h < base_px * 2.4 {
-                                let shrink =
-                                    ((orig_w * 1.05) / (char_count as f32 * 0.52)).max(9.5);
-                                base_px = base_px.min(shrink);
-                            }
-                        }
+                        let base_px = fit_text_font_px(&initial, raw_px, orig_w, orig_h);
                         let txt_color = Color::srgba(color[0], color[1], color[2], alpha);
                         deferred_text = Some(DeferredTextSpawn {
                             initial,
@@ -2144,8 +2598,8 @@ fn spawn_retained_node_recursive(
         }
     } else if inherited_button_name.is_some()
         && has_sized_rect
-        && node.graphic.is_some()
         && !is_text_leaf
+        && (node.graphic.is_some() || inherited_needs_hitbox)
     {
         inherited_button_name
     } else {
@@ -2156,6 +2610,13 @@ fn spawn_retained_node_recursive(
         Some(node.name.as_str())
     } else {
         inherited_button_name
+    };
+    let next_inherited_needs_hitbox = if own_interactive {
+        !has_sized_rect
+    } else if inherited_needs_hitbox && has_sized_rect && !is_text_leaf {
+        false
+    } else {
+        inherited_needs_hitbox
     };
     let explicitly_allowed = effective_button_name.is_some_and(|bname| {
         ctx.opts
@@ -2223,6 +2684,7 @@ fn spawn_retained_node_recursive(
     let node_name_clone = node.name.clone();
     if deferred_aspect_img.is_some() || deferred_text.is_some() || !node.children.is_empty() {
         let mut text_child_id = None;
+        let mut child_entities = Vec::with_capacity(node.children.len());
         entity_cmd.with_children(|ch_spawner| {
             if let Some((ab, img)) = deferred_aspect_img {
                 let mut artwork = ch_spawner.spawn((
@@ -2245,6 +2707,7 @@ fn spawn_retained_node_recursive(
                         artwork_child: true,
                     });
                 }
+                child_entities.push(artwork.id());
             }
             if let Some(dt) = deferred_text {
                 let mut tc = ch_spawner.spawn((
@@ -2253,6 +2716,7 @@ fn spawn_retained_node_recursive(
                         base_px: dt.base_px,
                     },
                     Node {
+                        width: Val::Percent(100.0),
                         max_width: Val::Percent(100.0),
                         ..default()
                     },
@@ -2271,7 +2735,9 @@ fn spawn_retained_node_recursive(
                         color: Color::srgba(oc[0], oc[1], oc[2], oc[3] * node.effective_alpha),
                     });
                 }
-                text_child_id = Some(tc.id());
+                let tid = tc.id();
+                text_child_id = Some(tid);
+                child_entities.push(tid);
             }
             for (child_idx, child) in node.children.iter().enumerate() {
                 let child_path = if is_root {
@@ -2279,7 +2745,7 @@ fn spawn_retained_node_recursive(
                 } else {
                     format!("{rel_path}/{}", child.name)
                 };
-                spawn_retained_node_recursive(
+                if let Some(child_e) = spawn_retained_node_recursive(
                     ch_spawner,
                     child,
                     &child_path,
@@ -2287,13 +2753,19 @@ fn spawn_retained_node_recursive(
                     next_parent_rect,
                     forced_here,
                     next_inherited_button_name,
+                    next_inherited_needs_hitbox,
                     scroll_axes.filter(|_| viewport_index == Some(child_idx)),
                     ctx,
                     bound,
                     anim_meta,
-                );
+                ) {
+                    child_entities.push(child_e);
+                }
             }
         });
+        if !child_entities.is_empty() {
+            bound.children_of.insert(node_entity, child_entities);
+        }
         if let Some(tid) = text_child_id {
             bound
                 .text_nodes
@@ -2303,6 +2775,7 @@ fn spawn_retained_node_recursive(
             bound.node_text_child.insert(node_entity, tid);
         }
     }
+    Some(node_entity)
 }
 
 fn on_retained_button_activate(
@@ -2326,7 +2799,7 @@ fn on_retained_button_activate(
 
 /// Spawns an exported [`UiPanelDoc`] interactively inside the Sandbox UI Panel preview viewport,
 /// supporting both raw APK prefab inspection and runtime `SC.UI.View` / `LocalizationDb` rules.
-#[allow(clippy::too_many_arguments)]
+#[allow(dead_code, clippy::too_many_arguments)]
 pub fn spawn_ui_panel_preview(
     commands: &mut Commands,
     manifest: &AssetManifest,
@@ -2500,9 +2973,7 @@ pub fn resize_ui_panel_frames(
                     let (source_node, parent_rect) =
                         canvas_node_and_parent_rect(&doc, &binding.indices);
                     let artwork = canvas_artwork_rect(source_node, &doc.textures);
-                    let rectangle = if binding.artwork_child {
-                        artwork
-                    } else if source_node.children.is_empty() {
+                    let rectangle = if binding.artwork_child || source_node.children.is_empty() {
                         artwork
                     } else {
                         source_node.canvas_rect
@@ -2726,7 +3197,7 @@ mod tests {
         geometry_only(&mut source.root);
         let mut app = App::new();
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
-            .add_systems(Update, resize_ui_panel_frames)
+            .add_systems(Update, (resize_ui_panel_frames, fit_aspect_icons_system))
             .add_systems(
                 Startup,
                 move |mut commands: Commands, assets: Res<AssetServer>| {
@@ -3166,5 +3637,129 @@ mod tests {
 
         assert_eq!(*world.get::<Visibility>(tab_e).unwrap(), Visibility::Hidden);
         assert_eq!(world.get::<Node>(tab_e).unwrap().display, Display::None);
+    }
+
+    fn count_clickable_descendants(
+        world: &World,
+        root: Entity,
+        metas: &Query<(Entity, &BoundNodeButtonMeta), With<Button>>,
+    ) -> usize {
+        let mut count = usize::from(metas.get(root).is_ok());
+        if let Some(children) = world.get::<Children>(root) {
+            for child in children.iter() {
+                count += count_clickable_descendants(world, child, metas);
+            }
+        }
+        count
+    }
+
+    fn spawn_doc_into_test_world(doc: UiPanelDoc, opts: UiRetainedOptions) -> (App, BoundUiPanel) {
+        let mut app = App::new();
+        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_resource::<UiPreviewInteractionState>()
+            .add_message::<BoundUiClick>();
+        #[derive(Resource)]
+        struct CapturedBound(BoundUiPanel);
+        app.add_systems(
+            Startup,
+            move |mut commands: Commands, assets: Res<AssetServer>| {
+                let mut bound_out = None;
+                commands.spawn(Node::default()).with_children(|root| {
+                    let font = FontSource::sans_serif();
+                    bound_out = Some(spawn_retained_panel_into(
+                        root, &doc, &assets, None, &font, &opts,
+                    ));
+                });
+                commands.insert_resource(CapturedBound(bound_out.unwrap()));
+            },
+        );
+        app.update();
+        let bound = app.world().resource::<CapturedBound>().0.clone();
+        (app, bound)
+    }
+
+    #[test]
+    fn setting_and_warchoice_zero_size_radio_buttons_spawn_clickable_children() {
+        let mut setting_doc =
+            load_ui_panel_doc("ui_panels/SettingPanel.json").expect("SettingPanel must load");
+        setting_doc.textures.clear();
+        let (mut app, bound) = spawn_doc_into_test_world(setting_doc, UiRetainedOptions::default());
+        let mut q = app
+            .world_mut()
+            .query_filtered::<(Entity, &BoundNodeButtonMeta), With<Button>>();
+        let lens = q.query(app.world());
+        for tab_name in [
+            "btn_normal",
+            "btn_trusteeship",
+            "btn_pic",
+            "btn_operation",
+            "btn_PCKeyCode",
+            "btn_sensitivity",
+            "btn_donload",
+        ] {
+            let root = bound.first(tab_name).expect(tab_name);
+            assert!(
+                count_clickable_descendants(app.world(), root, &lens) >= 2,
+                "SettingPanel 0x0 RadioButton `{tab_name}` must produce clickable On/Off buttons"
+            );
+        }
+
+        let mut wc_doc =
+            load_ui_panel_doc("ui_panels/WarChoicePanel.json").expect("WarChoicePanel must load");
+        wc_doc.textures.clear();
+        let (mut wc_app, wc_bound) = spawn_doc_into_test_world(wc_doc, UiRetainedOptions::default());
+        let mut wc_q = wc_app
+            .world_mut()
+            .query_filtered::<(Entity, &BoundNodeButtonMeta), With<Button>>();
+        let wc_lens = wc_q.query(wc_app.world());
+        let total_radio_clicks: usize = wc_bound
+            .nodes
+            .iter()
+            .filter(|(k, _)| k.starts_with("btn_"))
+            .flat_map(|(_, list)| list.iter())
+            .map(|&e| count_clickable_descendants(wc_app.world(), e, &wc_lens))
+            .sum();
+        assert!(
+            total_radio_clicks >= 6,
+            "WarChoicePanel must bind clickable buttons for its 0x0 RadioButton tabs"
+        );
+    }
+
+    #[test]
+    fn horizontal_layout_group_reflow_shifts_right_bar_and_widens_sound_effects() {
+        let mut main_doc =
+            load_ui_panel_doc("ui_panels/MainPanel.json").expect("MainPanel must load");
+        let opts = UiRetainedOptions {
+            hidden_nodes: HashSet::from(["btn_download".to_owned()]),
+            ..default()
+        };
+        reflow_panel_layout_groups(&mut main_doc, None, &opts);
+        let help = find_panel_node_dto(&main_doc.root, "btn_help").expect("btn_help");
+        assert!(
+            help.canvas_rect[0] > 1425.0,
+            "hiding btn_download must shift btn_help right to clear jinbi, got x={}",
+            help.canvas_rect[0]
+        );
+
+        let mut setting_doc =
+            load_ui_panel_doc("ui_panels/SettingPanel.json").expect("SettingPanel must load");
+        let mut l10n = LocalizationDb {
+            selected_lang_index: 0,
+            ..default()
+        };
+        l10n.by_key
+            .insert("音效：".to_owned(), vec!["Sound Effects：".to_owned()]);
+        let loc_opts = UiRetainedOptions {
+            localize_text: true,
+            ..default()
+        };
+        reflow_panel_layout_groups(&mut setting_doc, Some(&l10n), &loc_opts);
+        let sound = find_panel_node_dto(&setting_doc.root, "m_sound").expect("m_sound");
+        let text1 = find_panel_node_dto(sound, "Text (1)").expect("Text (1)");
+        assert!(
+            text1.canvas_rect[2] > 140.0,
+            "localized Sound Effects label must widen from 81px, got w={}",
+            text1.canvas_rect[2]
+        );
     }
 }

@@ -1,0 +1,37 @@
+{
+  "filelist_url": "http://wmcq-cdn-aws.herogame.com/sc/UpdateAndroidLite/version/FileList.txt",
+  "local_version": {
+    "base_version": "",
+    "code": "13",
+    "code_version": "0.83.0.1",
+    "pkg_version": "",
+    "str_v": "3.14.0.0"
+  },
+  "report": {
+    "bytes_downloaded": 20275179,
+    "bytes_total_planned": 20275179,
+    "downloaded": 6,
+    "downloaded_files": [
+      "model/car_baihutank_01.ab",
+      "model/car_huracanpaoche_02.ab",
+      "model/car_jiaoche_1.ab",
+      "model/car_kuanglongtk_01.ab",
+      "model/car_legaotk_01.ab",
+      "model/car_lianfahuojianche_01.ab"
+    ],
+    "errors": [],
+    "failed": 0,
+    "output_dir": "/home/andlua/Project/DevX/extra_cdn_assets",
+    "skipped_existing": 0
+  },
+  "res_base_url": "http://wmcq-cdn-aws.herogame.com/sc/UpdateAndroidLite/",
+  "server_version": {
+    "base_version": "3.18.0.2",
+    "code": "13",
+    "code_version": "0.83.0.1",
+    "pkg_version": "",
+    "str_v": "3.18.0.104"
+  },
+  "upd_server_address": "10.0.12.84:6666",
+  "upd_server_is_private_lan": true
+}

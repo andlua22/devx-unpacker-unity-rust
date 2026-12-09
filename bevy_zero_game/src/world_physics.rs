@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
 
 use bevy::prelude::*;
 use serde::Deserialize;
@@ -22,8 +23,18 @@ pub const BUILD_GRID_SIZE: f32 = 4.2;
 /// Vertical height of one building story (`qiangbi_lv1` wall height = 4.0m).
 pub const BUILD_STORY_HEIGHT: f32 = 4.0;
 
-/// Water/ocean surface plane matching `a-57` coastal min elevation (~7.6m).
-pub const SEA_LEVEL_Y: f32 = 7.4;
+/// Water/ocean surface plane filling coastal shoreline coves (`a-57` `8.0m`, `d-01` `5.25m`,
+/// `b-50` `1.78m`) while keeping spawn highlands (`>= 16.6m`) and roads (`>= 18.5m`) dry.
+pub const SEA_LEVEL_Y: f32 = 8.65;
+
+/// Submersion depth above which player switches from wading into swimming/diving.
+pub const WATER_SWIM_DEPTH: f32 = 1.05;
+
+/// Depth in meters below [`SEA_LEVEL_Y`] at `pos` (`0.0` when above water).
+#[inline]
+pub fn water_depth_at(pos: Vec3) -> f32 {
+    (SEA_LEVEL_Y - pos.y).max(0.0)
+}
 
 /// Enumerates Phase 3 & Phase 4 APK building/defense piece families (`cfg.BuildPart.json`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -40,10 +51,20 @@ pub enum BuildPieceKind {
     Generator = 8,
     Battery = 9,
     ElectricTurret = 10,
+    TriangleFoundation = 11,
+    HalfWall = 12,
+    WindowWall = 13,
+    TriangleRoof = 14,
+    SlopedRoof = 15,
+    LStairs = 16,
+    DoubleDoor = 17,
+    Fence = 18,
+    TerritoryCabinet = 19,
+    Furnace = 20,
 }
 
 impl BuildPieceKind {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 21] = [
         Self::Foundation,
         Self::Wall,
         Self::Roof,
@@ -55,6 +76,16 @@ impl BuildPieceKind {
         Self::Generator,
         Self::Battery,
         Self::ElectricTurret,
+        Self::TriangleFoundation,
+        Self::HalfWall,
+        Self::WindowWall,
+        Self::TriangleRoof,
+        Self::SlopedRoof,
+        Self::LStairs,
+        Self::DoubleDoor,
+        Self::Fence,
+        Self::TerritoryCabinet,
+        Self::Furnace,
     ];
 
     pub fn from_u8(v: u8) -> Self {
@@ -77,6 +108,16 @@ impl BuildPieceKind {
             Self::Generator => "Generator",
             Self::Battery => "Battery Pillar",
             Self::ElectricTurret => "Tesla Turret",
+            Self::TriangleFoundation => "Triangle Foundation",
+            Self::HalfWall => "Half Wall",
+            Self::WindowWall => "Window Wall",
+            Self::TriangleRoof => "Triangle Roof",
+            Self::SlopedRoof => "Sloped Roof",
+            Self::LStairs => "L-Stairs",
+            Self::DoubleDoor => "Double Door",
+            Self::Fence => "Fence",
+            Self::TerritoryCabinet => "Tool Cupboard",
+            Self::Furnace => "Furnace",
         }
     }
 
@@ -93,6 +134,16 @@ impl BuildPieceKind {
             Self::Generator => "fadianji",
             Self::Battery => "xudianchizhu_01",
             Self::ElectricTurret => "diancipao_01",
+            Self::TriangleFoundation => "sanjiaodiji_lv1",
+            Self::HalfWall => "banqiang_lv1",
+            Self::WindowWall => "chuanghuqiang_lv1",
+            Self::TriangleRoof => "sanjiaotianhuaban_lv1",
+            Self::SlopedRoof => "wuding_lv1",
+            Self::LStairs => "lxinglouti_lv1",
+            Self::DoubleDoor => "shuangshanmen_lv1",
+            Self::Fence => "weilan_lv1",
+            Self::TerritoryCabinet => "gongjugui01",
+            Self::Furnace => "xiaoronglu_1",
         }
     }
 
@@ -109,19 +160,34 @@ impl BuildPieceKind {
             Self::Generator => 35,
             Self::Battery => 25,
             Self::ElectricTurret => 55,
+            Self::TriangleFoundation => 15,
+            Self::HalfWall => 10,
+            Self::WindowWall => 15,
+            Self::TriangleRoof => 12,
+            Self::SlopedRoof => 18,
+            Self::LStairs => 25,
+            Self::DoubleDoor => 18,
+            Self::Fence => 12,
+            Self::TerritoryCabinet => 40,
+            Self::Furnace => 25,
         }
     }
 
     pub fn max_hp_for_tier(self, tier: u8) -> u16 {
         let base: u16 = match self {
             Self::Foundation | Self::Roof => 250,
+            Self::TriangleFoundation | Self::TriangleRoof | Self::SlopedRoof => 200,
             Self::Wall | Self::DoorFrame | Self::Ramp => 200,
+            Self::HalfWall | Self::Fence => 140,
+            Self::WindowWall => 180,
             Self::Door => 180,
+            Self::DoubleDoor | Self::LStairs | Self::Furnace => 220,
             Self::Workbench => 160,
             Self::Turret => 260,
             Self::Generator => 240,
             Self::Battery => 200,
             Self::ElectricTurret => 280,
+            Self::TerritoryCabinet => 400,
         };
         base.saturating_mul(u16::from(tier.clamp(1, 4)))
     }
@@ -129,16 +195,22 @@ impl BuildPieceKind {
     /// Half-extents `(hx, hy, hz)` in local piece coordinates (`+Z` forward, `+Y` up).
     pub fn local_half_extents(self) -> Vec3 {
         match self {
-            Self::Foundation => Vec3::new(2.1, 2.0, 2.1),
-            Self::Wall | Self::DoorFrame => Vec3::new(2.1, 2.0, 0.24),
+            Self::Foundation | Self::TriangleFoundation => Vec3::new(2.1, 2.0, 2.1),
+            Self::Wall | Self::DoorFrame | Self::WindowWall => Vec3::new(2.1, 2.0, 0.24),
+            Self::HalfWall => Vec3::new(2.1, 1.0, 0.24),
+            Self::Fence => Vec3::new(2.1, 0.7, 0.22),
             Self::Door => Vec3::new(1.05, 1.95, 0.18),
-            Self::Roof => Vec3::new(2.1, 0.24, 2.1),
-            Self::Ramp => Vec3::new(2.1, 2.0, 2.1),
+            Self::DoubleDoor => Vec3::new(1.5, 1.95, 0.18),
+            Self::Roof | Self::TriangleRoof => Vec3::new(2.1, 0.24, 2.1),
+            Self::SlopedRoof => Vec3::new(2.1, 1.4, 2.1),
+            Self::Ramp | Self::LStairs => Vec3::new(2.1, 2.0, 2.1),
             Self::Workbench => Vec3::new(1.05, 0.70, 0.55),
             Self::Turret => Vec3::new(0.85, 0.95, 0.85),
             Self::Generator => Vec3::new(0.85, 0.85, 0.95),
             Self::Battery => Vec3::new(0.60, 1.05, 0.60),
             Self::ElectricTurret => Vec3::new(0.95, 1.15, 0.95),
+            Self::TerritoryCabinet => Vec3::new(0.75, 1.05, 0.55),
+            Self::Furnace => Vec3::new(0.85, 0.95, 0.85),
         }
     }
 }
@@ -170,12 +242,18 @@ impl ReplicatedStructure {
             return None;
         }
         match self.kind {
-            BuildPieceKind::Foundation => Some(self.pos.y + 2.0),
-            BuildPieceKind::Roof => Some(self.pos.y + 0.18),
-            BuildPieceKind::Ramp => {
+            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
+                Some(self.pos.y + 2.0)
+            }
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof => Some(self.pos.y + 0.18),
+            BuildPieceKind::Ramp | BuildPieceKind::LStairs => {
                 // Smoothly slopes up from y + 0.0 at z = -2.1 to y + 4.0 at z = +2.1.
                 let t = ((local.z + 2.1) / 4.2).clamp(0.0, 1.0);
                 Some(self.pos.y + t * BUILD_STORY_HEIGHT)
+            }
+            BuildPieceKind::SlopedRoof => {
+                let t = ((local.z + 2.1) / 4.2).clamp(0.0, 1.0);
+                Some(self.pos.y + t * 2.4)
             }
             _ => None,
         }
@@ -189,19 +267,27 @@ impl ReplicatedStructure {
             half
         };
         let center = match self.kind {
-            BuildPieceKind::Wall | BuildPieceKind::DoorFrame | BuildPieceKind::Door => {
-                self.pos + Vec3::new(0.0, half.y, 0.0)
-            }
-            BuildPieceKind::Foundation => self.pos,
-            BuildPieceKind::Roof => self.pos,
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence
+            | BuildPieceKind::DoorFrame
+            | BuildPieceKind::Door
+            | BuildPieceKind::DoubleDoor => self.pos + Vec3::new(0.0, half.y, 0.0),
+            BuildPieceKind::Foundation
+            | BuildPieceKind::TriangleFoundation
+            | BuildPieceKind::Roof
+            | BuildPieceKind::TriangleRoof => self.pos,
             BuildPieceKind::Ramp
+            | BuildPieceKind::LStairs
+            | BuildPieceKind::SlopedRoof
             | BuildPieceKind::Workbench
             | BuildPieceKind::Turret
             | BuildPieceKind::Generator
             | BuildPieceKind::Battery
-            | BuildPieceKind::ElectricTurret => {
-                self.pos + Vec3::new(0.0, half.y * 0.75, 0.0)
-            }
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace => self.pos + Vec3::new(0.0, half.y * 0.75, 0.0),
         };
         (center - rotated_half, center + rotated_half)
     }
@@ -268,6 +354,8 @@ pub enum EnemyKind {
     ZombieRunner = 0,
     PortBrute = 1,
     PortBossMech = 2,
+    BossHelicopter = 3,
+    BossTank = 4,
 }
 
 impl EnemyKind {
@@ -275,7 +363,9 @@ impl EnemyKind {
         match v {
             0 => Self::ZombieRunner,
             1 => Self::PortBrute,
-            _ => Self::PortBossMech,
+            2 => Self::PortBossMech,
+            3 => Self::BossHelicopter,
+            _ => Self::BossTank,
         }
     }
 
@@ -284,6 +374,8 @@ impl EnemyKind {
             Self::ZombieRunner => "Infected Stalker",
             Self::PortBrute => "Riot Enforcer",
             Self::PortBossMech => "Port War-Mech X",
+            Self::BossHelicopter => "Armed Helicopter Boss",
+            Self::BossTank => "Armed Tank Boss",
         }
     }
 
@@ -292,7 +384,28 @@ impl EnemyKind {
             Self::ZombieRunner => "monster_xlt_01",
             Self::PortBrute => "boss_gangkoushouling_01_b",
             Self::PortBossMech => "boss_gangkoushouling_01",
+            Self::BossHelicopter => "npc_wuzhuangzhishengji_1",
+            Self::BossTank => "npc_boss_1",
         }
+    }
+
+    pub fn damaged_glb_stem(self) -> Option<&'static str> {
+        match self {
+            Self::BossHelicopter => Some("npc_wuzhuangzhishengji_1_posun"),
+            Self::BossTank => Some("npc_boss_1_posun"),
+            _ => None,
+        }
+    }
+
+    pub fn is_world_boss(self) -> bool {
+        matches!(
+            self,
+            Self::PortBossMech | Self::BossHelicopter | Self::BossTank
+        )
+    }
+
+    pub fn is_airborne(self) -> bool {
+        matches!(self, Self::BossHelicopter)
     }
 
     pub fn max_hp(self) -> u16 {
@@ -300,6 +413,8 @@ impl EnemyKind {
             Self::ZombieRunner => 120,
             Self::PortBrute => 280,
             Self::PortBossMech => 1200,
+            Self::BossHelicopter => 1800,
+            Self::BossTank => 2400,
         }
     }
 
@@ -308,6 +423,8 @@ impl EnemyKind {
             Self::ZombieRunner => 4.2,
             Self::PortBrute => 3.5,
             Self::PortBossMech => 3.0,
+            Self::BossHelicopter => 14.5,
+            Self::BossTank => 6.2,
         }
     }
 
@@ -316,6 +433,8 @@ impl EnemyKind {
             Self::ZombieRunner => 24.0,
             Self::PortBrute => 28.0,
             Self::PortBossMech => 36.0,
+            Self::BossHelicopter => 68.0,
+            Self::BossTank => 54.0,
         }
     }
 
@@ -324,6 +443,8 @@ impl EnemyKind {
             Self::ZombieRunner => 2.1,
             Self::PortBrute => 14.0,
             Self::PortBossMech => 22.0,
+            Self::BossHelicopter => 48.0,
+            Self::BossTank => 42.0,
         }
     }
 
@@ -332,6 +453,8 @@ impl EnemyKind {
             Self::ZombieRunner => 10,
             Self::PortBrute => 12,
             Self::PortBossMech => 18,
+            Self::BossHelicopter => 16,
+            Self::BossTank => 22,
         }
     }
 
@@ -340,6 +463,8 @@ impl EnemyKind {
             Self::ZombieRunner => 0.50,
             Self::PortBrute => 0.72,
             Self::PortBossMech => 1.35,
+            Self::BossHelicopter => 2.60,
+            Self::BossTank => 2.50,
         }
     }
 
@@ -348,11 +473,13 @@ impl EnemyKind {
             Self::ZombieRunner => 1.85,
             Self::PortBrute => 2.25,
             Self::PortBossMech => 3.60,
+            Self::BossHelicopter => 3.80,
+            Self::BossTank => 3.50,
         }
     }
 }
 
-/// Authoritative replicated Phase 4 AI monster or Port Boss.
+/// Authoritative replicated Phase 4 AI monster or World Boss (`PortBossMech`, `BossHelicopter`, `BossTank`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedEnemy {
     pub id: u16,
@@ -362,6 +489,10 @@ pub struct ReplicatedEnemy {
     pub yaw: f32,
     pub is_moving: bool,
     pub is_attacking: bool,
+    pub smoke: bool,
+    pub burning: bool,
+    pub crashed: bool,
+    pub rocket_salvo: bool,
     pub hp: u16,
     pub max_hp: u16,
     pub attack_cooldown: f32,
@@ -454,67 +585,133 @@ pub struct ChunkWorldBounds {
 /// meshes so `--headless-server` and graphical clients share exact terrain elevation.
 #[derive(Debug, Clone, Resource, Default)]
 pub struct TerrainColliderGrid {
-    triangles: Vec<TerrainTri>,
-    cells: HashMap<(i32, i32), Vec<usize>>,
+    triangles: Arc<Vec<TerrainTri>>,
+    cells: Arc<HashMap<(i32, i32), Vec<usize>>>,
     pub chunk_bounds: Vec<ChunkWorldBounds>,
+    pub min_xz: Vec2,
+    pub max_xz: Vec2,
 }
 
 impl TerrainColliderGrid {
-    /// Parses all island terrain chunk GLBs declared in `manifest.scenes` from `assets_root`.
+    /// Parses (or loads from binary disk cache) all island terrain chunk GLBs in `manifest.scenes`.
     pub fn load_from_manifest(assets_root: &Path, manifest: &AssetManifest) -> Self {
+        let terrain_scenes: Vec<(&str, &str, u64)> = manifest
+            .scenes
+            .iter()
+            .filter(|s| is_terrain_chunk_name(&s.name))
+            .map(|s| {
+                let len = std::fs::metadata(assets_root.join(&s.asset_path))
+                    .map(|m| m.len())
+                    .unwrap_or(0);
+                (s.name.as_str(), s.asset_path.as_str(), len)
+            })
+            .collect();
+        let fingerprint = compute_terrain_cache_fingerprint(&terrain_scenes);
+        let cache_path = assets_root.join("scenes/terrain_collider_v1.bin");
+        if let Some(cached) = try_load_terrain_cache(&cache_path, fingerprint) {
+            return cached;
+        }
+
         let mut grid = Self::default();
-        for scene in &manifest.scenes {
-            if !is_terrain_chunk_name(&scene.name) {
-                continue;
-            }
-            let full_path = assets_root.join(&scene.asset_path);
+        let mut tris = Vec::new();
+        for (name, asset_path, _) in &terrain_scenes {
+            let full_path = assets_root.join(asset_path);
             let Ok(bytes) = std::fs::read(&full_path) else {
                 continue;
             };
-            if let Ok((tris, min_xz, max_xz)) = parse_glb_world_triangles(&bytes)
-                && !tris.is_empty()
+            if let Ok((chunk_tris, min_xz, max_xz)) = parse_glb_world_triangles(&bytes)
+                && !chunk_tris.is_empty()
             {
-                let chunk_name = scene.name.to_ascii_uppercase();
                 grid.chunk_bounds.push(ChunkWorldBounds {
-                    name: chunk_name,
-                    asset_path: scene.asset_path.clone(),
+                    name: name.to_ascii_uppercase(),
+                    asset_path: (*asset_path).to_owned(),
                     min_xz,
                     max_xz,
                 });
-                for tri in tris {
-                    grid.insert_triangle(tri);
-                }
+                tris.extend(chunk_tris);
             }
         }
+        grid.finalize_from_tris(tris);
+        let _ = save_terrain_cache(&cache_path, fingerprint, &grid);
         grid
     }
 
-    /// Loads default terrain collider directly via [`resolve_assets_root`] and `manifest.json`.
+    fn finalize_from_tris(&mut self, tris: Vec<TerrainTri>) {
+        if self.chunk_bounds.is_empty() {
+            self.min_xz = Vec2::ZERO;
+            self.max_xz = Vec2::ZERO;
+        } else {
+            let mut min_b = Vec2::splat(f32::MAX);
+            let mut max_b = Vec2::splat(f32::MIN);
+            for cb in &self.chunk_bounds {
+                min_b = min_b.min(cb.min_xz);
+                max_b = max_b.max(cb.max_xz);
+            }
+            self.min_xz = min_b;
+            self.max_xz = max_b;
+        }
+        let mut cells: HashMap<(i32, i32), Vec<usize>> = HashMap::with_capacity(tris.len() / 2);
+        for (tri_idx, tri) in tris.iter().enumerate() {
+            let x0 = (tri.min_x / TERRAIN_CELL_SIZE).floor() as i32;
+            let x1 = (tri.max_x / TERRAIN_CELL_SIZE).floor() as i32;
+            let z0 = (tri.min_z / TERRAIN_CELL_SIZE).floor() as i32;
+            let z1 = (tri.max_z / TERRAIN_CELL_SIZE).floor() as i32;
+            for gx in x0..=x1 {
+                for gz in z0..=z1 {
+                    cells.entry((gx, gz)).or_default().push(tri_idx);
+                }
+            }
+        }
+        self.triangles = Arc::new(tris);
+        self.cells = Arc::new(cells);
+    }
+
+    /// Returns `(min_xz, max_xz)` clamping bounds for entities on this terrain.
+    pub fn playable_bounds_xz(&self, margin: f32) -> (Vec2, Vec2) {
+        if self.chunk_bounds.is_empty() {
+            (Vec2::splat(-560.0), Vec2::splat(560.0))
+        } else {
+            (
+                self.min_xz - Vec2::splat(margin),
+                self.max_xz + Vec2::splat(margin),
+            )
+        }
+    }
+
+    /// Loads default terrain collider once via `OnceLock`, [`resolve_assets_root`], and `manifest.json`.
     pub fn load_default() -> Self {
-        let root = resolve_assets_root();
-        let Ok(raw) = std::fs::read_to_string(root.join("manifest.json")) else {
-            return Self::default();
-        };
-        let Ok(manifest) = serde_json::from_str::<AssetManifest>(&raw) else {
-            return Self::default();
-        };
-        Self::load_from_manifest(&root, &manifest)
+        static DEFAULT_GRID: OnceLock<TerrainColliderGrid> = OnceLock::new();
+        DEFAULT_GRID
+            .get_or_init(|| {
+                let root = resolve_assets_root();
+                let Ok(raw) = std::fs::read_to_string(root.join("manifest.json")) else {
+                    return Self::default();
+                };
+                let Ok(manifest) = serde_json::from_str::<AssetManifest>(&raw) else {
+                    return Self::default();
+                };
+                Self::load_from_manifest(&root, &manifest)
+            })
+            .clone()
     }
 
     pub fn triangle_count(&self) -> usize {
         self.triangles.len()
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     fn insert_triangle(&mut self, tri: TerrainTri) {
-        let tri_idx = self.triangles.len();
+        let tris = Arc::make_mut(&mut self.triangles);
+        let tri_idx = tris.len();
+        tris.push(tri);
         let x0 = (tri.min_x / TERRAIN_CELL_SIZE).floor() as i32;
         let x1 = (tri.max_x / TERRAIN_CELL_SIZE).floor() as i32;
         let z0 = (tri.min_z / TERRAIN_CELL_SIZE).floor() as i32;
         let z1 = (tri.max_z / TERRAIN_CELL_SIZE).floor() as i32;
-        self.triangles.push(tri);
+        let cells = Arc::make_mut(&mut self.cells);
         for gx in x0..=x1 {
             for gz in z0..=z1 {
-                self.cells.entry((gx, gz)).or_default().push(tri_idx);
+                cells.entry((gx, gz)).or_default().push(tri_idx);
             }
         }
     }
@@ -549,11 +746,19 @@ impl TerrainColliderGrid {
         best
     }
 
-    /// Samples floor elevation cleanly (falling back to sea level if beyond loaded chunks).
+    /// Samples un-clamped bathymetric seafloor/terrain elevation at `(x, z)`.
+    pub fn seafloor_y(&self, x: f32, z: f32) -> f32 {
+        self.sample_height_and_normal(x, z)
+            .map(|(y, _)| y)
+            .unwrap_or(SEA_LEVEL_Y - 3.0)
+    }
+
+    /// Samples walkable/wadeable floor elevation cleanly (descending up to 2.6m into coastal
+    /// shallows while falling back below sea level beyond loaded island chunks).
     pub fn ground_y(&self, x: f32, z: f32) -> f32 {
         self.sample_height_and_normal(x, z)
-            .map(|(y, _)| y.max(SEA_LEVEL_Y - 0.6))
-            .unwrap_or(SEA_LEVEL_Y)
+            .map(|(y, _)| y.max(SEA_LEVEL_Y - 2.6))
+            .unwrap_or(SEA_LEVEL_Y - 2.6)
     }
 
     /// Returns the loaded chunk name covering `(x, z)` if any.
@@ -674,21 +879,30 @@ pub fn step_player_kinematics(
     } else {
         wish_xz
     };
-    pos.x = (pos.x + clamped_wish.x * move_speed * dt).clamp(-560.0, 560.0);
-    pos.z = (pos.z + clamped_wish.y * move_speed * dt).clamp(-560.0, 560.0);
+    let (min_b, max_b) = terrain.playable_bounds_xz(240.0);
+    pos.x = (pos.x + clamped_wish.x * move_speed * dt).clamp(min_b.x, max_b.x);
+    pos.z = (pos.z + clamped_wish.y * move_speed * dt).clamp(min_b.y, max_b.y);
 
     // Resolve horizontal wall / closed-door / workbench AABBs near the player's torso band.
     let feet_y = pos.y;
     for st in structures {
         let blocks = match st.kind {
-            BuildPieceKind::Door => !st.is_open,
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !st.is_open,
             BuildPieceKind::DoorFrame => {
                 // Keep side pillars solid while allowing center doorway passage.
                 let inv = Quat::from_rotation_y(-st.yaw_radians());
                 let local = inv * (Vec3::new(pos.x, 0.0, pos.z) - Vec3::new(st.pos.x, 0.0, st.pos.z));
                 local.x.abs() > 0.72
             }
-            BuildPieceKind::Wall | BuildPieceKind::Workbench | BuildPieceKind::Turret => true,
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence
+            | BuildPieceKind::Workbench
+            | BuildPieceKind::Turret
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace => true,
             _ => false,
         };
         if !blocks {
@@ -723,6 +937,15 @@ pub fn step_player_kinematics(
     }
 
     *vertical_vel = (*vertical_vel - 18.0 * dt).max(-32.0);
+    // Coastal buoyancy: submerging past WATER_SWIM_DEPTH dampens fall and lets Space swim upward.
+    if pos.y < SEA_LEVEL_Y - WATER_SWIM_DEPTH + 0.15 {
+        *vertical_vel *= (1.0 - 6.0 * dt).max(0.0);
+        if jump_pressed {
+            *vertical_vel = 4.2;
+        } else if pos.y < SEA_LEVEL_Y - WATER_SWIM_DEPTH {
+            *vertical_vel += ((SEA_LEVEL_Y - WATER_SWIM_DEPTH) - pos.y) * 9.0 * dt;
+        }
+    }
     pos.y += *vertical_vel * dt;
 
     let floor_y = sample_surface_height(terrain, structures, pos.x, pos.z, pos.y);
@@ -862,12 +1085,16 @@ pub fn compute_build_snap(
     let gz = (hit_point.z / BUILD_GRID_SIZE).round() * BUILD_GRID_SIZE;
     let gy = terrain.ground_y(gx, gz);
     let pos = match kind {
-        BuildPieceKind::Foundation => Vec3::new(gx, gy - 1.25, gz),
+        BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
+            Vec3::new(gx, gy - 1.25, gz)
+        }
         BuildPieceKind::Workbench
         | BuildPieceKind::Turret
         | BuildPieceKind::Generator
         | BuildPieceKind::Battery
-        | BuildPieceKind::ElectricTurret => Vec3::new(hit_point.x, gy, hit_point.z),
+        | BuildPieceKind::ElectricTurret
+        | BuildPieceKind::TerritoryCabinet
+        | BuildPieceKind::Furnace => Vec3::new(hit_point.x, gy, hit_point.z),
         _ => Vec3::new(gx, gy, gz),
     };
     (pos, rot_steps & 3)
@@ -884,7 +1111,7 @@ fn snap_relative_to_structure(
     let half = BUILD_GRID_SIZE * 0.5;
     let delta = hit_point - p;
     match kind {
-        BuildPieceKind::Foundation => {
+        BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
             let step = if delta.x.abs() >= delta.z.abs() {
                 Vec3::new(delta.x.signum() * BUILD_GRID_SIZE, 0.0, 0.0)
             } else {
@@ -892,7 +1119,10 @@ fn snap_relative_to_structure(
             };
             let nx = p.x + step.x;
             let nz = p.z + step.z;
-            let ny = if parent.kind == BuildPieceKind::Foundation {
+            let ny = if matches!(
+                parent.kind,
+                BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
+            ) {
                 p.y
             } else {
                 terrain.ground_y(nx, nz) - 1.25
@@ -900,7 +1130,10 @@ fn snap_relative_to_structure(
             (Vec3::new(nx, ny, nz), rot_steps & 3)
         }
         BuildPieceKind::Ramp => {
-            let base_y = if parent.kind == BuildPieceKind::Foundation {
+            let base_y = if matches!(
+                parent.kind,
+                BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
+            ) {
                 p.y + 2.0
             } else {
                 terrain.ground_y(p.x, p.z)
@@ -912,11 +1145,15 @@ fn snap_relative_to_structure(
             };
             (Vec3::new(p.x + step.x, base_y, p.z + step.z), rot_steps & 3)
         }
-        BuildPieceKind::Wall | BuildPieceKind::DoorFrame => {
-            let base_y = if parent.kind == BuildPieceKind::Foundation {
-                p.y + 2.0
-            } else {
-                p.y + BUILD_STORY_HEIGHT
+        BuildPieceKind::Wall
+        | BuildPieceKind::HalfWall
+        | BuildPieceKind::WindowWall
+        | BuildPieceKind::Fence
+        | BuildPieceKind::DoorFrame => {
+            let base_y = match parent.kind {
+                BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => p.y + 2.0,
+                BuildPieceKind::HalfWall => p.y + 2.0,
+                _ => p.y + BUILD_STORY_HEIGHT,
             };
             if delta.x.abs() >= delta.z.abs() {
                 (
@@ -930,15 +1167,28 @@ fn snap_relative_to_structure(
                 )
             }
         }
-        BuildPieceKind::Door => (p, parent.rot_steps),
-        BuildPieceKind::Roof => {
+        BuildPieceKind::Door | BuildPieceKind::DoubleDoor => (p, parent.rot_steps),
+        BuildPieceKind::Roof
+        | BuildPieceKind::TriangleRoof
+        | BuildPieceKind::SlopedRoof => {
             let top_y = match parent.kind {
-                BuildPieceKind::Wall | BuildPieceKind::DoorFrame => p.y + BUILD_STORY_HEIGHT,
-                BuildPieceKind::Roof => p.y,
-                BuildPieceKind::Foundation => p.y + 2.0 + BUILD_STORY_HEIGHT,
+                BuildPieceKind::Wall
+                | BuildPieceKind::WindowWall
+                | BuildPieceKind::DoorFrame => p.y + BUILD_STORY_HEIGHT,
+                BuildPieceKind::HalfWall => p.y + 2.0,
+                BuildPieceKind::Roof | BuildPieceKind::TriangleRoof => p.y,
+                BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
+                    p.y + 2.0 + BUILD_STORY_HEIGHT
+                }
                 _ => p.y + BUILD_STORY_HEIGHT,
             };
-            let base = if matches!(parent.kind, BuildPieceKind::Wall | BuildPieceKind::DoorFrame) {
+            let base = if matches!(
+                parent.kind,
+                BuildPieceKind::Wall
+                    | BuildPieceKind::HalfWall
+                    | BuildPieceKind::WindowWall
+                    | BuildPieceKind::DoorFrame
+            ) {
                 let fwd = Quat::from_rotation_y(parent.yaw_radians()) * Vec3::Z;
                 let side_sign = if (hit_point - p).dot(fwd) >= 0.0 { 1.0 } else { -1.0 };
                 p + fwd * (half * side_sign)
@@ -947,15 +1197,23 @@ fn snap_relative_to_structure(
             };
             (Vec3::new(base.x, top_y, base.z), rot_steps & 3)
         }
-        BuildPieceKind::Workbench
+        BuildPieceKind::LStairs
+        | BuildPieceKind::Workbench
         | BuildPieceKind::Turret
         | BuildPieceKind::Generator
         | BuildPieceKind::Battery
-        | BuildPieceKind::ElectricTurret => {
+        | BuildPieceKind::ElectricTurret
+        | BuildPieceKind::TerritoryCabinet
+        | BuildPieceKind::Furnace => {
             let floor_y = parent
                 .top_walkable_y(hit_point.x, hit_point.z)
                 .unwrap_or(hit_point.y);
-            (Vec3::new(hit_point.x, floor_y, hit_point.z), rot_steps & 3)
+            let snap_xz = if kind == BuildPieceKind::LStairs {
+                Vec3::new(p.x, floor_y, p.z)
+            } else {
+                Vec3::new(hit_point.x, floor_y, hit_point.z)
+            };
+            (snap_xz, rot_steps & 3)
         }
     }
 }
@@ -998,6 +1256,46 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
             next_id = next_id.saturating_add(1);
         }
     }
+    if terrain.chunk_bounds.len() > 20 {
+        for (ix, gx) in (-2400..=4000).step_by(280).enumerate() {
+            for (iz, gz) in (-2400..=2400).step_by(280).enumerate() {
+                let jx = (((ix * 73 + iz * 37) % 140) as f32) - 70.0;
+                let jz = (((ix * 41 + iz * 89) % 140) as f32) - 70.0;
+                let x = gx as f32 + jx;
+                let z = gz as f32 + jz;
+                if x * x + z * z < 265.0 * 265.0 {
+                    continue;
+                }
+                let Some((y, n)) = terrain.sample_height_and_normal(x, z) else {
+                    continue;
+                };
+                if y <= SEA_LEVEL_Y + 0.6 || n.y < 0.76 {
+                    continue;
+                }
+                let kind = if y < SEA_LEVEL_Y + 8.0 {
+                    ResourceNodeKind::PalmTree
+                } else {
+                    match (ix + iz) % 7 {
+                        0 | 3 => ResourceNodeKind::PineTree,
+                        1 | 4 => ResourceNodeKind::PalmTree,
+                        2 | 5 => ResourceNodeKind::OreBoulder,
+                        _ => ResourceNodeKind::SupplyCrate,
+                    }
+                };
+                let yaw = ((ix * 19 + iz * 53) % 360) as f32 * 0.01745;
+                nodes.push(ReplicatedResourceNode {
+                    id: next_id,
+                    kind,
+                    pos: Vec3::new(x, y, z),
+                    yaw,
+                    hp: kind.max_hp(),
+                    max_hp: kind.max_hp(),
+                    respawn_secs: 0.0,
+                });
+                next_id = next_id.saturating_add(1);
+            }
+        }
+    }
     nodes
 }
 
@@ -1030,6 +1328,10 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
                 yaw: theta + std::f32::consts::PI,
                 is_moving: false,
                 is_attacking: false,
+                smoke: false,
+                burning: false,
+                crashed: false,
+                rocket_salvo: false,
                 hp: kind.max_hp(),
                 max_hp: kind.max_hp(),
                 attack_cooldown: 0.0,
@@ -1052,21 +1354,78 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
         yaw: -0.75,
         is_moving: false,
         is_attacking: false,
+        smoke: false,
+        burning: false,
+        crashed: false,
+        rocket_salvo: false,
         hp: EnemyKind::PortBossMech.max_hp(),
         max_hp: EnemyKind::PortBossMech.max_hp(),
+        attack_cooldown: 0.0,
+        respawn_secs: 0.0,
+    });
+    next_id = next_id.saturating_add(1);
+
+    // Airborne Armed Helicopter World Boss (`SystemHelicopterMgr` / `npc_wuzhuangzhishengji_1`).
+    let heli_x = 68.0;
+    let heli_z = -58.0;
+    let heli_y = terrain.ground_y(heli_x, heli_z).max(SEA_LEVEL_Y) + 26.0;
+    let heli_pos = Vec3::new(heli_x, heli_y, heli_z);
+    enemies.push(ReplicatedEnemy {
+        id: next_id,
+        kind: EnemyKind::BossHelicopter,
+        pos: heli_pos,
+        home_pos: heli_pos,
+        yaw: 0.45,
+        is_moving: true,
+        is_attacking: false,
+        smoke: false,
+        burning: false,
+        crashed: false,
+        rocket_salvo: false,
+        hp: EnemyKind::BossHelicopter.max_hp(),
+        max_hp: EnemyKind::BossHelicopter.max_hp(),
+        attack_cooldown: 0.0,
+        respawn_secs: 0.0,
+    });
+    next_id = next_id.saturating_add(1);
+
+    // Patrol Armed Tank World Boss (`SystemTankMgr` / `npc_boss_1`).
+    let tank_x = -56.0;
+    let tank_z = 38.0;
+    let tank_y = terrain.ground_y(tank_x, tank_z).max(SEA_LEVEL_Y + 0.35);
+    let tank_pos = Vec3::new(tank_x, tank_y, tank_z);
+    enemies.push(ReplicatedEnemy {
+        id: next_id,
+        kind: EnemyKind::BossTank,
+        pos: tank_pos,
+        home_pos: tank_pos,
+        yaw: 1.1,
+        is_moving: true,
+        is_attacking: false,
+        smoke: false,
+        burning: false,
+        crashed: false,
+        rocket_salvo: false,
+        hp: EnemyKind::BossTank.max_hp(),
+        max_hp: EnemyKind::BossTank.max_hp(),
         attack_cooldown: 0.0,
         respawn_secs: 0.0,
     });
     enemies
 }
 
-/// Drivable / flyable Phase 5 vehicle archetypes (`cfg.VehicleCfg.json`).
+/// Drivable / flyable / seafaring vehicle archetypes (`cfg.VehicleCfg.json`, `cfg.TankCfg.json`, `cfg.PlaneCfg.json`, `cfg.ShipCfg.json`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum VehicleKind {
     OffroadJeep = 0,
     ArmoredTank = 1,
     GunshipHeli = 2,
+    CustomShopTank = 3,
+    Speedboat = 4,
+    WoodenBoat = 5,
+    CargoTruck = 6,
+    HuracanSportsCar = 7,
 }
 
 impl VehicleKind {
@@ -1074,23 +1433,118 @@ impl VehicleKind {
         match v {
             0 => Self::OffroadJeep,
             1 => Self::ArmoredTank,
-            _ => Self::GunshipHeli,
+            2 => Self::GunshipHeli,
+            3 => Self::CustomShopTank,
+            4 => Self::Speedboat,
+            5 => Self::WoodenBoat,
+            6 => Self::CargoTruck,
+            7 => Self::HuracanSportsCar,
+            _ => Self::OffroadJeep,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::OffroadJeep => "Offroad Buggy",
-            Self::ArmoredTank => "Armored Tank",
+            Self::OffroadJeep => "Armored Humvee",
+            Self::ArmoredTank => "Fierce Dragon Tank",
             Self::GunshipHeli => "Armed Helicopter",
+            Self::CustomShopTank => "Custom Shop Tank",
+            Self::Speedboat => "Patrol Speedboat",
+            Self::WoodenBoat => "Coastal Boat",
+            Self::CargoTruck => "Multi-Rocket Truck",
+            Self::HuracanSportsCar => "Lamborghini Huracan",
         }
     }
 
+    /// Official CDN GLB chassis stem for player-drivable vehicles.
+    /// World bosses (`npc_boss_1`, `npc_wuzhuangzhishengji_1`) and static map props
+    /// (`project_tanke_01`, `project_poqiche_01`, `project_kache_01`) are kept strictly separate.
     pub fn glb_stem(self) -> &'static str {
         match self {
-            Self::OffroadJeep => "project_poqiche_01",
-            Self::ArmoredTank => "project_tanke_01",
-            Self::GunshipHeli => "npc_wuzhuangzhishengji_1",
+            Self::OffroadJeep => "hanma",
+            Self::ArmoredTank => "car_kuanglongtk_01",
+            Self::GunshipHeli => "plane_wuzhuangzsj_01",
+            Self::CustomShopTank => "car_legaotk_01",
+            Self::Speedboat => "ship_kuaiting_01",
+            Self::WoodenBoat => "ship",
+            Self::CargoTruck => "car_lianfahuojianche_01",
+            Self::HuracanSportsCar => "car_huracanpaoche_01_haiwai",
+        }
+    }
+
+    /// Uniform visual scale applied to the spawned GLB root so the chassis matches `half_extents`.
+    pub fn visual_scale(self) -> f32 {
+        match self {
+            Self::OffroadJeep => 0.88,
+            Self::ArmoredTank => 0.65,
+            Self::GunshipHeli => 0.78,
+            Self::CustomShopTank => 0.72,
+            Self::CargoTruck => 0.75,
+            Self::HuracanSportsCar => 0.92,
+            _ => 1.0,
+        }
+    }
+
+    /// World-space rolling radius (meters) of the real wheel meshes after [`Self::visual_scale`].
+    pub fn wheel_radius(self) -> f32 {
+        match self {
+            Self::OffroadJeep => 0.50 * self.visual_scale(),
+            Self::ArmoredTank => 0.43 * self.visual_scale(),
+            Self::CustomShopTank => 0.385 * self.visual_scale(),
+            Self::CargoTruck => 0.68 * self.visual_scale(),
+            Self::HuracanSportsCar => 0.37 * self.visual_scale(),
+            _ => 0.38,
+        }
+    }
+
+    /// Whether this vehicle ships articulated real wheel nodes (`FL/FR/RL/RR`, `*_01..06`, or tank road wheels).
+    pub fn has_real_wheels(self) -> bool {
+        matches!(
+            self,
+            Self::OffroadJeep
+                | Self::CargoTruck
+                | Self::HuracanSportsCar
+                | Self::ArmoredTank
+                | Self::CustomShopTank
+        )
+    }
+
+    pub fn vehicle_cfg_id(self) -> i32 {
+        match self {
+            Self::OffroadJeep => 86001,
+            Self::CargoTruck => 86027,
+            Self::ArmoredTank => 86009,
+            Self::CustomShopTank => 86013,
+            Self::GunshipHeli => 86214,
+            Self::Speedboat => 86101,
+            Self::WoodenBoat => 86103,
+            Self::HuracanSportsCar => 86045,
+        }
+    }
+
+    pub fn car_cfg_id(self) -> Option<i32> {
+        match self {
+            Self::OffroadJeep => Some(86001),
+            Self::CargoTruck => Some(86027),
+            Self::ArmoredTank => Some(86009),
+            Self::CustomShopTank => Some(86013),
+            Self::HuracanSportsCar => Some(86045),
+            _ => None,
+        }
+    }
+
+    pub fn tank_cfg_id(self) -> Option<i32> {
+        match self {
+            Self::ArmoredTank => Some(86009),
+            Self::CustomShopTank => Some(86013),
+            _ => None,
+        }
+    }
+
+    pub fn plane_cfg_id(self) -> Option<i32> {
+        match self {
+            Self::GunshipHeli => Some(86214),
+            _ => None,
         }
     }
 
@@ -1099,6 +1553,11 @@ impl VehicleKind {
             Self::OffroadJeep => 21.0,
             Self::ArmoredTank => 13.5,
             Self::GunshipHeli => 25.0,
+            Self::CustomShopTank => 16.5,
+            Self::Speedboat => 24.0,
+            Self::WoodenBoat => 19.0,
+            Self::CargoTruck => 18.0,
+            Self::HuracanSportsCar => 31.5,
         }
     }
 
@@ -1107,6 +1566,11 @@ impl VehicleKind {
             Self::OffroadJeep => 2.1,
             Self::ArmoredTank => 1.35,
             Self::GunshipHeli => 1.85,
+            Self::CustomShopTank => 1.45,
+            Self::Speedboat => 2.1,
+            Self::WoodenBoat => 1.75,
+            Self::CargoTruck => 1.65,
+            Self::HuracanSportsCar => 2.45,
         }
     }
 
@@ -1115,6 +1579,11 @@ impl VehicleKind {
             Self::OffroadJeep => 450,
             Self::ArmoredTank => 950,
             Self::GunshipHeli => 650,
+            Self::CustomShopTank => 1600,
+            Self::Speedboat => 900,
+            Self::WoodenBoat => 750,
+            Self::CargoTruck => 800,
+            Self::HuracanSportsCar => 900,
         }
     }
 
@@ -1126,11 +1595,24 @@ impl VehicleKind {
         matches!(self, Self::GunshipHeli)
     }
 
+    pub fn is_watercraft(self) -> bool {
+        matches!(self, Self::Speedboat | Self::WoodenBoat)
+    }
+
+    pub fn is_tank(self) -> bool {
+        matches!(self, Self::ArmoredTank | Self::CustomShopTank)
+    }
+
     pub fn half_extents(self) -> Vec3 {
         match self {
             Self::OffroadJeep => Vec3::new(1.3, 1.0, 2.3),
             Self::ArmoredTank => Vec3::new(1.8, 1.3, 2.9),
             Self::GunshipHeli => Vec3::new(2.2, 1.6, 3.8),
+            Self::CustomShopTank => Vec3::new(1.9, 1.35, 3.0),
+            Self::Speedboat => Vec3::new(1.2, 0.9, 3.2),
+            Self::WoodenBoat => Vec3::new(1.3, 1.1, 3.7),
+            Self::CargoTruck => Vec3::new(1.5, 1.4, 3.3),
+            Self::HuracanSportsCar => Vec3::new(1.15, 0.75, 2.25),
         }
     }
 
@@ -1139,6 +1621,11 @@ impl VehicleKind {
             Self::OffroadJeep => Vec3::new(0.0, 1.1, 0.0),
             Self::ArmoredTank => Vec3::new(0.0, 1.45, 0.0),
             Self::GunshipHeli => Vec3::new(0.0, 0.9, 0.4),
+            Self::CustomShopTank => Vec3::new(0.0, 1.65, 0.0),
+            Self::Speedboat => Vec3::new(0.0, 0.85, 0.0),
+            Self::WoodenBoat => Vec3::new(0.0, 1.05, 0.0),
+            Self::CargoTruck => Vec3::new(0.0, 1.35, 0.0),
+            Self::HuracanSportsCar => Vec3::new(0.0, 0.72, -0.05),
         }
     }
 }
@@ -1174,16 +1661,24 @@ impl ReplicatedVehicle {
     }
 }
 
-/// Deterministic Phase 5 island vehicles placed on clear roads/plateaus near spawn.
+/// Deterministic Phase 5 island land/air vehicles placed on clear roads and plateaus.
+/// Boats are intentionally excluded from dry inland default spawns.
 pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<ReplicatedVehicle> {
     let placements: &[(f32, f32, f32, VehicleKind)] = &[
         (-13.5, -10.5, 0.55, VehicleKind::OffroadJeep),
         (22.0, -21.0, -0.65, VehicleKind::ArmoredTank),
-        (-22.0, 16.0, 0.90, VehicleKind::GunshipHeli),
+        (-14.0, 22.0, 0.72, VehicleKind::GunshipHeli),
+        (10.0, -22.0, -0.85, VehicleKind::CustomShopTank),
+        (4.5, -15.5, 0.35, VehicleKind::CargoTruck),
+        (-6.5, -13.0, 0.45, VehicleKind::HuracanSportsCar),
     ];
     let mut vehicles = Vec::with_capacity(placements.len());
     for (idx, &(x, z, yaw, kind)) in placements.iter().enumerate() {
-        let y = terrain.ground_y(x, z).max(SEA_LEVEL_Y + 0.35);
+        let y = if kind.is_watercraft() {
+            SEA_LEVEL_Y - 0.12
+        } else {
+            terrain.ground_y(x, z).max(SEA_LEVEL_Y + 0.35)
+        };
         vehicles.push(ReplicatedVehicle {
             id: (idx + 1) as u16,
             kind,
@@ -1212,7 +1707,7 @@ pub struct VehicleDriveInput {
     pub boost: bool,
 }
 
-/// Pure-Bevy kinematics for ground vehicles and helicopters, with wall & terrain safety bounds.
+/// Pure-Bevy kinematics for ground vehicles, tanks, boats, and helicopters, with terrain safety bounds.
 pub fn step_vehicle_kinematics(
     terrain: &TerrainColliderGrid,
     structures: &[ReplicatedStructure],
@@ -1247,30 +1742,75 @@ pub fn step_vehicle_kinematics(
         1.0
     };
     let target_speed = throttle * vehicle.kind.max_speed() * boost_mult;
-    let accel = if throttle.abs() > 0.05 { 18.0 } else { 9.5 };
+    let accel = if vehicle.kind.is_watercraft() {
+        if throttle.abs() > 0.05 { 14.0 } else { 5.5 }
+    } else if vehicle.kind == VehicleKind::HuracanSportsCar {
+        if throttle * vehicle.speed < -0.5 {
+            28.0
+        } else if throttle.abs() > 0.05 {
+            22.0
+        } else {
+            11.0
+        }
+    } else if throttle.abs() > 0.05 {
+        18.0
+    } else {
+        9.5
+    };
     let delta_v = (target_speed - vehicle.speed).clamp(-accel * dt, accel * dt);
     vehicle.speed += delta_v;
 
-    let steer_factor = if vehicle.kind.is_aircraft() || matches!(vehicle.kind, VehicleKind::ArmoredTank) {
+    let steer_factor = if vehicle.kind.is_aircraft()
+        || vehicle.kind.is_tank()
+        || vehicle.kind.is_watercraft()
+    {
         1.0
     } else {
         let dir_sign = if vehicle.speed < -0.5 { -1.0 } else { 1.0 };
-        (vehicle.speed.abs() / 4.0).clamp(0.35, 1.0) * dir_sign
+        let base_steer = (vehicle.speed.abs() / 4.0).clamp(0.35, 1.0) * dir_sign;
+        if vehicle.kind == VehicleKind::HuracanSportsCar {
+            let spd_ratio = (vehicle.speed.abs() / vehicle.kind.max_speed()).clamp(0.0, 1.0);
+            base_steer * (1.0 - spd_ratio * 0.33)
+        } else {
+            base_steer
+        }
     };
     vehicle.yaw -= steer * vehicle.kind.turn_rate() * steer_factor * dt;
 
     let fwd = vehicle.forward_xz();
+    let (min_b, max_b) = if terrain.chunk_bounds.is_empty() {
+        let max_b = if vehicle.kind.is_watercraft() { 380.0 } else { 215.0 };
+        (Vec2::splat(-max_b), Vec2::splat(max_b))
+    } else {
+        terrain.playable_bounds_xz(if vehicle.kind.is_watercraft() { 320.0 } else { 80.0 })
+    };
     let mut next_pos = vehicle.pos + fwd * (vehicle.speed * dt);
-    next_pos.x = next_pos.x.clamp(-215.0, 215.0);
-    next_pos.z = next_pos.z.clamp(-215.0, 215.0);
+    next_pos.x = next_pos.x.clamp(min_b.x, max_b.x);
+    next_pos.z = next_pos.z.clamp(min_b.y, max_b.y);
 
-    // Push out from solid structures when near ground level.
+    // Prevent watercraft from leaving water or riding onto dry land / beaches.
+    if vehicle.kind.is_watercraft() {
+        let floor_y = terrain.seafloor_y(next_pos.x, next_pos.z);
+        if floor_y > SEA_LEVEL_Y - 0.25 {
+            next_pos.x = vehicle.pos.x;
+            next_pos.z = vehicle.pos.z;
+            vehicle.speed *= 0.25;
+        }
+    }
+
+    // Push out from solid structures when near ground/water level.
     let ground_y = terrain.ground_y(next_pos.x, next_pos.z).max(SEA_LEVEL_Y + 0.25);
     if !vehicle.kind.is_aircraft() || next_pos.y < ground_y + 4.5 {
         let half = vehicle.kind.half_extents();
         for st in structures {
-            if matches!(st.kind, BuildPieceKind::Foundation | BuildPieceKind::Roof)
-                || (st.kind == BuildPieceKind::Door && st.is_open)
+            if matches!(
+                st.kind,
+                BuildPieceKind::Foundation
+                    | BuildPieceKind::TriangleFoundation
+                    | BuildPieceKind::Roof
+                    | BuildPieceKind::TriangleRoof
+            ) || (matches!(st.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
+                && st.is_open)
             {
                 continue;
             }
@@ -1310,14 +1850,20 @@ pub fn step_vehicle_kinematics(
         } else {
             -5.5
         };
-        if has_driver && has_fuel && !ascend && !descend && next_pos.y < ground_y + 1.2 && throttle.abs() > 0.1 {
-            vert_vel = 4.0;
+        if has_driver && has_fuel && !ascend && !descend && throttle.abs() > 0.1 {
+            let clearance = (next_pos.y - ground_y).max(0.0);
+            if clearance < 1.5 {
+                vert_vel = ((1.5 - clearance) / 1.5) * 2.4;
+            }
         }
         vehicle.vel_y = vehicle.vel_y + (vert_vel - vehicle.vel_y) * (6.0 * dt).min(1.0);
-        next_pos.y = (next_pos.y + vehicle.vel_y * dt).clamp(ground_y, ground_y + 42.0);
+        next_pos.y = (next_pos.y + vehicle.vel_y * dt).clamp(ground_y, ground_y + 90.0);
         if (next_pos.y - ground_y).abs() < 0.05 && vehicle.vel_y < 0.0 {
             vehicle.vel_y = 0.0;
         }
+    } else if vehicle.kind.is_watercraft() {
+        next_pos.y = SEA_LEVEL_Y - 0.12;
+        vehicle.vel_y = 0.0;
     } else {
         next_pos.y = ground_y;
         vehicle.vel_y = 0.0;
@@ -1470,13 +2016,142 @@ pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<Replica
     drops
 }
 
+const TERRAIN_CACHE_MAGIC: &[u8; 8] = b"DZTC0001";
+
+fn compute_terrain_cache_fingerprint(entries: &[(&str, &str, u64)]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &(name, path, len) in entries {
+        for &b in name.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        for &b in path.as_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+        for b in len.to_le_bytes() {
+            h ^= u64::from(b);
+            h = h.wrapping_mul(0x0100_0000_01b3);
+        }
+    }
+    h
+}
+
+fn try_load_terrain_cache(path: &Path, expected_fp: u64) -> Option<TerrainColliderGrid> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut cur = bytes.as_slice();
+    fn take_bytes<'a>(c: &mut &'a [u8], n: usize) -> Option<&'a [u8]> {
+        if c.len() < n {
+            return None;
+        }
+        let (head, tail) = c.split_at(n);
+        *c = tail;
+        Some(head)
+    }
+    let read_u32 = |c: &mut &[u8]| -> Option<u32> {
+        Some(u32::from_le_bytes(take_bytes(c, 4)?.try_into().ok()?))
+    };
+    let read_u64 = |c: &mut &[u8]| -> Option<u64> {
+        Some(u64::from_le_bytes(take_bytes(c, 8)?.try_into().ok()?))
+    };
+    let read_f32 = |c: &mut &[u8]| -> Option<f32> {
+        Some(f32::from_le_bytes(take_bytes(c, 4)?.try_into().ok()?))
+    };
+
+    if take_bytes(&mut cur, 8)? != TERRAIN_CACHE_MAGIC {
+        return None;
+    }
+    if read_u64(&mut cur)? != expected_fp {
+        return None;
+    }
+    let chunk_count = read_u32(&mut cur)? as usize;
+    let mut chunk_bounds = Vec::with_capacity(chunk_count.min(1024));
+    for _ in 0..chunk_count {
+        let name_len = read_u32(&mut cur)? as usize;
+        let name = String::from_utf8(take_bytes(&mut cur, name_len)?.to_vec()).ok()?;
+        let path_len = read_u32(&mut cur)? as usize;
+        let asset_path = String::from_utf8(take_bytes(&mut cur, path_len)?.to_vec()).ok()?;
+        let min_xz = Vec2::new(read_f32(&mut cur)?, read_f32(&mut cur)?);
+        let max_xz = Vec2::new(read_f32(&mut cur)?, read_f32(&mut cur)?);
+        chunk_bounds.push(ChunkWorldBounds {
+            name,
+            asset_path,
+            min_xz,
+            max_xz,
+        });
+    }
+    let tri_count = read_u32(&mut cur)? as usize;
+    let mut tris = Vec::with_capacity(tri_count);
+    for _ in 0..tri_count {
+        let a = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
+        let b = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
+        let c = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
+        let normal = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
+        let min_x = read_f32(&mut cur)?;
+        let max_x = read_f32(&mut cur)?;
+        let min_z = read_f32(&mut cur)?;
+        let max_z = read_f32(&mut cur)?;
+        tris.push(TerrainTri {
+            a,
+            b,
+            c,
+            normal,
+            min_x,
+            max_x,
+            min_z,
+            max_z,
+        });
+    }
+    let mut grid = TerrainColliderGrid {
+        chunk_bounds,
+        ..Default::default()
+    };
+    grid.finalize_from_tris(tris);
+    Some(grid)
+}
+
+fn save_terrain_cache(path: &Path, fingerprint: u64, grid: &TerrainColliderGrid) -> std::io::Result<()> {
+    let mut out = Vec::with_capacity(16 + grid.chunk_bounds.len() * 48 + grid.triangles.len() * 64);
+    out.extend_from_slice(TERRAIN_CACHE_MAGIC);
+    out.extend_from_slice(&fingerprint.to_le_bytes());
+    out.extend_from_slice(&(grid.chunk_bounds.len() as u32).to_le_bytes());
+    for cb in &grid.chunk_bounds {
+        out.extend_from_slice(&(cb.name.len() as u32).to_le_bytes());
+        out.extend_from_slice(cb.name.as_bytes());
+        out.extend_from_slice(&(cb.asset_path.len() as u32).to_le_bytes());
+        out.extend_from_slice(cb.asset_path.as_bytes());
+        for f in [cb.min_xz.x, cb.min_xz.y, cb.max_xz.x, cb.max_xz.y] {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+    }
+    out.extend_from_slice(&(grid.triangles.len() as u32).to_le_bytes());
+    for t in grid.triangles.iter() {
+        for f in [
+            t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.normal.x, t.normal.y,
+            t.normal.z, t.min_x, t.max_x, t.min_z, t.max_z,
+        ] {
+            out.extend_from_slice(&f.to_le_bytes());
+        }
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension(format!("bin.tmp.{}", std::process::id()));
+    std::fs::write(&tmp, &out)?;
+    std::fs::rename(&tmp, path)
+}
+
 fn is_terrain_chunk_name(name: &str) -> bool {
-    let mut parts = name.split('-');
+    let low = name.to_ascii_lowercase();
+    if low.starts_with("junshijidi_terrain_") {
+        return true;
+    }
+    let mut parts = low.split('-');
     let (Some(q), Some(num), None) = (parts.next(), parts.next(), parts.next()) else {
         return false;
     };
     q.len() == 1
-        && matches!(q.as_bytes()[0], b'a'..=b'd' | b'A'..=b'D')
+        && matches!(q.as_bytes()[0], b'a'..=b'd' | b'z')
         && !num.is_empty()
         && num.bytes().all(|b| b.is_ascii_digit())
 }
@@ -1974,5 +2649,96 @@ mod tests {
             );
         }
         assert!(heli.pos.y > 15.0, "heli must gain altitude, y={}", heli.pos.y);
+    }
+
+    #[test]
+    fn water_depth_at_and_seafloor_transitions() {
+        assert_eq!(water_depth_at(Vec3::new(0.0, SEA_LEVEL_Y + 2.0, 0.0)), 0.0);
+        assert!((water_depth_at(Vec3::new(0.0, SEA_LEVEL_Y - 1.5, 0.0)) - 1.5).abs() < 1e-4);
+        assert!(water_depth_at(Vec3::new(0.0, SEA_LEVEL_Y - 1.5, 0.0)) > WATER_SWIM_DEPTH);
+
+        let grid = TerrainColliderGrid::default();
+        assert!(grid.seafloor_y(999.0, 999.0) < SEA_LEVEL_Y);
+        assert!(grid.ground_y(999.0, 999.0) < SEA_LEVEL_Y);
+    }
+
+    #[test]
+    fn watercraft_floats_on_sea_and_blocks_dry_inland() {
+        let mut grid = TerrainColliderGrid::default();
+        // Build a dry ridge at z >= 10.0 so a boat driving +Z stops before climbing inland.
+        grid.insert_triangle(TerrainTri {
+            a: Vec3::new(-40.0, SEA_LEVEL_Y + 4.0, 10.0),
+            b: Vec3::new(40.0, SEA_LEVEL_Y + 4.0, 10.0),
+            c: Vec3::new(0.0, SEA_LEVEL_Y + 4.0, 60.0),
+            normal: Vec3::Y,
+            min_x: -40.0,
+            max_x: 40.0,
+            min_z: 10.0,
+            max_z: 60.0,
+        });
+        let mut boat = ReplicatedVehicle {
+            id: 5,
+            kind: VehicleKind::Speedboat,
+            pos: Vec3::new(0.0, SEA_LEVEL_Y - 0.12, 0.0),
+            yaw: 0.0,
+            speed: 0.0,
+            vel_y: 0.0,
+            hp: VehicleKind::Speedboat.max_hp(),
+            max_hp: VehicleKind::Speedboat.max_hp(),
+            fuel: 1000.0,
+            max_fuel: 1000.0,
+            driver_id: 9,
+            weapon_cooldown: 0.0,
+        };
+        for _ in 0..45 {
+            step_vehicle_kinematics(
+                &grid,
+                &[],
+                &mut boat,
+                VehicleDriveInput {
+                    throttle: 1.0,
+                    ..default()
+                },
+                1.0 / 30.0,
+            );
+        }
+        assert!(
+            (boat.pos.y - (SEA_LEVEL_Y - 0.12)).abs() < 1e-4,
+            "boat must stay at waterline y={}",
+            boat.pos.y
+        );
+        assert!(
+            boat.pos.z <= 10.2,
+            "boat must be blocked before dry highland ridge z={}",
+            boat.pos.z
+        );
+    }
+
+    #[test]
+    fn boss_heli_and_boss_tank_spawn_and_damage_states() {
+        let grid = TerrainColliderGrid::default();
+        let enemies = generate_default_enemies(&grid);
+        let heli = enemies
+            .iter()
+            .find(|e| e.kind == EnemyKind::BossHelicopter)
+            .expect("BossHelicopter must spawn");
+        assert!(heli.pos.y > SEA_LEVEL_Y + 20.0);
+        assert_eq!(heli.kind.glb_stem(), "npc_wuzhuangzhishengji_1");
+        assert_eq!(
+            heli.kind.damaged_glb_stem(),
+            Some("npc_wuzhuangzhishengji_1_posun")
+        );
+
+        let tank = enemies
+            .iter()
+            .find(|e| e.kind == EnemyKind::BossTank)
+            .expect("BossTank must spawn");
+        assert_eq!(tank.kind.glb_stem(), "npc_boss_1");
+        assert_eq!(tank.kind.damaged_glb_stem(), Some("npc_boss_1_posun"));
+        assert!(tank.kind.is_world_boss());
+
+        let vehicles = generate_default_vehicles(&grid);
+        assert!(vehicles.iter().any(|v| v.kind == VehicleKind::CustomShopTank));
+        assert!(!vehicles.iter().any(|v| v.kind.is_watercraft()));
     }
 }

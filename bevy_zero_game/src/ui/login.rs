@@ -15,21 +15,19 @@ use crate::config::{
     GameConfigs, LocalizationDb, PlayerProfileSave, PlayerProfileStorage, PlayerSessionPrefs,
     ServerStatus,
 };
-use crate::net::protocol::MAX_PLAYERS;
 use crate::net::transport::NetClientState;
 use crate::states::{AppState, LoginUiRoot};
 use crate::ui::main_lobby::MainLobbyUiState;
 use crate::ui::panel_loader::{
     BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelDoc, UiPanelFrame, UiPanelGraphicDto,
-    UiPanelNodeDto, UiRetainedOptions, compute_panel_fit_scale, find_panel_node_texture,
-    load_ui_panel_doc, spawn_chrome_backdrop, spawn_fullscreen_backdrop, spawn_retained_panel_into,
+    UiPanelNodeDto, UiRetainedOptions, compute_panel_fit_scale, find_panel_node_dto,
+    find_panel_node_mut, load_ui_panel_doc, shift_node_subtree, spawn_chrome_backdrop,
+    spawn_fullscreen_backdrop, spawn_retained_panel_into,
 };
 use crate::ui::widgets::{
     UiSelectableColors, UiTextInput, UiTextInputChanged, UiTextInputPlaceholder,
     attach_text_input_observers,
 };
-
-const PRESET_CALLSIGNS: &[&str] = &["Survivor_01", "Andlua", "AlphaScout", "Builder_UA"];
 
 #[derive(Resource, Default)]
 pub(crate) struct LoginUiState {
@@ -43,7 +41,6 @@ pub(crate) struct LoginUiState {
 
 #[derive(Component, Clone, Copy)]
 enum LoginAction {
-    CycleAccount,
     OpenAccountModal,
     ConfirmAccountModal,
     ClearAccountInputs,
@@ -55,7 +52,6 @@ enum LoginAction {
     SelectLanguage(i32),
     CloseAnnounce,
     StartGame,
-    EnterSandbox,
 }
 
 /// Registers the interactive Login, Server-Select, and Language UI systems.
@@ -74,6 +70,7 @@ impl Plugin for LoginUiPlugin {
                     finish_account_confirmation,
                     handle_login_text_input,
                     handle_login_bound_clicks,
+                    bridge_login_banner_to_alert_box,
                     rebuild_login_ui_if_dirty,
                 )
                     .chain()
@@ -97,6 +94,16 @@ fn mark_login_dirty(
     ui_state.account_confirm_timer = None;
 }
 
+fn bridge_login_banner_to_alert_box(
+    mut ui_state: ResMut<LoginUiState>,
+    mut alert_mgr: ResMut<crate::ui::alert_box::AlertMgr>,
+) {
+    if !ui_state.status_banner.is_empty() {
+        let msg = std::mem::take(&mut ui_state.status_banner);
+        alert_mgr.show(msg);
+    }
+}
+
 fn finish_account_confirmation(
     time: Res<Time>,
     mut prefs: ResMut<PlayerSessionPrefs>,
@@ -117,13 +124,9 @@ fn finish_account_confirmation(
 
 fn handle_login_shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
-    mut next_state: ResMut<NextState<AppState>>,
     mut prefs: ResMut<PlayerSessionPrefs>,
     mut ui_state: ResMut<LoginUiState>,
 ) {
-    if keys.just_pressed(KeyCode::F12) {
-        next_state.set_if_different(AppState::DevSandbox);
-    }
     if keys.just_pressed(KeyCode::Escape)
         && (prefs.language_modal_open
             || prefs.server_modal_open
@@ -150,12 +153,20 @@ struct LoginActionCtx<'w> {
     auth: ResMut<'w, AuthMgr>,
     platform: ResMut<'w, PlatformMgr>,
     lobby: ResMut<'w, MainLobbyUiState>,
+    audio: Option<ResMut<'w, crate::audio_mgr::AudioManager>>,
 }
 
 fn handle_login_bound_clicks(mut clicks: MessageReader<BoundUiClick>, mut ctx: LoginActionCtx) {
     for ev in clicks.read() {
+        let mut play_click = true;
         match (ev.panel_name.as_str(), ev.node_name.as_str()) {
-            ("LoginPanel", "btn_start") => execute_login_action(LoginAction::StartGame, &mut ctx),
+            ("LoginPanel", "btn_start") => {
+                if let Some(ref mut a) = ctx.audio {
+                    crate::audio_mgr::SoundEffectMgr::play_start_fight_btn(a);
+                }
+                play_click = false;
+                execute_login_action(LoginAction::StartGame, &mut ctx);
+            }
             ("LoginPanel", "btn_choose_server") => {
                 execute_login_action(LoginAction::ToggleServerModal, &mut ctx)
             }
@@ -175,7 +186,8 @@ fn handle_login_bound_clicks(mut clicks: MessageReader<BoundUiClick>, mut ctx: L
                 execute_login_action(LoginAction::ToggleLanguageModal, &mut ctx)
             }
             ("LoginPanel", "btn_shequn") => {
-                execute_login_action(LoginAction::EnterSandbox, &mut ctx)
+                ctx.ui_state.announce_open = !ctx.ui_state.announce_open;
+                ctx.ui_state.dirty = true;
             }
             ("LoginPanel", "btn_appeal") => {
                 execute_login_action(LoginAction::OpenAccountModal, &mut ctx)
@@ -192,14 +204,49 @@ fn handle_login_bound_clicks(mut clicks: MessageReader<BoundUiClick>, mut ctx: L
                 execute_login_action(LoginAction::ClearAccountInputs, &mut ctx)
             }
             ("LoginServerPanel", "btn_close") => {
+                if let Some(ref mut a) = ctx.audio {
+                    crate::audio_mgr::SoundEffectMgr::play_close_btn(a);
+                }
+                play_click = false;
                 ctx.prefs.server_modal_open = false;
                 ctx.ui_state.dirty = true;
             }
+            ("LoginServerPanel", name) => {
+                if let Some(r_idx) = name
+                    .strip_prefix("m_region_cell_")
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    execute_login_action(LoginAction::SelectRegion(r_idx), &mut ctx);
+                } else if let Some(s_idx) = name
+                    .strip_prefix("m_server_cell_")
+                    .and_then(|s| s.parse::<usize>().ok())
+                {
+                    execute_login_action(LoginAction::SelectServer(s_idx), &mut ctx);
+                } else {
+                    play_click = false;
+                }
+            }
             ("LanguagePanel", "btn_close_rec") => {
+                if let Some(ref mut a) = ctx.audio {
+                    crate::audio_mgr::SoundEffectMgr::play_close_btn(a);
+                }
+                play_click = false;
                 ctx.prefs.language_modal_open = false;
                 ctx.ui_state.dirty = true;
             }
-            _ => {}
+            ("LanguagePanel", name) => {
+                if let Some(lang_idx) = crate::ui::language_panel::parse_language_cell_click(name) {
+                    execute_login_action(LoginAction::SelectLanguage(lang_idx), &mut ctx);
+                } else {
+                    play_click = false;
+                }
+            }
+            _ => {
+                play_click = false;
+            }
+        }
+        if play_click && let Some(ref mut a) = ctx.audio {
+            crate::audio_mgr::SoundEffectMgr::play_common_btn(a);
         }
     }
 }
@@ -261,16 +308,10 @@ fn rebuild_login_ui_if_dirty(
                 .collect::<Vec<_>>()
                 .join(" ")
         })
-        .unwrap_or_else(|| "Localhost 100P".to_owned());
+        .unwrap_or_else(|| "No Server".to_owned());
     let status_text = active_server
         .map(|s| ctx.l10n.tr(s.status.cn_key()).to_owned())
         .unwrap_or_else(|| "Rec".to_owned());
-
-    let active_lang_label = ctx
-        .l10n
-        .active_language()
-        .map(LocalizationDb::display_label_for)
-        .unwrap_or_else(|| "en-US".to_owned());
 
     let login_doc = load_ui_panel_doc("ui_panels/LoginPanel.json").ok();
     let ref_w = login_doc
@@ -334,7 +375,7 @@ fn rebuild_login_ui_if_dirty(
 
     let backdrop_tex = login_doc
         .as_ref()
-        .and_then(|d| find_panel_node_texture(d, &["RawImage (1)", "m_bg"]));
+        .and_then(|d| crate::ui::panel_loader::find_panel_node_texture(d, &["RawImage (1)", "m_bg"]));
 
     let mut bound_login = None;
     let root_e = commands
@@ -396,106 +437,6 @@ fn rebuild_login_ui_if_dirty(
                     );
                 }
 
-                // Clean overlay bar inside 16:9 stage: Callsign TextInput + Language + Sandbox.
-                stage
-                    .spawn((
-                        ZIndex(12),
-                        Pickable::IGNORE,
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(1.4),
-                            bottom: Val::Percent(1.6),
-                            flex_direction: FlexDirection::Row,
-                            align_items: AlignItems::Center,
-                            column_gap: Val::Px(8.0),
-                            padding: UiRect::axes(Val::Px(12.0), Val::Px(8.0)),
-                            border: UiRect::all(Val::Px(1.0)),
-                            border_radius: BorderRadius::all(Val::Px(8.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.05, 0.08, 0.14, 0.88)),
-                        BorderColor::all(Color::srgba(0.36, 0.52, 0.76, 0.8)),
-                    ))
-                    .with_children(|strip| {
-                        strip.spawn((
-                            Text::new(format!(
-                                "v{} | {}P | ID:",
-                                ctx.configs.version.str_v, MAX_PLAYERS
-                            )),
-                            TextFont {
-                                font: font_source.clone(),
-                                font_size: FontSize::Px(13.0),
-                                ..default()
-                            },
-                            TextColor(Color::srgb(0.84, 0.90, 0.96)),
-                        ));
-                        spawn_callsign_input(strip, &ctx.prefs.account_name, &font_source);
-                        spawn_login_btn(
-                            strip,
-                            "Account",
-                            LoginAction::OpenAccountModal,
-                            UiPaletteButton::default(),
-                            &font_source,
-                        );
-                        spawn_login_btn(
-                            strip,
-                            "Cycle",
-                            LoginAction::CycleAccount,
-                            UiPaletteButton::default(),
-                            &font_source,
-                        );
-                        spawn_login_btn(
-                            strip,
-                            &format!("{}: {active_lang_label}", ctx.l10n.tr("选择语言")),
-                            LoginAction::ToggleLanguageModal,
-                            UiPaletteButton::default(),
-                            &font_source,
-                        );
-                        spawn_login_btn(
-                            strip,
-                            "3D Sandbox [F12]",
-                            LoginAction::EnterSandbox,
-                            UiPaletteButton {
-                                normal: Color::srgb(0.18, 0.25, 0.36),
-                                hovered: Color::srgb(0.28, 0.38, 0.54),
-                                pressed: Color::srgb(0.35, 0.55, 0.85),
-                            },
-                            &font_source,
-                        );
-                    });
-
-                if !ui_state.status_banner.is_empty() {
-                    stage
-                        .spawn((
-                            ZIndex(14),
-                            Pickable::IGNORE,
-                            Node {
-                                position_type: PositionType::Absolute,
-                                top: Val::Percent(2.0),
-                                left: Val::Percent(25.0),
-                                width: Val::Percent(50.0),
-                                justify_content: JustifyContent::Center,
-                                padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
-                                border: UiRect::all(Val::Px(1.0)),
-                                border_radius: BorderRadius::all(Val::Px(6.0)),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.55, 0.14, 0.14, 0.92)),
-                            BorderColor::all(Color::srgb(0.95, 0.45, 0.45)),
-                        ))
-                        .with_children(|b| {
-                            b.spawn((
-                                Text::new(ui_state.status_banner.clone()),
-                                TextFont {
-                                    font: font_source.clone(),
-                                    font_size: FontSize::Px(14.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-                }
-
                 if ctx.prefs.account_modal_open {
                     spawn_apk_account_modal(
                         stage,
@@ -520,7 +461,7 @@ fn rebuild_login_ui_if_dirty(
                         stage,
                         &ctx.asset_server,
                         &ctx.l10n,
-                        fit_scale,
+                        win_size,
                         &font_source,
                     );
                 } else if ui_state.announce_open {
@@ -535,47 +476,53 @@ fn rebuild_login_ui_if_dirty(
     }
 }
 
-fn spawn_callsign_input(parent: &mut ChildSpawnerCommands, current: &str, font: &FontSource) {
-    let mut text_e = None;
-    let mut ec = parent.spawn((
-        Node {
-            width: Val::Px(145.0),
-            height: Val::Px(30.0),
-            padding: UiRect::horizontal(Val::Px(8.0)),
-            align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(1.0)),
-            border_radius: BorderRadius::all(Val::Px(5.0)),
-            overflow: Overflow::clip(),
-            ..default()
-        },
-        BackgroundColor(Color::srgba(0.10, 0.14, 0.21, 0.95)),
-        BorderColor::all(Color::srgba(0.45, 0.56, 0.72, 0.85)),
-    ));
-    ec.with_children(|box_sp| {
-        text_e = Some(
-            box_sp
-                .spawn((
-                    Pickable::IGNORE,
-                    Text::new(current.to_owned()),
-                    TextFont {
-                        font: font.clone(),
-                        font_size: FontSize::Px(13.0),
-                        ..default()
-                    },
-                    TextColor(Color::WHITE),
-                ))
-                .id(),
-        );
-    });
-    ec.insert(UiTextInput {
-        tag: "login_callsign".to_owned(),
-        value: current.to_owned(),
-        placeholder: "Callsign...".to_owned(),
-        max_len: 20,
-        text_entity: text_e,
-        ..default()
-    });
-    attach_text_input_observers(&mut ec);
+fn localize_account_fallback_texts(node: &mut UiPanelNodeDto, l10n: &LocalizationDb) {
+    if l10n.selected_lang_index >= 0
+        && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = node.graphic
+    {
+        let trimmed = text.trim();
+        let translated = l10n.tr(trimmed);
+        if translated != trimmed {
+            *text = translated.to_owned();
+        } else if let Some(en) = match trimmed {
+            "账号:" | "账号：" => Some("Account:"),
+            "密码:" | "密码：" => Some("Password:"),
+            "点击输入账号" => Some("Enter account..."),
+            "点击输入密码" => Some("Enter password..."),
+            "登陆" | "登录" => Some("Log In"),
+            "清空" => Some("Clear"),
+            _ => None,
+        } {
+            *text = en.to_owned();
+        }
+    }
+    for ch in &mut node.children {
+        localize_account_fallback_texts(ch, l10n);
+    }
+}
+
+pub(crate) fn prepare_account_panel_doc(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
+    localize_account_fallback_texts(&mut doc.root, l10n);
+    if l10n.selected_lang_index >= 0 {
+        // Switch domestic CN logo to overseas (or Korean if Korean suffix selected).
+        let is_kr = l10n
+            .active_language()
+            .is_some_and(|e| e.notice_url_suffix.eq_ignore_ascii_case("kr"));
+        let target_logo = if is_kr {
+            "ui/affine_2026_11_17/logo_kr.png"
+        } else {
+            "ui/affine_2026_11_17/logo_haiwai.png"
+        };
+        for tex in &mut doc.textures {
+            if tex
+                .asset_path
+                .as_deref()
+                .is_some_and(|p| p.contains("logo_guonai"))
+            {
+                tex.asset_path = Some(target_logo.to_owned());
+            }
+        }
+    }
 }
 
 fn spawn_apk_account_modal(
@@ -586,9 +533,10 @@ fn spawn_apk_account_modal(
     fit_scale: f32,
     font: &FontSource,
 ) {
-    let Ok(doc) = load_ui_panel_doc("ui_panels/LoginAccoutPanel.json") else {
+    let Ok(mut doc) = load_ui_panel_doc("ui_panels/LoginAccoutPanel.json") else {
         return;
     };
+    prepare_account_panel_doc(&mut doc, l10n);
     parent
         .spawn((
             ZIndex(20),
@@ -735,6 +683,156 @@ fn bind_native_account_inputs(
     }
 }
 
+fn clear_login_cloned_go_refs(node: &mut UiPanelNodeDto) {
+    node.go_ref = None;
+    for ch in &mut node.children {
+        clear_login_cloned_go_refs(ch);
+    }
+}
+
+fn translate_region_name(raw: &str, l10n: &LocalizationDb) -> String {
+    let trimmed = raw.trim();
+    let translated = l10n.tr(trimmed);
+    if translated != trimmed {
+        return translated.to_owned();
+    }
+    if l10n.selected_lang_index >= 0 {
+        if trimmed == "推荐" {
+            return "Recommended".to_owned();
+        }
+        if trimmed.ends_with("区") {
+            let range = trimmed.trim_end_matches('区').replace('区', "");
+            return format!("Zone {range}");
+        }
+    }
+    trimmed.to_owned()
+}
+
+pub(crate) fn prepare_server_panel_doc(
+    doc: &mut UiPanelDoc,
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+    prefs: &PlayerSessionPrefs,
+) -> (Vec<String>, Vec<String>) {
+    let mut region_names = Vec::new();
+    let mut server_names = Vec::new();
+
+    if let Some(reg_scroll) = find_panel_node_mut(&mut doc.root, "scp_sever_btns")
+        && let Some(content) = find_panel_node_mut(reg_scroll, "content")
+        && let Some(template) = find_panel_node_dto(content, "m_cell_0").cloned()
+    {
+        let cell_h = template.canvas_rect[3].max(64.0);
+        let cx = content.canvas_rect[0];
+        let cy = content.canvas_rect[1];
+        content.children.clear();
+        for (r_idx, reg) in configs.server_list.regions.iter().enumerate() {
+            let mut cell = template.clone();
+            clear_login_cloned_go_refs(&mut cell);
+            shift_node_subtree(
+                &mut cell,
+                cx - template.canvas_rect[0],
+                (cy - template.canvas_rect[1]) + r_idx as f32 * cell_h,
+            );
+            let cname = format!("m_region_cell_{r_idx}");
+            cell.name = cname.clone();
+            cell.active_self = true;
+            cell.is_interactive = true;
+            cell.widget_kind = Some("Button".to_owned());
+            let active = r_idx == prefs.selected_region_idx;
+            if let Some(sel) = find_panel_node_mut(&mut cell, "m_select") {
+                sel.active_self = active;
+            }
+            if let Some(nosel) = find_panel_node_mut(&mut cell, "m_noselect") {
+                nosel.active_self = !active;
+            }
+            let label = translate_region_name(&reg.name, l10n);
+            for tname in ["txt_name_on", "txt_name_off"] {
+                if let Some(tnode) = find_panel_node_mut(&mut cell, tname)
+                    && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = tnode.graphic
+                {
+                    *text = label.clone();
+                }
+            }
+            region_names.push(cname);
+            content.children.push(cell);
+        }
+        let total_h = (region_names.len().max(1) as f32 * cell_h).max(content.canvas_rect[3]);
+        content.canvas_rect[3] = total_h;
+        if let Some(ref mut rr) = content.canvas_render_rect {
+            rr[3] = total_h;
+        }
+    }
+
+    if let Some(srv_scroll) = find_panel_node_mut(&mut doc.root, "scp_server_list")
+        && let Some(content) = find_panel_node_mut(srv_scroll, "content")
+        && let Some(template) = find_panel_node_dto(content, "m_cell").cloned()
+    {
+        let content_w = content.canvas_rect[2].max(template.canvas_rect[2]);
+        let cell_w = template.canvas_rect[2].max(200.0);
+        let cell_h = template.canvas_rect[3].max(80.0);
+        let cols = ((content_w / cell_w).floor() as usize).clamp(1, 2);
+        let col_step = if cols > 1 {
+            cell_w + (content_w - cell_w * cols as f32).max(0.0) / (cols - 1) as f32
+        } else {
+            cell_w
+        };
+        let cx = content.canvas_rect[0];
+        let cy = content.canvas_rect[1];
+        content.children.clear();
+        for (idx, srv) in configs.server_list.servers.iter().enumerate() {
+            let col = idx % cols;
+            let row = idx / cols;
+            let mut cell = template.clone();
+            clear_login_cloned_go_refs(&mut cell);
+            shift_node_subtree(
+                &mut cell,
+                (cx - template.canvas_rect[0]) + col as f32 * col_step,
+                (cy - template.canvas_rect[1]) + row as f32 * cell_h,
+            );
+            let cname = format!("m_server_cell_{idx}");
+            cell.name = cname.clone();
+            cell.active_self = true;
+            cell.is_interactive = true;
+            cell.widget_kind = Some("Button".to_owned());
+            let active = idx == prefs.selected_server_idx;
+            if let Some(sel) = find_panel_node_mut(&mut cell, "m_select") {
+                sel.active_self = active;
+            }
+            if let Some(nosel) = find_panel_node_mut(&mut cell, "m_no_select") {
+                nosel.active_self = !active;
+            }
+            let display_name = format!("[{}] {} | {}", srv.id, srv.name, srv.mode.label());
+            for tname in ["txt_server_name", "txt_server_name_no_select"] {
+                if let Some(tnode) = find_panel_node_mut(&mut cell, tname)
+                    && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = tnode.graphic
+                {
+                    *text = display_name.clone();
+                }
+            }
+            let active_state = match srv.status {
+                ServerStatus::Smooth | ServerStatus::Recommended => "m_state_1",
+                ServerStatus::Full => "m_state_2",
+                ServerStatus::Maintenance => "m_state_3",
+            };
+            if let Some(state_root) = find_panel_node_mut(&mut cell, "state") {
+                for ch in &mut state_root.children {
+                    ch.active_self = ch.name == active_state;
+                }
+            }
+            server_names.push(cname);
+            content.children.push(cell);
+        }
+        let rows = server_names.len().div_ceil(cols).max(1);
+        let total_h = (rows as f32 * cell_h).max(content.canvas_rect[3]);
+        content.canvas_rect[3] = total_h;
+        if let Some(ref mut rr) = content.canvas_render_rect {
+            rr[3] = total_h;
+        }
+    }
+
+    (region_names, server_names)
+}
+
 fn spawn_apk_server_modal(
     parent: &mut ChildSpawnerCommands,
     asset_server: &AssetServer,
@@ -744,7 +842,10 @@ fn spawn_apk_server_modal(
     fit_scale: f32,
     font: &FontSource,
 ) {
-    let modal_doc = load_ui_panel_doc("ui_panels/LoginServerPanel.json").ok();
+    let Ok(mut doc) = load_ui_panel_doc("ui_panels/LoginServerPanel.json") else {
+        return;
+    };
+    let (region_names, server_names) = prepare_server_panel_doc(&mut doc, configs, l10n, prefs);
     parent
         .spawn((
             ZIndex(20),
@@ -759,177 +860,31 @@ fn spawn_apk_server_modal(
             BackgroundColor(Color::srgba(0.02, 0.04, 0.08, 0.72)),
         ))
         .with_children(|overlay| {
-            let mut bound_opt = None;
-            if let Some(ref doc) = modal_doc {
-                let mut text_overrides = HashMap::new();
-                text_overrides.insert(
-                    "txt_title".to_owned(),
-                    format!("{} (serverList.xml + Localhost UDP)", l10n.tr("服务器")),
-                );
-                let opts = UiRetainedOptions {
-                    fullscreen: true,
-                    fit_scale,
-                    localize_text: true,
-                    preview_mode: false,
-                    text_overrides,
-                    hidden_nodes: HashSet::from(["m_cell".to_owned(), "m_cell_0".to_owned()]),
-                    interactive_whitelist: Some(HashSet::from(["btn_close".to_owned()])),
-                    ..default()
-                };
-                bound_opt = Some(spawn_retained_panel_into(
-                    overlay,
-                    doc,
-                    asset_server,
-                    Some(l10n),
-                    font,
-                    &opts,
-                ));
-            }
+            let mut text_overrides = HashMap::new();
+            let title_tr = l10n.tr("上次登录");
+            let title = if title_tr != "上次登录" {
+                title_tr.to_owned()
+            } else if l10n.selected_lang_index >= 0 {
+                "Select Server".to_owned()
+            } else {
+                "选择服务器".to_owned()
+            };
+            text_overrides.insert("txt_title".to_owned(), title);
 
-            // Region tabs (`scp_sever_btns`) on the left + scrollable server list on the right.
-            if !configs.server_list.regions.is_empty() {
-                overlay
-                    .spawn((
-                        ZIndex(22),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: Val::Percent(11.5),
-                            top: Val::Percent(24.0),
-                            width: Val::Percent(12.5),
-                            row_gap: Val::Px(6.0),
-                            flex_direction: FlexDirection::Column,
-                            ..default()
-                        },
-                    ))
-                    .with_children(|reg_col| {
-                        for (r_idx, reg) in configs.server_list.regions.iter().enumerate() {
-                            let active = r_idx == prefs.selected_region_idx;
-                            spawn_login_btn(
-                                reg_col,
-                                &reg.name,
-                                LoginAction::SelectRegion(r_idx),
-                                UiPaletteButton {
-                                    normal: if active {
-                                        Color::srgb(0.24, 0.42, 0.66)
-                                    } else {
-                                        Color::srgb(0.11, 0.16, 0.24)
-                                    },
-                                    hovered: Color::srgb(0.28, 0.48, 0.72),
-                                    pressed: Color::srgb(0.35, 0.58, 0.88),
-                                },
-                                font,
-                            );
-                        }
-                    });
-            }
-
-            // Populate interactive scrollable server card list positioned inside APK server frame.
-            let target_box = overlay
-                .spawn((
-                    ZIndex(22),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(25.0),
-                        top: Val::Percent(24.0),
-                        width: Val::Percent(52.0),
-                        height: Val::Percent(56.0),
-                        padding: UiRect::all(Val::Px(14.0)),
-                        row_gap: Val::Px(8.0),
-                        flex_direction: FlexDirection::Column,
-                        overflow: Overflow::scroll_y(),
-                        border: UiRect::all(Val::Px(1.0)),
-                        border_radius: BorderRadius::all(Val::Px(8.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.06, 0.09, 0.14, 0.92)),
-                    BorderColor::all(Color::srgba(0.42, 0.62, 0.86, 0.75)),
-                    crate::ui::widgets::UiScrollArea { speed_px: 1.0 },
-                    Hovered::default(),
-                    ScrollPosition::default(),
-                ))
-                .with_children(|list| {
-                    for (idx, srv) in configs.server_list.servers.iter().enumerate() {
-                        let active = idx == prefs.selected_server_idx;
-                        let tag = l10n.tr(srv.status.cn_key());
-                        let dot_color = match srv.status {
-                            ServerStatus::Recommended | ServerStatus::Smooth => {
-                                Color::srgb(0.28, 0.88, 0.48)
-                            }
-                            ServerStatus::Full => Color::srgb(0.95, 0.42, 0.25),
-                            ServerStatus::Maintenance => Color::srgb(0.65, 0.68, 0.72),
-                        };
-                        let label = format!(
-                            "{} [{}] {} ({}:{}) | {} | {}",
-                            if active { "*" } else { " " },
-                            srv.id,
-                            srv.name,
-                            srv.gate_url,
-                            srv.port,
-                            srv.mode.label(),
-                            tag
-                        );
-                        list.spawn((
-                            Button,
-                            Hovered::default(),
-                            LoginAction::SelectServer(idx),
-                            UiPaletteButton {
-                                normal: if active {
-                                    Color::srgba(0.20, 0.36, 0.56, 0.92)
-                                } else {
-                                    Color::srgba(0.11, 0.16, 0.24, 0.90)
-                                },
-                                hovered: Color::srgb(0.26, 0.42, 0.64),
-                                pressed: Color::srgb(0.32, 0.58, 0.88),
-                            },
-                            Node {
-                                width: Val::Percent(100.0),
-                                padding: UiRect::axes(Val::Px(12.0), Val::Px(10.0)),
-                                border: UiRect::all(Val::Px(1.0)),
-                                border_radius: BorderRadius::all(Val::Px(6.0)),
-                                flex_direction: FlexDirection::Row,
-                                align_items: AlignItems::Center,
-                                column_gap: Val::Px(10.0),
-                                ..default()
-                            },
-                            BackgroundColor(Color::srgba(0.11, 0.16, 0.24, 0.90)),
-                            BorderColor::all(Color::srgba(0.38, 0.54, 0.76, 0.8)),
-                            observe(on_login_action),
-                        ))
-                        .with_children(|row| {
-                            row.spawn((
-                                Pickable::IGNORE,
-                                Node {
-                                    width: Val::Px(10.0),
-                                    height: Val::Px(10.0),
-                                    border_radius: BorderRadius::all(Val::Px(5.0)),
-                                    ..default()
-                                },
-                                BackgroundColor(dot_color),
-                            ));
-                            row.spawn((
-                                Pickable::IGNORE,
-                                Text::new(label),
-                                TextFont {
-                                    font: font.clone(),
-                                    font_size: FontSize::Px(14.0),
-                                    ..default()
-                                },
-                                TextColor(Color::WHITE),
-                            ));
-                        });
-                    }
-                    if bound_opt.is_none() {
-                        spawn_login_btn(
-                            list,
-                            l10n.tr("取消"),
-                            LoginAction::ToggleServerModal,
-                            UiPaletteButton::default(),
-                            font,
-                        );
-                    }
-                })
-                .id();
-            let _ = target_box;
+            let mut whitelist = HashSet::from(["btn_close".to_owned()]);
+            whitelist.extend(region_names);
+            whitelist.extend(server_names);
+            let mut opts = UiRetainedOptions {
+                fullscreen: true,
+                fit_scale,
+                localize_text: true,
+                preview_mode: false,
+                text_overrides,
+                interactive_whitelist: Some(whitelist),
+                ..default()
+            };
+            opts.hide_offscreen_nodes = true;
+            let _ = spawn_retained_panel_into(overlay, &doc, asset_server, Some(l10n), font, &opts);
         });
 }
 
@@ -937,97 +892,10 @@ fn spawn_apk_language_modal(
     parent: &mut ChildSpawnerCommands,
     asset_server: &AssetServer,
     l10n: &LocalizationDb,
-    fit_scale: f32,
+    win_size: Vec2,
     font: &FontSource,
 ) {
-    let modal_doc = load_ui_panel_doc("ui_panels/LanguagePanel.json").ok();
-    parent
-        .spawn((
-            ZIndex(20),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.02, 0.04, 0.08, 0.72)),
-        ))
-        .with_children(|overlay| {
-            let mut bound_ok = false;
-            if let Some(ref doc) = modal_doc {
-                let opts = UiRetainedOptions {
-                    fullscreen: true,
-                    fit_scale,
-                    localize_text: true,
-                    preview_mode: false,
-                    hidden_nodes: HashSet::from(["m_cell".to_owned()]),
-                    interactive_whitelist: Some(HashSet::from(["btn_close_rec".to_owned()])),
-                    ..default()
-                };
-                let _ =
-                    spawn_retained_panel_into(overlay, doc, asset_server, Some(l10n), font, &opts);
-                bound_ok = true;
-            }
-
-            overlay
-                .spawn((
-                    ZIndex(22),
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Percent(22.0),
-                        top: Val::Percent(24.0),
-                        width: Val::Percent(56.0),
-                        height: Val::Percent(52.0),
-                        padding: UiRect::all(Val::Px(14.0)),
-                        flex_direction: FlexDirection::Row,
-                        flex_wrap: FlexWrap::Wrap,
-                        align_content: AlignContent::FlexStart,
-                        column_gap: Val::Px(10.0),
-                        row_gap: Val::Px(10.0),
-                        overflow: Overflow::scroll_y(),
-                        border: UiRect::all(Val::Px(1.0)),
-                        border_radius: BorderRadius::all(Val::Px(8.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.07, 0.10, 0.16, 0.92)),
-                    BorderColor::all(Color::srgba(0.42, 0.62, 0.86, 0.75)),
-                    crate::ui::widgets::UiScrollArea { speed_px: 1.0 },
-                    Hovered::default(),
-                    ScrollPosition::default(),
-                ))
-                .with_children(|grid| {
-                    for entry in &l10n.index_entries {
-                        let active = entry.index == l10n.selected_lang_index;
-                        let lbl = LocalizationDb::display_label_for(entry);
-                        spawn_login_btn(
-                            grid,
-                            &if active { format!("* {lbl}") } else { lbl },
-                            LoginAction::SelectLanguage(entry.index),
-                            UiPaletteButton {
-                                normal: if active {
-                                    Color::srgb(0.20, 0.36, 0.56)
-                                } else {
-                                    Color::srgb(0.13, 0.18, 0.26)
-                                },
-                                hovered: Color::srgb(0.26, 0.42, 0.64),
-                                pressed: Color::srgb(0.32, 0.58, 0.88),
-                            },
-                            font,
-                        );
-                    }
-                    if !bound_ok {
-                        spawn_login_btn(
-                            grid,
-                            l10n.tr("确定"),
-                            LoginAction::ToggleLanguageModal,
-                            UiPaletteButton::default(),
-                            font,
-                        );
-                    }
-                });
-        });
+    crate::ui::language_panel::spawn_native_language_modal(parent, asset_server, l10n, win_size, font);
 }
 
 fn spawn_announce_modal(
@@ -1075,7 +943,7 @@ fn spawn_announce_modal(
                         Color::srgba(0.75, 0.88, 1.0, 0.22),
                     );
                     card.spawn((
-                        Text::new(format!("{} — Phase 6 Pure Bevy 0.20", l10n.tr("公告"))),
+                        Text::new(format!("{} — Survival Island Notice", l10n.tr("公告"))),
                         TextFont {
                             font: font.clone(),
                             font_size: FontSize::Px(17.0),
@@ -1084,7 +952,7 @@ fn spawn_announce_modal(
                         TextColor(Color::WHITE),
                     ));
                     card.spawn((
-                        Text::new("• 1:1 Retained uGUI panels exported natively via devx-exporter\n• 100P authoritative UDP protocol (< 1100B MTU)\n• Editable callsign, 11 languages (incl. uk-UA), full 3D Sandbox [F12]"),
+                        Text::new("• Welcome to Last Island of Survival\n• 100-player island servers online\n• Squad matchmaking, talent trees & base blueprints ready"),
                         TextFont {
                             font: font.clone(),
                             font_size: FontSize::Px(14.0),
@@ -1143,22 +1011,6 @@ fn spawn_login_btn(
 
 fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
     match act {
-        LoginAction::CycleAccount => {
-            let pool = if ctx.profile.dev_accounts.is_empty() {
-                PRESET_CALLSIGNS
-                    .iter()
-                    .map(|s| (*s).to_owned())
-                    .collect::<Vec<_>>()
-            } else {
-                ctx.profile.dev_accounts.clone()
-            };
-            let cur_pos = pool
-                .iter()
-                .position(|s| s == &ctx.prefs.account_name)
-                .unwrap_or(0);
-            ctx.prefs.account_name = pool[(cur_pos + 1) % pool.len()].clone();
-            ctx.ui_state.dirty = true;
-        }
         LoginAction::OpenAccountModal => {
             ctx.prefs.account_modal_open = !ctx.prefs.account_modal_open;
             ctx.prefs.server_modal_open = false;
@@ -1228,14 +1080,13 @@ fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
         LoginAction::SelectLanguage(lang_idx) => {
             ctx.l10n.selected_lang_index = lang_idx;
             ctx.profile.lang_index = lang_idx;
+            let _ = ctx.profile.save_to_disk(&ctx.profile_storage.0);
+            ctx.prefs.language_modal_open = false;
             ctx.ui_state.dirty = true;
         }
         LoginAction::CloseAnnounce => {
             ctx.ui_state.announce_open = false;
             ctx.ui_state.dirty = true;
-        }
-        LoginAction::EnterSandbox => {
-            ctx.next_state.set_if_different(AppState::DevSandbox);
         }
         LoginAction::StartGame => {
             if !ctx.prefs.notice_acknowledged {
@@ -1543,7 +1394,7 @@ mod tests {
                 gate_url: "127.0.0.1".to_owned(),
                 port: 0,
                 status: ServerStatus::Smooth,
-                is_local_loopback: true,
+                shenhe: 1,
             });
         app
     }
@@ -1683,5 +1534,70 @@ mod tests {
             app.world().resource::<PlayerProfileSave>().account_name,
             "Account_A"
         );
+    }
+
+    #[test]
+    fn server_panel_clones_native_regions_and_servers_and_localizes_account_modal() {
+        let mut server_doc = load_ui_panel_doc("ui_panels/LoginServerPanel.json").unwrap();
+        let mut configs = GameConfigs::default();
+        configs.server_list.regions = vec![
+            crate::config::RegionEntry {
+                id: 0,
+                name: "推荐".into(),
+                server_list_raw: "1,2".into(),
+            },
+            crate::config::RegionEntry {
+                id: 1,
+                name: "1-20区".into(),
+                server_list_raw: "1".into(),
+            },
+        ];
+        configs.server_list.servers = vec![
+            ServerEntry {
+                id: 167,
+                mode: ServerModeType::Building,
+                name: "Lite_review".into(),
+                gate_url: "127.0.0.1".into(),
+                port: 9211,
+                status: ServerStatus::Recommended,
+                shenhe: 1,
+            },
+            ServerEntry {
+                id: 2,
+                mode: ServerModeType::BattleRoyale100,
+                name: "Beta Full".into(),
+                gate_url: "127.0.0.1".into(),
+                port: 9212,
+                status: ServerStatus::Full,
+                shenhe: 0,
+            },
+        ];
+        let l10n = LocalizationDb {
+            selected_lang_index: 0,
+            ..default()
+        };
+        let prefs = PlayerSessionPrefs::default();
+        let (reg_names, srv_names) =
+            prepare_server_panel_doc(&mut server_doc, &configs, &l10n, &prefs);
+        assert_eq!(reg_names, vec!["m_region_cell_0", "m_region_cell_1"]);
+        assert_eq!(srv_names, vec!["m_server_cell_0", "m_server_cell_1"]);
+        let r0 = find_panel_node_dto(&server_doc.root, "m_region_cell_0").unwrap();
+        assert!(find_panel_node_dto(r0, "m_select").unwrap().active_self);
+        if let Some(UiPanelGraphicDto::Text { text, .. }) =
+            &find_panel_node_dto(r0, "txt_name_on").unwrap().graphic
+        {
+            assert_eq!(text, "Recommended");
+        }
+        let s1 = find_panel_node_dto(&server_doc.root, "m_server_cell_1").unwrap();
+        assert!(find_panel_node_dto(s1, "m_state_2").unwrap().active_self);
+        assert!(!find_panel_node_dto(s1, "m_state_1").unwrap().active_self);
+
+        let mut acc_doc = load_ui_panel_doc("ui_panels/LoginAccoutPanel.json").unwrap();
+        prepare_account_panel_doc(&mut acc_doc, &l10n);
+        assert!(acc_doc.textures.iter().any(|t| {
+            t.asset_path
+                .as_deref()
+                .is_some_and(|p| p.ends_with("logo_haiwai.png"))
+        }));
     }
 }

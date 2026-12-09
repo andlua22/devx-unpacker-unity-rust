@@ -27,3 +27,4 @@ thiserror.workspace = true
 unity-asset-binary.workspace = true
 unity-asset-core.workspace = true
 unity-asset-yaml.workspace = true
+zip.workspace = true

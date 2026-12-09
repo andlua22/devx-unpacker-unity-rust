@@ -14,7 +14,8 @@ use crate::texture::{TextureDecodeOptions, decode_texture2d, encode_png};
 use crate::{CodecError, CodecResult};
 use devx_plugin_api::{AssetRef, DecodedImage};
 use devx_unity_io::{
-    UnityObject, UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field, read_object,
+    UnityObject, UnityValue, UnityWorkspaceData, extract_bool_field, extract_i32_field,
+    extract_i64_field, read_object,
 };
 use image::imageops::FilterType;
 use image::{DynamicImage, RgbaImage};
@@ -22,6 +23,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 type UnityRef = (usize, i64);
+type MeshCacheKey = (UnityRef, Vec<Option<usize>>, Option<Vec<usize>>);
 
 pub const IDENTITY_MAT4: [f32; 16] = [
     1.0, 0.0, 0.0, 0.0,
@@ -102,6 +104,99 @@ pub struct SceneNode {
     pub mesh_idx: Option<usize>,
     pub skin_idx: Option<usize>,
     pub is_bone: bool,
+    pub is_static_batched: bool,
+    pub static_batch_root: Option<usize>,
+}
+
+/// Extracts static-batched submesh indices from a `MeshRenderer` (`m_StaticBatchInfo` or legacy `m_SubsetIndices`).
+pub fn extract_static_batch_submesh_indices(
+    props: &indexmap::IndexMap<String, UnityValue>,
+) -> Option<Vec<usize>> {
+    if let Some(sbi) = props.get("m_StaticBatchInfo").and_then(|v| v.as_object()) {
+        let count = sbi
+            .get("subMeshCount")
+            .and_then(extract_i64_field)
+            .unwrap_or(0);
+        if count > 0 {
+            let first = sbi
+                .get("firstSubMesh")
+                .and_then(extract_i64_field)
+                .unwrap_or(0)
+                .max(0) as usize;
+            let count = count as usize;
+            return Some((first..first.saturating_add(count)).collect());
+        }
+    }
+    if let Some(arr) = props.get("m_SubsetIndices").and_then(|v| v.as_array()) {
+        let indices: Vec<usize> = arr
+            .iter()
+            .filter_map(extract_i64_field)
+            .filter(|&v| v >= 0)
+            .map(|v| v as usize)
+            .collect();
+        if !indices.is_empty() {
+            return Some(indices);
+        }
+    }
+    None
+}
+
+/// Extracts `LODGroup` (`class_id == 205`) primary (`LOD0`) and secondary (`LOD1..`) renderer PPtrs.
+pub fn extract_lod_group_renderers(
+    workspace: &UnityWorkspaceData,
+    file_idx: usize,
+    props: &indexmap::IndexMap<String, UnityValue>,
+) -> (Vec<UnityRef>, Vec<UnityRef>) {
+    if props
+        .get("m_Enabled")
+        .and_then(extract_bool_field)
+        .is_some_and(|e| !e)
+    {
+        return (Vec::new(), Vec::new());
+    }
+    let Some(lods) = props.get("m_LODs").and_then(|v| v.as_array()) else {
+        return (Vec::new(), Vec::new());
+    };
+    if lods.len() < 2 {
+        return (Vec::new(), Vec::new());
+    }
+    let read_level = |lod_val: &UnityValue| -> Vec<UnityRef> {
+        let Some(renderers) = lod_val
+            .as_object()
+            .and_then(|m| m.get("renderers"))
+            .and_then(|v| v.as_array())
+        else {
+            return Vec::new();
+        };
+        renderers
+            .iter()
+            .filter_map(|entry| {
+                entry
+                    .as_object()
+                    .and_then(|m| m.get("renderer"))
+                    .or(Some(entry))
+            })
+            .filter_map(|val| {
+                let obj = val.as_object()?;
+                let pid = obj.get("m_PathID").and_then(extract_i64_field)?;
+                if pid == 0 {
+                    return None;
+                }
+                let fid = obj.get("m_FileID").and_then(extract_i32_field).unwrap_or(0);
+                let target_file = workspace.resolve_external_file(file_idx, fid)?;
+                Some((target_file, pid))
+            })
+            .collect()
+    };
+    let lod0 = read_level(&lods[0]);
+    if lod0.is_empty() {
+        return (Vec::new(), Vec::new());
+    }
+    let mut secondary = Vec::new();
+    for lvl in &lods[1..] {
+        secondary.extend(read_level(lvl));
+    }
+    (lod0, secondary)
 }
 
 /// Single keyframed TRS track bound directly to a node index in [`SceneDocument`].
@@ -310,6 +405,9 @@ pub fn extract_unity_scene(
 ) -> CodecResult<SceneDocument> {
     let mut ctx = ExtractCtx::new(workspace, opts);
     let initial_trs = ctx.resolve_initial_transforms(roots);
+    if opts.skip_secondary_lods {
+        ctx.collect_secondary_lod_renderers(&initial_trs);
+    }
 
     for tr_ref in initial_trs {
         if let Some(root_idx) = ctx.build_transform_subtree(tr_ref, None)? {
@@ -323,7 +421,7 @@ pub fn extract_unity_scene(
             let uref = (r.file_index, r.path_id);
             if let Some(obj) = ctx.try_read_object(uref)
                 && obj.class_id() == 43
-                && let Ok(mesh_idx) = ctx.get_or_build_mesh(uref, &[], false)
+                && let Ok(mesh_idx) = ctx.get_or_build_mesh(uref, &[], false, None)
             {
                 let name = obj.name().unwrap_or_else(|| format!("Mesh_{}", r.path_id));
                 let node_idx = ctx.push_node(SceneNode {
@@ -337,6 +435,8 @@ pub fn extract_unity_scene(
                     mesh_idx: Some(mesh_idx),
                     skin_idx: None,
                     is_bone: false,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 });
                 ctx.roots.push(node_idx);
             }
@@ -588,11 +688,16 @@ pub fn deform_node_mesh_world_with_weights(
 ) -> Option<DeformedMeshWorld> {
     let node = scene.nodes.get(node_idx)?;
     let mesh = scene.meshes.get(node.mesh_idx?)?;
-    let node_world = pose
-        .world_matrices
-        .get(node_idx)
-        .copied()
-        .unwrap_or(IDENTITY_MAT4);
+    let node_world = if node.is_static_batched {
+        node.static_batch_root
+            .and_then(|ri| pose.world_matrices.get(ri).copied())
+            .unwrap_or(IDENTITY_MAT4)
+    } else {
+        pose.world_matrices
+            .get(node_idx)
+            .copied()
+            .unwrap_or(IDENTITY_MAT4)
+    };
 
     let has_active_morphs = !mesh.blend_shapes.is_empty()
         && blend_weights.is_some_and(|ws| ws.iter().any(|w| w.abs() > 1e-5));
@@ -808,10 +913,12 @@ struct ExtractCtx<'a> {
     tex_cache: HashMap<UnityRef, usize>,
     used_tex_stems: HashSet<String>,
     mat_cache: HashMap<UnityRef, usize>,
-    mesh_cache: HashMap<(UnityRef, Vec<Option<usize>>), usize>,
+    mesh_cache: HashMap<MeshCacheKey, usize>,
     pending_skins: Vec<PendingSceneSkin>,
     collected_clips: Vec<UnityRef>,
     avatar_tos: HashMap<u32, String>,
+    primary_lod_renderers: HashSet<UnityRef>,
+    secondary_lod_renderers: HashSet<UnityRef>,
 }
 
 impl<'a> ExtractCtx<'a> {
@@ -834,6 +941,35 @@ impl<'a> ExtractCtx<'a> {
             pending_skins: Vec::new(),
             collected_clips: Vec::new(),
             avatar_tos: HashMap::new(),
+            primary_lod_renderers: HashSet::new(),
+            secondary_lod_renderers: HashSet::new(),
+        }
+    }
+
+    fn collect_secondary_lod_renderers(&mut self, root_transforms: &[UnityRef]) {
+        let file_indices: BTreeSet<usize> = root_transforms.iter().map(|&(fi, _)| fi).collect();
+        for fi in file_indices {
+            let Some(loaded) = self.workspace.files.get(fi) else {
+                continue;
+            };
+            let lod_ids: Vec<i64> = loaded
+                .file
+                .objects
+                .iter()
+                .filter(|info| info.type_id == 205)
+                .map(|info| info.path_id)
+                .collect();
+            for pid in lod_ids {
+                if let Some(obj) = self.try_read_object((fi, pid)) {
+                    let (lod0, sec) =
+                        extract_lod_group_renderers(self.workspace, fi, obj.class.properties());
+                    self.primary_lod_renderers.extend(lod0);
+                    self.secondary_lod_renderers.extend(sec);
+                }
+            }
+        }
+        for prim in &self.primary_lod_renderers {
+            self.secondary_lod_renderers.remove(prim);
         }
     }
 
@@ -903,6 +1039,17 @@ impl<'a> ExtractCtx<'a> {
             .and_then(|v| self.resolve_pptr(tr_ref.0, v))
             && let Some(go_obj) = self.try_read_object(go_ref)
         {
+            if parent_idx.is_some()
+                && go_obj
+                    .class
+                    .properties()
+                    .get("m_IsActive")
+                    .and_then(extract_bool_field)
+                    .is_some_and(|active| !active)
+            {
+                self.visiting_transforms.remove(&tr_ref);
+                return Ok(None);
+            }
             if let Some(n) = go_obj.name()
                 && !n.is_empty()
             {
@@ -940,6 +1087,8 @@ impl<'a> ExtractCtx<'a> {
             mesh_idx: None,
             skin_idx: None,
             is_bone: false,
+            is_static_batched: false,
+            static_batch_root: None,
         });
         self.transform_to_node.insert(tr_ref, node_idx);
 
@@ -1006,6 +1155,8 @@ impl<'a> ExtractCtx<'a> {
             mesh_idx: None,
             skin_idx: None,
             is_bone: true,
+            is_static_batched: false,
+            static_batch_root: None,
         });
         self.transform_to_node.insert(tr_ref, node_idx);
         if parent_idx.is_none() {
@@ -1014,10 +1165,18 @@ impl<'a> ExtractCtx<'a> {
         Some(node_idx)
     }
 
+    fn is_secondary_lod(&self, comp_ref: UnityRef) -> bool {
+        self.opts.skip_secondary_lods
+            && self.secondary_lod_renderers.contains(&comp_ref)
+            && !self.primary_lod_renderers.contains(&comp_ref)
+    }
+
     fn process_gameobject_components(&mut self, node_idx: usize, comp_refs: &[UnityRef]) {
         let mut mf_mesh: Option<UnityRef> = None;
         let mut mr_mats: Option<Vec<Option<UnityRef>>> = None;
         let mut mr_enabled = true;
+        let mut mr_submesh_subset: Option<Vec<usize>> = None;
+        let mut mr_batch_root_ref: Option<UnityRef> = None;
 
         for &comp_ref in comp_refs {
             let Some(comp_obj) = self.try_read_object(comp_ref) else {
@@ -1025,6 +1184,14 @@ impl<'a> ExtractCtx<'a> {
             };
             let props = comp_obj.class.properties();
             match comp_obj.class_id() {
+                205 => {
+                    if self.opts.skip_secondary_lods {
+                        let (lod0, sec) =
+                            extract_lod_group_renderers(self.workspace, comp_ref.0, props);
+                        self.primary_lod_renderers.extend(lod0);
+                        self.secondary_lod_renderers.extend(sec);
+                    }
+                }
                 33 => {
                     if let Some(m_ref) = props
                         .get("m_Mesh")
@@ -1034,11 +1201,23 @@ impl<'a> ExtractCtx<'a> {
                     }
                 }
                 23 => {
-                    mr_enabled = props.get("m_Enabled").and_then(extract_i32_field).unwrap_or(1) != 0;
+                    mr_enabled = !self.is_secondary_lod(comp_ref)
+                        && props
+                            .get("m_Enabled")
+                            .and_then(extract_bool_field)
+                            .unwrap_or(true);
                     mr_mats = Some(self.read_material_list(comp_ref.0, props));
+                    mr_submesh_subset = extract_static_batch_submesh_indices(props);
+                    mr_batch_root_ref = props
+                        .get("m_StaticBatchRoot")
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v));
                 }
                 137 => {
-                    let enabled = props.get("m_Enabled").and_then(extract_i32_field).unwrap_or(1) != 0;
+                    let enabled = !self.is_secondary_lod(comp_ref)
+                        && props
+                            .get("m_Enabled")
+                            .and_then(extract_bool_field)
+                            .unwrap_or(true);
                     if !enabled {
                         continue;
                     }
@@ -1048,7 +1227,7 @@ impl<'a> ExtractCtx<'a> {
                     {
                         let mats = self.read_material_list(comp_ref.0, props);
                         if let Ok(mesh_idx) =
-                            self.get_or_build_mesh(m_ref, &mats, self.opts.include_skinning)
+                            self.get_or_build_mesh(m_ref, &mats, self.opts.include_skinning, None)
                         {
                             let target_node = self.attach_mesh_to_node(node_idx, mesh_idx);
                             let mesh_skin_bp = self.meshes[mesh_idx].bind_poses_row_major.clone();
@@ -1118,8 +1297,17 @@ impl<'a> ExtractCtx<'a> {
             && mr_enabled
         {
             let mats = mr_mats.unwrap_or_default();
-            if let Ok(mesh_idx) = self.get_or_build_mesh(m_ref, &mats, false) {
-                self.attach_mesh_to_node(node_idx, mesh_idx);
+            let subset_slice = mr_submesh_subset.as_deref();
+            if let Ok(mesh_idx) = self.get_or_build_mesh(m_ref, &mats, false, subset_slice) {
+                let target_node = self.attach_mesh_to_node(node_idx, mesh_idx);
+                if subset_slice.is_some() {
+                    let batch_root_idx = mr_batch_root_ref
+                        .and_then(|r| self.ensure_transform_chain_in_scene(r));
+                    if let Some(node) = self.nodes.get_mut(target_node) {
+                        node.is_static_batched = true;
+                        node.static_batch_root = batch_root_idx;
+                    }
+                }
             }
         }
     }
@@ -1141,6 +1329,8 @@ impl<'a> ExtractCtx<'a> {
             mesh_idx: Some(mesh_idx),
             skin_idx: None,
             is_bone: false,
+            is_static_batched: false,
+            static_batch_root: None,
         })
     }
 
@@ -1165,6 +1355,7 @@ impl<'a> ExtractCtx<'a> {
         mesh_ref: UnityRef,
         mat_refs: &[Option<UnityRef>],
         want_skin: bool,
+        submesh_subset: Option<&[usize]>,
     ) -> CodecResult<usize> {
         let mut mat_indices = Vec::with_capacity(mat_refs.len());
         if self.opts.include_materials {
@@ -1175,7 +1366,8 @@ impl<'a> ExtractCtx<'a> {
             mat_indices.resize(mat_refs.len(), None);
         }
 
-        let cache_key = (mesh_ref, mat_indices.clone());
+        let subset_key = submesh_subset.map(<[usize]>::to_vec);
+        let cache_key = (mesh_ref, mat_indices.clone(), subset_key);
         if let Some(&idx) = self.mesh_cache.get(&cache_key) {
             return Ok(idx);
         }
@@ -1196,30 +1388,7 @@ impl<'a> ExtractCtx<'a> {
             )));
         }
 
-        let positions: Vec<[f32; 3]> = base.positions.iter().map(|p| [-p[0], p[1], p[2]]).collect();
-        let normals: Vec<[f32; 3]> = base
-            .normals
-            .iter()
-            .map(|n| normalize3([-n[0], n[1], n[2]]))
-            .collect();
-        let uvs = base.uvs.clone();
-
-        let (joints, weights, bind_poses_row_major) = if want_skin
-            && let Some(skin) = &decoded.skin
-            && skin.joints.len() == positions.len()
-            && skin.weights.len() == positions.len()
-            && !skin.bind_poses_row_major.is_empty()
-        {
-            (
-                skin.joints.clone(),
-                skin.weights.clone(),
-                skin.bind_poses_row_major.clone(),
-            )
-        } else {
-            (Vec::new(), Vec::new(), Vec::new())
-        };
-
-        let slices = if base.submeshes.is_empty() {
+        let all_slices = if base.submeshes.is_empty() {
             vec![devx_plugin_api::SubMeshSlice {
                 first_index: 0,
                 index_count: base.indices.len() as u32,
@@ -1229,56 +1398,182 @@ impl<'a> ExtractCtx<'a> {
             base.submeshes.clone()
         };
 
-        let mut indices = Vec::with_capacity(base.indices.len());
-        let mut submeshes = Vec::with_capacity(slices.len());
-        for (sub_i, slice) in slices.into_iter().enumerate() {
-            let start = slice.first_index as usize;
-            let end = start
-                .saturating_add(slice.index_count as usize)
-                .min(base.indices.len());
-            if start + 3 > end {
-                continue;
-            }
-            let raw = &base.indices[start..end];
-            let tri_len = (raw.len() / 3) * 3;
-            let out_start = indices.len();
-            for tri in raw[..tri_len].as_chunks::<3>().0 {
-                indices.push(tri[0]);
-                indices.push(tri[2]);
-                indices.push(tri[1]);
-            }
-            let mat_idx = mat_indices
-                .get(sub_i)
-                .copied()
-                .flatten()
-                .or_else(|| mat_indices.last().copied().flatten());
-            submeshes.push(SceneSubMesh {
-                index_start: out_start,
-                index_count: tri_len,
-                material_idx: mat_idx,
-            });
+        let selected_slices: Vec<devx_plugin_api::SubMeshSlice> = match submesh_subset {
+            Some(subset) => subset
+                .iter()
+                .filter_map(|&idx| all_slices.get(idx).cloned())
+                .collect(),
+            None => all_slices,
+        };
+        if selected_slices.is_empty() {
+            return Err(CodecError::MalformedData(format!(
+                "Mesh '{}' static batch submesh subset is empty",
+                base.name
+            )));
         }
 
-        let blend_shapes: Vec<DecodedBlendShape> = decoded
-            .blend_shapes
-            .iter()
-            .map(|bs| DecodedBlendShape {
-                name: bs.name.clone(),
-                vertex_indices: bs.vertex_indices.clone(),
-                position_deltas: bs
-                    .position_deltas
+        let mut indices = Vec::with_capacity(base.indices.len());
+        let mut submeshes = Vec::with_capacity(selected_slices.len());
+
+        let (positions, normals, uvs, joints, weights, bind_poses_row_major, blend_shapes) =
+            if submesh_subset.is_some() {
+                // Static-batched `Combined Mesh` often holds tens of thousands of vertices across a
+                // whole zone: compact to only the vertices used by this renderer's submesh subset
+                // so bounds and per-part memory stay exact.
+                let mut vert_remap: HashMap<u32, u32> = HashMap::new();
+                let mut comp_pos = Vec::new();
+                let mut comp_norm = Vec::new();
+                let mut comp_uv = Vec::new();
+                let has_norm = base.normals.len() == base.positions.len();
+                let has_uv = base.uvs.len() == base.positions.len();
+
+                for (sub_i, slice) in selected_slices.into_iter().enumerate() {
+                    let start = slice.first_index as usize;
+                    let end = start
+                        .saturating_add(slice.index_count as usize)
+                        .min(base.indices.len());
+                    if start + 3 > end {
+                        continue;
+                    }
+                    let raw = &base.indices[start..end];
+                    let tri_len = (raw.len() / 3) * 3;
+                    let out_start = indices.len();
+                    let vcount = base.positions.len();
+                    for tri in raw[..tri_len].as_chunks::<3>().0 {
+                        for v_orig in [tri[0], tri[2], tri[1]] {
+                            if (v_orig as usize) >= vcount {
+                                continue;
+                            }
+                            let new_idx = *vert_remap.entry(v_orig).or_insert_with(|| {
+                                let ni = comp_pos.len() as u32;
+                                let p = base.positions[v_orig as usize];
+                                comp_pos.push([-p[0], p[1], p[2]]);
+                                if has_norm {
+                                    let n = base.normals[v_orig as usize];
+                                    comp_norm.push(normalize3([-n[0], n[1], n[2]]));
+                                }
+                                if has_uv {
+                                    comp_uv.push(base.uvs[v_orig as usize]);
+                                }
+                                ni
+                            });
+                            indices.push(new_idx);
+                        }
+                    }
+                    let out_count = indices.len() - out_start;
+                    if out_count < 3 {
+                        continue;
+                    }
+                    let mat_idx = mat_indices
+                        .get(sub_i)
+                        .copied()
+                        .flatten()
+                        .or_else(|| mat_indices.last().copied().flatten());
+                    submeshes.push(SceneSubMesh {
+                        index_start: out_start,
+                        index_count: out_count,
+                        material_idx: mat_idx,
+                    });
+                }
+                (
+                    comp_pos,
+                    comp_norm,
+                    comp_uv,
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                    Vec::new(),
+                )
+            } else {
+                let positions: Vec<[f32; 3]> =
+                    base.positions.iter().map(|p| [-p[0], p[1], p[2]]).collect();
+                let normals: Vec<[f32; 3]> = base
+                    .normals
                     .iter()
-                    .map(|p| [-p[0], p[1], p[2]])
-                    .collect(),
-                normal_deltas: bs
-                    .normal_deltas
+                    .map(|n| normalize3([-n[0], n[1], n[2]]))
+                    .collect();
+                let uvs = base.uvs.clone();
+
+                let (joints, weights, bind_poses_row_major) = if want_skin
+                    && let Some(skin) = &decoded.skin
+                    && skin.joints.len() == positions.len()
+                    && skin.weights.len() == positions.len()
+                    && !skin.bind_poses_row_major.is_empty()
+                {
+                    (
+                        skin.joints.clone(),
+                        skin.weights.clone(),
+                        skin.bind_poses_row_major.clone(),
+                    )
+                } else {
+                    (Vec::new(), Vec::new(), Vec::new())
+                };
+
+                for (sub_i, slice) in selected_slices.into_iter().enumerate() {
+                    let start = slice.first_index as usize;
+                    let end = start
+                        .saturating_add(slice.index_count as usize)
+                        .min(base.indices.len());
+                    if start + 3 > end {
+                        continue;
+                    }
+                    let raw = &base.indices[start..end];
+                    let tri_len = (raw.len() / 3) * 3;
+                    let out_start = indices.len();
+                    for tri in raw[..tri_len].as_chunks::<3>().0 {
+                        indices.push(tri[0]);
+                        indices.push(tri[2]);
+                        indices.push(tri[1]);
+                    }
+                    let mat_idx = mat_indices
+                        .get(sub_i)
+                        .copied()
+                        .flatten()
+                        .or_else(|| mat_indices.last().copied().flatten());
+                    submeshes.push(SceneSubMesh {
+                        index_start: out_start,
+                        index_count: tri_len,
+                        material_idx: mat_idx,
+                    });
+                }
+
+                let blend_shapes: Vec<DecodedBlendShape> = decoded
+                    .blend_shapes
                     .iter()
-                    .map(|n| [-n[0], n[1], n[2]])
-                    .collect(),
-                has_normals: bs.has_normals,
-                default_weight: bs.default_weight,
-            })
-            .collect();
+                    .map(|bs| DecodedBlendShape {
+                        name: bs.name.clone(),
+                        vertex_indices: bs.vertex_indices.clone(),
+                        position_deltas: bs
+                            .position_deltas
+                            .iter()
+                            .map(|p| [-p[0], p[1], p[2]])
+                            .collect(),
+                        normal_deltas: bs
+                            .normal_deltas
+                            .iter()
+                            .map(|n| [-n[0], n[1], n[2]])
+                            .collect(),
+                        has_normals: bs.has_normals,
+                        default_weight: bs.default_weight,
+                    })
+                    .collect();
+                (
+                    positions,
+                    normals,
+                    uvs,
+                    joints,
+                    weights,
+                    bind_poses_row_major,
+                    blend_shapes,
+                )
+            };
+
+        if positions.is_empty() || indices.is_empty() {
+            return Err(CodecError::MalformedData(format!(
+                "Mesh '{}' produced empty geometry after slicing",
+                base.name
+            )));
+        }
 
         let idx = self.meshes.len();
         self.meshes.push(SceneMesh {
@@ -2082,6 +2377,8 @@ mod tests {
                     mesh_idx: None,
                     skin_idx: None,
                     is_bone: false,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 },
                 SceneNode {
                     name: "MeshNode".into(),
@@ -2094,6 +2391,8 @@ mod tests {
                     mesh_idx: Some(0),
                     skin_idx: Some(0),
                     is_bone: false,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 },
                 SceneNode {
                     name: "Bone0".into(),
@@ -2106,6 +2405,8 @@ mod tests {
                     mesh_idx: None,
                     skin_idx: None,
                     is_bone: true,
+                    is_static_batched: false,
+                    static_batch_root: None,
                 },
             ],
             meshes: vec![SceneMesh {
@@ -2242,5 +2543,74 @@ mod tests {
             .and_then(|m| m.get("m_PathID"))
             .and_then(extract_i64_field);
         assert_eq!(pid, Some(42));
+    }
+
+    #[test]
+    fn static_batch_info_and_rigid_identity_prevent_double_transform() {
+        use unity_asset_core::UnityClass;
+
+        let mut mr_cls = UnityClass::new(23, "MeshRenderer".into(), "0".into());
+        let mut sbi = UnityClass::new(0, "StaticBatchInfo".into(), "0".into());
+        sbi.set("firstSubMesh".into(), UnityValue::Integer(2));
+        sbi.set("subMeshCount".into(), UnityValue::Integer(3));
+        mr_cls.set(
+            "m_StaticBatchInfo".into(),
+            UnityValue::Object(sbi.properties().clone()),
+        );
+        assert_eq!(
+            extract_static_batch_submesh_indices(mr_cls.properties()),
+            Some(vec![2, 3, 4])
+        );
+
+        let mut mr_empty = UnityClass::new(23, "MeshRenderer".into(), "0".into());
+        let mut sbi_zero = UnityClass::new(0, "StaticBatchInfo".into(), "0".into());
+        sbi_zero.set("firstSubMesh".into(), UnityValue::Integer(0));
+        sbi_zero.set("subMeshCount".into(), UnityValue::Integer(0));
+        mr_empty.set(
+            "m_StaticBatchInfo".into(),
+            UnityValue::Object(sbi_zero.properties().clone()),
+        );
+        assert_eq!(extract_static_batch_submesh_indices(mr_empty.properties()), None);
+
+        // Node with a non-zero translation must NOT move a static-batched mesh whose vertices are
+        // already baked in world space when `static_batch_root` is `None`.
+        let doc = SceneDocument {
+            name: "BatchScene".into(),
+            roots: vec![0],
+            nodes: vec![SceneNode {
+                name: "TranslatedBatchedObj".into(),
+                unity_ref: None,
+                parent: None,
+                children: vec![],
+                translation: [50.0, 10.0, -25.0],
+                rotation: [0.0, 0.0, 0.0, 1.0],
+                scale: [2.0, 2.0, 2.0],
+                mesh_idx: Some(0),
+                skin_idx: None,
+                is_bone: false,
+                is_static_batched: true,
+                static_batch_root: None,
+            }],
+            meshes: vec![SceneMesh {
+                name: "CombinedChunk".into(),
+                positions: vec![[1.0, 2.0, 3.0]],
+                normals: vec![[0.0, 1.0, 0.0]],
+                uvs: vec![[0.0, 0.0]],
+                indices: vec![],
+                submeshes: vec![],
+                joints: vec![],
+                weights: vec![],
+                bind_poses_row_major: vec![],
+                blend_shapes: vec![],
+            }],
+            materials: vec![],
+            textures: vec![],
+            skins: vec![],
+            animations: vec![],
+            avatar_tos: HashMap::new(),
+        };
+        let pose = evaluate_scene_pose(&doc, None, 0.0);
+        let deformed = deform_node_mesh_world(&doc, 0, &pose).expect("deform");
+        assert_eq!(deformed.positions[0], [1.0, 2.0, 3.0]);
     }
 }

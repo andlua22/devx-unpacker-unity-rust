@@ -31,6 +31,9 @@ use devx_core::tree::{
 };
 use devx_core::{AssetCatalog, JobEvent, JobHandle, JobManager, ReferenceGraph};
 use devx_exporter::bevy_export::{BevyExportOptions, export_bevy_project};
+use devx_exporter::cdn_download::{
+    CdnDownloadMode, CdnDownloadOptions, execute_cdn_download, plan_cdn_download,
+};
 use devx_exporter::hierarchy::{
     HierarchyExportFormat, collect_loaded_animation_clips, export_all_hierarchies_with_format,
     export_hierarchy_with_format,
@@ -201,6 +204,7 @@ pub struct MeshViewportState {
     pub backface_cull: bool,
     pub show_axes: bool,
     pub use_gpu: bool,
+    pub glow_available: bool,
     pub gpu: GlViewportHandle,
 }
 
@@ -224,14 +228,16 @@ impl MeshViewportState {
             backface_cull: false,
             show_axes: true,
             use_gpu: true,
+            glow_available: false,
             gpu: GlViewportHandle::default(),
         }
     }
 
-    /// Resets orbit/shading toggles while preserving `use_gpu` and allocated GL context handles.
+    /// Resets orbit/shading toggles while preserving `use_gpu`, `glow_available`, and allocated GL context handles.
     pub fn reset_camera(&mut self) {
         let mut next = Self::reset();
         next.use_gpu = self.use_gpu;
+        next.glow_available = self.glow_available;
         next.gpu = self.gpu.clone();
         *self = next;
     }
@@ -280,6 +286,28 @@ pub struct BevyExportUiState {
     pub max_audio: usize,
     pub max_ui_sprites: usize,
     pub max_ui_panels: usize,
+}
+
+/// Editable UI parameters for downloading additional bundles from `addressconfig.txt` CDN.
+#[derive(Debug, Clone)]
+pub struct CdnDownloadUiState {
+    pub mode: CdnDownloadMode,
+    pub filter_text: String,
+    pub vehicles_only: bool,
+    pub jobs: usize,
+    pub limit: usize,
+}
+
+impl Default for CdnDownloadUiState {
+    fn default() -> Self {
+        Self {
+            mode: CdnDownloadMode::OurVersionMissing,
+            filter_text: String::new(),
+            vehicles_only: true,
+            jobs: 4,
+            limit: 0,
+        }
+    }
 }
 
 impl Default for BevyExportUiState {
@@ -508,6 +536,7 @@ pub struct DevXState {
     pub search_hits: Vec<SearchHit>,
     pub batch_scope: BatchScope,
     pub bevy_export_ui: BevyExportUiState,
+    pub cdn_ui: CdnDownloadUiState,
     pub script_filter: String,
     pub selected_assembly_idx: Option<usize>,
     pub selected_il2cpp_image_idx: Option<usize>,
@@ -587,6 +616,7 @@ impl DevXState {
             search_hits: Vec::new(),
             batch_scope: BatchScope::AllAssets,
             bevy_export_ui: BevyExportUiState::default(),
+            cdn_ui: CdnDownloadUiState::default(),
             script_filter: String::new(),
             selected_assembly_idx: None,
             selected_il2cpp_image_idx: None,
@@ -2077,6 +2107,146 @@ impl DevXState {
     /// Exports all discovered scene/prefab hierarchy `.glb`s from loaded files into `out_dir`.
     pub fn spawn_export_all_hierarchies(&mut self, out_dir: PathBuf, filter: Option<String>) {
         self.spawn_export_all_hierarchies_format(out_dir, HierarchyExportFormat::Glb, filter);
+    }
+
+    /// Builds [`CdnDownloadOptions`] from the current UI form state.
+    pub fn build_cdn_download_options(&self) -> CdnDownloadOptions {
+        let filters: Vec<String> = self
+            .cdn_ui
+            .filter_text
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToOwned::to_owned)
+            .collect();
+        CdnDownloadOptions {
+            mode: self.cdn_ui.mode,
+            filters,
+            vehicles_only: self.cdn_ui.vehicles_only,
+            pkg_type: None,
+            jobs: self.cdn_ui.jobs.clamp(1, 16),
+            limit: (self.cdn_ui.limit > 0).then_some(self.cdn_ui.limit),
+            address_config_override: None,
+        }
+    }
+
+    /// Resolves and prints the live CDN manifest summary (`addressconfig.txt`) asynchronously.
+    pub fn spawn_cdn_check_manifest(&mut self) {
+        let Some(input_path) = self.workspace_path.clone() else {
+            self.status_banner = "Open an APK or Unity folder first to read addressconfig.txt.".to_owned();
+            return;
+        };
+        let opts = self.build_cdn_download_options();
+        let handle = self.jobs.alloc_handle("Checking Official CDN Manifest".to_owned());
+        let tx = self.jobs.sender();
+        let id = handle.id;
+        self.active_job_handle = Some(handle);
+        self.status_banner = "Querying official CDN FileList.txt...".to_owned();
+
+        std::thread::spawn(move || {
+            match plan_cdn_download(&input_path, &opts) {
+                Ok(plan) => {
+                    let _ = tx.send(JobEvent::Progress {
+                        id,
+                        fraction: 1.0,
+                        detail: format!(
+                            "CDN {}: {} matching bundle(s) ({:.2} MB) [base: {}]",
+                            plan.server_version
+                                .as_ref()
+                                .map(|v| v.str_v.as_str())
+                                .unwrap_or("live"),
+                            plan.items.len(),
+                            plan.total_bytes as f64 / 1_000_000.0,
+                            plan.res_base_url,
+                        ),
+                    });
+                    let _ = tx.send(JobEvent::ExportFinished {
+                        id,
+                        output_dir: input_path,
+                        files_written: plan.items.len(),
+                        errors: Vec::new(),
+                    });
+                }
+                Err(err) => {
+                    let _ = tx.send(JobEvent::Failed {
+                        id,
+                        error: err.to_string(),
+                    });
+                }
+            }
+        });
+    }
+
+    /// Downloads matching official CDN bundles into `out_dir` with MD5/size verification.
+    pub fn spawn_cdn_download(&mut self, out_dir: PathBuf) {
+        let Some(input_path) = self.workspace_path.clone() else {
+            self.status_banner = "Open an APK or Unity folder first to read addressconfig.txt.".to_owned();
+            return;
+        };
+        let opts = self.build_cdn_download_options();
+        let jobs = opts.jobs;
+        let handle = self.jobs.alloc_handle(format!(
+            "Downloading Official CDN Bundles to {}",
+            out_dir.display()
+        ));
+        let tx = self.jobs.sender();
+        let id = handle.id;
+        self.active_job_handle = Some(handle);
+        self.status_banner = format!("Resolving CDN manifest for {}...", out_dir.display());
+
+        std::thread::spawn(move || {
+            match plan_cdn_download(&input_path, &opts) {
+                Ok(plan) => {
+                    let total = plan.items.len();
+                    let _ = tx.send(JobEvent::Progress {
+                        id,
+                        fraction: 0.0,
+                        detail: format!(
+                            "Downloading {total} CDN bundle(s) ({:.2} MB)...",
+                            plan.total_bytes as f64 / 1_000_000.0
+                        ),
+                    });
+                    match execute_cdn_download(
+                        &plan,
+                        &out_dir,
+                        jobs,
+                        Some(|ev: devx_exporter::cdn_download::CdnProgressEvent| {
+                            let frac = if ev.total > 0 {
+                                ev.completed as f32 / ev.total as f32
+                            } else {
+                                1.0
+                            };
+                            let _ = tx.send(JobEvent::Progress {
+                                id,
+                                fraction: frac,
+                                detail: format!("[{}/{}] {}", ev.completed, ev.total, ev.path),
+                            });
+                        }),
+                    ) {
+                        Ok(rep) => {
+                            let _ = tx.send(JobEvent::ExportFinished {
+                                id,
+                                output_dir: out_dir,
+                                files_written: rep.downloaded + rep.skipped_existing,
+                                errors: rep.errors,
+                            });
+                        }
+                        Err(err) => {
+                            let _ = tx.send(JobEvent::Failed {
+                                id,
+                                error: err.to_string(),
+                            });
+                        }
+                    }
+                }
+                Err(err) => {
+                    let _ = tx.send(JobEvent::Failed {
+                        id,
+                        error: err.to_string(),
+                    });
+                }
+            }
+        });
     }
 
     /// Prompts for a folder and exports recovered `dump.cs`, `DiffableCs/`, `script.json`, and `il2cpp.h`.

@@ -423,9 +423,20 @@ pub fn extract_bytes_field(val: &UnityValue) -> Option<Vec<u8>> {
     }
 }
 
-/// Extracts an `i32` from a [`UnityValue::Integer`].
+/// Extracts a `bool` from [`UnityValue::Bool`] or [`UnityValue::Integer`] (`!= 0`).
+pub fn extract_bool_field(val: &UnityValue) -> Option<bool> {
+    match val {
+        UnityValue::Bool(b) => Some(*b),
+        _ => val.as_i64().map(|n| n != 0),
+    }
+}
+
+/// Extracts an `i32` from [`UnityValue::Bool`] or [`UnityValue::Integer`].
 pub fn extract_i32_field(val: &UnityValue) -> Option<i32> {
-    val.as_i64().and_then(|n| i32::try_from(n).ok())
+    match val {
+        UnityValue::Bool(b) => Some(i32::from(*b)),
+        _ => val.as_i64().and_then(|n| i32::try_from(n).ok()),
+    }
 }
 
 /// Extracts an `i64` from a [`UnityValue::Integer`].
@@ -522,5 +533,18 @@ mod tests {
             .expect("Texture2D typetree should exist in embedded TPK");
         assert!(!tt.is_empty());
         assert_eq!(tt.nodes[0].type_name, "Texture2D");
+    }
+
+    #[test]
+    fn extract_bool_and_i32_handle_bool_and_int_variants() {
+        assert_eq!(extract_bool_field(&UnityValue::Bool(false)), Some(false));
+        assert_eq!(extract_bool_field(&UnityValue::Bool(true)), Some(true));
+        assert_eq!(extract_bool_field(&UnityValue::Integer(0)), Some(false));
+        assert_eq!(extract_bool_field(&UnityValue::Integer(1)), Some(true));
+
+        assert_eq!(extract_i32_field(&UnityValue::Bool(false)), Some(0));
+        assert_eq!(extract_i32_field(&UnityValue::Bool(true)), Some(1));
+        assert_eq!(extract_i32_field(&UnityValue::Integer(0)), Some(0));
+        assert_eq!(extract_i32_field(&UnityValue::Integer(42)), Some(42));
     }
 }

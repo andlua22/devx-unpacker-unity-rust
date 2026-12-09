@@ -9,13 +9,16 @@ use crate::animation::{DecodedAnimationClip, TrackProperty, decode_animation_cli
 use crate::material::{DecodedMaterial, MaterialAlphaMode, decode_material};
 use crate::mesh::{DecodedMeshFull, decode_mesh_full, pack_glb};
 use crate::scene_extract::{
-    collect_fallback_clip_refs, resolve_scene_root_transforms, resolve_standalone_mesh_roots,
+    collect_fallback_clip_refs, extract_lod_group_renderers,
+    extract_static_batch_submesh_indices, resolve_scene_root_transforms,
+    resolve_standalone_mesh_roots,
 };
 use crate::texture::{TextureDecodeOptions, decode_texture2d, encode_png};
 use crate::{CodecError, CodecResult};
 use devx_plugin_api::{AssetRef, DecodedImage};
 use devx_unity_io::{
-    UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field, read_object,
+    UnityValue, UnityWorkspaceData, extract_bool_field, extract_i32_field, extract_i64_field,
+    read_object,
 };
 use gltf_json as json;
 use image::imageops::FilterType;
@@ -24,9 +27,14 @@ use json::validation::Checked;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use unity_asset_binary::object::UnityObject;
 
+pub type SharedExternalTextureCache = Arc<Mutex<HashMap<(usize, i64, bool), String>>>;
+
 type UnityRef = (usize, i64);
+type MeshCacheKey = (UnityRef, Vec<Option<usize>>, Option<Vec<usize>>);
 
 /// Options controlling what data is embedded in an exported hierarchy `.glb`.
 #[derive(Debug, Clone)]
@@ -44,6 +52,13 @@ pub struct GltfSceneOptions {
     /// Excludes `LOD1+` fallback renderers inside `LODGroup` (`class_id == 205`) when `LOD0` exists,
     /// avoiding coplanar Z-fighting in Bevy scenes (`false` preserves all LOD levels).
     pub skip_secondary_lods: bool,
+    /// Optional shared directory where `.glb` image payloads are written as deduplicated PNG files
+    /// (`uri: "textures/<stem>_<hash>.png"`) instead of being duplicated inside every `.glb`.
+    pub external_texture_dir: Option<PathBuf>,
+    /// Optional separate max dimension applied specifically to terrain `_Control` splat weight maps.
+    pub max_control_texture_dim: Option<u32>,
+    /// Optional cross-export cache mapping `(file_index, path_id, metallic_gloss)` -> relative URI.
+    pub shared_texture_cache: Option<SharedExternalTextureCache>,
 }
 
 impl Default for GltfSceneOptions {
@@ -57,6 +72,9 @@ impl Default for GltfSceneOptions {
             max_texture_dim: None,
             zero_root_transform: false,
             skip_secondary_lods: false,
+            external_texture_dir: None,
+            max_control_texture_dim: None,
+            shared_texture_cache: None,
         }
     }
 }
@@ -188,7 +206,7 @@ fn build_gltf_scene_core<'a>(
     }
     let mut root_node_indices = Vec::new();
     for tr_ref in root_transforms {
-        if let Some(node_idx) = ctx.build_transform_subtree(tr_ref)? {
+        if let Some(node_idx) = ctx.build_transform_subtree(tr_ref, true)? {
             root_node_indices.push(node_idx);
         }
     }
@@ -200,7 +218,7 @@ fn build_gltf_scene_core<'a>(
             if let Some(obj) = ctx.try_read_object(uref)
                 && obj.class_id() == 43
             {
-                let gltf_mesh = ctx.build_gltf_mesh(uref, &[], false)?;
+                let gltf_mesh = ctx.build_gltf_mesh(uref, &[], false, None)?;
                 let mesh_name = obj.name().unwrap_or_else(|| format!("Mesh_{}", r.path_id));
                 let node_idx = ctx.push_node(json::Node {
                     name: Some(mesh_name.clone()),
@@ -345,12 +363,13 @@ struct GltfBuildCtx<'a> {
     material_cache: HashMap<UnityRef, json::Index<json::Material>>,
     default_sampler: Option<json::Index<json::texture::Sampler>>,
     mesh_geo_cache: HashMap<UnityRef, CachedMeshGeometry>,
-    mesh_mat_cache: HashMap<(UnityRef, Vec<Option<usize>>), usize>,
+    mesh_mat_cache: HashMap<MeshCacheKey, usize>,
 
     pending_skins: Vec<PendingSkin>,
     bone_node_indices: BTreeSet<usize>,
     collected_anim_clips: Vec<UnityRef>,
     avatar_tos: HashMap<u32, String>,
+    primary_lod_renderers: HashSet<UnityRef>,
     secondary_lod_renderers: HashSet<UnityRef>,
     triangle_count: usize,
 }
@@ -403,6 +422,7 @@ impl<'a> GltfBuildCtx<'a> {
             bone_node_indices: BTreeSet::new(),
             collected_anim_clips: Vec::new(),
             avatar_tos: HashMap::new(),
+            primary_lod_renderers: HashSet::new(),
             secondary_lod_renderers: HashSet::new(),
             triangle_count: 0,
         }
@@ -412,9 +432,6 @@ impl<'a> GltfBuildCtx<'a> {
     /// components and records renderers exclusive to `m_LODs[1..]` so only `LOD0` renders.
     fn collect_secondary_lod_renderers(&mut self, root_transforms: &[UnityRef]) {
         let file_indices: BTreeSet<usize> = root_transforms.iter().map(|&(fi, _)| fi).collect();
-        let mut primary = HashSet::new();
-        let mut secondary = HashSet::new();
-
         for fi in file_indices {
             let Some(loaded) = self.workspace.files.get(fi) else {
                 continue;
@@ -427,50 +444,23 @@ impl<'a> GltfBuildCtx<'a> {
                 .map(|info| info.path_id)
                 .collect();
             for pid in lod_ids {
-                let Some(obj) = self.try_read_object((fi, pid)) else {
-                    continue;
-                };
-                let props = obj.class.properties();
-                if props.get("m_Enabled").and_then(extract_i32_field).unwrap_or(1) == 0 {
-                    continue;
-                }
-                let Some(lods) = props.get("m_LODs").and_then(|v| v.as_array()) else {
-                    continue;
-                };
-                if lods.len() < 2 {
-                    continue;
-                }
-                let lod0 = self.extract_lod_renderer_refs(fi, &lods[0]);
-                if lod0.is_empty() {
-                    continue;
-                }
-                primary.extend(lod0);
-                for lod_level in &lods[1..] {
-                    secondary.extend(self.extract_lod_renderer_refs(fi, lod_level));
+                if let Some(obj) = self.try_read_object((fi, pid)) {
+                    let (lod0, sec) =
+                        extract_lod_group_renderers(self.workspace, fi, obj.class.properties());
+                    self.primary_lod_renderers.extend(lod0);
+                    self.secondary_lod_renderers.extend(sec);
                 }
             }
         }
-        self.secondary_lod_renderers = secondary.difference(&primary).copied().collect();
+        for prim in &self.primary_lod_renderers {
+            self.secondary_lod_renderers.remove(prim);
+        }
     }
 
-    fn extract_lod_renderer_refs(&self, file_idx: usize, lod_val: &UnityValue) -> Vec<UnityRef> {
-        let Some(renderers) = lod_val
-            .as_object()
-            .and_then(|m| m.get("renderers"))
-            .and_then(|v| v.as_array())
-        else {
-            return Vec::new();
-        };
-        renderers
-            .iter()
-            .filter_map(|entry| {
-                entry
-                    .as_object()
-                    .and_then(|m| m.get("renderer"))
-                    .or(Some(entry))
-            })
-            .filter_map(|pptr| self.resolve_pptr(file_idx, pptr))
-            .collect()
+    fn is_secondary_lod(&self, comp_ref: UnityRef) -> bool {
+        self.opts.skip_secondary_lods
+            && self.secondary_lod_renderers.contains(&comp_ref)
+            && !self.primary_lod_renderers.contains(&comp_ref)
     }
 
     fn unity_version_for(&self, file_index: usize) -> &str {
@@ -498,7 +488,11 @@ impl<'a> GltfBuildCtx<'a> {
         Some((target_file, pid))
     }
 
-    fn build_transform_subtree(&mut self, tr_ref: UnityRef) -> CodecResult<Option<usize>> {
+    fn build_transform_subtree(
+        &mut self,
+        tr_ref: UnityRef,
+        is_root: bool,
+    ) -> CodecResult<Option<usize>> {
         if let Some(&existing) = self.transform_to_node.get(&tr_ref) {
             return Ok(Some(existing));
         }
@@ -522,6 +516,17 @@ impl<'a> GltfBuildCtx<'a> {
             .and_then(|v| self.resolve_pptr(tr_ref.0, v))
             && let Some(go_obj) = self.try_read_object(go_ref)
         {
+            if !is_root
+                && go_obj
+                    .class
+                    .properties()
+                    .get("m_IsActive")
+                    .and_then(extract_bool_field)
+                    .is_some_and(|active| !active)
+            {
+                self.visiting_transforms.remove(&tr_ref);
+                return Ok(None);
+            }
             if let Some(n) = go_obj
                 .class
                 .properties()
@@ -575,7 +580,7 @@ impl<'a> GltfBuildCtx<'a> {
         }
         let mut child_indices = Vec::new();
         for c_ref in child_refs {
-            if let Some(c_idx) = self.build_transform_subtree(c_ref)? {
+            if let Some(c_idx) = self.build_transform_subtree(c_ref, false)? {
                 child_indices.push(c_idx);
             }
         }
@@ -664,6 +669,8 @@ impl<'a> GltfBuildCtx<'a> {
         let mut mf_mesh: Option<UnityRef> = None;
         let mut mr_mats: Option<Vec<Option<UnityRef>>> = None;
         let mut mr_enabled = true;
+        let mut mr_submesh_subset: Option<Vec<usize>> = None;
+        let mut mr_batch_root_ref: Option<UnityRef> = None;
 
         for &comp_ref in comp_refs {
             let Some(comp_obj) = self.try_read_object(comp_ref) else {
@@ -671,6 +678,14 @@ impl<'a> GltfBuildCtx<'a> {
             };
             let props = comp_obj.class.properties();
             match comp_obj.class_id() {
+                205 => {
+                    if self.opts.skip_secondary_lods {
+                        let (lod0, sec) =
+                            extract_lod_group_renderers(self.workspace, comp_ref.0, props);
+                        self.primary_lod_renderers.extend(lod0);
+                        self.secondary_lod_renderers.extend(sec);
+                    }
+                }
                 33 => {
                     // MeshFilter
                     if let Some(m_ref) = props
@@ -682,14 +697,24 @@ impl<'a> GltfBuildCtx<'a> {
                 }
                 23 => {
                     // MeshRenderer
-                    mr_enabled = !self.secondary_lod_renderers.contains(&comp_ref)
-                        && props.get("m_Enabled").and_then(extract_i32_field).unwrap_or(1) != 0;
+                    mr_enabled = !self.is_secondary_lod(comp_ref)
+                        && props
+                            .get("m_Enabled")
+                            .and_then(extract_bool_field)
+                            .unwrap_or(true);
                     mr_mats = Some(self.read_material_list(comp_ref.0, props));
+                    mr_submesh_subset = extract_static_batch_submesh_indices(props);
+                    mr_batch_root_ref = props
+                        .get("m_StaticBatchRoot")
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v));
                 }
                 137 => {
                     // SkinnedMeshRenderer
-                    let enabled = !self.secondary_lod_renderers.contains(&comp_ref)
-                        && props.get("m_Enabled").and_then(extract_i32_field).unwrap_or(1) != 0;
+                    let enabled = !self.is_secondary_lod(comp_ref)
+                        && props
+                            .get("m_Enabled")
+                            .and_then(extract_bool_field)
+                            .unwrap_or(true);
                     if !enabled {
                         continue;
                     }
@@ -698,7 +723,8 @@ impl<'a> GltfBuildCtx<'a> {
                         .and_then(|v| self.resolve_pptr(comp_ref.0, v))
                     {
                         let mats = self.read_material_list(comp_ref.0, props);
-                        let built = self.build_gltf_mesh(m_ref, &mats, self.opts.include_skinning)?;
+                        let built =
+                            self.build_gltf_mesh(m_ref, &mats, self.opts.include_skinning, None)?;
                         let bind_poses_row_major = built.bind_poses_row_major.clone();
                         self.attach_mesh_to_node(node_idx, built.mesh_idx);
 
@@ -758,6 +784,50 @@ impl<'a> GltfBuildCtx<'a> {
                         }
                     }
                 }
+                114 => {
+                    // MonoBehaviour: preserve `AutoRotation` axis/speed in RH glTF coordinates.
+                    let is_auto_rotation = props
+                        .get("m_Script")
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|s_ref| self.try_read_object(s_ref))
+                        .and_then(|s_obj| {
+                            s_obj
+                                .class
+                                .properties()
+                                .get("m_ClassName")
+                                .and_then(|v| v.as_str())
+                                .map(|n| n == "AutoRotation")
+                        })
+                        .unwrap_or(false)
+                        || (props.contains_key("Speed")
+                            && (props.contains_key("X")
+                                || props.contains_key("Y")
+                                || props.contains_key("Z")));
+                    if is_auto_rotation
+                        && let (Some(x), Some(y), Some(z), Some(speed)) = (
+                            props.get("X").and_then(extract_unity_bool_flag),
+                            props.get("Y").and_then(extract_unity_bool_flag),
+                            props.get("Z").and_then(extract_unity_bool_flag),
+                            props
+                                .get("Speed")
+                                .and_then(UnityValue::as_f64)
+                                .map(|v| v as f32),
+                        )
+                        && let Some((axis, rh_speed)) =
+                            unity_auto_rotation_to_gltf_rh(x, y, z, speed)
+                    {
+                        let unity_enabled = props
+                            .get("m_Enabled")
+                            .and_then(extract_unity_bool_flag)
+                            .unwrap_or(true);
+                        self.attach_node_auto_rotation_extra(
+                            node_idx,
+                            axis,
+                            rh_speed,
+                            unity_enabled,
+                        );
+                    }
+                }
                 _ => {}
             }
         }
@@ -767,12 +837,67 @@ impl<'a> GltfBuildCtx<'a> {
         if let Some(m_ref) = mf_mesh
             && mr_enabled
             && let Some(mats) = mr_mats
-            && let Ok(built) = self.build_gltf_mesh(m_ref, &mats, false)
+            && let Ok(built) =
+                self.build_gltf_mesh(m_ref, &mats, false, mr_submesh_subset.as_deref())
         {
-            self.attach_mesh_to_node(node_idx, built.mesh_idx);
+            if mr_submesh_subset.is_some() {
+                // Static-batched geometry already encodes world/`m_StaticBatchRoot` vertex positions.
+                // Place it on an identity node so the local Transform does not double-transform it.
+                let batch_name = format!(
+                    "{}_StaticBatch",
+                    self.node_names
+                        .get(&node_idx)
+                        .map(String::as_str)
+                        .unwrap_or("Mesh")
+                );
+                let batch_idx = self.root.nodes.len();
+                self.root.nodes.push(json::Node {
+                    name: Some(batch_name),
+                    mesh: Some(built.mesh_idx),
+                    ..Default::default()
+                });
+                if let Some(root_ref) = mr_batch_root_ref
+                    && let Some(root_idx) = self.ensure_transform_chain_in_scene(root_ref)?
+                {
+                    self.node_children
+                        .entry(root_idx)
+                        .or_default()
+                        .push(batch_idx);
+                } else {
+                    self.extra_scene_roots.push(batch_idx);
+                }
+            } else {
+                self.attach_mesh_to_node(node_idx, built.mesh_idx);
+            }
         }
 
         Ok(())
+    }
+
+    fn attach_node_auto_rotation_extra(
+        &mut self,
+        node_idx: usize,
+        axis: [f32; 3],
+        rh_speed: f32,
+        unity_enabled: bool,
+    ) {
+        let Some(node) = self.root.nodes.get_mut(node_idx) else {
+            return;
+        };
+        let payload = json!({
+            "axis": axis,
+            "speed_deg_per_frame": rh_speed,
+            "unity_enabled": unity_enabled,
+        });
+        let mut obj = node
+            .extras
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw.get()).ok())
+            .unwrap_or_default();
+        obj.insert("devx_auto_rotation".to_owned(), payload);
+        if let Ok(raw) = json::extras::RawValue::from_string(serde_json::Value::Object(obj).to_string()) {
+            node.extras = Some(raw);
+        }
     }
 
     fn attach_mesh_to_node(&mut self, node_idx: usize, mesh_idx: json::Index<json::Mesh>) {
@@ -813,6 +938,7 @@ impl<'a> GltfBuildCtx<'a> {
         mesh_ref: UnityRef,
         mat_refs: &[Option<UnityRef>],
         want_skin: bool,
+        submesh_subset: Option<&[usize]>,
     ) -> CodecResult<BuiltGltfMesh> {
         let mut gltf_mats: Vec<Option<usize>> = Vec::with_capacity(mat_refs.len());
         if self.opts.include_materials {
@@ -849,7 +975,8 @@ impl<'a> GltfBuildCtx<'a> {
             && geo.weights_acc.is_some()
             && !geo.bind_poses_row_major.is_empty();
 
-        let cache_key = (mesh_ref, gltf_mats.clone());
+        let subset_key = submesh_subset.map(<[usize]>::to_vec);
+        let cache_key = (mesh_ref, gltf_mats.clone(), subset_key);
         if let Some(&existing_mesh_idx) = self.mesh_mat_cache.get(&cache_key) {
             return Ok(BuiltGltfMesh {
                 mesh_idx: json::Index::new(existing_mesh_idx as u32),
@@ -872,8 +999,15 @@ impl<'a> GltfBuildCtx<'a> {
         let targets_opt = (!geo.morph_targets.is_empty()).then(|| geo.morph_targets.clone());
         let weights_opt = (!geo.morph_weights.is_empty()).then(|| geo.morph_weights.clone());
 
-        let mut primitives = Vec::with_capacity(geo.submesh_indices.len());
-        for (sub_i, (idx_acc, idx_count)) in geo.submesh_indices.iter().enumerate() {
+        let selected: Vec<(json::Index<json::Accessor>, usize)> = match submesh_subset {
+            Some(subset) => subset
+                .iter()
+                .filter_map(|&idx| geo.submesh_indices.get(idx).copied())
+                .collect(),
+            None => geo.submesh_indices.clone(),
+        };
+        let mut primitives = Vec::with_capacity(selected.len());
+        for (sub_i, (idx_acc, idx_count)) in selected.iter().enumerate() {
             let mat_idx = gltf_mats
                 .get(sub_i)
                 .copied()
@@ -1390,31 +1524,44 @@ impl<'a> GltfBuildCtx<'a> {
         let layer_count = match shader_name {
             "_URP/TerrainMeshBase/4 Textures" => 4,
             "_URP/TerrainMeshBase/3 Textures" => 3,
+            "_URP/TerrainMeshBase/2 Textures" => 2,
+            "_URP/TerrainMeshBase/1 Textures" | "_URP/TerrainMeshBase/1 Texture" => 1,
             _ => return None,
         };
         let control_slot = material.find_texture_slot(&["_Control"])?;
         let control_ref = self.resolve_material_tex_pptr(mat_ref.0, control_slot.texture_file_id, control_slot.texture_path_id)?;
-        let control = self.get_or_create_texture(control_ref, false)?;
+        let control = self.get_or_create_texture_ext(control_ref, false, true)?;
+        let control_uri = self.root.textures.get(control.value())
+            .and_then(|t| self.root.images.get(t.source.value()))
+            .and_then(|img| img.uri.clone());
         let mut layers = Vec::new();
         for index in 0..layer_count {
             let name = format!("_Splat{index}");
             let slot = material.find_texture_slot(&[&name])?;
             let texture_ref = self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)?;
-            let texture = self.get_or_create_texture(texture_ref, false)?;
+            let texture = self.get_or_create_texture_ext(texture_ref, false, false)?;
+            let layer_uri = self.root.textures.get(texture.value())
+                .and_then(|t| self.root.images.get(t.source.value()))
+                .and_then(|img| img.uri.clone());
             let normal_name = format!("_Splat{index}_Normal");
             let normal = material.find_texture_slot(&[&normal_name]).and_then(|s| {
                 self.resolve_material_tex_pptr(mat_ref.0, s.texture_file_id, s.texture_path_id)
                     .and_then(|r| self.get_or_create_texture(r, false))
             });
             layers.push(json!({
-                "texture": texture.value(), "normal_texture": normal.map(|n| n.value()),
+                "texture": texture.value(),
+                "uri": layer_uri,
+                "normal_texture": normal.map(|n| n.value()),
                 "scale": material.find_float(&[&format!("_Splat{index}_S")]).unwrap_or(1.0),
                 "smoothness": material.find_float(&[&format!("_Splat{index}_Smoothness")]).unwrap_or(0.5),
                 "source_property": name,
             }));
         }
         json::extras::RawValue::from_string(json!({"devx_terrain": {
-            "version": 1, "shader": shader_name, "control_texture": control.value(),
+            "version": 1,
+            "shader": shader_name,
+            "control_texture": control.value(),
+            "control_uri": control_uri,
             "control_st": [control_slot.scale[0], control_slot.scale[1], control_slot.offset[0], control_slot.offset[1]],
             "normal_enabled": material.valid_keywords.iter().any(|k| k == "_NORMALMAP"),
             "layers": layers,
@@ -1439,9 +1586,60 @@ impl<'a> GltfBuildCtx<'a> {
         tex_ref: UnityRef,
         convert_unity_metallic_gloss: bool,
     ) -> Option<json::Index<json::Texture>> {
+        self.get_or_create_texture_ext(tex_ref, convert_unity_metallic_gloss, false)
+    }
+
+    fn get_or_create_texture_ext(
+        &mut self,
+        tex_ref: UnityRef,
+        convert_unity_metallic_gloss: bool,
+        is_control: bool,
+    ) -> Option<json::Index<json::Texture>> {
         let key = (tex_ref, convert_unity_metallic_gloss);
         if let Some(&idx) = self.texture_cache.get(&key) {
             return Some(idx);
+        }
+
+        let cache_key = (tex_ref.0, tex_ref.1, convert_unity_metallic_gloss);
+        if self.emit_mode == GltfEmitMode::EmbeddedGlb
+            && self.opts.external_texture_dir.is_some()
+            && let Some(ref shared_cache) = self.opts.shared_texture_cache
+            && let Ok(guard) = shared_cache.lock()
+            && let Some(rel_uri) = guard.get(&cache_key).cloned()
+        {
+            drop(guard);
+            let tex_obj = self.try_read_object(tex_ref);
+            let tex_name = tex_obj
+                .as_ref()
+                .and_then(UnityObject::name)
+                .unwrap_or_else(|| format!("Texture_{}", tex_ref.1));
+            let image_idx = json::Index::push(
+                &mut self.root.images,
+                json::Image {
+                    name: Some(tex_name.clone()),
+                    buffer_view: None,
+                    mime_type: None,
+                    uri: Some(rel_uri),
+                    extensions: None,
+                    extras: Default::default(),
+                },
+            );
+            let sampler_idx = tex_obj
+                .as_ref()
+                .map(|o| self.texture_sampler(o))
+                .unwrap_or_else(|| self.ensure_default_sampler());
+            let tex_idx = json::Index::push(
+                &mut self.root.textures,
+                json::Texture {
+                    name: Some(tex_name),
+                    sampler: Some(sampler_idx),
+                    source: image_idx,
+                    extensions: None,
+                    extras: Default::default(),
+                },
+            );
+            self.texture_cache.insert(key, tex_idx);
+            return Some(tex_idx);
         }
 
         let tex_obj = self.try_read_object(tex_ref)?;
@@ -1473,7 +1671,12 @@ impl<'a> GltfBuildCtx<'a> {
             }
         }
 
-        if let Some(max_dim) = self.opts.max_texture_dim
+        let effective_max_dim = if is_control {
+            self.opts.max_control_texture_dim.or(self.opts.max_texture_dim)
+        } else {
+            self.opts.max_texture_dim
+        };
+        if let Some(max_dim) = effective_max_dim
             && max_dim > 0
             && (decoded.width > max_dim || decoded.height > max_dim)
             && let Some(buf) = RgbaImage::from_raw(decoded.width, decoded.height, decoded.rgba8.clone())
@@ -1491,20 +1694,62 @@ impl<'a> GltfBuildCtx<'a> {
             .unwrap_or_else(|| format!("Texture_{}", tex_ref.1));
         let image_idx = match self.emit_mode {
             GltfEmitMode::EmbeddedGlb => {
-                let off = self.align_bin_4();
-                self.bin.extend_from_slice(&png_bytes);
-                let view = self.push_buffer_view(off, png_bytes.len(), None);
-                json::Index::push(
-                    &mut self.root.images,
-                    json::Image {
-                        name: Some(tex_name.clone()),
-                        buffer_view: Some(view),
-                        mime_type: Some(json::image::MimeType("image/png".to_owned())),
-                        uri: None,
-                        extensions: None,
-                        extras: Default::default(),
-                    },
-                )
+                if let Some(ref ext_dir) = self.opts.external_texture_dir {
+                    let clean: String = tex_name
+                        .chars()
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') {
+                                c
+                            } else {
+                                '_'
+                            }
+                        })
+                        .collect();
+                    let stem = if clean.is_empty() {
+                        format!("tex_{}", tex_ref.1)
+                    } else {
+                        clean
+                    };
+                    let hash = fnv1a_64(&png_bytes);
+                    let fname = format!("{stem}_{hash:016x}.png");
+                    let rel_uri = format!("textures/{fname}");
+                    let disk_path = ext_dir.join(&fname);
+                    if !disk_path.exists() {
+                        let _ = std::fs::create_dir_all(ext_dir);
+                        let _ = std::fs::write(&disk_path, &png_bytes);
+                    }
+                    if let Some(ref shared_cache) = self.opts.shared_texture_cache
+                        && let Ok(mut guard) = shared_cache.lock()
+                    {
+                        guard.insert(cache_key, rel_uri.clone());
+                    }
+                    json::Index::push(
+                        &mut self.root.images,
+                        json::Image {
+                            name: Some(tex_name.clone()),
+                            buffer_view: None,
+                            mime_type: None,
+                            uri: Some(rel_uri),
+                            extensions: None,
+                            extras: Default::default(),
+                        },
+                    )
+                } else {
+                    let off = self.align_bin_4();
+                    self.bin.extend_from_slice(&png_bytes);
+                    let view = self.push_buffer_view(off, png_bytes.len(), None);
+                    json::Index::push(
+                        &mut self.root.images,
+                        json::Image {
+                            name: Some(tex_name.clone()),
+                            buffer_view: Some(view),
+                            mime_type: Some(json::image::MimeType("image/png".to_owned())),
+                            uri: None,
+                            extensions: None,
+                            extras: Default::default(),
+                        },
+                    )
+                }
             }
             GltfEmitMode::ExternalFiles => {
                 let clean: String = tex_name
@@ -2004,6 +2249,15 @@ pub fn unity_bindpose_row_major_to_gltf_col_major(m: &[f32; 16]) -> [f32; 16] {
     ]
 }
 
+fn fnv1a_64(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in bytes {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    h
+}
+
 pub type LocalTrsRh = (Option<[f32; 3]>, Option<[f32; 4]>, Option<[f32; 3]>);
 
 /// Extracts local translation, rotation quaternion, and scale from a Unity `Transform`
@@ -2053,9 +2307,56 @@ pub fn extract_local_trs_rh(props: &indexmap::IndexMap<String, UnityValue>) -> L
     (t, r, s)
 }
 
+/// Maps a Unity `AutoRotation` (`X`/`Y`/`Z` + `Speed`) component into right-handed glTF local
+/// `(axis, speed_deg_per_frame)` under the exporter's `S = diag(-1, 1, 1)` X-mirror convention.
+pub fn unity_auto_rotation_to_gltf_rh(
+    x: bool,
+    y: bool,
+    z: bool,
+    speed: f32,
+) -> Option<([f32; 3], f32)> {
+    if z {
+        Some(([0.0, 0.0, 1.0], -speed))
+    } else if x {
+        Some(([1.0, 0.0, 0.0], speed))
+    } else if y {
+        Some(([0.0, 1.0, 0.0], -speed))
+    } else {
+        None
+    }
+}
+
+fn extract_unity_bool_flag(val: &UnityValue) -> Option<bool> {
+    val.as_bool()
+        .or_else(|| val.as_i64().map(|n| n != 0))
+        .or_else(|| val.as_f64().map(|f| f != 0.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn auto_rotation_rh_conversion_handles_axis_priority_and_mirroring() {
+        assert_eq!(
+            unity_auto_rotation_to_gltf_rh(true, false, false, 12.0),
+            Some(([1.0, 0.0, 0.0], 12.0))
+        );
+        assert_eq!(
+            unity_auto_rotation_to_gltf_rh(false, true, false, 12.0),
+            Some(([0.0, 1.0, 0.0], -12.0))
+        );
+        assert_eq!(
+            unity_auto_rotation_to_gltf_rh(false, false, true, 1000.0),
+            Some(([0.0, 0.0, 1.0], -1000.0))
+        );
+        // Unity `AutoRotation::Update()` prioritizes `Z` before `X` before `Y`.
+        assert_eq!(
+            unity_auto_rotation_to_gltf_rh(true, true, true, 45.0),
+            Some(([0.0, 0.0, 1.0], -45.0))
+        );
+        assert_eq!(unity_auto_rotation_to_gltf_rh(false, false, false, 10.0), None);
+    }
 
     #[test]
     fn bindpose_mirror_transpose_preserves_translation_x_flip() {
@@ -2101,5 +2402,64 @@ mod tests {
         let r = r.unwrap();
         assert!((r[1] + std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
         assert!((r[3] - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn animation_export_preserves_weapon_socket_channel_via_suffix_path() {
+        let ws = UnityWorkspaceData::new(std::path::PathBuf::new());
+        let opts = GltfSceneOptions::default();
+        let mut ctx = GltfBuildCtx::new(&ws, &opts, GltfEmitMode::EmbeddedGlb, "buf");
+        let root = ctx.push_node(
+            json::Node {
+                name: Some("man_clothes".into()),
+                ..Default::default()
+            },
+            (0, 1),
+            "man_clothes",
+        );
+        let hand = ctx.push_node(
+            json::Node {
+                name: Some("Bip001 R Hand".into()),
+                ..Default::default()
+            },
+            (0, 2),
+            "Bip001 R Hand",
+        );
+        let socket = ctx.push_node(
+            json::Node {
+                name: Some("wuqi_guadian".into()),
+                ..Default::default()
+            },
+            (0, 3),
+            "wuqi_guadian",
+        );
+        ctx.node_children.insert(root, vec![hand]);
+        ctx.node_children.insert(hand, vec![socket]);
+        let rel_path = "Bip001/Bip001 R Hand/wuqi_guadian";
+        let hash = unity_path_crc32("Bip001 R Hand/wuqi_guadian");
+        let (hash_to_node, path_to_node) = ctx.build_node_path_maps(&[json::Index::new(root as u32)]);
+        assert_eq!(hash_to_node.get(&hash).copied(), Some(socket));
+        let _ = rel_path;
+        let clip = DecodedAnimationClip {
+            name: "wq_m4_1_zhan_miaozhun_stand01".into(),
+            duration_secs: 0.5,
+            sample_rate: 30.0,
+            wrap_mode: 2,
+            tracks: vec![crate::animation::DecodedAnimationTrack {
+                path_hash: hash,
+                path_name: None,
+                property: TrackProperty::Rotation,
+                times: vec![0.0, 0.5],
+                values: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.25, 0.0, 0.968],
+            }],
+            total_curves: 4,
+            streamed_curves: 0,
+            dense_curves: 4,
+            constant_curves: 0,
+            events: Vec::new(),
+        };
+        ctx.push_decoded_animation_clip(&clip, &hash_to_node, &path_to_node);
+        assert_eq!(ctx.root.animations.len(), 1);
+        assert_eq!(ctx.root.animations[0].channels[0].target.node.value(), socket);
     }
 }

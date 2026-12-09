@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 
-use bevy::audio::Volume;
 use bevy::camera::ClearColorConfig;
 use bevy::core_pipeline::tonemapping::Tonemapping;
 use bevy::ecs::system::SystemParam;
@@ -22,54 +21,47 @@ use crate::actor_rig::{
     AnimState, BoundActorRole, BoundAnimationSet, CharacterAnimDriver, UsesBakedGltfAnim,
     animate_bip001_rigs, apply_character_skin_and_hair_tints, bind_native_character_animations,
     bind_rigid_character_hair, build_gltf_animation_set, drive_native_character_animations,
-    find_hand_socket_entity, gunshot_audio_for_prop, retarget_native_character_parts,
-    pick_clip_for_state, select_weapon_prop, spawn_modular_character_from_profile,
+    find_hand_socket_entity, pick_clip_for_state, retarget_native_character_parts,
+    select_weapon_prop, spawn_modular_character_from_profile,
 };
 use crate::battle::BattleLoadingSet;
+use crate::builder_manager::{BuildPartCatalog, BuilderManagerState, evaluate_build_placement};
 use crate::config::{AssetManifest, BaseSaveData, GameConfigs, KeybindProfile, PlayerProfileSave};
 use crate::net::protocol::{
-    MAX_PLAYERS, NetPlayerState, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HARVEST_NODE,
-    OP_HIT_ENEMY, OP_HIT_PLAYER, OP_LOOT_DROP, OP_PLACE_BUILD, OP_REFUEL_OR_TOGGLE_POWER,
-    OP_SPEND_AMMO, OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
+    BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
+    BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
+    OP_LOOT_DROP, OP_PLACE_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD, OP_TOGGLE_DOOR,
+    OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, ReplicatedEnemy, ReplicatedResourceNode, SEA_LEVEL_Y,
-    TerrainColliderGrid, VehicleKind, WorldHitTarget, compute_build_snap,
-    generate_default_resource_nodes, raycast_vehicles, raycast_world,
+    TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
+    generate_default_resource_nodes, raycast_vehicles, raycast_world, water_depth_at,
 };
 
-const CHUNK_STREAM_IN_RADIUS: f32 = 540.0;
-const CHUNK_STREAM_OUT_RADIUS: f32 = 760.0;
-const NODE_RENDER_RADIUS: f32 = 220.0;
+const NODE_RENDER_RADIUS: f32 = 12_000.0;
 
 #[derive(Component)]
 pub(crate) struct LocalArenaAvatar;
 
 #[derive(Component)]
-struct LocalArenaWeaponMount {
+pub(crate) struct LocalArenaWeaponMount {
     prop_idx: usize,
 }
 
-#[derive(Component)]
-pub(crate) struct ArenaFollowCamera {
-    yaw: f32,
-    pitch: f32,
-    radius: f32,
-    focus: Vec3,
+/// Authoritative intra-frame simulation schedule ordering for `InGame`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub(crate) enum InGameSimSet {
+    Input,
+    PlayerControl,
+    Animation,
+    Camera,
 }
 
-#[derive(Component)]
-struct RemotePeerAvatar {
-    player_id: u16,
-}
-
-#[derive(Component)]
-struct StreamedChunkEntity {
-    name: String,
-}
+pub(crate) type ArenaFollowCamera = crate::third_person_camera::VThirdPersonCamera;
 
 #[derive(Component)]
 struct SpawnedResourceVisual {
@@ -85,8 +77,12 @@ struct SpawnedStructureVisual {
     synced: bool,
 }
 
-#[derive(Component)]
-struct BuildGhostPreview;
+#[derive(Component, Default)]
+struct BuildGhostPreview {
+    current_kind: Option<BuildPieceKind>,
+    applied_valid: Option<bool>,
+    skinned: bool,
+}
 
 #[derive(Component)]
 struct TracerFx {
@@ -101,11 +97,12 @@ struct ParticleBurstFx {
 }
 
 #[derive(Component)]
-struct SpawnedEnemyVisual {
-    id: u16,
-    kind: EnemyKind,
+pub(crate) struct SpawnedEnemyVisual {
+    pub(crate) id: u16,
+    pub(crate) kind: EnemyKind,
     was_dead: bool,
     was_attacking: bool,
+    vfx_cd: f32,
     gltf_handle: Handle<Gltf>,
     anim_bound: bool,
 }
@@ -117,26 +114,28 @@ struct SpawnedLootVisual {
 }
 
 #[derive(Resource)]
-struct ArenaSharedAssets {
-    peer_mesh: Handle<Mesh>,
-    bot_mat: Handle<StandardMaterial>,
-    human_mat: Handle<StandardMaterial>,
+#[allow(dead_code)]
+pub(crate) struct ArenaSharedAssets {
+    pub(crate) peer_mesh: Handle<Mesh>,
+    pub(crate) bot_mat: Handle<StandardMaterial>,
+    pub(crate) human_mat: Handle<StandardMaterial>,
     ghost_mat_ok: Handle<StandardMaterial>,
     ghost_mat_bad: Handle<StandardMaterial>,
-    tracer_mesh: Handle<Mesh>,
-    tracer_mat: Handle<StandardMaterial>,
-    particle_mesh: Handle<Mesh>,
-    spark_mat: Handle<StandardMaterial>,
-    chip_mat: Handle<StandardMaterial>,
-    blood_mat: Handle<StandardMaterial>,
-    electric_mat: Handle<StandardMaterial>,
-    base_nodes: Vec<ReplicatedResourceNode>,
+    pub(crate) tracer_mesh: Handle<Mesh>,
+    pub(crate) tracer_mat: Handle<StandardMaterial>,
+    pub(crate) particle_mesh: Handle<Mesh>,
+    pub(crate) spark_mat: Handle<StandardMaterial>,
+    pub(crate) chip_mat: Handle<StandardMaterial>,
+    pub(crate) blood_mat: Handle<StandardMaterial>,
+    pub(crate) electric_mat: Handle<StandardMaterial>,
+    pub(crate) base_nodes: Vec<ReplicatedResourceNode>,
+    _pinned_node_scenes: [Handle<WorldAsset>; 4],
 }
 
 #[derive(Component)]
-struct SpawnedVehicleVisual {
-    id: u16,
-    kind: crate::world_physics::VehicleKind,
+pub(crate) struct SpawnedVehicleVisual {
+    pub(crate) id: u16,
+    pub(crate) kind: crate::world_physics::VehicleKind,
     rotor_phase: f32,
     engine_sfx_cd: f32,
     was_driven: bool,
@@ -159,7 +158,6 @@ impl Plugin for InGamePlugin {
                 crate::states::despawn_roots_with::<InGameRoot>, cleanup_arena_resources,
             ))
             .add_systems(Update, (
-                stream_terrain_chunks_system,
                 sync_resource_nodes_system,
                 sync_replicated_structures_system,
                 sync_replicated_enemies_system,
@@ -174,11 +172,22 @@ impl Plugin for InGamePlugin {
                 apply_character_skin_and_hair_tints,
             ).chain().in_set(BattleLoadingSet::PrepareWorld)
                 .run_if(in_state(AppState::LoadingScene)))
+            .configure_sets(
+                Update,
+                (
+                    InGameSimSet::Input,
+                    InGameSimSet::PlayerControl,
+                    InGameSimSet::Animation,
+                    InGameSimSet::Camera,
+                )
+                    .chain()
+                    .run_if(in_state(AppState::InGame)),
+            )
             .add_systems(
                 Update,
                 (
                     handle_ingame_hotkeys_and_actions,
-                    stream_terrain_chunks_system,
+                    animate_ocean_water_system,
                     sync_resource_nodes_system,
                     sync_replicated_structures_system,
                     sync_replicated_enemies_system,
@@ -186,8 +195,15 @@ impl Plugin for InGamePlugin {
                     sync_replicated_loot_drops_system,
                     sync_replicated_vehicles_system,
                     sync_ingame_weapon_socket,
+                )
+                    .chain()
+                    .in_set(InGameSimSet::Input)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                Update,
+                (
                     reconcile_local_avatar_system,
-                    replicate_remote_peers_system,
                     bind_native_character_animations,
                     retarget_native_character_parts,
                     bind_rigid_character_hair,
@@ -195,9 +211,15 @@ impl Plugin for InGamePlugin {
                     apply_character_skin_and_hair_tints,
                     animate_bip001_rigs,
                     update_build_ghost_and_tracers,
-                    arena_camera_controller_system,
                 )
                     .chain()
+                    .in_set(InGameSimSet::Animation)
+                    .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                Update,
+                arena_camera_controller_system
+                    .in_set(InGameSimSet::Camera)
                     .run_if(in_state(AppState::InGame)),
             );
     }
@@ -214,6 +236,7 @@ struct ArenaEnterCtx<'w> {
     survival: ResMut<'w, SurvivalSessionState>,
     meshes: ResMut<'w, Assets<Mesh>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
+    easy_water_mats: ResMut<'w, Assets<crate::game_shaders::EasyWaterMaterial>>,
     server_opt: Option<ResMut<'w, NetServerHandle>>,
 }
 
@@ -317,19 +340,38 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             ..default()
         }),
         base_nodes,
+        _pinned_node_scenes: [
+            ctx.asset_server.load(format!(
+                "{}#Scene0",
+                crate::world_physics::ResourceNodeKind::PineTree.glb_asset_path()
+            )),
+            ctx.asset_server.load(format!(
+                "{}#Scene0",
+                crate::world_physics::ResourceNodeKind::PalmTree.glb_asset_path()
+            )),
+            ctx.asset_server.load(format!(
+                "{}#Scene0",
+                crate::world_physics::ResourceNodeKind::OreBoulder.glb_asset_path()
+            )),
+            ctx.asset_server.load(format!(
+                "{}#Scene0",
+                crate::world_physics::ResourceNodeKind::SupplyCrate.glb_asset_path()
+            )),
+        ],
     });
+    let static_prop_tank_y = terrain.ground_y(28.5, -14.0).max(SEA_LEVEL_Y + 0.35);
     commands.insert_resource(terrain);
 
-    let rig = ArenaFollowCamera {
-        yaw: 0.15,
-        pitch: 0.22,
-        radius: 5.8,
-        focus: Vec3::new(
+    let rig = ArenaFollowCamera::new(
+        Vec3::new(
             0.42 * 0.15_f32.cos(),
-            spawn_ground + 1.72,
+            spawn_ground + 1.68,
             -0.42 * 0.15_f32.sin(),
         ),
-    };
+        0.15,
+        0.22,
+        4.8,
+    );
     commands.spawn((
         InGameRoot,
         DespawnOnExit(AppState::InGame),
@@ -343,8 +385,8 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
         DistanceFog {
             color: Color::srgba(0.62, 0.80, 0.95, 1.0),
             falloff: FogFalloff::Linear {
-                start: 160.0,
-                end: 460.0,
+                start: 900.0,
+                end: 3200.0,
             },
             ..default()
         },
@@ -364,19 +406,16 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
         Transform::from_xyz(24.0, 48.0, 18.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
 
-    // Island coastal ocean water plane at SEA_LEVEL_Y + battle_map1 sky shell.
+    // Island coastal ocean water plane at SEA_LEVEL_Y + EasyWater WESL shader.
     let ocean_mesh = ctx
         .meshes
-        .add(Plane3d::default().mesh().size(2400.0, 2400.0));
-    let ocean_mat = ctx.materials.add(StandardMaterial {
-        base_color: Color::srgba(0.08, 0.28, 0.44, 0.90),
-        perceptual_roughness: 0.25,
-        metallic: 0.25,
-        alpha_mode: AlphaMode::Blend,
-        ..default()
-    });
+        .add(Plane3d::default().mesh().size(12000.0, 12000.0));
+    let ocean_mat = ctx
+        .easy_water_mats
+        .add(crate::game_shaders::EasyWaterMaterial::default());
     commands.spawn((
         InGameRoot,
+        OceanWaterSurface,
         DespawnOnExit(AppState::InGame),
         Name::new("IslandOceanPlane"),
         Mesh3d(ocean_mesh),
@@ -384,14 +423,34 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
         Transform::from_xyz(0.0, SEA_LEVEL_Y, 0.0),
     ));
 
-    // Build hologram ghost mesh (initially hidden until build slot [4-0] selected).
+    // Static non-drivable `project_tanke_01` scene landmark prop (`sceneprefab/project_tanke_01.ab`),
+    // rotated upright (-90° X) and strictly lacking `SpawnedVehicleVisual` / `ReplicatedVehicle`.
+    let prop_tank_h: Handle<WorldAsset> = ctx.asset_server.load("models/project_tanke_01.glb#Scene0");
+    commands
+        .spawn((
+            InGameRoot,
+            DespawnOnExit(AppState::InGame),
+            Name::new("StaticProp_project_tanke_01"),
+            Visibility::default(),
+            Transform::from_xyz(28.5, static_prop_tank_y, -14.0)
+                .with_rotation(Quat::from_rotation_y(0.42))
+                .with_scale(Vec3::splat(0.68)),
+        ))
+        .with_children(|parent| {
+            parent.spawn((
+                InGameRoot,
+                WorldAssetRoot(prop_tank_h),
+                Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
+            ));
+        });
+
+    // Real 3D GLB build hologram ghost root (populated dynamically per `BuildPieceKind`).
+    let _ = ghost_mesh;
     commands.spawn((
         InGameRoot,
         DespawnOnExit(AppState::InGame),
-        BuildGhostPreview,
+        BuildGhostPreview::default(),
         Name::new("BuildGhostPreview"),
-        Mesh3d(ghost_mesh),
-        MeshMaterial3d(ghost_mat_ok),
         Visibility::Hidden,
         Transform::from_xyz(0.0, spawn_ground, 0.0),
     ));
@@ -402,7 +461,13 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             InGameRoot,
             DespawnOnExit(AppState::InGame),
             LocalArenaAvatar,
-            CharacterAnimDriver::default(),
+            crate::player_controller::BasePlayerController::new_local(1),
+            crate::player_controller::PlayerController::default(),
+            CharacterAnimDriver {
+                sex_male: ctx.profile.sex_male,
+                ..default()
+            },
+            UsesBakedGltfAnim,
             Name::new("LocalPlayerAvatar"),
             Visibility::default(),
             Transform::from_xyz(0.0, spawn_ground, 0.0),
@@ -419,16 +484,21 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
 }
 
 fn start_battle_play(
-    mut commands: Commands,
     mut cameras: Query<&mut Camera, With<ArenaFollowCamera>>,
     profile: Res<PlayerProfileSave>,
-    asset_server: Res<AssetServer>,
+    mut client: ResMut<NetClientState>,
+    mut audio: ResMut<crate::audio_mgr::AudioManager>,
+    alert_mgr: Option<ResMut<crate::ui::alert_box::AlertMgr>>,
 ) {
-    for mut camera in &mut cameras { camera.order = 0; }
+    if let Some(mut am) = alert_mgr {
+        am.clear();
+    }
+    for mut camera in &mut cameras {
+        camera.order = 0;
+    }
+    client.send_player_sex(profile.sex_male);
     if profile.music_volume > 0.01 {
-        commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame),
-            AudioPlayer::new(asset_server.load("audio/bgm_wenmingchongqi.wav")),
-            PlaybackSettings::LOOP.with_volume(Volume::Linear(profile.music_volume * 0.28))));
+        audio.play_music_bg("bgm_wenmingchongqi", 0.28);
     }
 }
 
@@ -442,26 +512,50 @@ fn cleanup_arena_resources(mut commands: Commands) {
     commands.remove_resource::<TerrainColliderGrid>();
 }
 
+#[derive(Component)]
+struct OceanWaterSurface;
+
+fn animate_ocean_water_system(
+    time: Res<Time>,
+    mut ocean_q: Query<&mut Transform, With<OceanWaterSurface>>,
+) {
+    let wave = (time.elapsed_secs() * 1.4).sin() * 0.06;
+    for mut tf in &mut ocean_q {
+        tf.translation.y = SEA_LEVEL_Y + wave;
+    }
+}
+
 #[derive(SystemParam)]
 struct InGameInputCtx<'w> {
     time: Res<'w, Time>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     mouse_btn: Res<'w, ButtonInput<MouseButton>>,
     manifest: Res<'w, AssetManifest>,
+    configs: Res<'w, GameConfigs>,
     profile: Res<'w, PlayerProfileSave>,
-    asset_server: Res<'w, AssetServer>,
+    audio: ResMut<'w, crate::audio_mgr::AudioManager>,
+    fx: ResMut<'w, crate::effect_mgr::EffectMgr>,
+    build_mgr_opt: Option<Res<'w, crate::builder_manager::BuildManager>>,
     survival: ResMut<'w, SurvivalSessionState>,
+    builder_opt: Option<ResMut<'w, BuilderManagerState>>,
+    catalog_opt: Option<Res<'w, BuildPartCatalog>>,
+    battle_map_opt: Option<ResMut<'w, crate::ui::battle_map::BattleMapState>>,
     client: ResMut<'w, NetClientState>,
     terrain_opt: Option<Res<'w, TerrainColliderGrid>>,
     shared_opt: Option<Res<'w, ArenaSharedAssets>>,
     server_opt: Option<ResMut<'w, NetServerHandle>>,
+    gm_panel_opt: Option<Res<'w, crate::ui::gm_panel::GmPanelState>>,
+    veh_pred_opt: Option<ResMut<'w, crate::vehicle_monitor::LocalVehiclePrediction>>,
     next_state: ResMut<'w, NextState<AppState>>,
 }
 
 type LocalAvatarQuery<'w, 's> = Query<
     'w,
     's,
-    (&'static Transform, &'static mut CharacterAnimDriver),
+    (
+        &'static Transform,
+        Option<&'static crate::player_controller::PlayerController>,
+    ),
     (With<LocalArenaAvatar>, Without<ArenaFollowCamera>),
 >;
 
@@ -469,13 +563,14 @@ type LocalAvatarQuery<'w, 's> = Query<
 fn handle_ingame_hotkeys_and_actions(
     mut commands: Commands,
     mut ctx: InGameInputCtx,
-    mut footstep_timer: Local<f32>,
+    gun_opt: Option<Res<crate::weapons::ActiveGunController>>,
     cam_q: Query<&Transform, With<ArenaFollowCamera>>,
-    mut avatar_q: LocalAvatarQuery,
+    avatar_q: LocalAvatarQuery,
     ui_hovered_q: Query<&Hovered, With<Button>>,
 ) {
     let dt = ctx.time.delta_secs();
     ctx.survival.attack_cooldown = (ctx.survival.attack_cooldown - dt).max(0.0);
+    ctx.survival.hit_marker_secs = (ctx.survival.hit_marker_secs - dt).max(0.0);
     if ctx.survival.status_banner_secs > 0.0 {
         ctx.survival.status_banner_secs = (ctx.survival.status_banner_secs - dt).max(0.0);
         if ctx.survival.status_banner_secs <= 0.0 {
@@ -495,25 +590,48 @@ fn handle_ingame_hotkeys_and_actions(
     let k_save = KeybindProfile::keycode(&ctx.profile.keybinds.save_base_key);
 
     if ctx.keys.just_pressed(k_craft) || ctx.keys.just_pressed(KeyCode::Tab) {
-        ctx.survival.craft_menu_open = !ctx.survival.craft_menu_open;
+        if ctx.survival.craft_menu_open
+            && ctx.survival.bag_build_tab != crate::survival::BagBuildTab::Craft
+        {
+            ctx.survival.bag_build_tab = crate::survival::BagBuildTab::Craft;
+        } else {
+            ctx.survival.bag_build_tab = crate::survival::BagBuildTab::Craft;
+            ctx.survival.craft_menu_open = !ctx.survival.craft_menu_open;
+        }
+    }
+    if ctx.keys.just_pressed(KeyCode::KeyI) && k_craft != KeyCode::KeyI {
+        if ctx.survival.craft_menu_open
+            && ctx.survival.bag_build_tab != crate::survival::BagBuildTab::Bag
+        {
+            ctx.survival.bag_build_tab = crate::survival::BagBuildTab::Bag;
+        } else {
+            ctx.survival.bag_build_tab = crate::survival::BagBuildTab::Bag;
+            ctx.survival.craft_menu_open = !ctx.survival.craft_menu_open;
+        }
+    }
+    if ctx.gm_panel_opt.as_deref().is_some_and(|g| g.open) {
+        return;
     }
     if ctx.keys.just_pressed(KeyCode::Escape) {
-        if ctx.survival.craft_menu_open {
+        if ctx.survival.map_open
+            || ctx.battle_map_opt.as_deref().is_some_and(|m| m.open)
+        {
+            ctx.survival.map_open = false;
+            if let Some(ref mut map_state) = ctx.battle_map_opt {
+                map_state.open = false;
+                map_state.mark_palette_open = false;
+            }
+        } else if ctx.survival.craft_menu_open {
             ctx.survival.craft_menu_open = false;
+        } else if ctx.survival.build_mode || ctx.survival.custom_build_override.is_some() {
+            ctx.survival.exit_build_mode();
+            if let Some(ref mut b) = ctx.builder_opt {
+                b.build_bar_expanded = false;
+            }
         } else {
             ctx.next_state.set_if_different(AppState::MainLobby);
         }
         return;
-    }
-    if ctx.keys.just_pressed(KeyCode::F12) {
-        ctx.next_state.set_if_different(AppState::DevSandbox);
-        return;
-    }
-    if ctx.keys.just_pressed(KeyCode::KeyB)
-        && let Some(srv) = ctx.server_opt.as_deref_mut()
-    {
-        let enable = srv.world.bot_count() == 0;
-        srv.world.set_stress_bots_enabled(enable);
     }
     if ctx.keys.just_pressed(k_save)
         && let Some(srv) = ctx.server_opt.as_deref()
@@ -527,7 +645,13 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.status_banner_secs = 3.5;
     }
 
-    // Hotbar number bindings `[1..9, 0]`.
+    // Dedicated Build-Mode toggle `[V]` + `[1..7]` quick-slots or `[1..4]` build categories.
+    if ctx.keys.just_pressed(KeyCode::KeyV) {
+        ctx.survival.toggle_build_mode();
+        if let Some(ref mut b) = ctx.builder_opt {
+            b.build_bar_expanded = ctx.survival.build_mode;
+        }
+    }
     let slot_keys = [
         KeyCode::Digit1,
         KeyCode::Digit2,
@@ -536,19 +660,32 @@ fn handle_ingame_hotkeys_and_actions(
         KeyCode::Digit5,
         KeyCode::Digit6,
         KeyCode::Digit7,
-        KeyCode::Digit8,
-        KeyCode::Digit9,
-        KeyCode::Digit0,
     ];
     for (idx, k) in slot_keys.iter().enumerate() {
         if ctx.keys.just_pressed(*k) {
             ctx.survival.custom_build_override = None;
-            ctx.survival.active_slot = idx;
+            if ctx.survival.build_mode {
+                if idx < HotbarItem::BUILD_CATEGORY_PIECES.len() {
+                    let pair = HotbarItem::BUILD_CATEGORY_PIECES[idx];
+                    ctx.survival.active_build_cat = idx;
+                    ctx.survival.active_build_piece = if ctx.survival.active_build_piece == pair[0] {
+                        pair[1]
+                    } else {
+                        pair[0]
+                    };
+                }
+            } else {
+                ctx.survival.active_slot = idx;
+            }
         }
     }
-    if ctx.keys.just_pressed(KeyCode::KeyQ) && k_rotate != KeyCode::KeyQ {
-        ctx.survival.custom_build_override = None;
-        ctx.survival.active_slot = if ctx.survival.active_slot >= 3 { 0 } else { 3 };
+    if (ctx.survival.build_mode || ctx.survival.custom_build_override.is_some())
+        && ctx.mouse_btn.just_pressed(MouseButton::Right)
+    {
+        ctx.survival.exit_build_mode();
+        if let Some(ref mut b) = ctx.builder_opt {
+            b.build_bar_expanded = false;
+        }
     }
     if ctx.keys.just_pressed(k_turret) {
         ctx.survival.custom_build_override = match ctx.survival.custom_build_override {
@@ -565,31 +702,63 @@ fn handle_ingame_hotkeys_and_actions(
         };
     }
     if ctx.keys.just_pressed(k_rotate) {
-        ctx.survival.build_rot_steps = (ctx.survival.build_rot_steps + 1) & 3;
+        let delta = match ctx.survival.active_item() {
+            HotbarItem::Build(kind) => ctx
+                .catalog_opt
+                .as_deref()
+                .map_or(1, |c| c.rot_step_delta(kind)),
+            _ => 1,
+        };
+        ctx.survival.build_rot_steps = (ctx.survival.build_rot_steps + delta) & 3;
+        if !matches!(ctx.survival.active_item(), HotbarItem::Build(_))
+            && let Some(sid) = ctx.survival.aimed_structure_id
+            && let Some(st) = ctx.client.structures.get(&sid)
+            && ctx
+                .catalog_opt
+                .as_deref()
+                .is_none_or(|c| c.can_rotate_after_build(st.kind))
+        {
+            ctx.client
+                .send_world_op(OP_ROTATE_BUILD, sid, 0, 0, Vec3::ZERO);
+        }
     }
     if ctx.keys.just_pressed(k_heal) {
         ctx.client
             .send_world_op(OP_CONSUME_BANDAGE, 0, 0, 0, Vec3::ZERO);
         if ctx.client.bandages > 0 && ctx.client.hp < 100 {
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/bag_yaoping.wav",
-                ctx.profile.sfx_volume * 0.85,
-            );
+            ctx.audio.play_2d("bag_yaoping", 0.85);
+            let cur_p = ctx
+                .client
+                .local_player_state()
+                .map(|p| Vec3::from_array(p.pos))
+                .unwrap_or(Vec3::ZERO);
+            ctx.fx
+                .play_effect_at_world_pos(16, cur_p + Vec3::Y * 1.0, 0.0, Some(&ctx.configs));
         }
     }
 
-    // Determine active hand prop matching [1] Rifle / [2] Axe / [3] Knife.
+    // Determine active hand prop matching [1] Rifle / [2] Axe / [3] Knife / [4-0] Building Hammer.
     ctx.survival.equipped_prop_override = match ctx.survival.active_item() {
-        HotbarItem::Rifle => Some(ctx.profile.equipped_prop_idx),
+        HotbarItem::Rifle => Some(
+            gun_opt
+                .as_deref()
+                .and_then(|g| g.current_preset())
+                .and_then(|p| p.prop_idx)
+                .unwrap_or(ctx.profile.equipped_prop_idx),
+        ),
         HotbarItem::Hatchet => ctx.manifest.props.iter().position(|p| p.name == "wq_shifu"),
         HotbarItem::Knife => ctx
             .manifest
             .props
             .iter()
             .position(|p| p.name.contains("bishou")),
-        HotbarItem::Build(_) => Some(ctx.profile.equipped_prop_idx),
+        HotbarItem::Build(_) => ctx
+            .manifest
+            .props
+            .iter()
+            .position(|p| p.name == "wq_jianzaochui")
+            .or(Some(ctx.profile.equipped_prop_idx)),
+        HotbarItem::QuickItem(_) | HotbarItem::Empty => None,
     };
 
     let local_pid = ctx.client.local_player_id.unwrap_or(0);
@@ -611,7 +780,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.active_vehicle_speed = 0.0;
     }
 
-    // Stream WASD + Sprint + Jump/Ascend/Descend movement + Yaw over UDP 30Hz input packet.
+    // Stream WASD + Sprint + Jump/Posture/Aim/Weapon flags + Yaw over UDP 30Hz input packet.
     let (cam_tf_opt, cam_fwd, cam_right) = if let Ok(cam_tf) = cam_q.single() {
         (
             Some(*cam_tf),
@@ -622,24 +791,57 @@ fn handle_ingame_hotkeys_and_actions(
         (None, Vec3::NEG_Z, Vec3::X)
     };
 
+    let (av_pos_opt, pc_crouch, pc_prone, pc_aiming, pc_reloading) = match avatar_q.single() {
+        Ok((av_tf, pc_opt)) => (
+            Some(av_tf.translation),
+            pc_opt.is_some_and(|p| p.crouch_toggled),
+            pc_opt.is_some_and(|p| p.prone_toggled),
+            pc_opt.is_some_and(|p| p.aiming),
+            pc_opt.is_some_and(|p| p.reloading),
+        ),
+        Err(_) => (None, false, false, false, false),
+    };
+
+    let modal_open = ctx.survival.craft_menu_open
+        || ctx.survival.map_open
+        || ctx.gm_panel_opt.as_deref().is_some_and(|g| g.open);
     let sprinting = ctx.keys.pressed(KeyCode::ShiftLeft) || ctx.keys.pressed(KeyCode::ShiftRight);
+    let active_item = ctx.survival.active_item();
+    let has_gun = active_item == HotbarItem::Rifle;
+    let is_melee = matches!(active_item, HotbarItem::Hatchet | HotbarItem::Knife);
     let mut buttons = 0_u16;
-    if ctx.mouse_btn.pressed(MouseButton::Left) && !ctx.survival.craft_menu_open && !any_ui_hovered
-    {
-        buttons |= 1;
+    if ctx.mouse_btn.pressed(MouseButton::Left) && !modal_open && !any_ui_hovered {
+        buttons |= BTN_ATTACK;
     }
     if sprinting {
-        buttons |= 2;
+        buttons |= BTN_SPRINT;
     }
-    let descend_held = ctx.keys.pressed(KeyCode::KeyC) || ctx.keys.pressed(KeyCode::ControlLeft);
-    if descend_held && !ctx.survival.craft_menu_open {
-        buttons |= 8;
+    if pc_crouch || (ctx.survival.in_water && !modal_open && ctx.keys.pressed(KeyCode::ControlLeft))
+    {
+        buttons |= BTN_CROUCH;
+    }
+    if pc_prone {
+        buttons |= BTN_PRONE;
+    }
+    if pc_aiming && has_gun {
+        buttons |= BTN_AIM;
+    }
+    if pc_reloading && has_gun {
+        buttons |= BTN_RELOAD;
+    }
+    if has_gun {
+        buttons |= BTN_HAS_GUN;
+    }
+    if is_melee {
+        buttons |= BTN_MELEE;
     }
 
     let (wish_xz, yaw) = if let Some(ref dv) = driving_v {
         let mut throttle = 0.0_f32;
         let mut steer = 0.0_f32;
-        if !ctx.survival.craft_menu_open {
+        let mut ascend = false;
+        let mut descend = false;
+        if !modal_open {
             if ctx.keys.pressed(KeyCode::KeyW) {
                 throttle += 1.0;
             }
@@ -653,15 +855,32 @@ fn handle_ingame_hotkeys_and_actions(
                 steer -= 1.0;
             }
             if ctx.keys.pressed(KeyCode::Space) {
-                buttons |= 4;
+                buttons |= BTN_JUMP;
+                ascend = true;
             }
+            if ctx.keys.pressed(KeyCode::ControlLeft) || ctx.keys.pressed(KeyCode::KeyC) {
+                buttons |= BTN_CROUCH;
+                descend = true;
+            }
+        }
+        if let Some(ref mut pred) = ctx.veh_pred_opt {
+            pred.input = crate::world_physics::VehicleDriveInput {
+                throttle,
+                steer,
+                ascend,
+                descend,
+                boost: sprinting,
+            };
         }
         ctx.survival.active_vehicle_speed =
             (throttle.abs() * dv.kind.max_speed()) * if sprinting { 1.32 } else { 1.0 };
         (Vec2::new(steer, throttle), dv.yaw)
     } else {
+        if let Some(ref mut pred) = ctx.veh_pred_opt {
+            pred.input = crate::world_physics::VehicleDriveInput::default();
+        }
         let mut wish = Vec3::ZERO;
-        if !ctx.survival.craft_menu_open {
+        if !modal_open {
             if ctx.keys.pressed(KeyCode::KeyW) {
                 wish += cam_fwd;
             }
@@ -675,11 +894,18 @@ fn handle_ingame_hotkeys_and_actions(
                 wish -= cam_right;
             }
             if ctx.keys.just_pressed(KeyCode::Space) {
-                buttons |= 4;
+                buttons |= BTN_JUMP;
             }
         }
-        let w_xz = Vec2::new(wish.x, wish.z).normalize_or_zero();
-        let y = if w_xz.length_squared() > 0.01 {
+        let raw_xz = Vec2::new(wish.x, wish.z).normalize_or_zero();
+        let w_xz = if pc_aiming && has_gun {
+            raw_xz * 0.62
+        } else {
+            raw_xz
+        };
+        let y = if (pc_aiming || (buttons & BTN_ATTACK != 0)) && has_gun {
+            cam_fwd.x.atan2(cam_fwd.z)
+        } else if w_xz.length_squared() > 0.01 {
             w_xz.x.atan2(w_xz.y)
         } else {
             cam_fwd.x.atan2(cam_fwd.z)
@@ -688,45 +914,54 @@ fn handle_ingame_hotkeys_and_actions(
     };
     ctx.client.send_input([wish_xz.x, wish_xz.y], yaw, buttons);
 
-    let player_pos = if let Ok((av_tf, mut driver)) = avatar_q.single_mut() {
-        driver.has_weapon = matches!(
-            ctx.survival.active_item(),
-            HotbarItem::Rifle | HotbarItem::Hatchet | HotbarItem::Knife
-        );
-        driver.speed_norm = if wish_xz.length_squared() > 0.01 {
-            if sprinting { 1.35 } else { 0.85 }
+    let player_pos = if let Some(av_pos) = av_pos_opt {
+        let depth = water_depth_at(av_pos);
+        ctx.survival.water_depth = depth;
+        ctx.survival.in_water = depth > WATER_SWIM_DEPTH;
+        ctx.survival.underwater = depth > WATER_SWIM_DEPTH + 0.55;
+        if ctx.survival.underwater {
+            ctx.survival.oxygen = (ctx.survival.oxygen - dt * 10.0).max(0.0);
         } else {
-            0.0
-        };
-        driver.state = if ctx.survival.attack_cooldown > 0.08 {
-            AnimState::Attack
-        } else if wish_xz.length_squared() > 0.01 {
-            if sprinting {
-                AnimState::Run
-            } else {
-                AnimState::Walk
-            }
-        } else {
-            AnimState::Idle
-        };
-        av_tf.translation
+            ctx.survival.oxygen = (ctx.survival.oxygen + dt * 22.0).min(100.0);
+        }
+        ctx.survival.game_time_hours = (ctx.survival.game_time_hours + dt * 0.08) % 24.0;
+        ctx.survival.hunger = (ctx.survival.hunger - dt * 0.04).max(0.0);
+        ctx.survival.thirst = (ctx.survival.thirst - dt * 0.06).max(0.0);
+        ctx.survival.nearby_workbenches = ctx
+            .client
+            .structures
+            .values()
+            .filter(|s| {
+                s.kind == BuildPieceKind::Workbench
+                    && s.hp > 0
+                    && s.pos.distance_squared(av_pos) <= 4.5 * 4.5
+            })
+            .map(|s| crate::crafting::WorkbenchAccess {
+                facility_id: i64::from(s.id),
+                kind: 1,
+                level: i32::from(s.tier),
+            })
+            .collect();
+        av_pos
     } else {
         Vec3::ZERO
     };
 
     if wish_xz.length_squared() > 0.01 {
-        *footstep_timer -= dt;
-        if *footstep_timer <= 0.0 {
-            *footstep_timer = if sprinting { 0.30 } else { 0.46 };
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/footsteps_move_caodi_02.wav",
-                ctx.profile.sfx_volume * 0.25,
-            );
-        }
-    } else {
-        *footstep_timer = 0.05;
+        let surface_hint = if ctx.survival.in_water {
+            "shui"
+        } else if player_pos.y < 1.2 {
+            "shatan"
+        } else {
+            "caodi"
+        };
+        ctx.audio.play_footstep_for_surface(
+            surface_hint,
+            player_pos,
+            sprinting,
+            dt,
+            &ctx.configs,
+        );
     }
 
     let Some(terrain) = ctx.terrain_opt.as_deref() else {
@@ -781,50 +1016,27 @@ fn handle_ingame_hotkeys_and_actions(
         if driving_v.is_some() {
             ctx.client
                 .send_world_op(OP_ENTER_EXIT_VEHICLE, 0, 0, 0, Vec3::ZERO);
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/vehicle_common_xia.wav",
-                ctx.profile.sfx_volume * 0.85,
-            );
+            ctx.audio.play_2d("vehicle_common_xia", 0.85);
         } else if let Some(ref veh) = near_vehicle {
             ctx.client
                 .send_world_op(OP_ENTER_EXIT_VEHICLE, u32::from(veh.id), 0, 0, Vec3::ZERO);
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/vehicle_common_shang.wav",
-                ctx.profile.sfx_volume * 0.85,
-            );
-            let start_sfx = if veh.kind == VehicleKind::GunshipHeli {
-                "audio/vehicle_zhishengji_qidong.wav"
-            } else {
-                "audio/vehicle_hanma_qidong.wav"
+            ctx.audio.play_2d("vehicle_common_shang", 0.85);
+            let start_sfx = match veh.kind {
+                VehicleKind::GunshipHeli => "vehicle_zhishengji_qidong",
+                VehicleKind::HuracanSportsCar => "vehicle_lanbojini_qidong",
+                k if k.is_watercraft() => "Vehicle_boat_qidong",
+                k if k.is_tank() => "vehicle_kuanglongtk_qidong",
+                _ => "vehicle_hanma_qidong",
             };
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                start_sfx,
-                ctx.profile.sfx_volume * 0.65,
-            );
+            ctx.audio.play_2d(start_sfx, 0.65);
         } else if let Some(drop) = near_drop.as_ref() {
             ctx.client
                 .send_world_op(OP_LOOT_DROP, u32::from(drop.id), 0, 0, Vec3::ZERO);
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/sheshi_chuwuxiang_kai.wav",
-                ctx.profile.sfx_volume * 0.85,
-            );
+            ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
         } else if let Some(ref gen_st) = near_gen {
             ctx.client
                 .send_world_op(OP_REFUEL_OR_TOGGLE_POWER, gen_st.id, 0, 0, Vec3::ZERO);
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/sheshi_fadianji_yxz.wav",
-                ctx.profile.sfx_volume * 0.70,
-            );
+            ctx.audio.play_2d("sheshi_fadianji_yxz", 0.70);
         }
     }
 
@@ -887,28 +1099,20 @@ fn handle_ingame_hotkeys_and_actions(
     };
 
     if let Some(sid) = ctx.survival.aimed_structure_id
-        && let Some(st) = ctx.client.structures.get(&sid)
+        && let Some((st_kind, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.pos))
     {
         if (ctx.keys.just_pressed(KeyCode::KeyE) || ctx.keys.just_pressed(k_interact))
-            && st.kind == BuildPieceKind::Door
+            && matches!(st_kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
         {
             ctx.client
                 .send_world_op(OP_TOGGLE_DOOR, sid, 0, 0, Vec3::ZERO);
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/sheshi_chuwuxiang_kai.wav",
-                ctx.profile.sfx_volume * 0.75,
-            );
+            ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.75);
         } else if ctx.keys.just_pressed(k_upgrade) {
             ctx.client
                 .send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
-            play_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/sheshi_tizi_fangxia.wav",
-                ctx.profile.sfx_volume * 0.85,
-            );
+            ctx.audio.play_at_pos(487, st_pos, Some(&ctx.configs));
+            ctx.fx
+                .play_effect_at_world_pos(35, st_pos, 0.0, Some(&ctx.configs));
         }
     }
 
@@ -920,15 +1124,30 @@ fn handle_ingame_hotkeys_and_actions(
                 "Flying {} | [W/S] Thrust [A/D] Yaw [Space/Ctrl] Alt [LMB] Cannon [{interact_lbl}] Exit",
                 dv.kind.label()
             )
+        } else if dv.kind.is_watercraft() {
+            format!(
+                "Sailing {} | [W/S] Throttle [A/D] Rudder [Shift] Boost [H] Horn [{interact_lbl}] Exit",
+                dv.kind.label()
+            )
+        } else if dv.kind == VehicleKind::HuracanSportsCar {
+            format!(
+                "Driving {} | [W/S] Drive [A/D] Steer [Shift] Nitro [LMB/H] Horn [K] Skin [{interact_lbl}] Exit",
+                dv.kind.label()
+            )
+        } else if dv.kind == VehicleKind::CustomShopTank {
+            format!(
+                "Driving {} | [W/S] Drive [A/D] Steer [LMB] Cannon [Space] MG [K] Skin [{interact_lbl}] Exit",
+                dv.kind.label()
+            )
+        } else if dv.kind == VehicleKind::ArmoredTank {
+            format!(
+                "Driving {} | [W/S] Drive [A/D] Steer [LMB] Cannon [Space] MG [{interact_lbl}] Exit",
+                dv.kind.label()
+            )
         } else {
             format!(
-                "Driving {} | [W/S] Drive [A/D] Steer [Shift] Boost [LMB] {} [{interact_lbl}] Exit",
-                dv.kind.label(),
-                if dv.kind == VehicleKind::ArmoredTank {
-                    "Cannon"
-                } else {
-                    "Horn"
-                }
+                "Driving {} | [W/S] Drive [A/D] Steer [Shift] Boost [LMB] Horn [{interact_lbl}] Exit",
+                dv.kind.label()
             )
         };
         if ctx.mouse_btn.just_pressed(MouseButton::Left)
@@ -937,38 +1156,37 @@ fn handle_ingame_hotkeys_and_actions(
             && ctx.survival.attack_cooldown <= 0.0
         {
             ctx.survival.attack_cooldown = 0.55;
-            if dv.kind == VehicleKind::OffroadJeep {
-                play_sfx(
-                    &mut commands,
-                    &ctx.asset_server,
-                    "audio/vehicle_hanma_laba.wav",
-                    ctx.profile.sfx_volume * 0.85,
-                );
+            if dv.kind == VehicleKind::HuracanSportsCar {
+                ctx.audio.play_2d("vehicle_lanbojini_laba", 0.88);
+            } else if dv.kind == VehicleKind::OffroadJeep {
+                ctx.audio.play_2d("vehicle_hanma_laba", 0.85);
+            } else if dv.kind.is_watercraft() {
+                ctx.audio.play_2d("Vehicle_boat_qidong", 0.85);
             } else {
                 let muzzle = dv.pos + Vec3::Y * 1.8;
                 let end = hit
                     .map(|h| h.point)
                     .unwrap_or(muzzle + cam_tf.forward() * 65.0);
                 spawn_tracer_beam(&mut commands, shared, muzzle, end);
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    end,
-                    10,
-                    5.5,
-                    shared.spark_mat.clone(),
+                ctx.fx.play_muzzle_dir(
+                    1,
+                    muzzle,
+                    (end - muzzle).normalize_or(Vec3::Z),
+                    Some(&ctx.configs),
                 );
-                play_sfx(
-                    &mut commands,
-                    &ctx.asset_server,
-                    "audio/gunshot_jiqiangpaotai_end.wav",
-                    ctx.profile.sfx_volume * 0.90,
-                );
+                ctx.fx
+                    .play_effect_at_world_pos(7, end, 0.0, Some(&ctx.configs));
+                ctx.audio.play_2d("gunshot_jiqiangpaotai_end", 0.90);
+                let cannon_dmg = match dv.kind {
+                    VehicleKind::CustomShopTank => 85,
+                    VehicleKind::ArmoredTank => 68,
+                    _ => 52,
+                };
                 if let Some(h) = hit
                     && let WorldHitTarget::Enemy(eid) = h.target
                 {
                     ctx.client
-                        .send_world_op(OP_HIT_ENEMY, u32::from(eid), 0, 52, h.point);
+                        .send_world_op(OP_HIT_ENEMY, u32::from(eid), 0, cannon_dmg, h.point);
                 }
             }
         }
@@ -991,64 +1209,76 @@ fn handle_ingame_hotkeys_and_actions(
                 }
             });
 
-            let (snap_pos, snap_rot) = compute_build_snap(
+            let free_build = ctx
+                .builder_opt
+                .as_deref()
+                .is_some_and(|b| b.free_build_mode);
+            let eval = evaluate_build_placement(
                 terrain,
                 &structures,
-                build_hit.point,
-                build_hit.target,
+                player_pos,
+                &build_hit,
                 kind,
                 ctx.survival.build_rot_steps,
+                free_build,
+                ctx.client.wood,
             );
-            let has_wood = ctx.client.wood >= kind.wood_cost();
-            let slope_ok = kind != BuildPieceKind::Foundation || build_hit.normal.y >= 0.35;
-            let above_sea = snap_pos.y >= SEA_LEVEL_Y - 2.0;
-            let can_place = has_wood && slope_ok && above_sea;
+            let detect_overlap = !free_build
+                && eval.valid
+                && ctx.build_mgr_opt.as_deref().is_some_and(|bm| {
+                    bm.check_detect_overlap(
+                        crate::builder_manager::BuildManager::base_part_id(kind, 1),
+                        eval.pos,
+                        kind,
+                        &structures,
+                    )
+                });
+            let can_place = eval.valid && !detect_overlap;
+            let snap_pos = eval.pos;
+            let snap_rot = eval.rot_steps;
+            let reason = if detect_overlap {
+                format!("{} overlaps restricted build zone", kind.label())
+            } else {
+                eval.reason
+            };
+            if let Some(ref mut builder) = ctx.builder_opt {
+                builder.last_preview_valid = can_place;
+                builder.last_preview_pos = snap_pos;
+                builder.last_preview_rot_steps = snap_rot;
+                builder.last_preview_reason.clone_from(&reason);
+                builder.last_snapped_to_socket = eval.snapped_to_socket;
+                builder.last_stability_pct = eval.stability_pct;
+            }
 
             ctx.survival.ghost_valid = can_place;
             ctx.survival.ghost_pos = snap_pos;
             ctx.survival.ghost_rot_steps = snap_rot;
             ctx.survival.ghost_kind = kind;
-            ctx.survival.hovered_prompt = if can_place {
-                format!(
-                    "[LMB] Place {} (-{} Wood) | [R] Rotate | [U] Upgrade | [E] Door",
-                    kind.label(),
-                    kind.wood_cost()
-                )
-            } else if !has_wood {
-                format!(
-                    "Need {} Wood for {} (Have {})",
-                    kind.wood_cost(),
-                    kind.label(),
-                    ctx.client.wood
-                )
-            } else {
-                format!("Cannot build {} on steep/submerged surface", kind.label())
-            };
+            ctx.survival.hovered_prompt = reason;
 
             if can_place
                 && ctx.mouse_btn.just_pressed(MouseButton::Left)
-                && !ctx.survival.craft_menu_open
+                && !modal_open
                 && !any_ui_hovered
             {
                 ctx.client
                     .send_world_op(OP_PLACE_BUILD, 0, kind as u8, snap_rot, snap_pos);
-                play_sfx(
-                    &mut commands,
-                    &ctx.asset_server,
-                    "audio/sheshi_tizi_fangxia.wav",
-                    ctx.profile.sfx_volume * 0.90,
-                );
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    snap_pos + Vec3::Y * 0.8,
-                    8,
-                    4.2,
-                    shared.chip_mat.clone(),
+                ctx.audio.play_at_pos(486, snap_pos, Some(&ctx.configs));
+                ctx.fx
+                    .play_effect_at_world_pos(35, snap_pos, 0.0, Some(&ctx.configs));
+                ctx.fx.play_effect_at_world_pos(
+                    14,
+                    snap_pos + Vec3::Y * 0.5,
+                    0.0,
+                    Some(&ctx.configs),
                 );
             }
         }
-        HotbarItem::Rifle | HotbarItem::Hatchet | HotbarItem::Knife => {
+        HotbarItem::Rifle
+        | HotbarItem::Hatchet
+        | HotbarItem::Knife
+        | HotbarItem::QuickItem(_)
+        | HotbarItem::Empty => {
             ctx.survival.ghost_valid = false;
             let interact_lbl = KeybindProfile::short_label(&ctx.profile.keybinds.interact_key);
             ctx.survival.hovered_prompt = if let Some(ref veh) = near_vehicle {
@@ -1098,7 +1328,9 @@ fn handle_ingame_hotkeys_and_actions(
                     }
                     Some((d, WorldHitTarget::Structure(sid))) if d <= 12.0 => {
                         let st = ctx.client.structures.get(&sid);
-                        if st.is_some_and(|s| s.kind == BuildPieceKind::Door) {
+                        if st.is_some_and(|s| {
+                            matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
+                        }) {
                             "[E] Open/Close Door | [U] Upgrade Tier".to_owned()
                         } else if st.is_some_and(|s| s.kind == BuildPieceKind::Generator) {
                             format!(
@@ -1120,190 +1352,6 @@ fn handle_ingame_hotkeys_and_actions(
                     ),
                 }
             };
-
-            let trigger = if active_item == HotbarItem::Rifle {
-                ctx.mouse_btn.pressed(MouseButton::Left)
-            } else {
-                ctx.mouse_btn.just_pressed(MouseButton::Left)
-            };
-            if trigger
-                && !any_ui_hovered
-                && !ctx.survival.craft_menu_open
-                && ctx.survival.attack_cooldown <= 0.0
-            {
-                let is_rifle = active_item == HotbarItem::Rifle;
-                if is_rifle && ctx.client.ammo == 0 {
-                    ctx.survival.hovered_prompt =
-                        "Out of Ammo! Press [Tab] to Craft 15x Ammo".to_owned();
-                    return;
-                }
-                ctx.survival.attack_cooldown = if is_rifle { 0.16 } else { 0.40 };
-                let tool_code = match active_item {
-                    HotbarItem::Hatchet => 1_u8,
-                    HotbarItem::Knife => 2_u8,
-                    _ => 0_u8,
-                };
-                if is_rifle {
-                    ctx.client.send_world_op(OP_SPEND_AMMO, 0, 0, 0, Vec3::ZERO);
-                    let start = player_pos + Vec3::new(0.0, 1.45, 0.0) + cam_right * 0.25;
-                    let end = hit
-                        .map(|h| h.point)
-                        .unwrap_or(ray_origin + *cam_tf.forward() * 65.0);
-                    spawn_tracer_beam(&mut commands, shared, start, end);
-                    spawn_particle_burst(
-                        &mut commands,
-                        shared,
-                        start,
-                        5,
-                        3.0,
-                        shared.spark_mat.clone(),
-                    );
-                    let want_prop = ctx
-                        .survival
-                        .equipped_prop_override
-                        .unwrap_or(ctx.profile.equipped_prop_idx);
-                    let prop_name = select_weapon_prop(&ctx.manifest, want_prop)
-                        .map(|p| p.name.as_str())
-                        .unwrap_or("wq_bq_1");
-                    play_sfx(
-                        &mut commands,
-                        &ctx.asset_server,
-                        gunshot_audio_for_prop(prop_name),
-                        ctx.profile.sfx_volume * 0.85,
-                    );
-                } else {
-                    play_sfx(
-                        &mut commands,
-                        &ctx.asset_server,
-                        "audio/combat_banzhuan_body2.wav",
-                        ctx.profile.sfx_volume * 0.85,
-                    );
-                }
-
-                let max_tool_range = if is_rifle { 85.0 } else { 4.8 };
-                if let Some(h) = hit
-                    && h.dist <= max_tool_range
-                {
-                    match h.target {
-                        WorldHitTarget::ResourceNode(nid) => {
-                            let sfx = nodes
-                                .iter()
-                                .find(|n| n.id == nid)
-                                .map(|n| match n.kind {
-                                    crate::world_physics::ResourceNodeKind::OreBoulder => {
-                                        "audio/sheshi_cuihui_shitou.wav"
-                                    }
-                                    crate::world_physics::ResourceNodeKind::SupplyCrate => {
-                                        "audio/common_mensui.wav"
-                                    }
-                                    _ => "audio/gunattack_mutou.wav",
-                                })
-                                .unwrap_or("audio/gunattack_mutou.wav");
-                            play_sfx(
-                                &mut commands,
-                                &ctx.asset_server,
-                                sfx,
-                                ctx.profile.sfx_volume * 0.85,
-                            );
-                            spawn_particle_burst(
-                                &mut commands,
-                                shared,
-                                h.point,
-                                7,
-                                4.5,
-                                shared.chip_mat.clone(),
-                            );
-                            ctx.client.send_world_op(
-                                OP_HARVEST_NODE,
-                                u32::from(nid),
-                                tool_code,
-                                0,
-                                h.point,
-                            );
-                        }
-                        WorldHitTarget::Enemy(eid) => {
-                            let dmg = if is_rifle { 34 } else { 32 };
-                            spawn_particle_burst(
-                                &mut commands,
-                                shared,
-                                h.point,
-                                8,
-                                4.8,
-                                shared.blood_mat.clone(),
-                            );
-                            ctx.client.send_world_op(
-                                OP_HIT_ENEMY,
-                                u32::from(eid),
-                                tool_code,
-                                dmg,
-                                h.point,
-                            );
-                        }
-                        WorldHitTarget::Player(pid) => {
-                            let dmg = if is_rifle { 34 } else { 28 };
-                            spawn_particle_burst(
-                                &mut commands,
-                                shared,
-                                h.point,
-                                6,
-                                4.2,
-                                shared.spark_mat.clone(),
-                            );
-                            ctx.client.send_world_op(
-                                OP_HIT_PLAYER,
-                                u32::from(pid),
-                                tool_code,
-                                dmg,
-                                h.point,
-                            );
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn stream_terrain_chunks_system(
-    mut commands: Commands,
-    asset_server: Res<AssetServer>,
-    terrain_opt: Option<Res<TerrainColliderGrid>>,
-    avatar_q: Query<&Transform, With<LocalArenaAvatar>>,
-    chunk_q: Query<(Entity, &StreamedChunkEntity)>,
-) {
-    let Some(terrain) = terrain_opt else {
-        return;
-    };
-    let center = avatar_q
-        .single()
-        .map(|tf| Vec2::new(tf.translation.x, tf.translation.z))
-        .unwrap_or(Vec2::ZERO);
-
-    let mut active: HashMap<String, Entity> = HashMap::new();
-    for (e, chunk) in &chunk_q {
-        active.insert(chunk.name.clone(), e);
-    }
-
-    for meta in &terrain.chunk_bounds {
-        let clamped = center.clamp(meta.min_xz, meta.max_xz);
-        let dist = center.distance(clamped);
-        if let Some(&entity) = active.get(&meta.name) {
-            if dist > CHUNK_STREAM_OUT_RADIUS {
-                commands.entity(entity).try_despawn();
-            }
-        } else if dist <= CHUNK_STREAM_IN_RADIUS {
-            let h: Handle<WorldAsset> = asset_server.load(format!("{}#Scene0", meta.asset_path));
-            commands.spawn((
-                InGameRoot,
-                DespawnOnExit(AppState::InGame),
-                StreamedChunkEntity {
-                    name: meta.name.clone(),
-                },
-                Name::new(format!("TerrainChunk_{}", meta.name)),
-                WorldAssetRoot(h),
-                Transform::IDENTITY,
-            ));
         }
     }
 }
@@ -1352,7 +1400,7 @@ fn sync_resource_nodes_system(
             .is_some_and(|&hp| hp == 0);
         let h: Handle<WorldAsset> =
             asset_server.load(format!("{}#Scene0", node.kind.glb_asset_path()));
-        commands.spawn((
+        let mut ec = commands.spawn((
             InGameRoot,
             DespawnOnExit(AppState::InGame),
             SpawnedResourceVisual {
@@ -1368,14 +1416,23 @@ fn sync_resource_nodes_system(
             },
             Transform::from_translation(node.pos).with_rotation(Quat::from_rotation_y(node.yaw)),
         ));
+        if matches!(
+            node.kind,
+            crate::world_physics::ResourceNodeKind::PineTree
+                | crate::world_physics::ResourceNodeKind::PalmTree
+        ) {
+            ec.insert(crate::game_shaders::FoliageWindTarget);
+        }
     }
 }
 
 #[derive(SystemParam)]
 struct StructureSyncCtx<'w> {
     manifest: Res<'w, AssetManifest>,
+    configs: Res<'w, GameConfigs>,
     asset_server: Res<'w, AssetServer>,
-    profile: Res<'w, PlayerProfileSave>,
+    audio: ResMut<'w, crate::audio_mgr::AudioManager>,
+    fx: ResMut<'w, crate::effect_mgr::EffectMgr>,
     client: Res<'w, NetClientState>,
     shared_opt: Option<Res<'w, ArenaSharedAssets>>,
 }
@@ -1383,7 +1440,7 @@ struct StructureSyncCtx<'w> {
 #[allow(clippy::too_many_arguments)]
 fn sync_replicated_structures_system(
     mut commands: Commands,
-    ctx: StructureSyncCtx,
+    mut ctx: StructureSyncCtx,
     mut existing_q: Query<(Entity, &mut SpawnedStructureVisual, Option<&Children>)>,
     children_q: Query<&Children>,
     names_q: Query<&Name>,
@@ -1409,19 +1466,19 @@ fn sync_replicated_structures_system(
             vis_meta.is_open = true;
             let is_tesla = rep.kind == BuildPieceKind::ElectricTurret;
             let muzzle = rep.pos + Vec3::new(0.0, if is_tesla { 1.75 } else { 1.35 }, 0.0);
+            let target_pt = ctx
+                .client
+                .enemies
+                .values()
+                .filter(|e| e.hp > 0)
+                .min_by(|a, b| {
+                    a.pos
+                        .distance_squared(rep.pos)
+                        .total_cmp(&b.pos.distance_squared(rep.pos))
+                })
+                .map(|e| e.pos + Vec3::Y * 1.1)
+                .unwrap_or(muzzle + Vec3::Z * 10.0);
             if let Some(shared) = ctx.shared_opt.as_deref() {
-                let target_pt = ctx
-                    .client
-                    .enemies
-                    .values()
-                    .filter(|e| e.hp > 0)
-                    .min_by(|a, b| {
-                        a.pos
-                            .distance_squared(rep.pos)
-                            .total_cmp(&b.pos.distance_squared(rep.pos))
-                    })
-                    .map(|e| e.pos + Vec3::Y * 1.1)
-                    .unwrap_or(muzzle + Vec3::Z * 10.0);
                 if is_tesla {
                     spawn_colored_beam(
                         &mut commands,
@@ -1432,58 +1489,34 @@ fn sync_replicated_structures_system(
                         1.8,
                         0.14,
                     );
-                    spawn_particle_burst(
-                        &mut commands,
-                        shared,
-                        target_pt,
-                        7,
-                        4.2,
-                        shared.electric_mat.clone(),
-                    );
                 } else {
                     spawn_tracer_beam(&mut commands, shared, muzzle, target_pt);
-                    spawn_particle_burst(
-                        &mut commands,
-                        shared,
-                        muzzle,
-                        6,
-                        3.8,
-                        shared.spark_mat.clone(),
-                    );
                 }
             }
-            let sfx_path = if is_tesla {
-                "audio/sheshi_diancipaota_yxz.wav"
+            if is_tesla {
+                ctx.fx
+                    .play_effect_at_world_pos(6, target_pt, 0.0, Some(&ctx.configs));
             } else {
-                "audio/gunshot_jiqiangpaotai_end.wav"
+                ctx.fx.play_muzzle_dir(
+                    1,
+                    muzzle,
+                    (target_pt - muzzle).normalize_or(Vec3::Z),
+                    Some(&ctx.configs),
+                );
+            }
+            let sfx_clip = if is_tesla {
+                "sheshi_diancipaota_yxz"
+            } else {
+                "gunshot_jiqiangpaotai_end"
             };
-            play_spatial_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                sfx_path,
-                ctx.profile.sfx_volume * 0.85,
-                muzzle,
-            );
+            ctx.audio.play_named_at_pos(sfx_clip, muzzle, 55.0, 0.85);
         } else if rep.kind == BuildPieceKind::Generator && !vis_meta.is_open && rep.is_open {
             vis_meta.is_open = true;
             let gen_pos = rep.pos + Vec3::new(0.0, 1.1, 0.0);
-            if let Some(shared) = ctx.shared_opt.as_deref() {
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    gen_pos,
-                    5,
-                    2.8,
-                    shared.electric_mat.clone(),
-                );
-            }
-            play_spatial_sfx(
-                &mut commands,
-                &ctx.asset_server,
-                "audio/sheshi_fadianji_yxz.wav",
-                ctx.profile.sfx_volume * 0.70,
-                gen_pos,
-            );
+            ctx.fx
+                .play_effect_at_world_pos(6, gen_pos, 0.0, Some(&ctx.configs));
+            ctx.audio
+                .play_named_at_pos("sheshi_fadianji_yxz", gen_pos, 55.0, 0.70);
         } else if matches!(
             rep.kind,
             BuildPieceKind::Turret | BuildPieceKind::ElectricTurret
@@ -1544,14 +1577,24 @@ fn sync_replicated_structures_system(
     }
 }
 
+#[derive(bevy::ecs::system::SystemParam)]
+struct ActiveVehicleSkinParams<'w> {
+    tanks: Option<Res<'w, crate::boss_vehicles::CustomTankRegistry>>,
+    huracans: Option<Res<'w, crate::boss_vehicles::HuracanSkinRegistry>>,
+    offroads: Option<Res<'w, crate::boss_vehicles::OffroadCarSkinRegistry>>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync_replicated_vehicles_system(
     mut commands: Commands,
     time: Res<Time>,
+    configs: Res<GameConfigs>,
     asset_server: Res<AssetServer>,
-    profile: Res<PlayerProfileSave>,
+    mut audio: ResMut<crate::audio_mgr::AudioManager>,
+    mut fx: ResMut<crate::effect_mgr::EffectMgr>,
     client: Res<NetClientState>,
-    shared_opt: Option<Res<ArenaSharedAssets>>,
+    pred_opt: Option<Res<crate::vehicle_monitor::LocalVehiclePrediction>>,
+    skins: ActiveVehicleSkinParams,
     mut existing_q: Query<(
         Entity,
         &mut SpawnedVehicleVisual,
@@ -1560,6 +1603,7 @@ fn sync_replicated_vehicles_system(
     )>,
     children_q: Query<&Children>,
     names_q: Query<&Name>,
+    auto_rot_q: Query<(), With<crate::boss_vehicles::GltfAutoRotation>>,
     mut part_tf_q: Query<&mut Transform, Without<SpawnedVehicleVisual>>,
 ) {
     let dt = time.delta_secs();
@@ -1573,44 +1617,43 @@ fn sync_replicated_vehicles_system(
         };
         present.insert(meta.id, entity);
         let speed_est = (rep.pos - tf.translation).length() / dt.max(0.001);
-        tf.translation = tf.translation.lerp(rep.pos, alpha);
-        tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(rep.yaw), alpha);
+        let locally_predicted = pred_opt
+            .as_deref()
+            .and_then(|p| p.vehicle.as_ref())
+            .is_some_and(|pv| pv.id == meta.id);
+        if !locally_predicted {
+            tf.translation = tf.translation.lerp(rep.pos, alpha);
+            let target_rot = if meta.kind == VehicleKind::GunshipHeli && rep.driver_id != 0 && speed_est > 1.0 {
+                Quat::from_euler(EulerRot::YXZ, rep.yaw, 0.14, 0.0)
+            } else {
+                Quat::from_rotation_y(rep.yaw)
+            };
+            tf.rotation = tf.rotation.slerp(target_rot, alpha);
+        }
 
         let is_driven = rep.driver_id != 0;
         meta.engine_sfx_cd = (meta.engine_sfx_cd - dt).max(0.0);
         if is_driven && speed_est > 1.8 && meta.engine_sfx_cd <= 0.0 {
             meta.engine_sfx_cd = 1.6;
-            let engine_sfx = if meta.kind == VehicleKind::GunshipHeli {
-                "audio/vehicle_zhishengji_feixingman.wav"
-            } else {
-                "audio/vehicle_hanma_fadong.wav"
+            let engine_sfx = match meta.kind {
+                VehicleKind::GunshipHeli => "vehicle_zhishengji_feixingman",
+                VehicleKind::HuracanSportsCar => "vehicle_lanbojini_fadong",
+                k if k.is_watercraft() => "Vehicle_boat_xingshi",
+                k if k.is_tank() => "vehicle_kuanglongtk_fadong",
+                _ => "vehicle_hanma_fadong",
             };
-            play_spatial_sfx(
-                &mut commands,
-                &asset_server,
-                engine_sfx,
-                profile.sfx_volume * 0.45,
-                rep.pos,
-            );
-            if let Some(shared) = shared_opt.as_deref()
-                && !meta.kind.is_aircraft()
-            {
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    rep.pos + Vec3::Y * 0.3,
-                    3,
-                    2.2,
-                    shared.chip_mat.clone(),
-                );
+            audio.play_named_at_pos(engine_sfx, rep.pos, 60.0, 0.45);
+            if !meta.kind.is_aircraft() {
+                fx.play_effect_at_world_pos(5, rep.pos + Vec3::Y * 0.3, 0.0, Some(&configs));
             }
         }
         meta.was_driven = is_driven;
 
-        // Spin helicopter main rotor blades gently when engine is running.
+        // Spin helicopter main rotor blades gently only as fallback if `GltfAutoRotation` is absent.
         if meta.kind == VehicleKind::GunshipHeli
             && is_driven
             && let Some(children) = children_opt
+            && !has_descendant_with(children, &children_q, &auto_rot_q)
         {
             meta.rotor_phase += dt * 18.0;
             spin_heli_rotors_recursive(children, &children_q, &names_q, &mut part_tf_q, dt * 18.0);
@@ -1621,8 +1664,14 @@ fn sync_replicated_vehicles_system(
         if present.contains_key(&id) {
             continue;
         }
-        let stem = rep.kind.glb_stem();
+        let (stem, scale_f) = crate::boss_vehicles::resolve_active_vehicle_model(
+            rep.kind,
+            skins.tanks.as_deref(),
+            skins.huracans.as_deref(),
+            skins.offroads.as_deref(),
+        );
         let h: Handle<WorldAsset> = asset_server.load(format!("models/{stem}.glb#Scene0"));
+        let scale = Vec3::splat(scale_f);
         commands.spawn((
             InGameRoot,
             DespawnOnExit(AppState::InGame),
@@ -1636,9 +1685,29 @@ fn sync_replicated_vehicles_system(
             Name::new(format!("Vehicle_{stem}_{id}")),
             WorldAssetRoot(h),
             Visibility::default(),
-            Transform::from_translation(rep.pos).with_rotation(Quat::from_rotation_y(rep.yaw)),
+            Transform::from_translation(rep.pos)
+                .with_rotation(Quat::from_rotation_y(rep.yaw))
+                .with_scale(scale),
         ));
     }
+}
+
+fn has_descendant_with(
+    children: &Children,
+    children_q: &Query<&Children>,
+    marker_q: &Query<(), With<crate::boss_vehicles::GltfAutoRotation>>,
+) -> bool {
+    for child in children.iter() {
+        if marker_q.contains(child) {
+            return true;
+        }
+        if let Ok(grand) = children_q.get(child)
+            && has_descendant_with(grand, children_q, marker_q)
+        {
+            return true;
+        }
+    }
+    false
 }
 
 fn spin_heli_rotors_recursive(
@@ -1654,7 +1723,17 @@ fn spin_heli_rotors_recursive(
             if (lower.contains("luoxuan") || lower.contains("rotor") || lower.contains("prop"))
                 && let Ok(mut c_tf) = tf_q.get_mut(child)
             {
-                c_tf.rotate_y(delta_rad);
+                if c_tf.translation.z < -2.5 {
+                    c_tf.rotate_x(delta_rad * 1.6);
+                } else {
+                    let signed_delta =
+                        if lower.contains("luoxuanjiang_2") || lower.contains("rotor_2") {
+                            -delta_rad
+                        } else {
+                            delta_rad
+                        };
+                    c_tf.rotate_y(signed_delta);
+                }
             }
         }
         if let Ok(grand) = children_q.get(child) {
@@ -1668,7 +1747,9 @@ fn sync_replicated_enemies_system(
     mut commands: Commands,
     time: Res<Time>,
     manifest: Res<AssetManifest>,
-    profile: Res<PlayerProfileSave>,
+    configs: Res<GameConfigs>,
+    mut audio: ResMut<crate::audio_mgr::AudioManager>,
+    mut fx: ResMut<crate::effect_mgr::EffectMgr>,
     asset_server: Res<AssetServer>,
     client: Res<NetClientState>,
     mut existing_q: Query<(
@@ -1679,7 +1760,8 @@ fn sync_replicated_enemies_system(
         &mut CharacterAnimDriver,
     )>,
 ) {
-    let alpha = (14.0 * time.delta_secs()).clamp(0.0, 1.0);
+    let dt = time.delta_secs();
+    let alpha = (14.0 * dt).clamp(0.0, 1.0);
     let mut present = HashMap::new();
     for (entity, mut meta, mut tf, mut vis, mut driver) in &mut existing_q {
         let Some(rep) = client.enemies.get(&meta.id) else {
@@ -1689,27 +1771,31 @@ fn sync_replicated_enemies_system(
         present.insert(meta.id, entity);
         let dead = rep.hp == 0;
         if !meta.was_dead && dead {
-            play_spatial_sfx(
-                &mut commands,
-                &asset_server,
-                "audio/monster_jiangshi3_die.wav",
-                profile.sfx_volume * 0.85,
-                rep.pos,
-            );
+            let die_sfx = match meta.kind {
+                EnemyKind::BossHelicopter => "vehicle_wzzhishengji_zhuihui",
+                EnemyKind::BossTank => "vehicle_tank_baozha",
+                _ => "monster_jiangshi3_die",
+            };
+            audio.play_named_at_pos(die_sfx, rep.pos, 75.0, 0.85);
+            if meta.kind.is_world_boss() {
+                fx.play_effect_at_world_pos(7, rep.pos + Vec3::Y * 1.4, 0.0, Some(&configs));
+            }
         }
         if !dead && !meta.was_attacking && rep.is_attacking {
-            play_spatial_sfx(
-                &mut commands,
-                &asset_server,
-                "audio/monster_jiangshi1_gj.wav",
-                profile.sfx_volume * 0.75,
-                rep.pos,
-            );
+            audio.play_named_at_pos("monster_jiangshi1_gj", rep.pos, 75.0, 0.75);
         }
         meta.was_dead = dead;
         meta.was_attacking = rep.is_attacking;
+        if meta.kind.is_world_boss() && (rep.smoke || rep.burning || (!dead && rep.hp * 2 < rep.max_hp)) {
+            meta.vfx_cd -= dt;
+            if meta.vfx_cd <= 0.0 {
+                meta.vfx_cd = 0.35;
+                let eff_id = if rep.burning { 22 } else { 21 };
+                fx.play_effect_at_world_pos(eff_id, rep.pos + Vec3::Y * 1.8, 0.0, Some(&configs));
+            }
+        }
 
-        *vis = if dead {
+        *vis = if dead && !rep.crashed {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -1740,10 +1826,10 @@ fn sync_replicated_enemies_system(
             .unwrap_or_else(|| format!("models/{stem}.glb"));
         let scene_h: Handle<WorldAsset> = asset_server.load(format!("{asset_path}#Scene0"));
         let gltf_h: Handle<Gltf> = asset_server.load(asset_path);
-        let scale = if rep.kind == EnemyKind::PortBrute {
-            1.15
-        } else {
-            1.0
+        let scale = match rep.kind {
+            EnemyKind::PortBrute => 1.15,
+            EnemyKind::BossTank => 0.82,
+            _ => 1.0,
         };
         let mut ec = commands.spawn((
             InGameRoot,
@@ -1753,6 +1839,7 @@ fn sync_replicated_enemies_system(
                 kind: rep.kind,
                 was_dead: rep.hp == 0,
                 was_attacking: rep.is_attacking,
+                vfx_cd: 0.0,
                 gltf_handle: gltf_h,
                 anim_bound: false,
             },
@@ -1761,7 +1848,7 @@ fn sync_replicated_enemies_system(
                 ..default()
             },
             Name::new(format!("Enemy_{stem}_{id}")),
-            if rep.hp == 0 {
+            if rep.hp == 0 && !rep.crashed {
                 Visibility::Hidden
             } else {
                 Visibility::default()
@@ -1793,6 +1880,13 @@ fn bind_and_drive_enemy_anims_system(
     )>,
 ) {
     for (root, mut meta, driver) in &mut enemies_q {
+        if matches!(
+            meta.kind,
+            EnemyKind::BossHelicopter | EnemyKind::BossTank
+        ) {
+            meta.anim_bound = true;
+            continue;
+        }
         let Some(gltf) = gltfs.get(&meta.gltf_handle) else {
             continue;
         };
@@ -1945,24 +2039,27 @@ fn sync_ingame_weapon_socket(
             Name::new(format!("InGameWeapon_{}", weapon.name)),
             WorldAssetRoot(h),
             ChildOf(socket),
-            Transform::IDENTITY,
+            crate::actor_rig::weapon_hand_socket_transform(&weapon.name),
         ));
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update_build_ghost_and_tracers(
     mut commands: Commands,
     time: Res<Time>,
+    asset_server: Res<AssetServer>,
     survival: Res<SurvivalSessionState>,
-    shared_opt: Option<Res<ArenaSharedAssets>>,
+    holo_opt: Option<Res<crate::game_shaders::SharedHologramMaterials>>,
     mut ghost_q: Query<
-        (
-            &mut Transform,
-            &mut Visibility,
-            &mut MeshMaterial3d<StandardMaterial>,
-        ),
-        With<BuildGhostPreview>,
+        (Entity, &mut BuildGhostPreview, &mut Transform, &mut Visibility),
+        Without<ParticleBurstFx>,
     >,
+    children_q: Query<&Children>,
+    names_q: Query<&Name>,
+    std_mat_q: Query<(), With<MeshMaterial3d<StandardMaterial>>>,
+    mut holo_mat_q: Query<&mut MeshMaterial3d<crate::game_shaders::BuildHologramMaterial>>,
+    mut child_vis_q: Query<&mut Visibility, (Without<BuildGhostPreview>, Without<ParticleBurstFx>)>,
     mut tracer_q: Query<(Entity, &mut TracerFx)>,
     mut particle_q: Query<
         (Entity, &mut ParticleBurstFx, &mut Transform),
@@ -1988,55 +2085,133 @@ fn update_build_ghost_and_tracers(
         }
     }
 
-    let Some(shared) = shared_opt else {
-        return;
-    };
-    let Ok((mut tf, mut vis, mut mat)) = ghost_q.single_mut() else {
+    let Ok((ghost_e, mut ghost, mut tf, mut vis)) = ghost_q.single_mut() else {
         return;
     };
 
     if matches!(survival.active_item(), HotbarItem::Build(_)) && survival.ghost_pos != Vec3::ZERO {
-        let half = survival.ghost_kind.local_half_extents();
-        let y_lift = match survival.ghost_kind {
-            BuildPieceKind::Wall
-            | BuildPieceKind::DoorFrame
-            | BuildPieceKind::Door
-            | BuildPieceKind::Turret => half.y,
-            _ => 0.0,
-        };
-        tf.translation = survival.ghost_pos + Vec3::new(0.0, y_lift, 0.0);
+        if ghost.current_kind != Some(survival.ghost_kind) {
+            if let Ok(ch) = children_q.get(ghost_e) {
+                for child in ch.iter() {
+                    commands.entity(child).try_despawn();
+                }
+            }
+            ghost.current_kind = Some(survival.ghost_kind);
+            ghost.applied_valid = None;
+            ghost.skinned = false;
+            let model_h: Handle<WorldAsset> =
+                asset_server.load(format!("models/{}.glb#Scene0", survival.ghost_kind.glb_stem()));
+            commands.spawn((ChildOf(ghost_e), WorldAssetRoot(model_h), Transform::IDENTITY));
+        }
+
+        tf.translation = survival.ghost_pos;
         tf.rotation = Quat::from_rotation_y(
             f32::from(survival.ghost_rot_steps & 3) * std::f32::consts::FRAC_PI_2,
         );
-        tf.scale = half * 2.0;
-        *mat = MeshMaterial3d(if survival.ghost_valid {
-            shared.ghost_mat_ok.clone()
-        } else {
-            shared.ghost_mat_bad.clone()
-        });
+        tf.scale = Vec3::ONE;
         *vis = Visibility::Visible;
+
+        if let Some(holo) = holo_opt.as_deref() {
+            let want_holo = if survival.ghost_valid {
+                &holo.valid
+            } else {
+                &holo.invalid
+            };
+            let mut stack: Vec<Entity> = children_q
+                .get(ghost_e)
+                .map(|c| c.iter().collect())
+                .unwrap_or_default();
+            while let Some(e) = stack.pop() {
+                if let Ok(name) = names_q.get(e) {
+                    let low = name.as_str().to_ascii_lowercase();
+                    let hide_helper = low.starts_with("cube")
+                        || low.contains("collider")
+                        || low == "boxinfo"
+                        || low == "shield"
+                        || low.contains("_lod")
+                        || (low.strip_prefix("model_").is_some_and(|r| {
+                            !r.is_empty() && r.chars().all(|c| c.is_ascii_digit())
+                        }) && low != "model_1")
+                        || ((low.contains("_lv2")
+                            || low.contains("_lv3")
+                            || low.contains("_lv4")
+                            || low.contains("_lv5"))
+                            && !low.contains("_lv1"));
+                    if hide_helper && let Ok(mut cv) = child_vis_q.get_mut(e) {
+                        *cv = Visibility::Hidden;
+                    }
+                }
+                if std_mat_q.contains(e) {
+                    commands
+                        .entity(e)
+                        .remove::<MeshMaterial3d<StandardMaterial>>()
+                        .insert(MeshMaterial3d(want_holo.clone()));
+                } else if let Ok(mut hm) = holo_mat_q.get_mut(e)
+                    && hm.0 != *want_holo
+                {
+                    hm.0 = want_holo.clone();
+                }
+                if let Ok(ch) = children_q.get(e) {
+                    stack.extend(ch.iter());
+                }
+            }
+            ghost.applied_valid = Some(survival.ghost_valid);
+        }
     } else {
         *vis = Visibility::Hidden;
     }
 }
 
+#[allow(clippy::type_complexity)]
 fn reconcile_local_avatar_system(
     time: Res<Time>,
     client: Res<NetClientState>,
     survival: Res<SurvivalSessionState>,
-    mut local_q: Query<(&mut Transform, &mut Visibility), With<LocalArenaAvatar>>,
+    pred_opt: Option<Res<crate::vehicle_monitor::LocalVehiclePrediction>>,
+    cam_q: Query<&Transform, (With<ArenaFollowCamera>, Without<LocalArenaAvatar>)>,
+    mut local_q: Query<
+        (
+            &mut Transform,
+            &mut Visibility,
+            Option<&crate::player_controller::PlayerController>,
+        ),
+        With<LocalArenaAvatar>,
+    >,
 ) {
     let Some(srv_local) = client.local_player_state() else {
         return;
     };
-    let Ok((mut tf, mut vis)) = local_q.single_mut() else {
+    let Ok((mut tf, mut vis, pc_opt)) = local_q.single_mut() else {
         return;
     };
-    let target = Vec3::new(srv_local.pos[0], srv_local.pos[1], srv_local.pos[2]);
-    let alpha = (18.0 * time.delta_secs()).clamp(0.0, 1.0);
-    tf.translation = tf.translation.lerp(target, alpha);
-    tf.rotation = Quat::from_rotation_y(srv_local.yaw);
-    let want_vis = if survival.driving_vehicle_id != 0 {
+    if let Some((pred_pos, pred_yaw)) = pred_opt
+        .as_deref()
+        .and_then(|p| p.active_pose(survival.driving_vehicle_id))
+    {
+        // Lock avatar & camera anchor directly to 60fps predicted vehicle pose (eliminates heli jitter).
+        tf.translation = pred_pos;
+        tf.rotation = Quat::from_rotation_y(pred_yaw);
+    } else {
+        let target = Vec3::new(srv_local.pos[0], srv_local.pos[1], srv_local.pos[2]);
+        let alpha = (18.0 * time.delta_secs()).clamp(0.0, 1.0);
+        tf.translation = tf.translation.lerp(target, alpha);
+        let desired_yaw = if survival.driving_vehicle_id == 0
+            && pc_opt.is_some_and(|pc| pc.aiming)
+            && let Ok(cam_tf) = cam_q.single()
+        {
+            let fwd = Vec2::new(cam_tf.forward().x, cam_tf.forward().z);
+            if fwd.length_squared() > 1e-4 {
+                fwd.x.atan2(fwd.y)
+            } else {
+                srv_local.yaw
+            }
+        } else {
+            srv_local.yaw
+        };
+        tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(desired_yaw), alpha);
+    }
+    let first_person_scoped = pc_opt.is_some_and(|pc| pc.scope_toggled && pc.ads_blend > 0.55);
+    let want_vis = if survival.driving_vehicle_id != 0 || first_person_scoped {
         Visibility::Hidden
     } else {
         Visibility::Inherited
@@ -2046,134 +2221,220 @@ fn reconcile_local_avatar_system(
     }
 }
 
-fn replicate_remote_peers_system(
-    mut commands: Commands,
-    time: Res<Time>,
-    client: Res<NetClientState>,
-    shared_opt: Option<Res<ArenaSharedAssets>>,
-    mut existing_q: Query<(Entity, &RemotePeerAvatar, &mut Transform)>,
-) {
-    let Some(shared) = shared_opt else {
-        return;
-    };
-    let local_id = client.local_player_id;
-    let alpha = (14.0 * time.delta_secs()).clamp(0.0, 1.0);
-
-    let mut active_remote: HashMap<u16, &NetPlayerState> = HashMap::new();
-    for (&id, state) in &client.visible_peers {
-        if local_id != Some(id) {
-            active_remote.insert(id, state);
-        }
-    }
-
-    let mut present = HashMap::new();
-    for (entity, peer, mut tf) in &mut existing_q {
-        if let Some(state) = active_remote.get(&peer.player_id) {
-            let target = Vec3::new(state.pos[0], state.pos[1] + 0.85, state.pos[2]);
-            tf.translation = tf.translation.lerp(target, alpha);
-            tf.rotation = Quat::from_rotation_y(state.yaw);
-            present.insert(peer.player_id, entity);
-        } else {
-            commands.entity(entity).try_despawn();
-        }
-    }
-
-    for (&id, state) in &active_remote {
-        if present.contains_key(&id) {
-            continue;
-        }
-        let mat = if (state.flags & NetPlayerState::FLAG_BOT) != 0 {
-            shared.bot_mat.clone()
-        } else {
-            shared.human_mat.clone()
-        };
-        commands.spawn((
-            InGameRoot,
-            DespawnOnExit(AppState::InGame),
-            RemotePeerAvatar { player_id: id },
-            Name::new(format!("RemotePeer_{id}")),
-            Mesh3d(shared.peer_mesh.clone()),
-            MeshMaterial3d(mat),
-            Transform::from_xyz(state.pos[0], state.pos[1] + 0.85, state.pos[2])
-                .with_rotation(Quat::from_rotation_y(state.yaw)),
-        ));
-    }
-}
-
 #[derive(SystemParam)]
-struct CamInputCtx<'w> {
+struct CamInputCtx<'w, 's> {
     time: Res<'w, Time>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     mouse_btn: Res<'w, ButtonInput<MouseButton>>,
     motion: Res<'w, AccumulatedMouseMotion>,
     scroll: Res<'w, AccumulatedMouseScroll>,
     survival: Res<'w, SurvivalSessionState>,
+    client: ResMut<'w, NetClientState>,
     terrain_opt: Option<Res<'w, TerrainColliderGrid>>,
+    bag_opt: Option<Res<'w, crate::bag_mgr::BagMgr>>,
+    gm_panel_opt: Option<Res<'w, crate::ui::gm_panel::GmPanelState>>,
+    windows: Query<'w, 's, &'static Window>,
+    cursor_q: Query<
+        'w,
+        's,
+        &'static mut bevy::window::CursorOptions,
+        With<bevy::window::PrimaryWindow>,
+    >,
 }
 
+#[allow(clippy::type_complexity)]
 fn arena_camera_controller_system(
-    ctx: CamInputCtx,
-    avatar_q: Query<&Transform, (With<LocalArenaAvatar>, Without<ArenaFollowCamera>)>,
-    mut cam_q: Query<(&mut Transform, &mut ArenaFollowCamera)>,
+    mut ctx: CamInputCtx,
+    mut cursor_locked: Local<bool>,
+    mut scope_zoom_bias: Local<f32>,
+    avatar_q: Query<
+        (
+            &Transform,
+            Option<&crate::player_controller::BasePlayerController>,
+            Option<&crate::player_controller::PlayerController>,
+        ),
+        (With<LocalArenaAvatar>, Without<ArenaFollowCamera>),
+    >,
+    mut cam_q: Query<(&mut Transform, &mut ArenaFollowCamera, Option<&mut Projection>)>,
 ) {
-    let Ok((mut tf, mut rig)) = cam_q.single_mut() else {
+    let Ok((mut tf, mut rig, proj_opt)) = cam_q.single_mut() else {
         return;
     };
     let dt = ctx.time.delta_secs();
-    if !ctx.survival.craft_menu_open {
-        if ctx.mouse_btn.pressed(MouseButton::Right) || ctx.mouse_btn.pressed(MouseButton::Middle) {
-            rig.yaw -= ctx.motion.delta.x * 0.007;
-            rig.pitch = (rig.pitch + ctx.motion.delta.y * 0.007).clamp(-0.55, 1.30);
+    let modal_open = ctx.survival.craft_menu_open
+        || ctx.survival.map_open
+        || ctx.gm_panel_opt.as_deref().is_some_and(|g| g.open);
+    if modal_open || ctx.keys.just_pressed(KeyCode::Escape) {
+        *cursor_locked = false;
+    } else if ctx.keys.just_pressed(KeyCode::AltLeft) || ctx.keys.just_pressed(KeyCode::AltRight) {
+        *cursor_locked = !*cursor_locked;
+    }
+    for mut copts in &mut ctx.cursor_q {
+        let want_grab = if *cursor_locked && !modal_open {
+            bevy::window::CursorGrabMode::Locked
+        } else {
+            bevy::window::CursorGrabMode::None
+        };
+        if copts.grab_mode != want_grab {
+            copts.grab_mode = want_grab;
+        }
+        let want_vis = !(*cursor_locked && !modal_open);
+        if copts.visible != want_vis {
+            copts.visible = want_vis;
+        }
+    }
+
+    if rig.smoke_override {
+        let cos_p = rig.pitch.cos();
+        let offset = Vec3::new(
+            rig.radius * cos_p * rig.yaw.sin(),
+            rig.radius * rig.pitch.sin(),
+            rig.radius * cos_p * rig.yaw.cos(),
+        );
+        let cam_pos = rig.focus + offset;
+        *tf = Transform::from_translation(cam_pos).looking_at(rig.focus, Vec3::Y);
+        return;
+    }
+
+    use crate::third_person_camera::CameraStateKind;
+    let look_sens = ArenaFollowCamera::fov_scaled_look_sensitivity(0.0055, rig.current_state.fov_deg);
+    if !modal_open {
+        if *cursor_locked
+            || ctx.mouse_btn.pressed(MouseButton::Right)
+            || ctx.mouse_btn.pressed(MouseButton::Middle)
+        {
+            rig.yaw -= ctx.motion.delta.x * look_sens;
+            rig.pitch = (rig.pitch + ctx.motion.delta.y * look_sens).clamp(-0.65, 1.32);
         }
         let yaw_turn = f32::from(ctx.keys.pressed(KeyCode::ArrowLeft))
             - f32::from(ctx.keys.pressed(KeyCode::ArrowRight));
         let pitch_turn = f32::from(ctx.keys.pressed(KeyCode::ArrowDown))
             - f32::from(ctx.keys.pressed(KeyCode::ArrowUp));
         rig.yaw += yaw_turn * 2.1 * dt;
-        rig.pitch = (rig.pitch + pitch_turn * 1.6 * dt).clamp(-0.55, 1.30);
-    }
+        rig.pitch = (rig.pitch + pitch_turn * 1.6 * dt).clamp(-0.65, 1.32);
 
-    let scroll_y = match ctx.scroll.unit {
-        MouseScrollUnit::Line => ctx.scroll.delta.y * 0.8,
-        MouseScrollUnit::Pixel => ctx.scroll.delta.y * 0.02,
-    };
-    rig.radius = (rig.radius - scroll_y).clamp(3.2, 42.0);
-
-    if let Ok(av_tf) = avatar_q.single() {
-        let driving = ctx.survival.driving_vehicle_id != 0;
-        let shoulder = if driving {
-            Vec3::ZERO
-        } else {
-            Vec3::new(rig.yaw.cos(), 0.0, -rig.yaw.sin()) * 0.42
+        let scroll_y = match ctx.scroll.unit {
+            MouseScrollUnit::Line => ctx.scroll.delta.y * 0.8,
+            MouseScrollUnit::Pixel => ctx.scroll.delta.y * 0.02,
         };
-        let extra_h = if driving { 2.15 } else { 1.72 };
-        let desired = av_tf.translation + shoulder + Vec3::new(0.0, extra_h, 0.0);
-        rig.focus = rig.focus.lerp(desired, (14.0 * dt).min(1.0));
-    }
-
-    let drive_radius_mult = if ctx.survival.driving_vehicle_id != 0 {
-        1.55
-    } else {
-        1.0
-    };
-    let eff_radius = (rig.radius * drive_radius_mult).clamp(4.2, 48.0);
-    let cos_p = rig.pitch.cos();
-    let offset = Vec3::new(
-        eff_radius * cos_p * rig.yaw.sin(),
-        eff_radius * rig.pitch.sin(),
-        eff_radius * cos_p * rig.yaw.cos(),
-    );
-    let mut cam_pos = rig.focus + offset;
-    if let Some(terrain) = ctx.terrain_opt.as_deref() {
-        let ground = terrain.ground_y(cam_pos.x, cam_pos.z);
-        if cam_pos.y < ground + 0.65 {
-            cam_pos.y = ground + 0.65;
+        if rig.current_state_kind == CameraStateKind::Scope {
+            *scope_zoom_bias = (*scope_zoom_bias - scroll_y * 2.5).clamp(-10.0, 14.0);
+        } else {
+            rig.user_zoom_offset = (rig.user_zoom_offset - scroll_y).clamp(-1.8, 34.0);
+            rig.radius = (rig.radius - scroll_y).clamp(2.2, 42.0);
         }
     }
-    *tf = Transform::from_translation(cam_pos).looking_at(rig.focus, Vec3::Y);
+
+    let (
+        av_pos,
+        moving,
+        sprinting,
+        crouching,
+        prone,
+        scope_toggled,
+        ads_blend,
+        recoil_pitch,
+        recoil_yaw,
+    ) = match avatar_q.single() {
+        Ok((av_tf, base_opt, pc_opt)) => (
+            av_tf.translation,
+            base_opt.is_some_and(|b| b.move_xz.length_squared() > 0.04),
+            base_opt.is_some_and(|b| b.sprinting),
+            pc_opt.is_some_and(|p| p.crouch_toggled),
+            pc_opt.is_some_and(|p| p.prone_toggled),
+            pc_opt.is_some_and(|p| p.scope_toggled),
+            pc_opt.map_or(0.0, |p| p.ads_blend),
+            pc_opt.map_or(0.0, |p| p.recoil_pitch),
+            pc_opt.map_or(0.0, |p| p.recoil_yaw),
+        ),
+        Err(_) => (Vec3::ZERO, false, false, false, false, false, 0.0, 0.0, 0.0),
+    };
+
+    let base_optic_fov = ctx
+        .bag_opt
+        .as_deref()
+        .map_or(26.0, |b| b.active_scope_fov_deg());
+    let optic_fov = (base_optic_fov + *scope_zoom_bias).clamp(10.0, 44.0);
+    let scope_height = if prone {
+        0.50
+    } else if crouching {
+        1.14
+    } else {
+        1.62
+    };
+    rig.list_data.states[CameraStateKind::Scope as usize].fov_deg = optic_fov;
+    rig.list_data.states[CameraStateKind::Scope as usize].height = scope_height;
+    if rig.current_state_kind == CameraStateKind::Scope {
+        rig.current_state.fov_deg = optic_fov;
+        rig.current_state.height = scope_height;
+    } else {
+        *scope_zoom_bias = 0.0;
+    }
+    let next_state = if ctx.client.hp == 0 {
+        CameraStateKind::Dead
+    } else if let Some(vk) = ctx.survival.active_vehicle_kind {
+        if vk == VehicleKind::GunshipHeli {
+            CameraStateKind::Helicopter
+        } else if vk.is_tank() {
+            CameraStateKind::Tank
+        } else if vk.is_watercraft() {
+            CameraStateKind::Boat
+        } else {
+            CameraStateKind::CarGo
+        }
+    } else if ctx.survival.in_water {
+        CameraStateKind::Swim
+    } else if matches!(ctx.survival.active_item(), HotbarItem::Build(_)) {
+        CameraStateKind::Build
+    } else if ads_blend > 0.35 && scope_toggled {
+        CameraStateKind::Scope
+    } else if ads_blend > 0.35 {
+        CameraStateKind::Aim
+    } else if prone {
+        CameraStateKind::Prone
+    } else if crouching {
+        CameraStateKind::Crouch
+    } else if moving && sprinting {
+        CameraStateKind::StandRush
+    } else {
+        CameraStateKind::Stand
+    };
+    if rig.change_state(next_state) {
+        ctx.client.send_camera_state(next_state as u8);
+    }
+
+    let aspect = ctx
+        .windows
+        .iter()
+        .next()
+        .map_or(16.0 / 9.0, |w| w.width() / w.height().max(1.0));
+    let structures: Vec<_> = ctx.client.structures.values().cloned().collect();
+    let (new_tf, fov_deg) = rig.camera_movement(
+        av_pos,
+        ads_blend,
+        recoil_pitch,
+        recoil_yaw,
+        aspect,
+        ctx.terrain_opt.as_deref(),
+        &structures,
+        dt,
+        ctx.time.elapsed_secs(),
+    );
+    *tf = new_tf;
+    if let Some(mut proj) = proj_opt
+        && let Projection::Perspective(ref mut persp) = *proj
+    {
+        persp.fov = fov_deg.to_radians();
+    }
 }
 
-fn spawn_tracer_beam(commands: &mut Commands, shared: &ArenaSharedAssets, start: Vec3, end: Vec3) {
+#[allow(dead_code)]
+pub(crate) fn spawn_tracer_beam(
+    commands: &mut Commands,
+    shared: &ArenaSharedAssets,
+    start: Vec3,
+    end: Vec3,
+) {
     spawn_colored_beam(
         commands,
         shared,
@@ -2185,7 +2446,7 @@ fn spawn_tracer_beam(commands: &mut Commands, shared: &ArenaSharedAssets, start:
     );
 }
 
-fn spawn_colored_beam(
+pub(crate) fn spawn_colored_beam(
     commands: &mut Commands,
     shared: &ArenaSharedAssets,
     start: Vec3,
@@ -2211,7 +2472,7 @@ fn spawn_colored_beam(
     ));
 }
 
-fn spawn_particle_burst(
+pub(crate) fn spawn_particle_burst(
     commands: &mut Commands,
     shared: &ArenaSharedAssets,
     origin: Vec3,
@@ -2242,35 +2503,61 @@ fn spawn_particle_burst(
     }
 }
 
-fn play_sfx(commands: &mut Commands, asset_server: &AssetServer, rel_path: &str, volume: f32) {
-    commands.spawn((
-        InGameRoot,
-        DespawnOnExit(AppState::InGame),
-        AudioPlayer::new(asset_server.load(rel_path.to_owned())),
-        PlaybackSettings::DESPAWN.with_volume(Volume::Linear(volume.clamp(0.0, 1.0))),
-    ));
-}
-
-fn play_spatial_sfx(
-    commands: &mut Commands,
-    asset_server: &AssetServer,
-    rel_path: &str,
-    volume: f32,
-    world_pos: Vec3,
-) {
-    commands.spawn((
-        InGameRoot,
-        DespawnOnExit(AppState::InGame),
-        AudioPlayer::new(asset_server.load(rel_path.to_owned())),
-        PlaybackSettings::DESPAWN
-            .with_spatial(true)
-            .with_volume(Volume::Linear(volume.clamp(0.0, 1.0))),
-        Transform::from_translation(world_pos),
-    ));
-}
-
 /// Ensures [`MAX_PLAYERS`] remains linked across InGame UI telemetry.
 #[allow(dead_code)]
 fn _max_players_ref() -> usize {
     MAX_PLAYERS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn coaxial_heli_rotors_counter_rotate_around_vertical_mast() {
+        let mut world = World::new();
+        let rest_rot = Quat::from_xyzw(-std::f32::consts::FRAC_1_SQRT_2, 0.0, 0.0, std::f32::consts::FRAC_1_SQRT_2);
+        let root = world.spawn((Name::new("npc_wuzhuangzhishengji_1"), Transform::IDENTITY)).id();
+        let mut r1 = Entity::PLACEHOLDER;
+        let mut r2 = Entity::PLACEHOLDER;
+        world.entity_mut(root).with_children(|p| {
+            r1 = p
+                .spawn((
+                    Name::new("npc_wuzhuangzhishengji_1_luoxuanjiang_1"),
+                    Transform::from_rotation(rest_rot),
+                ))
+                .id();
+            r2 = p
+                .spawn((
+                    Name::new("npc_wuzhuangzhishengji_1_luoxuanjiang_2"),
+                    Transform::from_rotation(rest_rot),
+                ))
+                .id();
+        });
+
+        let step = 0.5_f32;
+        world
+            .run_system_once(
+                move |children_q: Query<&Children>,
+                      names_q: Query<&Name>,
+                      mut tf_q: Query<&mut Transform, Without<SpawnedVehicleVisual>>| {
+                    let children = children_q.get(root).unwrap();
+                    spin_heli_rotors_recursive(children, &children_q, &names_q, &mut tf_q, step);
+                },
+            )
+            .unwrap();
+
+        let rot1 = world.get::<Transform>(r1).unwrap().rotation;
+        let rot2 = world.get::<Transform>(r2).unwrap().rotation;
+        // Rotor forward (+Z in local mesh space -> +Y mast in parent space) must stay upright.
+        assert!((rot1 * Vec3::Z - Vec3::Y).length() < 1e-4);
+        assert!((rot2 * Vec3::Z - Vec3::Y).length() < 1e-4);
+        // Horizontal blade axes counter-rotate by opposite yaw angles around Y.
+        let blade1 = rot1 * Vec3::X;
+        let blade2 = rot2 * Vec3::X;
+        assert!((blade1.z - (-step.sin())).abs() < 1e-4);
+        assert!((blade2.z - step.sin()).abs() < 1e-4);
+        assert!((blade1.y).abs() < 1e-4 && (blade2.y).abs() < 1e-4);
+    }
 }

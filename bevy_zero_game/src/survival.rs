@@ -7,29 +7,26 @@ use crate::crafting::{CraftContext, CraftMode};
 
 use crate::world_physics::BuildPieceKind;
 
-/// Action/item bound to each `[1..0]` slot in the bottom survival hotbar.
+/// Action/item bound to each `[1..7]` quick-slot or dedicated build mode in `BattlePanel`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotbarItem {
     Rifle,
     Hatchet,
     Knife,
     Build(BuildPieceKind),
+    QuickItem(i32),
+    Empty,
 }
 
 impl HotbarItem {
-    pub const SLOTS: [Self; 10] = [
-        Self::Rifle,
-        Self::Hatchet,
-        Self::Knife,
-        Self::Build(BuildPieceKind::Foundation),
-        Self::Build(BuildPieceKind::Wall),
-        Self::Build(BuildPieceKind::Roof),
-        Self::Build(BuildPieceKind::DoorFrame),
-        Self::Build(BuildPieceKind::Door),
-        Self::Build(BuildPieceKind::Ramp),
-        Self::Build(BuildPieceKind::Workbench),
+    pub const BUILD_CATEGORY_PIECES: [[BuildPieceKind; 2]; 4] = [
+        [BuildPieceKind::Foundation, BuildPieceKind::TriangleFoundation],
+        [BuildPieceKind::Wall, BuildPieceKind::DoorFrame],
+        [BuildPieceKind::Roof, BuildPieceKind::TriangleRoof],
+        [BuildPieceKind::Door, BuildPieceKind::Ramp],
     ];
 
+    #[allow(dead_code)]
     pub fn key_hint(idx: usize) -> &'static str {
         match idx {
             0 => "1",
@@ -38,21 +35,29 @@ impl HotbarItem {
             3 => "4",
             4 => "5",
             5 => "6",
-            6 => "7",
-            7 => "8",
-            8 => "9",
-            _ => "0",
+            _ => "7",
         }
     }
 
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Self::Rifle => "Rifle",
             Self::Hatchet => "Axe",
             Self::Knife => "Knife",
             Self::Build(kind) => kind.label(),
+            Self::QuickItem(_) => "Quick Supply",
+            Self::Empty => "Empty",
         }
     }
+}
+
+/// Active sub-tab inside `BagAndBuildPanel` (`m_produce_page` vs `m_bag_page`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BagBuildTab {
+    #[default]
+    Craft,
+    Bag,
 }
 
 /// Client-side survival HUD, crosshair ray target, build ghost, and cooldown state.
@@ -61,9 +66,16 @@ pub struct SurvivalSessionState {
     pub craft_mode: CraftMode,
     pub battle_mode: i32,
     pub active_slot: usize,
+    pub build_mode: bool,
+    pub active_build_piece: BuildPieceKind,
+    pub active_build_cat: usize,
+    pub quick_slot_items: [Option<i32>; 7],
     pub custom_build_override: Option<BuildPieceKind>,
     pub build_rot_steps: u8,
     pub craft_menu_open: bool,
+    pub bag_build_tab: BagBuildTab,
+    pub learned_drawings: std::collections::BTreeSet<i32>,
+    pub nearby_workbenches: Vec<crate::crafting::WorkbenchAccess>,
     pub craft_selected_drawing: Option<i32>,
     pub craft_quantity: i32,
     pub craft_primary_tab: i32,
@@ -72,6 +84,7 @@ pub struct SurvivalSessionState {
     pub hovered_prompt: String,
     pub active_chunk: String,
     pub attack_cooldown: f32,
+    pub hit_marker_secs: f32,
     pub ghost_valid: bool,
     pub ghost_pos: Vec3,
     pub ghost_rot_steps: u8,
@@ -87,6 +100,14 @@ pub struct SurvivalSessionState {
     pub active_vehicle_hp: u16,
     pub active_vehicle_max_hp: u16,
     pub base_power_pct: u8,
+    pub in_water: bool,
+    pub underwater: bool,
+    pub water_depth: f32,
+    pub oxygen: f32,
+    pub hunger: f32,
+    pub thirst: f32,
+    pub map_open: bool,
+    pub game_time_hours: f32,
     pub status_banner: String,
     pub status_banner_secs: f32,
 }
@@ -97,19 +118,35 @@ impl Default for SurvivalSessionState {
             craft_mode: CraftMode::Island,
             battle_mode: 0,
             active_slot: 0,
+            build_mode: false,
+            active_build_piece: BuildPieceKind::Foundation,
+            active_build_cat: 0,
+            quick_slot_items: [
+                Some(52001),
+                Some(51011),
+                Some(51015),
+                None,
+                None,
+                None,
+                None,
+            ],
             custom_build_override: None,
             build_rot_steps: 0,
             craft_menu_open: false,
+            bag_build_tab: BagBuildTab::Craft,
+            learned_drawings: std::collections::BTreeSet::new(),
+            nearby_workbenches: Vec::new(),
             craft_selected_drawing: Some(57100),
             craft_quantity: 1,
             craft_primary_tab: 1,
             craft_secondary_tab: 1,
             craft_selected_queue: None,
             hovered_prompt:
-                "LMB: Fire/Gather | [4-0/T/G] Build | [F] Board/Use | [Tab] Craft | [F5] Save Base"
+                "LMB: Fire/Gather | [1-7] Slots | [V] Build Mode | [F] Board/Use | [M] Map | [Tab] Craft"
                     .to_owned(),
             active_chunk: "A-57".to_owned(),
             attack_cooldown: 0.0,
+            hit_marker_secs: 0.0,
             ghost_valid: false,
             ghost_pos: Vec3::ZERO,
             ghost_rot_steps: 0,
@@ -125,6 +162,14 @@ impl Default for SurvivalSessionState {
             active_vehicle_hp: 0,
             active_vehicle_max_hp: 0,
             base_power_pct: 0,
+            in_water: false,
+            underwater: false,
+            water_depth: 0.0,
+            oxygen: 100.0,
+            hunger: 94.0,
+            thirst: 92.0,
+            map_open: false,
+            game_time_hours: 12.5,
             status_banner: String::new(),
             status_banner_secs: 0.0,
         }
@@ -133,28 +178,77 @@ impl Default for SurvivalSessionState {
 
 impl SurvivalSessionState {
     pub fn craft_context(&self) -> CraftContext {
-        CraftContext { mode: self.craft_mode, battle_mode: self.battle_mode, ..default() }
+        CraftContext {
+            mode: self.craft_mode,
+            battle_mode: self.battle_mode,
+            learned_drawings: self.learned_drawings.clone(),
+            workbenches: self.nearby_workbenches.clone(),
+            ..default()
+        }
     }
 }
 
 impl SurvivalSessionState {
+    pub fn enter_build_mode(&mut self, piece: BuildPieceKind) {
+        self.build_mode = true;
+        self.active_build_piece = piece;
+        self.custom_build_override = None;
+    }
+
+    pub fn exit_build_mode(&mut self) {
+        self.build_mode = false;
+        self.custom_build_override = None;
+    }
+
+    pub fn toggle_build_mode(&mut self) {
+        if self.build_mode || self.custom_build_override.is_some() {
+            self.exit_build_mode();
+        } else {
+            self.build_mode = true;
+        }
+    }
+
     pub fn active_item(&self) -> HotbarItem {
         if let Some(kind) = self.custom_build_override {
             HotbarItem::Build(kind)
+        } else if self.build_mode {
+            HotbarItem::Build(self.active_build_piece)
         } else {
-            HotbarItem::SLOTS[self.active_slot % HotbarItem::SLOTS.len()]
+            let slot = self.active_slot.min(6);
+            match self.quick_slot_items[slot] {
+                Some(id) if (52000..53000).contains(&id) => HotbarItem::Rifle,
+                Some(51011) => HotbarItem::Hatchet,
+                Some(51015) => HotbarItem::Knife,
+                Some(id) => HotbarItem::QuickItem(id),
+                None => match slot {
+                    0 => HotbarItem::Rifle,
+                    1 => HotbarItem::Hatchet,
+                    2 => HotbarItem::Knife,
+                    _ => HotbarItem::Empty,
+                },
+            }
         }
     }
 }
 
 const PREFAB_ROOT_NAMES: &[&str] = &[
     "diji_lv1",
+    "sanjiaodiji_lv1",
     "qiangbi_lv1",
+    "banqiang_lv1",
+    "chuanghuqiang_lv1",
     "menkuang_lv1",
     "danshanmen_lv1",
+    "shuangshanmen_lv1",
     "tianhuaban_lv1",
+    "sanjiaotianhuaban_lv1",
+    "wuding_lv1",
+    "lxinglouti_lv1",
+    "weilan_lv1",
     "dijitaijie_lv1",
     "gongzuotai_lv1",
+    "gongjugui01",
+    "xiaoronglu_1",
     "fadianji",
     "xudianchizhu_01",
     "diancipao_01",
@@ -217,10 +311,14 @@ pub fn apply_structure_tier_and_door_pose(
                                 Visibility::Hidden
                             };
                         }
-                        if low.contains("_men_lv")
+                        let is_door_leaf = low.contains("_men_lv")
+                            || low.contains("zuomen")
+                            || low.contains("youmen");
+                        if is_door_leaf
                             && let Ok(mut tf) = tf_q.get_mut(e)
                         {
-                            tf.rotation = Quat::from_rotation_y(if is_open { 1.38 } else { 0.0 });
+                            let swing = if low.contains("youmen") { -1.38 } else { 1.38 };
+                            tf.rotation = Quat::from_rotation_y(if is_open { swing } else { 0.0 });
                         }
                     }
                 }

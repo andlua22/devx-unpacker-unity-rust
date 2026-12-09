@@ -1958,6 +1958,8 @@ fn paint_ui_node_recursive(
                 image_type,
                 preserve_aspect,
                 fill_amount,
+                fill_method: _,
+                fill_origin: _,
                 border,
                 raw_name,
             } => {
@@ -3083,6 +3085,12 @@ fn render_scene_viewport(
         return;
     }
 
+    let (bounds_min, bounds_max) = if parts.iter().any(|p| !p.visible) {
+        crate::scene_preview::compute_combined_bounds(parts, bone_segments)
+    } else {
+        (bounds_min, bounds_max)
+    };
+
     if cam.use_gpu
         && crate::gl_viewport::paint_gpu_scene_viewport(
             ui,
@@ -3094,6 +3102,12 @@ fn render_scene_viewport(
             cam,
         )
     {
+        painter.rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(1.0, Color32::from_gray(65)),
+            egui::StrokeKind::Inside,
+        );
         return;
     }
 
@@ -3126,6 +3140,30 @@ fn render_scene_viewport(
     let scale = rect.height().min(rect.width()) * 0.9;
     let cx = rect.center().x + cam.pan.x * rect.height() * 0.5;
     let cy_scr = rect.center().y + cam.pan.y * rect.height() * 0.5;
+    let z_near = (cam.distance * 0.005).clamp(0.0005, 0.05);
+
+    #[derive(Clone, Copy)]
+    struct ViewVert {
+        x: f32,
+        y: f32,
+        z: f32,
+        uv: Pos2,
+    }
+
+    let to_view = |p: [f32; 3], uv: Pos2| -> ViewVert {
+        let np = [
+            (p[0] - center[0]) / radius,
+            (p[1] - center[1]) / radius,
+            (p[2] - center[2]) / radius,
+        ];
+        let rel = [np[0] - cam_pos[0], np[1] - cam_pos[1], np[2] - cam_pos[2]];
+        ViewVert {
+            x: dot3(rel, right),
+            y: dot3(rel, up),
+            z: dot3(rel, forward),
+            uv,
+        }
+    };
 
     let project = |p: [f32; 3]| -> Option<(Pos2, f32, [f32; 3])> {
         let np = [
@@ -3135,7 +3173,7 @@ fn render_scene_viewport(
         ];
         let rel = [np[0] - cam_pos[0], np[1] - cam_pos[1], np[2] - cam_pos[2]];
         let z = dot3(rel, forward);
-        if z <= 0.05 {
+        if z <= z_near {
             return None;
         }
         let x = dot3(rel, right);
@@ -3166,9 +3204,20 @@ fn render_scene_viewport(
         if mesh.positions.is_empty() || mesh.indices.len() < 3 {
             continue;
         }
-        let projected: Vec<Option<(Pos2, f32, [f32; 3])>> =
-            mesh.positions.iter().map(|&p| project(p)).collect();
         let has_uv = mesh.uvs.len() == mesh.positions.len();
+        let view_verts: Vec<ViewVert> = mesh
+            .positions
+            .iter()
+            .enumerate()
+            .map(|(vi, &p)| {
+                let uv = if has_uv {
+                    pos2(mesh.uvs[vi][0], 1.0 - mesh.uvs[vi][1])
+                } else {
+                    egui::epaint::WHITE_UV
+                };
+                to_view(p, uv)
+            })
+            .collect();
 
         let fallback_subs = [crate::scene_preview::ViewportSubMesh {
             index_start: 0,
@@ -3199,19 +3248,64 @@ fn render_scene_viewport(
                 let i0 = mesh.indices[tri_idx * 3] as usize;
                 let i1 = mesh.indices[tri_idx * 3 + 1] as usize;
                 let i2 = mesh.indices[tri_idx * 3 + 2] as usize;
-                let (Some(Some((p0, z0, n0))), Some(Some((p1, z1, n1))), Some(Some((p2, z2, n2)))) =
-                    (projected.get(i0), projected.get(i1), projected.get(i2))
+                let (Some(&v0), Some(&v1), Some(&v2)) =
+                    (view_verts.get(i0), view_verts.get(i1), view_verts.get(i2))
                 else {
                     continue;
                 };
-
-                let area2 = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
-                if cam.backface_cull && !double_sided && area2 > 0.0 {
+                if v0.z <= z_near && v1.z <= z_near && v2.z <= z_near {
                     continue;
                 }
 
-                let e1 = [n1[0] - n0[0], n1[1] - n0[1], n1[2] - n0[2]];
-                let e2 = [n2[0] - n0[0], n2[1] - n0[1], n2[2] - n0[2]];
+                // Clip against `z >= z_near` in camera space to avoid dropping large triangles
+                // or blowing up perspective divides when a vertex approaches z == 0.
+                let mut poly = [v0, v1, v2, v2];
+                let mut poly_len = 0usize;
+                let input = [v0, v1, v2];
+                for e in 0..3 {
+                    let a = input[e];
+                    let b = input[(e + 1) % 3];
+                    let a_in = a.z >= z_near;
+                    let b_in = b.z >= z_near;
+                    if a_in {
+                        if poly_len < 4 {
+                            poly[poly_len] = a;
+                            poly_len += 1;
+                        }
+                        if !b_in {
+                            let t = ((z_near - a.z) / (b.z - a.z)).clamp(0.0, 1.0);
+                            if poly_len < 4 {
+                                poly[poly_len] = ViewVert {
+                                    x: a.x + (b.x - a.x) * t,
+                                    y: a.y + (b.y - a.y) * t,
+                                    z: z_near,
+                                    uv: pos2(a.uv.x + (b.uv.x - a.uv.x) * t, a.uv.y + (b.uv.y - a.uv.y) * t),
+                                };
+                                poly_len += 1;
+                            }
+                        }
+                    } else if b_in {
+                        let t = ((z_near - a.z) / (b.z - a.z)).clamp(0.0, 1.0);
+                        if poly_len < 4 {
+                            poly[poly_len] = ViewVert {
+                                x: a.x + (b.x - a.x) * t,
+                                y: a.y + (b.y - a.y) * t,
+                                z: z_near,
+                                uv: pos2(a.uv.x + (b.uv.x - a.uv.x) * t, a.uv.y + (b.uv.y - a.uv.y) * t),
+                            };
+                            poly_len += 1;
+                        }
+                    }
+                }
+                if poly_len < 3 {
+                    continue;
+                }
+
+                let np0 = mesh.positions[i0];
+                let np1 = mesh.positions[i1];
+                let np2 = mesh.positions[i2];
+                let e1 = [np1[0] - np0[0], np1[1] - np0[1], np1[2] - np0[2]];
+                let e2 = [np2[0] - np0[0], np2[1] - np0[1], np2[2] - np0[2]];
                 let fnorm = normalize3(cross3(e1, e2));
                 let lambert = dot3(fnorm, light_dir).abs().clamp(0.0, 1.0);
                 let light = (92.0 + lambert * 163.0).min(255.0);
@@ -3228,25 +3322,46 @@ fn render_scene_viewport(
                     (base_color[3].clamp(0.15, 1.0) * 255.0) as u8,
                 );
 
-                let uv0 = if has_uv { pos2(mesh.uvs[i0][0], 1.0 - mesh.uvs[i0][1]) } else { pos2(0.0, 0.0) };
-                let uv1 = if has_uv { pos2(mesh.uvs[i1][0], 1.0 - mesh.uvs[i1][1]) } else { pos2(0.0, 0.0) };
-                let uv2 = if has_uv { pos2(mesh.uvs[i2][0], 1.0 - mesh.uvs[i2][1]) } else { pos2(0.0, 0.0) };
+                let proj_v = |v: ViewVert| -> Pos2 {
+                    pos2(cx + (v.x / v.z) * scale, cy_scr - (v.y / v.z) * scale)
+                };
 
-                visible_tris.push(TriDraw {
-                    avg_z: (z0 + z1 + z2) / 3.0,
-                    tex_id: slot_tex,
-                    pts: [*p0, *p1, *p2],
-                    uvs: [uv0, uv1, uv2],
-                    tint,
-                });
+                let fan_end = poly_len - 1;
+                for fan_i in 1..fan_end {
+                    let va = poly[0];
+                    let vb = poly[fan_i];
+                    let vc = poly[fan_i + 1];
+                    let p0 = proj_v(va);
+                    let p1 = proj_v(vb);
+                    let p2 = proj_v(vc);
+                    let area2 = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
+                    if !area2.is_finite() || area2.abs() < 1e-3 {
+                        continue;
+                    }
+                    if cam.backface_cull && !double_sided && area2 > 0.0 {
+                        continue;
+                    }
+                    let uvs = if slot_tex.is_some() {
+                        [va.uv, vb.uv, vc.uv]
+                    } else {
+                        [egui::epaint::WHITE_UV; 3]
+                    };
+                    visible_tris.push(TriDraw {
+                        avg_z: (va.z + vb.z + vc.z) / 3.0,
+                        tex_id: slot_tex,
+                        pts: [p0, p1, p2],
+                        uvs,
+                        tint,
+                    });
+                }
             }
         }
     }
 
     visible_tris.sort_unstable_by(|a, b| b.avg_z.total_cmp(&a.avg_z));
 
-    let mut active_tex_mesh: Option<egui::Mesh> = None;
-    let flush_tex = |painter: &egui::Painter, buf: &mut Option<egui::Mesh>| {
+    let mut active_mesh: Option<egui::Mesh> = None;
+    let flush_mesh = |painter: &egui::Painter, buf: &mut Option<egui::Mesh>| {
         if let Some(m) = buf.take()
             && !m.indices.is_empty()
         {
@@ -3255,17 +3370,15 @@ fn render_scene_viewport(
     };
 
     for tri in &visible_tris {
-        let tex_id = tri.tex_id;
-
-        if let Some(tid) = tex_id {
-            let matches_current = active_tex_mesh
+        if let Some(tid) = tri.tex_id {
+            let matches_current = active_mesh
                 .as_ref()
                 .is_some_and(|m| m.texture_id == tid && m.vertices.len() < 54_000);
             if !matches_current {
-                flush_tex(&painter, &mut active_tex_mesh);
-                active_tex_mesh = Some(egui::Mesh::with_texture(tid));
+                flush_mesh(&painter, &mut active_mesh);
+                active_mesh = Some(egui::Mesh::with_texture(tid));
             }
-            if let Some(ref mut em) = active_tex_mesh {
+            if let Some(ref mut em) = active_mesh {
                 let base = em.vertices.len() as u32;
                 for k in 0..3 {
                     em.vertices.push(egui::epaint::Vertex {
@@ -3276,18 +3389,30 @@ fn render_scene_viewport(
                 }
                 em.indices.extend_from_slice(&[base, base + 1, base + 2]);
             }
-        } else {
-            flush_tex(&painter, &mut active_tex_mesh);
-            if cam.shaded {
-                painter.add(egui::Shape::convex_polygon(
-                    tri.pts.to_vec(),
-                    tri.tint,
-                    Stroke::NONE,
-                ));
+        } else if cam.shaded {
+            // Draw untextured triangles as batched `egui::Mesh` with `WHITE_UV` instead of
+            // `Shape::convex_polygon`, eliminating epaint anti-alias miter spikes on terrain silhouettes.
+            let matches_current = active_mesh
+                .as_ref()
+                .is_some_and(|m| m.texture_id == egui::TextureId::default() && m.vertices.len() < 54_000);
+            if !matches_current {
+                flush_mesh(&painter, &mut active_mesh);
+                active_mesh = Some(egui::Mesh::default());
+            }
+            if let Some(ref mut em) = active_mesh {
+                let base = em.vertices.len() as u32;
+                for k in 0..3 {
+                    em.vertices.push(egui::epaint::Vertex {
+                        pos: tri.pts[k],
+                        uv: egui::epaint::WHITE_UV,
+                        color: tri.tint,
+                    });
+                }
+                em.indices.extend_from_slice(&[base, base + 1, base + 2]);
             }
         }
     }
-    flush_tex(&painter, &mut active_tex_mesh);
+    flush_mesh(&painter, &mut active_mesh);
 
     if cam.wireframe || !cam.shaded {
         for tri in &visible_tris {

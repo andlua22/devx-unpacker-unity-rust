@@ -11,7 +11,7 @@ use bevy::prelude::*;
 
 use crate::config::{AssetManifest, EquipCfgEntry, GameConfigs, GlbAssetEntry, PlayerProfileSave};
 
-/// High-level locomotion/action state driving character clip selection.
+/// High-level locomotion/posture/combat state driving character clip selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnimState {
     Idle,
@@ -19,9 +19,21 @@ pub enum AnimState {
     Run,
     Jump,
     Attack,
+    Swim,
+    SwimIdle,
+    UnderwaterSwim,
+    CrouchIdle,
+    CrouchMove,
+    ProneIdle,
+    ProneMove,
+    Aim,
+    Reload,
+    MeleeAttack,
+    Dead,
 }
 
 impl AnimState {
+    #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
             Self::Idle => "Idle",
@@ -29,6 +41,17 @@ impl AnimState {
             Self::Run => "Run",
             Self::Jump => "Jump",
             Self::Attack => "Attack",
+            Self::Swim => "Swim",
+            Self::SwimIdle => "SwimIdle",
+            Self::UnderwaterSwim => "UnderwaterSwim",
+            Self::CrouchIdle => "CrouchIdle",
+            Self::CrouchMove => "CrouchMove",
+            Self::ProneIdle => "ProneIdle",
+            Self::ProneMove => "ProneMove",
+            Self::Aim => "Aim",
+            Self::Reload => "Reload",
+            Self::MeleeAttack => "MeleeAttack",
+            Self::Dead => "Dead",
         }
     }
 }
@@ -43,34 +66,179 @@ pub enum BoundActorRole {
 /// Built `AnimationGraph` clip index list attached to an entity once its glTF scene finishes spawning.
 #[derive(Component)]
 pub struct BoundAnimationSet {
+    #[allow(dead_code)]
     pub role: BoundActorRole,
+    #[allow(dead_code)]
+    pub sex_male: bool,
     pub nodes: Vec<(String, AnimationNodeIndex)>,
+    pub last_played: Option<AnimationNodeIndex>,
 }
 
-/// Matches an animation state to the best clip in `nodes`, falling back to Walk/Idle/first clip.
+/// Matches a driver (`preferred_clip` override first, then `state` + `sex_male`) to the best clip in `nodes`.
+pub fn pick_clip_for_driver(
+    driver: &CharacterAnimDriver,
+    nodes: &[(String, AnimationNodeIndex)],
+) -> Option<(usize, AnimationNodeIndex)> {
+    if nodes.is_empty() {
+        return None;
+    }
+    if let Some(pref) = driver.preferred_clip.as_deref()
+        && !pref.is_empty()
+    {
+        let pref_low = pref.to_ascii_lowercase();
+        let exact_tail = pref_low.rsplit('.').next().unwrap_or(pref_low.as_str());
+        if let Some((idx, (_, node))) = nodes
+            .iter()
+            .enumerate()
+            .find(|(_, (n, _))| n.eq_ignore_ascii_case(exact_tail))
+        {
+            return Some((idx, *node));
+        }
+        if let Some((idx, (_, node))) = nodes
+            .iter()
+            .enumerate()
+            .find(|(_, (n, _))| n.to_ascii_lowercase().contains(exact_tail))
+        {
+            return Some((idx, *node));
+        }
+    }
+    pick_clip_for_state_for_sex(driver.state, driver.sex_male, nodes)
+}
+
+/// Matches an animation state to the best clip in `nodes`, defaulting to male-compatible search order.
 pub fn pick_clip_for_state(
     anim_state: AnimState,
+    nodes: &[(String, AnimationNodeIndex)],
+) -> Option<(usize, AnimationNodeIndex)> {
+    pick_clip_for_state_for_sex(anim_state, true, nodes)
+}
+
+/// Matches an animation state and character gender (`sex_male`) to the best clip in `nodes`.
+pub fn pick_clip_for_state_for_sex(
+    anim_state: AnimState,
+    sex_male: bool,
     nodes: &[(String, AnimationNodeIndex)],
 ) -> Option<(usize, AnimationNodeIndex)> {
     if nodes.is_empty() {
         return None;
     }
     let patterns: &[&str] = match anim_state {
-        AnimState::Attack => &[
-            "attack", "fire", "shoot", "slash", "strike", "gj", "hit", "skill",
-        ],
-        AnimState::Jump => &["jump", "tiao", "leap", "air"],
-        AnimState::Run => &["run", "sprint", "dash", "pao", "jog"],
-        AnimState::Walk => &["walk", "move", "zou"],
-        AnimState::Idle => &[
-            "kongshou_zhan_idle01",
-            "womankongshou_zhan_idle01",
+        AnimState::UnderwaterSwim => &["shuixia_swim", "shuixia", "swim_rush", "swim"],
+        AnimState::Swim => &["kongshou_swim_rush", "swim_rush", "shuixia", "swim"],
+        AnimState::SwimIdle => &["kongshou_swim_idle", "swim_idle", "swim"],
+        AnimState::CrouchIdle => &["kongshou_dun_stand", "dun_stand", "dun_run_front", "jujiqiang_dun_miaozhun", "dun"],
+        AnimState::CrouchMove => &["dun_run_front", "dao_dun_rush", "dun_run", "dun"],
+        AnimState::ProneIdle => &["kongshou_lie_idle", "jujiqiang_pa_miaozhun", "pa_walk", "pa_"],
+        AnimState::ProneMove => &["pa_walk_front", "pa_walk", "pa_"],
+        AnimState::Aim => &[
+            "wq_m4_1_zhan_miaozhun_stand",
+            "wq_bq_1_zhan_miaozhun_stand",
+            "miaozhun_stand",
             "idle",
-            "stand",
-            "daiji",
-            "wait",
-            "breath",
         ],
+        AnimState::Reload => &[
+            "akm_hengwo_zhan_huandan",
+            "shouqiang_zhan_huandan",
+            "huandan",
+            "reload",
+        ],
+        AnimState::MeleeAttack => &[
+            "shuangshouchui_zhan_attack",
+            "dao_zhan_rush_front",
+            "bishou_zhan_rush_front",
+            "kongshou_zhan_attack",
+            "attack",
+        ],
+        AnimState::Dead => &["siwang", "daodi", "die", "pa_walk_front", "dun_stand"],
+        AnimState::Attack => &[
+            "wq_bq_1_zhan_miaozhun_attack",
+            "wq_m4_1_zhan_miaozhun_attack",
+            "kongshou_zhan_attack",
+            "attack",
+            "fire",
+            "shoot",
+            "slash",
+            "strike",
+            "gj",
+            "hit",
+            "skill",
+        ],
+        AnimState::Jump => &["kongshou_zhan_jump_idle", "jump", "tiao", "leap", "air"],
+        AnimState::Run => {
+            if sex_male {
+                &[
+                    "zhan_rush_front01",
+                    "zhan_rush_front",
+                    "kongshou_zhan_rush_front",
+                    "jujiqiang_zhan_rush_front",
+                    "run",
+                    "sprint",
+                    "dash",
+                    "pao",
+                    "jog",
+                ]
+            } else {
+                &[
+                    "kongshou_zhan_rush_front01",
+                    "woman@bishou_zhan_run_rush_front01",
+                    "kongshou_zhan_rush_front",
+                    "zhan_rush_front01",
+                    "jujiqiang_zhan_rush_front",
+                    "run",
+                    "sprint",
+                    "dash",
+                    "pao",
+                    "jog",
+                ]
+            }
+        }
+        AnimState::Walk => {
+            if sex_male {
+                &[
+                    "zhan_run_front01",
+                    "zhan_run_front02",
+                    "kongshou_zhan_run_front",
+                    "walk",
+                    "move",
+                    "zou",
+                ]
+            } else {
+                &[
+                    "kongshou_zhan_run_front01",
+                    "kongshou_zhan_run_front02",
+                    "kongshou_zhan_run_front",
+                    "zhan_run_front01",
+                    "walk",
+                    "move",
+                    "zou",
+                ]
+            }
+        }
+        AnimState::Idle => {
+            if sex_male {
+                &[
+                    "kongshou_zhan_idle01",
+                    "kongshou_zhan_idle02",
+                    "zhan_stand01",
+                    "idle",
+                    "stand",
+                    "daiji",
+                    "wait",
+                    "breath",
+                ]
+            } else {
+                &[
+                    "womankongshou_zhan_idle01",
+                    "kongshou_zhan_idle01",
+                    "zhan_stand01",
+                    "idle",
+                    "stand",
+                    "daiji",
+                    "wait",
+                    "breath",
+                ]
+            }
+        }
     };
     for pat in patterns {
         if let Some((idx, (_, node))) = nodes
@@ -81,15 +249,13 @@ pub fn pick_clip_for_state(
             return Some((idx, *node));
         }
     }
-    if anim_state == AnimState::Run
-        && let Some(hit) = pick_clip_for_state(AnimState::Walk, nodes)
+    if matches!(anim_state, AnimState::Run | AnimState::CrouchMove)
+        && let Some(hit) = pick_clip_for_state_for_sex(AnimState::Walk, sex_male, nodes)
     {
         return Some(hit);
     }
-    if matches!(
-        anim_state,
-        AnimState::Attack | AnimState::Jump | AnimState::Walk
-    ) && let Some(hit) = pick_clip_for_state(AnimState::Idle, nodes)
+    if !matches!(anim_state, AnimState::Idle)
+        && let Some(hit) = pick_clip_for_state_for_sex(AnimState::Idle, sex_male, nodes)
     {
         return Some(hit);
     }
@@ -103,6 +269,37 @@ pub fn build_gltf_animation_set(
     gltf: &Gltf,
     label_prefix: &str,
     role: BoundActorRole,
+    start_state: AnimState,
+    fallback_clip_idx: usize,
+    phase_offset_secs: f32,
+    paused: bool,
+    player: &mut AnimationPlayer,
+    graphs: &mut Assets<AnimationGraph>,
+) -> Option<(
+    AnimationGraphHandle,
+    AnimationTransitions,
+    BoundAnimationSet,
+)> {
+    build_gltf_animation_set_with_sex(
+        gltf,
+        label_prefix,
+        role,
+        true,
+        start_state,
+        fallback_clip_idx,
+        phase_offset_secs,
+        paused,
+        player,
+        graphs,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build_gltf_animation_set_with_sex(
+    gltf: &Gltf,
+    label_prefix: &str,
+    role: BoundActorRole,
+    sex_male: bool,
     start_state: AnimState,
     fallback_clip_idx: usize,
     phase_offset_secs: f32,
@@ -132,10 +329,11 @@ pub fn build_gltf_animation_set(
     }
 
     let start_node = if role == BoundActorRole::Player {
-        pick_clip_for_state(start_state, &nodes)
+        pick_clip_for_state_for_sex(start_state, sex_male, &nodes)
             .map(|(_, n)| n)
             .unwrap_or(nodes[0].1)
-    } else if let Some((_, idle_n)) = pick_clip_for_state(AnimState::Idle, &nodes) {
+    } else if let Some((_, idle_n)) = pick_clip_for_state_for_sex(AnimState::Idle, sex_male, &nodes)
+    {
         idle_n
     } else {
         nodes[fallback_clip_idx % nodes.len()].1
@@ -153,49 +351,85 @@ pub fn build_gltf_animation_set(
     Some((
         AnimationGraphHandle(graphs.add(graph)),
         transitions,
-        BoundAnimationSet { role, nodes },
+        BoundAnimationSet {
+            role,
+            sex_male,
+            nodes,
+            last_played: Some(start_node),
+        },
     ))
 }
 
 /// Walks the spawned skeletal hierarchy below `root` to find the highest-priority right-hand /
-/// weapon mount bone entity (`Bip001 R Hand`, `RightHand`, `weapon`, etc.).
+/// weapon mount bone entity (`Bip001 R Hand`, `RightHand`, `weapon`, etc.), checking
+/// `CharPart_Body` first so held weapons track the body player's skeleton directly.
 pub fn find_hand_socket_entity(
     root: Entity,
     children_q: &Query<&Children>,
     names_q: &Query<&Name>,
 ) -> Option<Entity> {
+    if let Ok(children) = children_q.get(root)
+        && let Some(body_e) = children.iter().find(|&c| {
+            names_q
+                .get(c)
+                .is_ok_and(|n| n.as_str().eq_ignore_ascii_case("CharPart_Body"))
+        })
+    {
+        return find_hand_socket_entity_inner(body_e, children_q, names_q);
+    }
+    find_hand_socket_entity_inner(root, children_q, names_q)
+}
+
+fn find_hand_socket_entity_inner(
+    root: Entity,
+    children_q: &Query<&Children>,
+    names_q: &Query<&Name>,
+) -> Option<Entity> {
     const SOCKET_PATTERNS: &[&str] = &[
-        "weapon",
-        "r_hand",
-        "righthand",
-        "hand_r",
+        "wuqi_guadian",
         "bip001 r hand",
         "bip001_r_hand",
+        "righthand",
+        "hand_r",
+        "r_hand",
         "mixamorig:righthand",
         "wrist_r",
         "r_wrist",
         "hand.r",
         "grip",
         "socket",
+        "weapon",
     ];
     let mut stack = vec![root];
     let mut best: Option<(usize, Entity)> = None;
     while let Some(e) = stack.pop() {
         if let Ok(name) = names_q.get(e) {
             let low = name.as_str().to_ascii_lowercase();
-            // Never mount a new weapon onto an already-spawned weapon mesh subtree.
-            if low.starts_with("ingameweapon_")
+            // Never mount a new weapon onto an already-spawned weapon mesh subtree or rigid hair.
+            if low.starts_with("otherweapon_")
+                || low.starts_with("ingameweapon_")
                 || low.starts_with("lobbyweapon_")
                 || low == "charpart_hair"
             {
                 continue;
             }
-            for (rank, pat) in SOCKET_PATTERNS.iter().enumerate() {
-                if low.contains(pat) {
-                    if best.is_none_or(|(best_rank, _)| rank < best_rank) {
-                        best = Some((rank, e));
+            let is_holster = low == "wuqi_guadian002"
+                || low.starts_with("wuqi_guadian_l_")
+                || low.starts_with("wuqi_guadian_r_")
+                || low == "shouqiang_guadian"
+                || low == "jinzhan_guadian";
+            if !is_holster {
+                if low == "wuqi_guadian" {
+                    best = Some((0, e));
+                } else {
+                    for (rank, pat) in SOCKET_PATTERNS.iter().enumerate().skip(1) {
+                        if low.contains(pat) {
+                            if best.is_none_or(|(best_rank, _)| rank < best_rank) {
+                                best = Some((rank, e));
+                            }
+                            break;
+                        }
                     }
-                    break;
                 }
             }
         }
@@ -314,6 +548,27 @@ pub fn select_character_trousers(
     select_character_part(manifest, sex_male, "_trousers", variant)
 }
 
+/// Returns the hand-socket (`wuqi_guadian`) mounting transform that zeroes out any leftover Unity
+/// prefab root scene-placement offset on exported `wq_*` weapon GLBs so the weapon grip sits at
+/// `[0, 0, 0]` inside `Bip001 R Hand -> wuqi_guadian` with standard `-90deg X` orientation.
+pub fn weapon_hand_socket_transform(weapon_name: &str) -> Transform {
+    match weapon_name.to_ascii_lowercase().as_str() {
+        "wq_bq_1" => {
+            let rot = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+            let child_t = Vec3::new(-0.368, 0.0, 0.394);
+            Transform {
+                translation: -(rot * child_t),
+                rotation: rot,
+                scale: Vec3::ONE,
+            }
+        }
+        "wq_mg4_1" => Transform::from_xyz(-0.255, 0.0, -0.343),
+        "wq_qbu97_1" => Transform::from_xyz(-0.150_647_34, 0.0, -0.054_567_203),
+        "wq_c4" => Transform::from_xyz(-1.421_822_3, -1.314_408_4, -0.412_792_12),
+        _ => Transform::IDENTITY,
+    }
+}
+
 /// Returns `true` when `entry` is a handheld weapon/tool (`wq_*`) rather than a crate/turret/bag.
 pub fn is_equippable_weapon(entry: &GlbAssetEntry) -> bool {
     entry.name.to_ascii_lowercase().starts_with("wq_")
@@ -346,26 +601,6 @@ pub fn select_weapon_prop(manifest: &AssetManifest, prop_idx: usize) -> Option<&
         None
     } else {
         manifest.props.get(indices[prop_idx % indices.len()])
-    }
-}
-
-/// Maps an equipped weapon prop name to a matching exported WAV file in `assets/audio/`.
-pub fn gunshot_audio_for_prop(prop_name: &str) -> &'static str {
-    let low = prop_name.to_ascii_lowercase();
-    if low.contains("mg4") {
-        "audio/MG4_loop_near_end.wav"
-    } else if low.contains("cfq") {
-        "audio/wq_ump9_1_gunshot_outdoor_loop_end.wav"
-    } else if low.contains("sdq") {
-        "audio/wq_sdq_2_gunshot.wav"
-    } else if low.contains("rpg") || low.contains("c4") {
-        "audio/combat_dilei_baozha.wav"
-    } else if low.contains("bishou") || low.contains("shifu") {
-        "audio/combat_banzhuan_body2.wav"
-    } else if low.contains("m4") || low.contains("qbu97") {
-        "audio/wq_m92_1_gunshot.wav"
-    } else {
-        "audio/wq_bq_1_gunshot_outdoor_loop_end.wav"
     }
 }
 
@@ -509,6 +744,7 @@ fn select_preset_equipment<'a>(
 
 /// Spawns all 5 modular character GLBs (`body`, `head`, `gloves`, `shoes`, `hair`) under `parent`
 /// so all `Bip001` parts align on the same skeleton root cleanly.
+#[allow(dead_code)]
 pub fn spawn_modular_character(
     parent: &mut ChildSpawnerCommands,
     asset_server: &AssetServer,
@@ -553,34 +789,131 @@ pub fn spawn_modular_character_from_profile(
     configs: &GameConfigs,
     profile: &PlayerProfileSave,
 ) {
+    spawn_modular_character_from_profile_with_preview(
+        parent,
+        asset_server,
+        manifest,
+        configs,
+        profile,
+        &crate::store_mgr::CharacterEquipPreview::default(),
+    );
+}
+
+/// Spawns modular character parts with an optional `StorePanel` / `ShopOutBattlePanel`
+/// outfit & armor preview (`body_is_suit`, `head_hat_variant`, `trousers_variant`, `shoes_variant`, `gloves_variant`).
+pub fn spawn_modular_character_from_profile_with_preview(
+    parent: &mut ChildSpawnerCommands,
+    asset_server: &AssetServer,
+    manifest: &AssetManifest,
+    configs: &GameConfigs,
+    profile: &PlayerProfileSave,
+    preview: &crate::store_mgr::CharacterEquipPreview,
+) {
     let sex_male = profile.sex_male;
-    let body = select_character_body_from_profile(manifest, configs, profile);
-    let head = select_character_part_by_equip_id(
-        manifest,
-        &configs.equip_cfgs,
-        sex_male,
-        profile.face_item_id,
-    )
-    .or_else(|| select_character_head(manifest, sex_male, profile.head_variant_idx));
-    let hair = select_character_part_by_equip_id(
-        manifest,
-        &configs.equip_cfgs,
-        sex_male,
-        profile.head_item_id,
-    )
-    .or_else(|| select_character_hair(manifest, sex_male, profile.hair_variant_idx));
-    let gloves = select_preset_equipment(manifest, configs, profile, |role| &role.glove)
-        .or_else(|| select_character_gloves(manifest, sex_male, profile.body_variant_idx));
-    let shoes = select_preset_equipment(manifest, configs, profile, |role| &role.shoes)
-        .or_else(|| select_character_shoes(manifest, sex_male, profile.body_variant_idx));
+    let mut hero_skin = crate::hero_skin::HeroSkin::init_from_profile(profile, configs);
+    hero_skin.apply_preview(preview, configs);
+    let has_skin_override = preview.fashion_item_id.is_some()
+        || preview.role_suit_id.is_some()
+        || preview.equip_suit_id.is_some()
+        || preview.swim_skin_id.is_some();
+    let resolve_hero_part = |part: i32| -> Option<&GlbAssetEntry> {
+        hero_skin
+            .resolve_part_model_stem(part, configs)
+            .and_then(|stem| {
+                manifest
+                    .characters
+                    .iter()
+                    .find(|c| c.name.eq_ignore_ascii_case(&stem))
+            })
+    };
+
+    let default_body = (has_skin_override
+        .then(|| {
+            resolve_hero_part(crate::hero_skin::PART_FULL_DRESS)
+                .or_else(|| resolve_hero_part(crate::hero_skin::PART_ARMOR_BODY))
+                .or_else(|| resolve_hero_part(crate::hero_skin::PART_BODY))
+                .or_else(|| resolve_hero_part(crate::hero_skin::PART_SWIM_SUIT))
+                .or_else(|| resolve_hero_part(crate::hero_skin::PART_SWIM))
+        })
+        .flatten())
+    .or_else(|| resolve_hero_part(crate::hero_skin::PART_BODY))
+    .or_else(|| select_character_body_from_profile(manifest, configs, profile));
+    let default_is_suit = default_body
+        .is_some_and(|b| b.name.to_ascii_lowercase().contains("liantifu"));
+    let body = if let Some(want_suit) = preview.body_is_suit {
+        let prefix = if sex_male { "man_" } else { "woman_" };
+        // If the profile's default starter body is already `liantifu` (e.g. female preset),
+        // flip the target tag when `want_suit` is requested so equipping an Armor Set or Suit
+        // always visibly swaps the 3D outfit mesh for both Male and Female characters.
+        let effective_suit = if default_is_suit { !want_suit } else { want_suit };
+        let tag = if effective_suit { "liantifu" } else { "clothes" };
+        manifest
+            .characters
+            .iter()
+            .find(|c| {
+                let low = c.name.to_ascii_lowercase();
+                low.starts_with(prefix) && low.contains(tag)
+            })
+            .or(default_body)
+    } else {
+        default_body
+    };
+    let head = resolve_hero_part(crate::hero_skin::PART_HEAD)
+        .or_else(|| resolve_hero_part(crate::hero_skin::PART_HAT))
+        .or_else(|| {
+            select_character_part_by_equip_id(
+                manifest,
+                &configs.equip_cfgs,
+                sex_male,
+                profile.face_item_id,
+            )
+        })
+        .or_else(|| select_character_head(manifest, sex_male, profile.head_variant_idx));
+    let hair = if let Some(hat_idx) = preview.head_hat_variant {
+        select_character_hair(manifest, sex_male, profile.hair_variant_idx.wrapping_add(hat_idx).max(1))
+    } else {
+        resolve_hero_part(crate::hero_skin::PART_HAIR)
+            .or_else(|| {
+                select_character_part_by_equip_id(
+                    manifest,
+                    &configs.equip_cfgs,
+                    sex_male,
+                    profile.head_item_id,
+                )
+            })
+            .or_else(|| select_character_hair(manifest, sex_male, profile.hair_variant_idx))
+    };
+    let gloves = if let Some(gv) = preview.gloves_variant {
+        select_character_gloves(manifest, sex_male, gv)
+    } else {
+        resolve_hero_part(crate::hero_skin::PART_GLOVE)
+            .or_else(|| select_preset_equipment(manifest, configs, profile, |role| &role.glove))
+            .or_else(|| select_character_gloves(manifest, sex_male, profile.body_variant_idx))
+    };
+    let shoes = if let Some(sv) = preview.shoes_variant {
+        select_character_shoes(manifest, sex_male, sv)
+    } else {
+        resolve_hero_part(crate::hero_skin::PART_SHOES)
+            .or_else(|| select_preset_equipment(manifest, configs, profile, |role| &role.shoes))
+            .or_else(|| select_character_shoes(manifest, sex_male, profile.body_variant_idx))
+    };
     let need_trousers = body.is_some_and(|b| !b.name.to_ascii_lowercase().contains("liantifu"));
     let trousers = if need_trousers {
-        select_preset_equipment(manifest, configs, profile, |role| &role.pants)
-            .or_else(|| select_character_trousers(manifest, sex_male, profile.body_variant_idx))
+        if let Some(tv) = preview.trousers_variant {
+            select_character_trousers(manifest, sex_male, tv)
+        } else {
+            resolve_hero_part(crate::hero_skin::PART_ARMOR_TROUSERS)
+                .or_else(|| resolve_hero_part(crate::hero_skin::PART_TROUSERS))
+                .or_else(|| select_preset_equipment(manifest, configs, profile, |role| &role.pants))
+                .or_else(|| {
+                    select_character_trousers(manifest, sex_male, profile.body_variant_idx)
+                })
+        }
     } else {
         None
     };
 
+    let bag = resolve_hero_part(crate::hero_skin::PART_BAG);
     spawn_character_parts(
         parent,
         asset_server,
@@ -593,6 +926,13 @@ pub fn spawn_modular_character_from_profile(
             ("CharPart_Hair", CharacterPartTintKind::Hair, hair),
         ],
     );
+    if let Some(bag_entry) = bag {
+        parent.spawn((
+            WorldAssetRoot(asset_server.load(format!("{}#Scene0", bag_entry.asset_path))),
+            Name::new("CharPart_Bag"),
+            CharacterPartTintKind::Cloth,
+        ));
+    }
 }
 
 /// Mounts unskinned hair on the body head while preserving its source bind-space geometry.
@@ -633,6 +973,14 @@ pub fn bind_rigid_character_hair(
     }
 }
 
+pub fn is_mounted_attachment_or_rigid_hair_name(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    low.starts_with("otherweapon_")
+        || low.starts_with("ingameweapon_")
+        || low.starts_with("lobbyweapon_")
+        || low == "charpart_hair"
+}
+
 pub fn find_named_descendant(
     root: Entity,
     name: &str,
@@ -641,6 +989,13 @@ pub fn find_named_descendant(
 ) -> Option<Entity> {
     let mut stack = vec![root];
     while let Some(entity) = stack.pop() {
+        if entity != root
+            && names
+                .get(entity)
+                .is_ok_and(|found| is_mounted_attachment_or_rigid_hair_name(found.as_str()))
+        {
+            continue;
+        }
         if names.get(entity).is_ok_and(|found| found.as_str() == name) {
             return Some(entity);
         }
@@ -672,16 +1027,17 @@ fn transform_relative_to_root(
 pub struct CharacterBodyAnimation {
     pub player: Entity,
     pub targets: std::collections::HashMap<String, bevy::animation::AnimationTargetId>,
+    pub bones: std::collections::HashMap<String, Entity>,
 }
 
 #[allow(clippy::too_many_arguments)]
 pub fn bind_native_character_animations(
     mut commands: Commands,
     parents: Query<&ChildOf>,
-    bodies: Query<(&CharacterBodyGltf, &ChildOf)>,
-    actors: Query<(), With<CharacterAnimDriver>>,
+    bodies: Query<(&CharacterBodyGltf, &ChildOf), Without<CharacterBodyAnimation>>,
+    actors: Query<&CharacterAnimDriver>,
     children: Query<&Children>,
-    targets: Query<(&Name, &AnimationTargetId)>,
+    targets: Query<(&Name, Option<&AnimationTargetId>)>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
     mut players: Query<(Entity, &mut AnimationPlayer), Without<AnimationGraphHandle>>,
@@ -689,9 +1045,17 @@ pub fn bind_native_character_animations(
     for (player_entity, mut player) in &mut players {
         let mut cursor = player_entity;
         let mut body = None;
+        let mut sex_male = true;
         loop {
+            if targets
+                .get(cursor)
+                .is_ok_and(|(name, _)| is_mounted_attachment_or_rigid_hair_name(name.as_str()))
+            {
+                break;
+            }
             if let Ok((source, parent)) = bodies.get(cursor) {
-                if actors.contains(parent.parent()) {
+                if let Ok(driver) = actors.get(parent.parent()) {
+                    sex_male = driver.sex_male;
                     body = Some((cursor, source));
                 }
                 break;
@@ -707,10 +1071,11 @@ pub fn bind_native_character_animations(
         let Some(gltf) = gltfs.get(&source.gltf) else {
             continue;
         };
-        let Some(bundle) = build_gltf_animation_set(
+        let Some(bundle) = build_gltf_animation_set_with_sex(
             gltf,
             &source.label,
             BoundActorRole::Player,
+            sex_male,
             AnimState::Idle,
             0,
             0.0,
@@ -725,12 +1090,26 @@ pub fn bind_native_character_animations(
             commands.entity(parent.parent()).insert(UsesBakedGltfAnim);
         }
         let mut bone_targets = HashMap::new();
+        let mut body_bones = HashMap::new();
         let mut stack = vec![body_entity];
         while let Some(entity) = stack.pop() {
-            if let Ok((name, id)) = targets.get(entity)
-                && name.as_str().starts_with("Bip001")
+            if entity != body_entity
+                && targets
+                    .get(entity)
+                    .is_ok_and(|(name, _)| is_mounted_attachment_or_rigid_hair_name(name.as_str()))
             {
-                bone_targets.insert(name.as_str().to_owned(), *id);
+                continue;
+            }
+            if let Ok((name, id_opt)) = targets.get(entity) {
+                let bname = name.as_str();
+                if bname.starts_with("Bip001") {
+                    if let Some(id) = id_opt {
+                        bone_targets.entry(bname.to_owned()).or_insert(*id);
+                    }
+                    body_bones.entry(bname.to_owned()).or_insert(entity);
+                } else if matches!(bname, "wuqi_guadian" | "tongyong_helmet" | "tongyong_bag") {
+                    body_bones.entry(bname.to_owned()).or_insert(entity);
+                }
             }
             if let Ok(children) = children.get(entity) {
                 stack.extend(children.iter());
@@ -739,10 +1118,12 @@ pub fn bind_native_character_animations(
         commands.entity(body_entity).insert(CharacterBodyAnimation {
             player: player_entity,
             targets: bone_targets,
+            bones: body_bones,
         });
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn retarget_native_character_parts(
     mut commands: Commands,
     bodies: Query<(Entity, &ChildOf, &CharacterBodyAnimation)>,
@@ -750,8 +1131,24 @@ pub fn retarget_native_character_parts(
     names: Query<&Name>,
     rigid_hair: Query<(), With<RigidCharacterHair>>,
     animated: Query<(&AnimationTargetId, &AnimatedBy)>,
+    mut skinned_meshes: Query<&mut bevy::mesh::skinning::SkinnedMesh>,
+    no_cull: Query<(), With<bevy::camera::visibility::NoFrustumCulling>>,
 ) {
     for (body, parent, binding) in &bodies {
+        let mut body_stack = vec![body];
+        while let Some(entity) = body_stack.pop() {
+            if rigid_hair.contains(entity) {
+                continue;
+            }
+            if skinned_meshes.contains(entity) && !no_cull.contains(entity) {
+                commands
+                    .entity(entity)
+                    .insert(bevy::camera::visibility::NoFrustumCulling);
+            }
+            if let Ok(ch) = children.get(entity) {
+                body_stack.extend(ch.iter());
+            }
+        }
         let Ok(parts) = children.get(parent.parent()) else {
             continue;
         };
@@ -759,6 +1156,23 @@ pub fn retarget_native_character_parts(
         while let Some(entity) = stack.pop() {
             if rigid_hair.contains(entity) {
                 continue;
+            }
+            if let Ok(mut skinned) = skinned_meshes.get_mut(entity) {
+                let mut rebound = false;
+                for joint in &mut skinned.joints {
+                    if let Ok(jname) = names.get(*joint)
+                        && let Some(&body_bone) = binding.bones.get(jname.as_str())
+                        && *joint != body_bone
+                    {
+                        *joint = body_bone;
+                        rebound = true;
+                    }
+                }
+                if (rebound || !skinned.joints.is_empty()) && !no_cull.contains(entity) {
+                    commands
+                        .entity(entity)
+                        .insert(bevy::camera::visibility::NoFrustumCulling);
+                }
             }
             if let Ok(name) = names.get(entity)
                 && let Some(&id) = binding.targets.get(name.as_str())
@@ -785,23 +1199,42 @@ pub fn drive_native_character_animations(
     mut players: Query<(
         &mut AnimationPlayer,
         &mut AnimationTransitions,
-        &BoundAnimationSet,
+        &mut BoundAnimationSet,
     )>,
 ) {
     for (parent, binding) in &bodies {
         let Ok(driver) = actors.get(parent.parent()) else {
             continue;
         };
-        let Ok((mut player, mut transitions, set)) = players.get_mut(binding.player) else {
+        let Ok((mut player, mut transitions, mut set)) = players.get_mut(binding.player) else {
             continue;
         };
-        let Some((_, clip)) = pick_clip_for_state(driver.state, &set.nodes) else {
+        let Some((_, clip)) = pick_clip_for_driver(driver, &set.nodes) else {
             continue;
         };
-        if !player.is_playing_animation(clip) {
-            transitions
-                .play(&mut player, clip, Duration::from_millis(180))
-                .repeat();
+        let playback_speed = match driver.state {
+            AnimState::Run => driver.speed_norm.max(1.05),
+            AnimState::Aim if driver.speed_norm > 0.1 => 0.78,
+            _ => 1.0,
+        };
+        if set.last_played != Some(clip)
+            || transitions.get_main_animation() != Some(clip)
+            || (driver.loop_clip && !player.is_playing_animation(clip))
+        {
+            set.last_played = Some(clip);
+            let fade_ms = match driver.state {
+                AnimState::Attack | AnimState::MeleeAttack | AnimState::Reload | AnimState::Aim => {
+                    95
+                }
+                _ => 150,
+            };
+            let active = transitions.play(&mut player, clip, Duration::from_millis(fade_ms));
+            active.set_speed(playback_speed);
+            if driver.loop_clip {
+                active.repeat();
+            }
+        } else if let Some(active) = player.animation_mut(clip) {
+            active.set_speed(playback_speed);
         }
     }
 }
@@ -813,8 +1246,11 @@ pub fn apply_character_skin_and_hair_tints(
     mut commands: Commands,
     configs: Res<GameConfigs>,
     profile: Res<PlayerProfileSave>,
+    app_state: Option<Res<State<crate::states::AppState>>>,
+    stage_opt: Option<Res<crate::lobby::MainLobbyStageState>>,
     part_roots: Query<(Entity, &CharacterPartTintKind)>,
     children_q: Query<&Children>,
+    names_q: Query<&Name>,
     mut mesh_mats: Query<(
         Entity,
         &mut MeshMaterial3d<StandardMaterial>,
@@ -823,53 +1259,85 @@ pub fn apply_character_skin_and_hair_tints(
     )>,
     mut materials: ResMut<Assets<StandardMaterial>>,
 ) {
-    let skin_tint = configs
-        .skin_color_by_id(profile.skin_color_id)
-        .map(|s| {
-            let hex = if s.show_color.is_empty() {
-                &s.color1
-            } else {
-                &s.show_color
-            };
-            parse_skin_hex_color(hex)
-        })
-        .unwrap_or(Color::WHITE);
-    let hair_tint = configs
-        .skin_color_by_id(profile.hair_color_id)
-        .map(|s| {
-            let hex = if s.show_color.is_empty() {
-                &s.color1
-            } else {
-                &s.show_color
-            };
-            parse_skin_hex_color(hex)
-        })
-        .unwrap_or(Color::WHITE);
+    let in_lobby = app_state
+        .as_deref()
+        .is_some_and(|s| *s.get() == crate::states::AppState::MainLobby);
+    let mut hero_skin = crate::hero_skin::HeroSkin::init_from_profile(&profile, &configs);
+    if in_lobby && let Some(ref st) = stage_opt {
+        hero_skin.apply_preview(&st.active_char_preview, &configs);
+    }
+    let skin_tint = if let Some((c1, _, _)) = crate::hero_skin::CharacterSetSkin::resolve_change_color_channels(
+        &configs,
+        hero_skin.skin_color,
+    ) {
+        c1
+    } else {
+        hero_skin.resolve_skin_color(&configs)
+    };
+    let hair_tint = hero_skin.resolve_hair_color(&configs);
+    let cloth_rgb = if in_lobby {
+        stage_opt
+            .as_deref()
+            .and_then(|s| s.active_char_preview.cloth_tint)
+    } else {
+        None
+    };
+    let (cloth_sig, cloth_tint) = if let Some([r, g, b]) = cloth_rgb {
+        let sig = ((r * 255.0) as i32) << 16 | ((g * 255.0) as i32) << 8 | ((b * 255.0) as i32);
+        (sig.max(1), Color::srgb(r, g, b))
+    } else {
+        (0, Color::WHITE)
+    };
 
     for (root_e, &kind) in &part_roots {
-        let (target_id, tint_col) = match kind {
-            CharacterPartTintKind::Skin => (profile.skin_color_id, skin_tint),
-            CharacterPartTintKind::Hair => (profile.hair_color_id, hair_tint),
-            CharacterPartTintKind::Cloth => continue,
-        };
-        let mut stack = vec![root_e];
-        while let Some(e) = stack.pop() {
+        let mut stack = vec![(root_e, false)];
+        while let Some((e, inherited_is_skin)) = stack.pop() {
+            if let Ok(n) = names_q.get(e)
+                && hero_skin.character_set_skin.is_submesh_hidden(n.as_str())
+            {
+                commands.entity(e).insert(Visibility::Hidden);
+            }
+            let is_skin_submesh = inherited_is_skin
+                || names_q
+                    .get(e)
+                    .is_ok_and(|n| n.as_str().to_ascii_lowercase().contains("_skin"));
+            let effective_kind = if kind == CharacterPartTintKind::Cloth && is_skin_submesh {
+                CharacterPartTintKind::Skin
+            } else {
+                kind
+            };
+            let (target_id, tint_col) = match effective_kind {
+                CharacterPartTintKind::Skin => (profile.skin_color_id, skin_tint),
+                CharacterPartTintKind::Hair => (profile.hair_color_id, hair_tint),
+                CharacterPartTintKind::Cloth => (cloth_sig, cloth_tint),
+            };
             if let Ok((mesh_e, mut mat_h, orig_opt, sig_opt)) = mesh_mats.get_mut(e)
                 && sig_opt.is_none_or(|sig| sig.0 != target_id)
                 && let Some(existing_mat) = materials.get(&mat_h.0).cloned()
             {
                 let base = orig_opt.map(|o| o.0).unwrap_or(existing_mat.base_color);
-                let b_srgba = base.to_srgba();
-                let t_srgba = tint_col.to_srgba();
-                // Blend 65% original material albedo with 35% swatch tint so facial/hair
-                // texture detail stays crisp while clearly reflecting the chosen swatch.
-                let mixed = Color::srgba(
-                    (b_srgba.red * 0.60 + t_srgba.red * 0.40).clamp(0.0, 1.0),
-                    (b_srgba.green * 0.60 + t_srgba.green * 0.40).clamp(0.0, 1.0),
-                    (b_srgba.blue * 0.60 + t_srgba.blue * 0.40).clamp(0.0, 1.0),
-                    b_srgba.alpha,
-                );
                 let mut cloned = existing_mat;
+                let mixed = if effective_kind == CharacterPartTintKind::Cloth && target_id == 0 {
+                    cloned.metallic = 0.05;
+                    cloned.perceptual_roughness = 0.65;
+                    base
+                } else {
+                    let b_srgba = base.to_srgba();
+                    let t_srgba = tint_col.to_srgba();
+                    let weight = if effective_kind == CharacterPartTintKind::Cloth {
+                        cloned.metallic = 0.36;
+                        cloned.perceptual_roughness = 0.38;
+                        0.78
+                    } else {
+                        0.40
+                    };
+                    Color::srgba(
+                        (b_srgba.red * (1.0 - weight) + t_srgba.red * weight).clamp(0.0, 1.0),
+                        (b_srgba.green * (1.0 - weight) + t_srgba.green * weight).clamp(0.0, 1.0),
+                        (b_srgba.blue * (1.0 - weight) + t_srgba.blue * weight).clamp(0.0, 1.0),
+                        b_srgba.alpha,
+                    )
+                };
                 cloned.base_color = mixed;
                 mat_h.0 = materials.add(cloned);
                 if orig_opt.is_none() {
@@ -884,19 +1352,24 @@ pub fn apply_character_skin_and_hair_tints(
                 }
             }
             if let Ok(ch) = children_q.get(e) {
-                stack.extend(ch.iter());
+                for child in ch.iter() {
+                    stack.push((child, is_skin_submesh));
+                }
             }
         }
     }
 }
 
 /// Procedural skeletal locomotion & relaxed-stance state attached to modular `Bip001` actor roots.
-#[derive(Component, Clone, Copy, Debug)]
+#[derive(Component, Clone, Debug)]
 pub struct CharacterAnimDriver {
     pub state: AnimState,
     pub phase: f32,
     pub speed_norm: f32,
     pub has_weapon: bool,
+    pub sex_male: bool,
+    pub preferred_clip: Option<String>,
+    pub loop_clip: bool,
 }
 
 impl Default for CharacterAnimDriver {
@@ -906,6 +1379,9 @@ impl Default for CharacterAnimDriver {
             phase: 0.0,
             speed_norm: 0.0,
             has_weapon: true,
+            sex_male: true,
+            preferred_clip: None,
+            loop_clip: true,
         }
     }
 }
@@ -976,11 +1452,17 @@ pub fn animate_bip001_rigs(
 
     for (actor_entity, root_gt, mut driver) in &mut actors_q {
         let rate = match driver.state {
-            AnimState::Idle => 1.8,
-            AnimState::Walk => 6.8 * driver.speed_norm.max(0.55),
+            AnimState::Idle | AnimState::CrouchIdle | AnimState::ProneIdle | AnimState::Aim => 1.8,
+            AnimState::Walk | AnimState::CrouchMove | AnimState::ProneMove => {
+                6.8 * driver.speed_norm.max(0.55)
+            }
             AnimState::Run => 10.2 * driver.speed_norm.max(0.75),
-            AnimState::Jump => 3.5,
-            AnimState::Attack => 12.0,
+            AnimState::Jump | AnimState::Reload => 3.5,
+            AnimState::Attack | AnimState::MeleeAttack => 12.0,
+            AnimState::Swim | AnimState::SwimIdle | AnimState::UnderwaterSwim => {
+                4.8 * driver.speed_norm.max(0.55)
+            }
+            AnimState::Dead => 0.0,
         };
         driver.phase = (driver.phase + dt * rate) % std::f32::consts::TAU;
 
@@ -1097,40 +1579,72 @@ pub fn animate_bip001_rigs(
         let Ok((_, _, driver)) = actors_q.get(pose.actor_root) else {
             continue;
         };
-        let (swing, tuck) = sample_bip_angles(*driver, pose.role);
+        let (swing, tuck) = sample_bip_angles(driver, pose.role);
         let swing_q = Quat::from_axis_angle(pose.swing_axis_local, swing);
         let tuck_q = Quat::from_axis_angle(pose.tuck_axis_local, tuck);
         tf.rotation = pose.rest_local * swing_q * tuck_q;
     }
 }
 
-fn sample_bip_angles(driver: CharacterAnimDriver, role: BipBoneRole) -> (f32, f32) {
+fn sample_bip_angles(driver: &CharacterAnimDriver, role: BipBoneRole) -> (f32, f32) {
     let s = driver.phase.sin();
     match driver.state {
-        AnimState::Idle => match role {
+        AnimState::Idle | AnimState::Aim | AnimState::Reload => match role {
             BipBoneRole::LUpperArm => (
                 if driver.has_weapon {
-                    0.28
+                    0.34
                 } else {
                     0.05 + 0.025 * s
                 },
                 0.84,
             ),
-            BipBoneRole::LForearm => (if driver.has_weapon { 0.56 } else { 0.30 }, 0.0),
+            BipBoneRole::LForearm => (if driver.has_weapon { 0.62 } else { 0.30 }, 0.0),
             BipBoneRole::RUpperArm => (
                 if driver.has_weapon {
-                    0.46 + 0.02 * s
+                    0.52 + 0.02 * s
                 } else {
                     0.05 - 0.025 * s
                 },
                 0.80,
             ),
-            BipBoneRole::RForearm => (if driver.has_weapon { 0.68 } else { 0.28 }, 0.0),
+            BipBoneRole::RForearm => (if driver.has_weapon { 0.72 } else { 0.28 }, 0.0),
             BipBoneRole::LThigh => (0.04, 0.0),
             BipBoneRole::RThigh => (-0.04, 0.0),
             BipBoneRole::LCalf | BipBoneRole::RCalf => (-0.06, 0.0),
             BipBoneRole::Spine1 => (-0.04 - 0.02 * s, 0.0),
         },
+        AnimState::CrouchIdle | AnimState::CrouchMove => {
+            let walk_s = if driver.state == AnimState::CrouchMove {
+                0.30 * s
+            } else {
+                0.0
+            };
+            match role {
+                BipBoneRole::LThigh => (0.65 + walk_s, 0.0),
+                BipBoneRole::RThigh => (0.65 - walk_s, 0.0),
+                BipBoneRole::LCalf | BipBoneRole::RCalf => (-1.15, 0.0),
+                BipBoneRole::LUpperArm => (0.34, 0.72),
+                BipBoneRole::RUpperArm => (0.48, 0.72),
+                BipBoneRole::LForearm | BipBoneRole::RForearm => (0.62, 0.0),
+                BipBoneRole::Spine1 => (-0.28, 0.0),
+            }
+        }
+        AnimState::ProneIdle | AnimState::ProneMove | AnimState::Dead => {
+            let crawl_s = if driver.state == AnimState::ProneMove {
+                0.28 * s
+            } else {
+                0.0
+            };
+            match role {
+                BipBoneRole::Spine1 => (-0.85, 0.0),
+                BipBoneRole::LUpperArm => (0.95 + crawl_s, 0.45),
+                BipBoneRole::RUpperArm => (0.95 - crawl_s, 0.45),
+                BipBoneRole::LForearm | BipBoneRole::RForearm => (0.55, 0.0),
+                BipBoneRole::LThigh => (-0.15 + crawl_s, 0.0),
+                BipBoneRole::RThigh => (-0.15 - crawl_s, 0.0),
+                BipBoneRole::LCalf | BipBoneRole::RCalf => (-0.18, 0.0),
+            }
+        }
         AnimState::Walk | AnimState::Run => {
             let amp = if driver.state == AnimState::Run {
                 0.56
@@ -1201,7 +1715,7 @@ fn sample_bip_angles(driver: CharacterAnimDriver, role: BipBoneRole) -> (f32, f3
             BipBoneRole::RCalf => (-0.36, 0.0),
             BipBoneRole::Spine1 => (-0.10, 0.0),
         },
-        AnimState::Attack => match role {
+        AnimState::Attack | AnimState::MeleeAttack => match role {
             BipBoneRole::LUpperArm => (0.32 - 0.15 * s, 0.64),
             BipBoneRole::LForearm => (0.58, 0.0),
             BipBoneRole::RUpperArm => (
@@ -1224,6 +1738,15 @@ fn sample_bip_angles(driver: CharacterAnimDriver, role: BipBoneRole) -> (f32, f3
             BipBoneRole::RThigh => (-0.18, 0.0),
             BipBoneRole::LCalf | BipBoneRole::RCalf => (-0.12, 0.0),
             BipBoneRole::Spine1 => (-0.12 - 0.05 * s, 0.0),
+        },
+        AnimState::Swim | AnimState::SwimIdle | AnimState::UnderwaterSwim => match role {
+            BipBoneRole::LUpperArm => (0.55 + 0.45 * s, 0.42),
+            BipBoneRole::RUpperArm => (0.55 - 0.45 * s, 0.42),
+            BipBoneRole::LForearm | BipBoneRole::RForearm => (0.48, 0.0),
+            BipBoneRole::LThigh => (0.28 * s, 0.0),
+            BipBoneRole::RThigh => (-0.28 * s, 0.0),
+            BipBoneRole::LCalf | BipBoneRole::RCalf => (-0.24 - 0.14 * s, 0.0),
+            BipBoneRole::Spine1 => (0.22, 0.0),
         },
     }
 }
@@ -1345,5 +1868,173 @@ mod tests {
             app.world().get::<ChildOf>(hair).unwrap().parent(),
             body_head
         );
+    }
+
+    #[test]
+    fn male_and_female_pick_distinct_stand_walk_and_run_clips() {
+        let dummy = AnimationNodeIndex::new(1);
+        let male_nodes: Vec<(String, AnimationNodeIndex)> = [
+            "kongshou_zhan_idle01",
+            "zhan_run_front01",
+            "zhan_rush_front01",
+        ]
+        .into_iter()
+        .map(|s| (s.to_owned(), dummy))
+        .collect();
+        let female_nodes: Vec<(String, AnimationNodeIndex)> = [
+            "kongshou_zhan_idle01",
+            "kongshou_zhan_run_front01",
+            "kongshou_zhan_rush_front01",
+        ]
+        .into_iter()
+        .map(|s| (s.to_owned(), dummy))
+        .collect();
+
+        let (m_walk_idx, _) = pick_clip_for_state_for_sex(AnimState::Walk, true, &male_nodes).unwrap();
+        let (m_run_idx, _) = pick_clip_for_state_for_sex(AnimState::Run, true, &male_nodes).unwrap();
+        let (f_walk_idx, _) = pick_clip_for_state_for_sex(AnimState::Walk, false, &female_nodes).unwrap();
+        let (f_run_idx, _) = pick_clip_for_state_for_sex(AnimState::Run, false, &female_nodes).unwrap();
+
+        assert_eq!(male_nodes[m_walk_idx].0, "zhan_run_front01");
+        assert_eq!(male_nodes[m_run_idx].0, "zhan_rush_front01");
+        assert_eq!(female_nodes[f_walk_idx].0, "kongshou_zhan_run_front01");
+        assert_eq!(female_nodes[f_run_idx].0, "kongshou_zhan_rush_front01");
+    }
+
+    #[test]
+    fn find_hand_socket_prefers_wuqi_guadian_and_waits_for_charpart_body() {
+        let mut world = World::default();
+        let root = world.spawn(Name::new("ActorRoot")).id();
+        let head_part = world.spawn((Name::new("CharPart_Head"), ChildOf(root))).id();
+        let head_bone = world.spawn((Name::new("Bip001 R Hand"), ChildOf(head_part))).id();
+        let body_part = world.spawn((Name::new("CharPart_Body"), ChildOf(root))).id();
+
+        let mut sys = IntoSystem::into_system(
+            move |ch: Query<&Children>, nm: Query<&Name>| -> Option<Entity> {
+                find_hand_socket_entity(root, &ch, &nm)
+            },
+        );
+        sys.initialize(&mut world);
+        // Body exists with no skeleton yet: must wait instead of latching onto CharPart_Head!
+        assert_eq!(sys.run((), &mut world).unwrap(), None);
+        let _ = head_bone;
+
+        let spine = world.spawn((Name::new("Bip001 Spine2"), ChildOf(body_part))).id();
+        let holster = world.spawn((Name::new("wuqi_guadian002"), ChildOf(spine))).id();
+        let r_hand = world.spawn((Name::new("Bip001 R Hand"), ChildOf(spine))).id();
+        let hand_socket = world.spawn((Name::new("wuqi_guadian"), ChildOf(r_hand))).id();
+        let mounted = world
+            .spawn((Name::new("OtherWeapon_wq_m4_1"), ChildOf(hand_socket)))
+            .id();
+        let _nested = world.spawn((Name::new("wuqi_guadian"), ChildOf(mounted))).id();
+        let _ = holster;
+
+        assert_eq!(sys.run((), &mut world).unwrap(), Some(hand_socket));
+    }
+
+    #[test]
+    fn retarget_rebinds_sibling_skinned_mesh_joints_to_body_skeleton() {
+        let mut app = App::new();
+        let player_e = app.world_mut().spawn_empty().id();
+        let actor = app.world_mut().spawn(Name::new("ActorRoot")).id();
+        let body = app.world_mut().spawn((Name::new("CharPart_Body"), ChildOf(actor))).id();
+        let body_pelvis = app.world_mut().spawn((Name::new("Bip001 Pelvis"), ChildOf(body))).id();
+        let body_head = app.world_mut().spawn((Name::new("Bip001 Head"), ChildOf(body))).id();
+
+        let head_part = app.world_mut().spawn((Name::new("CharPart_Head"), ChildOf(actor))).id();
+        let head_pelvis = app.world_mut().spawn((Name::new("Bip001 Pelvis"), ChildOf(head_part))).id();
+        let head_head = app.world_mut().spawn((Name::new("Bip001 Head"), ChildOf(head_part))).id();
+        let head_mesh = app
+            .world_mut()
+            .spawn((
+                Name::new("HeadMesh"),
+                bevy::mesh::skinning::SkinnedMesh {
+                    inverse_bindposes: Handle::default(),
+                    joints: vec![head_pelvis, head_head],
+                },
+                ChildOf(head_part),
+            ))
+            .id();
+
+        let mut targets = HashMap::new();
+        targets.insert(
+            "Bip001 Pelvis".to_owned(),
+            bevy::animation::AnimationTargetId::from_name(&Name::new("Bip001 Pelvis")),
+        );
+        targets.insert(
+            "Bip001 Head".to_owned(),
+            bevy::animation::AnimationTargetId::from_name(&Name::new("Bip001 Head")),
+        );
+        let mut bones = HashMap::new();
+        bones.insert("Bip001 Pelvis".to_owned(), body_pelvis);
+        bones.insert("Bip001 Head".to_owned(), body_head);
+        app.world_mut().entity_mut(body).insert(CharacterBodyAnimation {
+            player: player_e,
+            targets,
+            bones,
+        });
+
+        app.add_systems(Update, retarget_native_character_parts);
+        app.update();
+
+        let rebound = app
+            .world()
+            .get::<bevy::mesh::skinning::SkinnedMesh>(head_mesh)
+            .unwrap();
+        assert_eq!(rebound.joints, vec![body_pelvis, body_head]);
+        assert!(
+            app.world()
+                .get::<bevy::camera::visibility::NoFrustumCulling>(head_mesh)
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn find_named_descendant_skips_mounted_weapons_and_reparented_rigid_hair() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut app = App::new();
+        let body = app.world_mut().spawn(Name::new("CharPart_Body")).id();
+        let body_head = app
+            .world_mut()
+            .spawn((Name::new("Bip001 Head"), ChildOf(body)))
+            .id();
+        let body_socket = app
+            .world_mut()
+            .spawn((Name::new("wuqi_guadian"), ChildOf(body)))
+            .id();
+        let hair = app
+            .world_mut()
+            .spawn((Name::new("CharPart_Hair"), ChildOf(body_head)))
+            .id();
+        let _hair_pelvis = app
+            .world_mut()
+            .spawn((Name::new("Bip001 Pelvis"), ChildOf(hair)))
+            .id();
+        let weapon = app
+            .world_mut()
+            .spawn((Name::new("InGameWeapon_wq_m4_1"), ChildOf(body_socket)))
+            .id();
+        let _weapon_bone = app
+            .world_mut()
+            .spawn((Name::new("Bone001"), ChildOf(weapon)))
+            .id();
+
+        let found = app
+            .world_mut()
+            .run_system_once(
+                move |children: Query<&Children>,
+                      names: Query<&Name>|
+                      -> (Option<Entity>, Option<Entity>, Option<Entity>) {
+                    (
+                        find_named_descendant(body, "Bip001 Head", &children, &names),
+                        find_named_descendant(body, "Bip001 Pelvis", &children, &names),
+                        find_named_descendant(body, "Bone001", &children, &names),
+                    )
+                },
+            )
+            .unwrap();
+        assert_eq!(found.0, Some(body_head));
+        assert_eq!(found.1, None);
+        assert_eq!(found.2, None);
     }
 }

@@ -1,10 +1,12 @@
 //! Retained BagProducePage, using the APK controller arrays and cloned source cells.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
+use bevy::ecs::query::QueryFilter;
 use super::*;
 use crate::crafting::CraftMode;
-use crate::ui::panel_loader::{UiAssetRefDto, UiPanelDoc};
+use crate::survival::BagBuildTab;
+use crate::ui::panel_loader::{UiAssetRefDto, UiPanelDoc, UiPanelGraphicDto};
 use crate::ui::retained_cells::{CloneSpec, clone_cell, node_by_ref, node_by_ref_mut};
 use crate::ui::widgets::{
     UiTextInput, UiTextInputChanged, UiTextInputPlaceholder, attach_text_input_observers,
@@ -111,6 +113,12 @@ struct Radio {
 pub(super) struct NativeCraftPanel {
     bound: BoundUiPanel,
     page: Vec<Entity>,
+    bag_btn_on: Entity,
+    bag_btn_off: Entity,
+    build_btn_on: Entity,
+    build_btn_off: Entity,
+    bag_page_root: Entity,
+    produce_page_root: Entity,
     recipes: Vec<RecipeCell>,
     fixed_materials: Vec<Cell>,
     scroll_materials: Vec<Cell>,
@@ -128,9 +136,17 @@ pub(super) struct NativeCraftPanel {
     last_tab: i32,
 }
 
+impl NativeCraftPanel {
+    pub(super) fn bound(&self) -> &BoundUiPanel {
+        &self.bound
+    }
+}
+
 struct PreparedPanel {
     doc: UiPanelDoc,
+    root_controller: UiAssetRefDto,
     page_controller: UiAssetRefDto,
+    bag: super::native_bag::PreparedBagPage,
     recipes: Vec<(i32, CloneSpec)>,
     materials: Vec<CloneSpec>,
     recipe_content: UiAssetRefDto,
@@ -144,7 +160,7 @@ struct PreparedPanel {
     columns: usize,
 }
 
-fn controller_ref(doc: &UiPanelDoc, path_id: i64) -> Result<UiAssetRefDto, String> {
+pub(super) fn controller_ref(doc: &UiPanelDoc, path_id: i64) -> Result<UiAssetRefDto, String> {
     doc.script_bindings
         .iter()
         .filter_map(|binding| binding.owner_component_ref)
@@ -152,16 +168,25 @@ fn controller_ref(doc: &UiPanelDoc, path_id: i64) -> Result<UiAssetRefDto, Strin
         .ok_or_else(|| format!("BagAndBuildPanel controller {path_id} is missing"))
 }
 
-fn slot_ref(
+pub(super) fn slot_ref(
     doc: &UiPanelDoc,
     controller: UiAssetRefDto,
+    slot: usize,
+) -> Result<UiAssetRefDto, String> {
+    field_slot_ref(doc, controller, "GameObjects", slot)
+}
+
+pub(super) fn field_slot_ref(
+    doc: &UiPanelDoc,
+    controller: UiAssetRefDto,
+    field: &str,
     slot: usize,
 ) -> Result<UiAssetRefDto, String> {
     doc.script_bindings
         .iter()
         .find(|binding| {
             binding.owner_component_ref == Some(controller)
-                && binding.field_name == "GameObjects"
+                && binding.field_name == field
                 && binding.slot_index == Some(slot)
         })
         .and_then(|binding| binding.target_go_ref)
@@ -173,7 +198,10 @@ fn slot_ref(
         })
 }
 
-fn cell_controller(doc: &UiPanelDoc, root: UiAssetRefDto) -> Result<UiAssetRefDto, String> {
+pub(super) fn cell_controller(
+    doc: &UiPanelDoc,
+    root: UiAssetRefDto,
+) -> Result<UiAssetRefDto, String> {
     doc.script_bindings
         .iter()
         .find(|binding| binding.owner_go_ref == Some(root) && binding.field_name == "GameObjects")
@@ -196,10 +224,50 @@ fn prepare_panel(mut doc: UiPanelDoc, catalog: &CraftCatalog) -> Result<Prepared
     )?;
     let recipe_controller = controller_ref(&doc, RECIPE_CONTROLLER)?;
     // File ordinals are catalog-local; use each current document's full PPtr.
-    for slot in [1, 5, 7, 9, 10, 12] {
+    // Keep top tabs (`btn_bag` [1], `btn_Build` [4]) and `m_bag_page` [5] / `m_produce_page` [6] active.
+    for slot in [7, 9, 10] {
         let reference = slot_ref(&doc, root_controller, slot)?;
         if let Some(node) = node_by_ref_mut(&mut doc.root, reference) {
             node.active_self = false;
+        }
+    }
+    for (slot, label) in [(2, "Bag"), (3, "Bag"), (11, "Craft"), (12, "Craft")] {
+        let reference = slot_ref(&doc, root_controller, slot)?;
+        if let Some(node) = node_by_ref_mut(&mut doc.root, reference)
+            && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = node.graphic
+            && text.trim().is_empty()
+        {
+            *text = label.to_owned();
+        }
+    }
+    // Keep locked icon visible under semi-transparent `m_gray_ima` (slot 27).
+    let gray_ref = slot_ref(&doc, page_controller, 27)?;
+    if let Some(gray_node) = node_by_ref_mut(&mut doc.root, gray_ref)
+        && let Some(UiPanelGraphicDto::Image { ref mut color, .. }) = gray_node.graphic
+    {
+        color[3] = 0.48;
+    }
+    // Give `txt_unlock_condition` (slot 49) plenty of clean horizontal width.
+    let cond_ref = slot_ref(&doc, page_controller, 49)?;
+    if let Some(cond_node) = node_by_ref_mut(&mut doc.root, cond_ref) {
+        cond_node.canvas_rect[2] = cond_node.canvas_rect[2].max(560.0);
+    }
+    // Align `btn_create` (slot 5) cleanly to the right action column (`btn_get`)
+    // so it never overlaps `btn_add` (`+`) or `btn_max` in `m_shuliangxuanze`.
+    let create_ref = slot_ref(&doc, page_controller, 5)?;
+    let max_ref = slot_ref(&doc, page_controller, 14)?;
+    let get_node = crate::ui::panel_loader::find_panel_node_dto(&doc.root, "btn_get").cloned();
+    if let (Some(create_node), Some(max_node), Some(get_node)) = (
+        node_by_ref(&doc.root, create_ref).cloned(),
+        node_by_ref(&doc.root, max_ref),
+        get_node.as_ref(),
+    ) && create_node.canvas_rect[0] < max_node.canvas_rect[0] + max_node.canvas_rect[2] + 20.0
+    {
+        let dx = get_node.canvas_rect[0] - create_node.canvas_rect[0];
+        if dx > 1.0
+            && let Some(target) = node_by_ref_mut(&mut doc.root, create_ref)
+        {
+            crate::ui::panel_loader::shift_node_subtree(target, dx, 0.0);
         }
     }
     let recipe_ref = slot_ref(&doc, page_controller, 26)?;
@@ -286,9 +354,12 @@ fn prepare_panel(mut doc: UiPanelDoc, catalog: &CraftCatalog) -> Result<Prepared
     node_by_ref_mut(&mut doc.root, material_content)
         .ok_or("Material Content is missing")?
         .children = material_nodes;
+    let bag = super::native_bag::prepare_bag_page(&mut doc)?;
     Ok(PreparedPanel {
         doc,
+        root_controller,
         page_controller,
+        bag,
         recipes,
         materials,
         recipe_content,
@@ -398,7 +469,7 @@ fn radio_binding(
     })
 }
 
-fn hide_entity(commands: &mut Commands, entity: Entity) {
+pub(super) fn hide_entity(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
         .insert(Visibility::Hidden)
@@ -484,9 +555,9 @@ pub(super) fn spawn_crafting_panel(
             scale,
             &opts,
         );
-        match bind_panel(&prepared, bound, &mut overlay.commands()) {
-            Ok(panel) => {
-                overlay.commands().entity(stage).insert(panel);
+        match bind_panel(&prepared, bound, font, &mut overlay.commands()) {
+            Ok((panel, bag_panel)) => {
+                overlay.commands().entity(stage).insert((panel, bag_panel));
             }
             Err(error) => {
                 warn!("Native production bindings: {error}");
@@ -507,8 +578,9 @@ pub(super) fn spawn_crafting_panel(
 fn bind_panel(
     prepared: &PreparedPanel,
     bound: BoundUiPanel,
+    font: &FontSource,
     commands: &mut Commands,
-) -> Result<NativeCraftPanel, String> {
+) -> Result<(NativeCraftPanel, super::native_bag::NativeBagPage), String> {
     let doc = &prepared.doc;
     let page = (0..67)
         .map(|slot| {
@@ -521,7 +593,7 @@ fn bind_panel(
                 .ok_or_else(|| format!("Production page slot {slot} did not spawn"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    for slot in [9, 10, 24, 34, 35, 40, 52, 66] {
+    for slot in [10, 24, 34, 40, 52, 66] {
         hide_entity(commands, page[slot]);
     }
     hide_entity(commands, page[4]); // Native OnInit hides the cooking category.
@@ -529,12 +601,42 @@ fn bind_panel(
         .game_object_slot(0)
         .ok_or("Native production Back button is missing")?;
     attach_action(commands, back, InGameHudAction::ToggleCraftMenu);
+
+    let mut tab_pair = |slot: usize, tab: BagBuildTab| -> Result<(Entity, Entity), String> {
+        let root_ref = slot_ref(doc, prepared.root_controller, slot)?;
+        let source = node_by_ref(&doc.root, root_ref).ok_or("Top tab source node missing")?;
+        let child_e = |name: &str| {
+            source
+                .children
+                .iter()
+                .find(|c| c.name == name)
+                .and_then(|c| c.go_ref)
+                .and_then(|r| bound.by_go_ref.get(&r).copied())
+                .ok_or_else(|| format!("Top tab slot {slot} {name} is missing"))
+        };
+        let on = child_e("On")?;
+        let off = child_e("Off")?;
+        let act = InGameHudAction::SelectBagBuildTab(tab);
+        attach_action(commands, on, act);
+        attach_action(commands, off, act);
+        Ok((on, off))
+    };
+    let (bag_btn_on, bag_btn_off) = tab_pair(1, BagBuildTab::Bag)?;
+    let (build_btn_on, build_btn_off) = tab_pair(4, BagBuildTab::Craft)?;
+    let bag_page_root = bound
+        .controller_slot(prepared.root_controller, "GameObjects", 5)
+        .ok_or("Native m_bag_page slot is missing")?;
+    let produce_page_root = bound
+        .controller_slot(prepared.root_controller, "GameObjects", 6)
+        .ok_or("Native m_produce_page slot is missing")?;
+
     for (slot, action) in [
         (0, InGameHudAction::AdjustCraftQuantity(1)),
         (18, InGameHudAction::AdjustCraftQuantity(-1)),
         (14, InGameHudAction::MaxCraftQuantity),
         (5, InGameHudAction::SubmitCraftRecipe),
         (3, InGameHudAction::CancelCraftQueue),
+        (9, InGameHudAction::AcquireCraftDrawing),
         (12, InGameHudAction::LearnCraftDrawing),
     ] {
         attach_action(commands, page[slot], action);
@@ -588,7 +690,7 @@ fn bind_panel(
         let controller = controller_ref(doc, path_id)?;
         (0..count)
             .map(|index| {
-                let reference = slot_ref(doc, controller, index)?;
+                let reference = field_slot_ref(doc, controller, "objects", index)?;
                 let root = bound
                     .by_go_ref
                     .get(&reference)
@@ -674,25 +776,36 @@ fn bind_panel(
         .get(&prepared.material_content)
         .copied()
         .ok_or("Native material Content did not spawn")?;
-    Ok(NativeCraftPanel {
-        bound,
-        page,
-        recipes,
-        fixed_materials,
-        scroll_materials,
-        queue,
-        radios,
-        recipe_content,
-        material_content,
-        recipe_view: prepared.recipe_view,
-        material_view: prepared.material_view,
-        recipe_step: prepared.recipe_step,
-        material_step: prepared.material_step,
-        recipe_art: prepared.recipe_art,
-        material_art: prepared.material_art,
-        columns: prepared.columns,
-        last_tab: -1,
-    })
+    let bag_panel =
+        super::native_bag::bind_bag_page(&prepared.bag, &bound, doc, font, commands)?;
+    Ok((
+        NativeCraftPanel {
+            bound,
+            page,
+            bag_btn_on,
+            bag_btn_off,
+            build_btn_on,
+            build_btn_off,
+            bag_page_root,
+            produce_page_root,
+            recipes,
+            fixed_materials,
+            scroll_materials,
+            queue,
+            radios,
+            recipe_content,
+            material_content,
+            recipe_view: prepared.recipe_view,
+            material_view: prepared.material_view,
+            recipe_step: prepared.recipe_step,
+            material_step: prepared.material_step,
+            recipe_art: prepared.recipe_art,
+            material_art: prepared.material_art,
+            columns: prepared.columns,
+            last_tab: -1,
+        },
+        bag_panel,
+    ))
 }
 
 pub(super) fn update_crafting_quantity_input(
@@ -717,13 +830,25 @@ pub(super) fn update_crafting_quantity_input(
     }
 }
 
-fn active(
+fn active<F1: QueryFilter, F2: QueryFilter>(
     entity: Entity,
     visible: bool,
-    nodes: &mut Query<&mut Node>,
-    visibility: &mut Query<&mut Visibility>,
+    nodes: &mut Query<&mut Node, F1>,
+    visibility: &mut Query<&mut Visibility, F2>,
 ) {
     BoundUiPanel::set_entity_active(entity, visible, visibility, nodes);
+}
+
+fn set_text<F: QueryFilter>(
+    bound: &BoundUiPanel,
+    entity: Entity,
+    value: &str,
+    texts: &mut Query<&mut Text, F>,
+) {
+    let target = bound.node_text_child.get(&entity).copied().unwrap_or(entity);
+    if let Ok(mut text) = texts.get_mut(target) {
+        text.0 = value.to_owned();
+    }
 }
 
 fn image(
@@ -732,23 +857,28 @@ fn image(
     ui: &CraftUiCatalog,
     assets: &AssetServer,
     images: &mut Query<&mut ImageNode>,
+    commands: &mut Commands,
 ) {
     if let Ok(mut image) = images.get_mut(entity) {
         if let Some(path) = ui.icons.get(&item_id) {
             image.image = assets.load(path.clone());
             image.color = Color::WHITE;
+            commands
+                .entity(entity)
+                .insert_if_new(crate::ui::panel_loader::AspectFitIcon::default());
         } else {
-            image.color = Color::NONE;
+            image.image = assets.load("ui/BagAndBuildPanel_bg_1.png");
+            image.color = Color::srgba(0.65, 0.72, 0.82, 0.55);
         }
     }
 }
 
-fn place_cell(
+pub(super) fn place_cell<F: QueryFilter>(
     entity: Entity,
     position: [f32; 2],
     art: [f32; 2],
     content: [f32; 2],
-    nodes: &mut Query<&mut Node>,
+    nodes: &mut Query<&mut Node, F>,
 ) {
     if let Ok(mut node) = nodes.get_mut(entity) {
         node.left = Val::Percent(position[0] / content[0] * 100.0);
@@ -758,22 +888,37 @@ fn place_cell(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn update_crafting_panel(
     client: Res<NetClientState>,
     mut survival: ResMut<SurvivalSessionState>,
+    configs: Res<GameConfigs>,
+    battle_sc: Option<Res<crate::battle_sc_mgr::BattleScMgr>>,
     ui: Res<CraftUiCatalog>,
     l10n: Res<LocalizationDb>,
     assets: Res<AssetServer>,
     mut panels: Query<&mut NativeCraftPanel>,
     mut nodes: Query<&mut Node>,
     mut visibility: Query<&mut Visibility>,
-    mut texts: Query<&mut Text>,
+    mut texts: Query<&mut Text, Without<super::native_bag::BagStatsCardText>>,
     mut images: Query<&mut ImageNode>,
     mut inputs: Query<&mut UiTextInput>,
     mut scrolls: Query<&mut bevy::ui::ScrollPosition>,
+    mut commands: Commands,
 ) {
     if !survival.craft_menu_open {
+        return;
+    }
+    let show_bag = survival.bag_build_tab == BagBuildTab::Bag;
+    for panel in &panels {
+        active(panel.bag_btn_on, show_bag, &mut nodes, &mut visibility);
+        active(panel.bag_btn_off, !show_bag, &mut nodes, &mut visibility);
+        active(panel.build_btn_on, !show_bag, &mut nodes, &mut visibility);
+        active(panel.build_btn_off, show_bag, &mut nodes, &mut visibility);
+        active(panel.bag_page_root, show_bag, &mut nodes, &mut visibility);
+        active(panel.produce_page_root, !show_bag, &mut nodes, &mut visibility);
+    }
+    if show_bag {
         return;
     }
     let context = survival.craft_context();
@@ -854,10 +999,18 @@ pub(super) fn update_crafting_panel(
                 &mut nodes,
             );
             let locked = context.is_locked(drawing);
+            let (wb_kind, wb_level) = context.workbench_requirement(drawing);
+            let player_lvl = battle_sc.as_deref().map_or(1, |s| s.level) as i32;
+            let has_wb = wb_kind == 0
+                || context
+                    .workbenches
+                    .iter()
+                    .any(|wb| wb.kind == wb_kind && wb.level >= wb_level);
+            let meets_lvl = drawing.level_limit <= 1 || player_lvl >= drawing.level_limit;
             let can_produce = !locked
                 && maximum_craft_quantity(drawing, &client.inventory) > 0
-                && drawing.need_workbench == 0
-                && drawing.need_tool_box_level == 0;
+                && has_wb
+                && meets_lvl;
             active(
                 cell.slots[1],
                 !locked && !can_produce,
@@ -876,7 +1029,8 @@ pub(super) fn update_crafting_panel(
                 .iter()
                 .position(|entry| entry.drawing_id == drawing.id);
             active(cell.slots[5], queued.is_some(), &mut nodes, &mut visibility);
-            panel.bound.set_entity_text(
+            set_text(
+                &panel.bound,
                 cell.slots[10],
                 l10n.tr(if queued == Some(0) {
                     "制造中"
@@ -891,6 +1045,7 @@ pub(super) fn update_crafting_panel(
                 &ui,
                 &assets,
                 &mut images,
+                &mut commands,
             );
         }
         active(
@@ -900,10 +1055,23 @@ pub(super) fn update_crafting_panel(
             &mut visibility,
         );
         let locked = selected.is_some_and(|drawing| context.is_locked(drawing));
+        let display_qty = if locked {
+            1
+        } else {
+            survival.craft_quantity.max(1)
+        };
+        let has_bp = selected
+            .is_some_and(|drawing| client.inventory.get(&drawing.id).copied().unwrap_or(0) > 0);
         active(panel.page[43], locked, &mut nodes, &mut visibility);
         active(
             panel.page[12],
             locked && queue_selected.is_none(),
+            &mut nodes,
+            &mut visibility,
+        );
+        active(
+            panel.page[9],
+            locked && !has_bp && queue_selected.is_none(),
             &mut nodes,
             &mut visibility,
         );
@@ -921,7 +1089,7 @@ pub(super) fn update_crafting_panel(
         );
         active(
             panel.page[61],
-            selected.is_some() && queue_selected.is_none(),
+            selected.is_some() && !locked && queue_selected.is_none(),
             &mut nodes,
             &mut visibility,
         );
@@ -935,38 +1103,90 @@ pub(super) fn update_crafting_panel(
                 .item(drawing.target_item_id)
                 .map(|item| strip_rich_text_tags(l10n.tr(&item.desc)))
                 .unwrap_or_default();
-            panel
-                .bound
-                .set_entity_text(panel.page[44], &name, &mut texts);
-            panel
-                .bound
-                .set_entity_text(panel.page[42], &description, &mut texts);
-            panel.bound.set_entity_text(
+            set_text(&panel.bound, panel.page[44], &name, &mut texts);
+            set_text(&panel.bound, panel.page[42], &description, &mut texts);
+            set_text(
+                &panel.bound,
                 panel.page[48],
                 &format!(
                     "{}s",
-                    (f64::from(drawing.need_time) * f64::from(survival.craft_quantity)).ceil()
+                    (f64::from(drawing.need_time) * f64::from(display_qty)).ceil()
                 ),
                 &mut texts,
             );
             let (kind, level) = context.workbench_requirement(drawing);
-            let condition = if kind > 0 {
-                format!("{} {level}", l10n.tr("工作台"))
-            } else if locked {
-                l10n.tr("学习图纸后解锁").to_owned()
+            let mut cond_parts = Vec::new();
+            if locked {
+                let bp_qty = client.inventory.get(&drawing.id).copied().unwrap_or(0);
+                if bp_qty > 0 {
+                    cond_parts.push(format!("Blueprint in bag (x{bp_qty}) - click Learn"));
+                } else {
+                    let bp_name = catalog
+                        .item(drawing.id)
+                        .map(|i| strip_rich_text_tags(l10n.tr(&i.name)))
+                        .unwrap_or_else(|| format!("Drawing {}", drawing.id));
+                    cond_parts.push(format!("Requires Blueprint: {bp_name}"));
+                }
+            }
+            if kind > 0 {
+                let has_bench = context
+                    .workbenches
+                    .iter()
+                    .any(|wb| wb.kind == kind && wb.level >= level);
+                let tag = if has_bench { "OK" } else { "Need" };
+                cond_parts.push(format!("{} Lv.{level} [{tag}]", l10n.tr("工作台")));
+            }
+            if drawing.need_tool_box_level > 0 {
+                cond_parts.push(format!("Toolbox Lv.{}", drawing.need_tool_box_level));
+            }
+            if drawing.level_limit > 1 {
+                cond_parts.push(format!("Lv.{} Required", drawing.level_limit));
+            }
+            let condition = cond_parts.join("  |  ");
+            active(
+                panel.page[49],
+                !condition.is_empty(),
+                &mut nodes,
+                &mut visibility,
+            );
+            set_text(&panel.bound, panel.page[49], &condition, &mut texts);
+            if let Some(gun) = configs.guns.iter().find(|g| g.id == drawing.target_item_id) {
+                let dmg = gun.factors.first().copied().unwrap_or(20.0);
+                let mag = gun.factors.get(1).copied().unwrap_or(30.0);
+                let interval = gun.factors.get(5).copied().unwrap_or(0.12).max(0.04);
+                let reload = gun.factors.get(6).copied().unwrap_or(2.2);
+                let range = gun.factors.get(10).copied().unwrap_or(60.0);
+                let stab = gun.factors.get(23).copied().unwrap_or(75.0);
+                active(panel.page[35], true, &mut nodes, &mut visibility);
+                set_text(&panel.bound, panel.page[41], &format!("Mag: {}", mag as i32), &mut texts);
+                set_text(&panel.bound, panel.page[45], &format!("DMG: {}", dmg as i32), &mut texts);
+                set_text(&panel.bound, panel.page[46], &format!("Range: {}m", range as i32), &mut texts);
+                set_text(
+                    &panel.bound,
+                    panel.page[47],
+                    &format!("RPM: {}", (60.0 / interval).round() as i32),
+                    &mut texts,
+                );
+                set_text(
+                    &panel.bound,
+                    panel.page[50],
+                    &format!("Stab: {}%", stab.clamp(10.0, 100.0) as i32),
+                    &mut texts,
+                );
+                set_text(&panel.bound, panel.page[51], &format!("Reload: {:.1}s", reload), &mut texts);
             } else {
-                String::new()
-            };
-            panel
-                .bound
-                .set_entity_text(panel.page[49], &condition, &mut texts);
+                active(panel.page[35], false, &mut nodes, &mut visibility);
+            }
             image(
                 panel.page[28],
                 drawing.target_item_id,
                 &ui,
                 &assets,
                 &mut images,
+                &mut commands,
             );
+        } else {
+            active(panel.page[35], false, &mut nodes, &mut visibility);
         }
         if let Ok(mut input) = inputs.get_mut(panel.page[25]) {
             input.value = survival.craft_quantity.to_string();
@@ -1010,7 +1230,7 @@ pub(super) fn update_crafting_panel(
                         &mut nodes,
                     );
                 }
-                let required = i64::from(material.num) * i64::from(survival.craft_quantity);
+                let required = i64::from(material.num) * i64::from(display_qty);
                 let stock = i64::from(
                     client
                         .inventory
@@ -1018,7 +1238,8 @@ pub(super) fn update_crafting_panel(
                         .copied()
                         .unwrap_or(0),
                 );
-                panel.bound.set_entity_text(
+                set_text(
+                    &panel.bound,
                     cell.slots[2],
                     &format!("{stock}/{required}"),
                     &mut texts,
@@ -1030,7 +1251,14 @@ pub(super) fn update_crafting_panel(
                     &mut visibility,
                 );
                 active(cell.slots[4], stock < required, &mut nodes, &mut visibility);
-                image(cell.slots[1], material.item_id, &ui, &assets, &mut images);
+                image(
+                    cell.slots[1],
+                    material.item_id,
+                    &ui,
+                    &assets,
+                    &mut images,
+                    &mut commands,
+                );
             }
         }
         for (index, cell) in panel.queue.iter().enumerate() {
@@ -1057,9 +1285,11 @@ pub(super) fn update_crafting_panel(
                         &ui,
                         &assets,
                         &mut images,
+                        &mut commands,
                     );
                 }
-                panel.bound.set_entity_text(
+                set_text(
+                    &panel.bound,
                     cell.slots[2],
                     &entry.remaining_count.to_string(),
                     &mut texts,
@@ -1069,9 +1299,7 @@ pub(super) fn update_crafting_panel(
                 } else {
                     l10n.tr("排队中").to_owned()
                 };
-                panel
-                    .bound
-                    .set_entity_text(cell.slots[3], &status, &mut texts);
+                set_text(&panel.bound, cell.slots[3], &status, &mut texts);
             }
         }
     }
@@ -1080,6 +1308,7 @@ pub(super) fn update_crafting_panel(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::panel_loader::UiPanelNodeDto;
 
     #[test]
     fn original_controller_slots_bind_queue_materials_and_quantity_input() {
@@ -1105,8 +1334,10 @@ mod tests {
                                 ..default()
                             },
                         );
-                        let panel = bind_panel(&prepared, bound, &mut root.commands()).unwrap();
-                        root.commands().spawn(panel);
+                        let (panel, bag_panel) =
+                            bind_panel(&prepared, bound, &FontSource::sans_serif(), &mut root.commands())
+                                .unwrap();
+                        root.commands().spawn((panel, bag_panel));
                     });
                 },
             );
@@ -1186,5 +1417,86 @@ mod tests {
             2
         ));
         assert_eq!(secondary_tabs(13), [7, 8, 9, 10, 27]);
+    }
+
+    #[test]
+    fn btn_create_clears_quantity_add_and_max_buttons() {
+        let doc = load_ui_panel_doc("ui_panels/BagAndBuildPanel.json").unwrap();
+        let catalog = CraftCatalog::load_default().unwrap();
+        let prepared = prepare_panel(doc, &catalog).unwrap();
+        let add_node = node_by_ref(
+            &prepared.doc.root,
+            slot_ref(&prepared.doc, prepared.page_controller, 0).unwrap(),
+        )
+        .unwrap();
+        let max_node = node_by_ref(
+            &prepared.doc.root,
+            slot_ref(&prepared.doc, prepared.page_controller, 14).unwrap(),
+        )
+        .unwrap();
+        let create_node = node_by_ref(
+            &prepared.doc.root,
+            slot_ref(&prepared.doc, prepared.page_controller, 5).unwrap(),
+        )
+        .unwrap();
+        assert!(
+            create_node.canvas_rect[0] >= max_node.canvas_rect[0] + max_node.canvas_rect[2] + 20.0,
+            "btn_create {:?} must sit cleanly right of btn_max {:?}",
+            create_node.canvas_rect,
+            max_node.canvas_rect
+        );
+        assert!(
+            create_node.canvas_rect[0] >= add_node.canvas_rect[0] + add_node.canvas_rect[2] + 100.0,
+            "btn_create {:?} must not overlap btn_add {:?}",
+            create_node.canvas_rect,
+            add_node.canvas_rect
+        );
+    }
+
+    #[test]
+    fn all_315_drawing_targets_resolve_real_item_icons() {
+        let catalog = CraftCatalog::load_default().unwrap();
+        let configs = GameConfigs {
+            item_cfgs: catalog.items.values().cloned().collect(),
+            drawing_cfgs: catalog.drawings.values().cloned().collect(),
+            ..default()
+        };
+        let assets_root = crate::config::resolve_assets_root();
+        let stem_index = GameConfigs::build_ui_icon_stem_index(&assets_root);
+        let missing: Vec<_> = catalog
+            .drawings
+            .values()
+            .filter_map(|d| {
+                let item = catalog.item(d.target_item_id)?;
+                let resolved = configs.resolve_item_icon_asset_path(
+                    &item.icon,
+                    &assets_root,
+                    Some(&stem_index),
+                );
+                resolved.is_none().then_some((d.id, d.target_item_id, item.icon.clone()))
+            })
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "All 315 DrawingCfg targets should resolve an extracted PNG icon, missing: {missing:?}"
+        );
+    }
+
+    #[test]
+    fn bag_and_craft_tabs_bind_and_locked_recipe_keeps_icon_tint_translucent() {
+        let catalog = CraftCatalog::load_default().unwrap();
+        let doc = load_ui_panel_doc("ui_panels/BagAndBuildPanel.json").unwrap();
+        let prepared = prepare_panel(doc, &catalog).unwrap();
+        let gray_ref = slot_ref(&prepared.doc, prepared.page_controller, 27).unwrap();
+        let gray_node = node_by_ref(&prepared.doc.root, gray_ref).unwrap();
+        if let Some(UiPanelGraphicDto::Image { color, .. }) = gray_node.graphic {
+            assert!(
+                color[3] < 0.6 && color[3] > 0.2,
+                "m_gray_ima must be semi-transparent so locked icon stays visible, got {color:?}"
+            );
+        }
+        assert_eq!(prepared.bag.bag_cells.len(), 36);
+        assert_eq!(prepared.bag.coffer_cells.len(), 6);
+        assert_eq!(prepared.bag.equip_slot_refs.len(), 9);
     }
 }

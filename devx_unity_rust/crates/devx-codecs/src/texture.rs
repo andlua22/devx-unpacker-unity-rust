@@ -265,7 +265,16 @@ pub fn decode_sprite_cached(
     let top_y = full_img.height - (y_bottom + crop_h);
 
     let cropped = crop_rgba_rect(full_img, x0, top_y, crop_w, crop_h)?;
-    let final_img = undo_sprite_packing_rotation(cropped, resolved.settings_raw);
+    let unrotated = undo_sprite_packing_rotation(cropped, resolved.settings_raw);
+    let border = extract_border_fields(sprite_obj.class.properties().get("m_Border"));
+    let (final_img, out_rect) = pad_trimmed_non_sliced_sprite(
+        unrotated,
+        sprite.rect_width,
+        sprite.rect_height,
+        border,
+        resolved.rect_offset,
+        [rx, ry, rw, rh],
+    );
 
     Ok(DecodedSprite {
         name: sprite.name,
@@ -276,11 +285,49 @@ pub fn decode_sprite_cached(
             format_name: format!("Sprite({})", full_img.format_name),
             mip_count: 1,
         },
-        rect: [rx, ry, rw, rh],
+        rect: out_rect,
         pivot: [sprite.pivot_x, sprite.pivot_y],
         pixels_to_units: sprite.pixels_to_units,
         source_texture: Some((resolved.tex_file_idx, resolved.tex_path_id)),
     })
+}
+
+fn pad_trimmed_non_sliced_sprite(
+    cropped: RgbaImage,
+    rect_width: f32,
+    rect_height: f32,
+    border: [f32; 4],
+    rect_offset: Option<[f32; 2]>,
+    fallback_rect: [f32; 4],
+) -> (RgbaImage, [f32; 4]) {
+    let cw = cropped.width();
+    let ch = cropped.height();
+    let full_w = rect_width.round().max(0.0) as u32;
+    let full_h = rect_height.round().max(0.0) as u32;
+    let is_non_sliced = border.iter().all(|b| b.abs() < 0.01);
+    if !is_non_sliced
+        || full_w < cw
+        || full_h < ch
+        || (full_w == cw && full_h == ch)
+        || full_w > 4096
+        || full_h > 4096
+    {
+        return (cropped, fallback_rect);
+    }
+
+    let (dx, dy) = match rect_offset {
+        Some([ox, oy]) if ox >= -0.5 && oy >= -0.5 => {
+            let dx = (ox.round().max(0.0) as u32).min(full_w - cw);
+            let dy_bottom = (oy.round().max(0.0) as u32).min(full_h - ch);
+            let dy = full_h - ch - dy_bottom;
+            (dx, dy)
+        }
+        _ => ((full_w - cw) / 2, (full_h - ch) / 2),
+    };
+
+    let mut padded = RgbaImage::new(full_w, full_h);
+    imageops::replace(&mut padded, &cropped, i64::from(dx), i64::from(dy));
+    (padded, [0.0, 0.0, full_w as f32, full_h as f32])
 }
 
 fn crop_rgba_rect(
@@ -317,6 +364,7 @@ struct ResolvedSpriteSource {
     tex_path_id: i64,
     alpha_tex: Option<(usize, i64)>,
     rect: (f32, f32, f32, f32),
+    rect_offset: Option<[f32; 2]>,
     settings_raw: u32,
 }
 
@@ -397,12 +445,14 @@ fn resolve_sprite_render_source(
             .and_then(|m| m.get("settingsRaw"))
             .and_then(extract_i64_field)
             .unwrap_or(0) as u32;
+        let rect_offset = rd.and_then(|m| extract_vec2_fields(m.get("textureRectOffset")));
 
         return Ok(ResolvedSpriteSource {
             tex_file_idx,
             tex_path_id,
             alpha_tex,
             rect,
+            rect_offset,
             settings_raw,
         });
     }
@@ -606,6 +656,7 @@ fn resolve_sprite_atlas_entry(
                 .map(|idx| (idx, pid))
         });
     let [rx, ry, rw, rh] = extract_rect_fields(entry_obj.get("textureRect")).unwrap_or([0.0; 4]);
+    let rect_offset = extract_vec2_fields(entry_obj.get("textureRectOffset"));
     let settings_raw = entry_obj
         .get("settingsRaw")
         .and_then(extract_i64_field)
@@ -616,6 +667,7 @@ fn resolve_sprite_atlas_entry(
         tex_path_id: tex_pid,
         alpha_tex,
         rect: (rx, ry, rw, rh),
+        rect_offset,
         settings_raw,
     }))
 }
@@ -694,6 +746,24 @@ fn extract_rect_fields(val: Option<&UnityValue>) -> Option<[f32; 4]> {
     let w = obj.get("width").and_then(extract_f32_field).unwrap_or(0.0);
     let h = obj.get("height").and_then(extract_f32_field).unwrap_or(0.0);
     Some([x, y, w, h])
+}
+
+fn extract_vec2_fields(val: Option<&UnityValue>) -> Option<[f32; 2]> {
+    let obj = val?.as_object()?;
+    let x = obj.get("x").and_then(extract_f32_field).unwrap_or(0.0);
+    let y = obj.get("y").and_then(extract_f32_field).unwrap_or(0.0);
+    Some([x, y])
+}
+
+fn extract_border_fields(val: Option<&UnityValue>) -> [f32; 4] {
+    let Some(obj) = val.and_then(|v| v.as_object()) else {
+        return [0.0; 4];
+    };
+    let x = obj.get("x").and_then(extract_f32_field).unwrap_or(0.0);
+    let y = obj.get("y").and_then(extract_f32_field).unwrap_or(0.0);
+    let z = obj.get("z").and_then(extract_f32_field).unwrap_or(0.0);
+    let w = obj.get("w").and_then(extract_f32_field).unwrap_or(0.0);
+    [x, y, z, w]
 }
 
 fn parse_guid_words(val: &UnityValue) -> Option<[u32; 4]> {
@@ -1665,5 +1735,42 @@ mod tests {
         let webp = encode_webp(&img).expect("webp");
         assert!(webp.starts_with(b"RIFF"));
         assert_eq!(&webp[8..12], b"WEBP");
+    }
+
+    #[test]
+    fn trimmed_non_sliced_sprite_restores_logical_canvas_padding() {
+        let mut cropped = RgbaImage::new(2, 2);
+        cropped.put_pixel(0, 0, image::Rgba([255, 10, 20, 255]));
+        cropped.put_pixel(1, 1, image::Rgba([30, 200, 40, 255]));
+
+        // Unity textureRectOffset is measured from bottom-left: offset (1, 1) inside 6x6
+        // means top-down dst_x = 1, dst_y = 6 - 2 - 1 = 3.
+        let (padded, out_rect) = pad_trimmed_non_sliced_sprite(
+            cropped.clone(),
+            6.0,
+            6.0,
+            [0.0; 4],
+            Some([1.0, 1.0]),
+            [10.0, 10.0, 2.0, 2.0],
+        );
+        assert_eq!(padded.width(), 6);
+        assert_eq!(padded.height(), 6);
+        assert_eq!(out_rect, [0.0, 0.0, 6.0, 6.0]);
+        assert_eq!(padded.get_pixel(0, 0).0, [0, 0, 0, 0]);
+        assert_eq!(padded.get_pixel(1, 3).0, [255, 10, 20, 255]);
+        assert_eq!(padded.get_pixel(2, 4).0, [30, 200, 40, 255]);
+
+        // 9-sliced sprites keep their cropped bounds untouched so slice borders remain exact.
+        let (sliced, sliced_rect) = pad_trimmed_non_sliced_sprite(
+            cropped,
+            6.0,
+            6.0,
+            [1.0, 1.0, 1.0, 1.0],
+            Some([1.0, 1.0]),
+            [10.0, 10.0, 2.0, 2.0],
+        );
+        assert_eq!(sliced.width(), 2);
+        assert_eq!(sliced.height(), 2);
+        assert_eq!(sliced_rect, [10.0, 10.0, 2.0, 2.0]);
     }
 }

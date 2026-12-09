@@ -4,6 +4,7 @@
 use crate::state::{
     BatchScope, BottomTab, DevXState, Il2CppSourceCache, Il2CppSourceCacheKey, Il2CppViewTab,
 };
+use devx_exporter::cdn_download::CdnDownloadMode;
 use devx_plugin_api::{AssetRef, LogLevel};
 use devx_scripts::il2cpp::{Il2CppDumpReport, parse_rva_hex};
 use egui::{Color32, RichText, ScrollArea};
@@ -251,6 +252,66 @@ fn show_batch_export(ui: &mut egui::Ui, state: &mut DevXState) {
                 {
                     state.spawn_export_bevy_project(dir);
                 }
+            });
+        });
+
+    ui.add_space(4.0);
+    egui::CollapsingHeader::new(RichText::new("🌐 Official CDN / DLC Resource Downloader (addressconfig.txt)").strong())
+        .default_open(false)
+        .show(ui, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Mode:");
+                egui::ComboBox::from_id_salt("cdn_mode_combo")
+                    .selected_text(state.cdn_ui.mode.as_str())
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(
+                            &mut state.cdn_ui.mode,
+                            CdnDownloadMode::OurVersionMissing,
+                            "our-version (APK version DLC)",
+                        );
+                        ui.selectable_value(
+                            &mut state.cdn_ui.mode,
+                            CdnDownloadMode::AllMissing,
+                            "all-missing (entire CDN delta)",
+                        );
+                        ui.selectable_value(
+                            &mut state.cdn_ui.mode,
+                            CdnDownloadMode::Full,
+                            "full (all CDN bundles)",
+                        );
+                    });
+                ui.checkbox(&mut state.cdn_ui.vehicles_only, "Vehicles");
+                ui.label("Filter (csv / |):");
+                ui.add(
+                    egui::TextEdit::singleline(&mut state.cdn_ui.filter_text)
+                        .hint_text("car_kuanglongtk_01|plane_|role/")
+                        .desired_width(210.0),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut state.cdn_ui.jobs)
+                        .range(1..=16)
+                        .prefix("Jobs: "),
+                );
+                ui.add(
+                    egui::DragValue::new(&mut state.cdn_ui.limit)
+                        .range(0..=50_000)
+                        .prefix("Limit (0=all): "),
+                );
+            });
+            ui.horizontal_wrapped(|ui| {
+                let has_ws = state.workspace_path.is_some();
+                ui.add_enabled_ui(has_ws, |ui| {
+                    if ui.button("Check CDN Manifest").clicked() {
+                        state.spawn_cdn_check_manifest();
+                    }
+                    if ui.button("⬇ Download CDN Resources...").clicked()
+                        && let Some(dir) = rfd::FileDialog::new()
+                            .set_title("Choose Output Directory for Official CDN Bundles")
+                            .pick_folder()
+                    {
+                        state.spawn_cdn_download(dir);
+                    }
+                });
             });
         });
 

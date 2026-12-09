@@ -24,8 +24,8 @@ pub const MAX_SYNC_ENEMIES: usize = 8;
 /// Maximum replicated loot sacks / air-drop crates inside one `WorldStateSync` packet.
 pub const MAX_SYNC_DROPS: usize = 8;
 
-/// Maximum replicated Phase 5 vehicles inside one `WorldStateSync` packet (`991B` total worst-case).
-pub const MAX_SYNC_VEHICLES: usize = 4;
+/// Maximum replicated Phase 5 vehicles inside one `WorldStateSync` packet (`1087B` total worst-case).
+pub const MAX_SYNC_VEHICLES: usize = 8;
 
 /// Local datagram bound for exact inventory pages (1045 bytes at capacity).
 pub const MAX_INVENTORY_ITEMS_PER_PAGE: usize = 128;
@@ -44,7 +44,7 @@ pub const TICK_HZ: f64 = 30.0;
 
 const MAX_STR_LEN: usize = 256;
 
-/// Packed spatial state of one player replicated across clients.
+/// Packed spatial state of one player replicated across clients (`20` bytes wire size).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetPlayerState {
     pub player_id: u16,
@@ -57,7 +57,51 @@ pub struct NetPlayerState {
 impl NetPlayerState {
     pub const FLAG_LOCAL_PLAYER: u8 = 1 << 0;
     pub const FLAG_BOT: u8 = 1 << 1;
+    pub const FLAG_CROUCH: u8 = 1 << 2;
+    pub const FLAG_PRONE: u8 = 1 << 3;
+    pub const FLAG_AIMING: u8 = 1 << 4;
+    pub const FLAG_RELOADING: u8 = 1 << 5;
+    pub const FLAG_HAS_GUN: u8 = 1 << 6;
+    pub const FLAG_IN_VEHICLE: u8 = 1 << 7;
 }
+
+/// Bitmasks carried by [`PacketKind::InputCmd::buttons`].
+#[allow(dead_code)]
+pub const BTN_ATTACK: u16 = 1 << 0;
+#[allow(dead_code)]
+pub const BTN_SPRINT: u16 = 1 << 1;
+#[allow(dead_code)]
+pub const BTN_JUMP: u16 = 1 << 2;
+#[allow(dead_code)]
+pub const BTN_CROUCH: u16 = 1 << 3;
+#[allow(dead_code)]
+pub const BTN_PRONE: u16 = 1 << 4;
+#[allow(dead_code)]
+pub const BTN_AIM: u16 = 1 << 5;
+#[allow(dead_code)]
+pub const BTN_RELOAD: u16 = 1 << 6;
+#[allow(dead_code)]
+pub const BTN_HAS_GUN: u16 = 1 << 7;
+#[allow(dead_code)]
+pub const BTN_MELEE: u16 = 1 << 8;
+
+/// Canonical [`NetPlayerState::anim_state`] codes shared between server & `BasePlayerController`.
+pub const PLAYER_ANIM_IDLE: u8 = 0;
+pub const PLAYER_ANIM_WALK: u8 = 1;
+pub const PLAYER_ANIM_RUN: u8 = 2;
+pub const PLAYER_ANIM_SHOOT: u8 = 3;
+pub const PLAYER_ANIM_JUMP: u8 = 4;
+pub const PLAYER_ANIM_SWIM_IDLE: u8 = 5;
+pub const PLAYER_ANIM_SWIM_MOVE: u8 = 6;
+pub const PLAYER_ANIM_UNDERWATER_SWIM: u8 = 7;
+pub const PLAYER_ANIM_CROUCH_IDLE: u8 = 8;
+pub const PLAYER_ANIM_CROUCH_MOVE: u8 = 9;
+pub const PLAYER_ANIM_PRONE_IDLE: u8 = 10;
+pub const PLAYER_ANIM_PRONE_MOVE: u8 = 11;
+pub const PLAYER_ANIM_AIM_IDLE: u8 = 12;
+pub const PLAYER_ANIM_RELOAD: u8 = 13;
+pub const PLAYER_ANIM_MELEE_ATTACK: u8 = 14;
+pub const PLAYER_ANIM_DEAD: u8 = 15;
 
 /// Wire DTO describing one placed building piece replicated over UDP.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -95,6 +139,10 @@ pub struct NetEnemyDto {
 impl NetEnemyDto {
     pub const FLAG_MOVING: u8 = 1 << 0;
     pub const FLAG_ATTACKING: u8 = 1 << 1;
+    pub const FLAG_SMOKE: u8 = 1 << 2;
+    pub const FLAG_BURNING: u8 = 1 << 3;
+    pub const FLAG_CRASHED: u8 = 1 << 4;
+    pub const FLAG_ROCKET_SALVO: u8 = 1 << 5;
 }
 
 /// Wire DTO synchronizing one Phase 4 loot drop bag / supply crate.
@@ -105,7 +153,7 @@ pub struct NetLootDropDto {
     pub pos: [f32; 3],
 }
 
-/// Wire DTO synchronizing one Phase 5 vehicle (`project_poqiche_01`, `project_tanke_01`, `npc_wuzhuangzhishengji_1`).
+/// Wire DTO synchronizing one Phase 5 vehicle (`project_poqiche_01`, `npc_boss_1`, `huracanchemo_01`, `npc_wuzhuangzhishengji_1`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetVehicleDto {
     pub id: u16,
@@ -148,6 +196,127 @@ pub const OP_LOOT_DROP: u8 = 9;
 pub const OP_ENTER_EXIT_VEHICLE: u8 = 10;
 pub const OP_REFUEL_OR_TOGGLE_POWER: u8 = 11;
 pub const OP_REPAIR_VEHICLE: u8 = 12;
+pub const OP_DEMOLISH_BUILD: u8 = 13;
+pub const OP_ROTATE_BUILD: u8 = 14;
+pub const OP_REPAIR_BUILD: u8 = 15;
+pub const OP_RELOAD_WEAPON: u8 = 16;
+pub const OP_BUILD_CHILD_PART: u8 = 17;
+pub const OP_CHANGE_BUILDING_SKIN: u8 = 18;
+pub const OP_PICKUP_BUILDING: u8 = 19;
+pub const OP_SYNC_EFFECT: u8 = 20;
+pub const OP_SYNC_SOUND: u8 = 21;
+pub const OP_CHANGE_CAMERA_STATE: u8 = 22;
+pub const OP_SYNC_PLAYER_SEX: u8 = 23;
+pub const OP_LEARN_DRAWING: u8 = 24;
+pub const OP_BAG_ACTION: u8 = 25;
+
+/// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
+pub const MAX_SYNC_EFFECTS: usize = 8;
+pub const MAX_SYNC_SOUNDS: usize = 8;
+pub const MAX_SYNC_PEER_SEX: usize = 32;
+pub const MAX_SYNC_SKINS: usize = 16;
+
+/// Network broadcast requesting playback of one `cfg.EffectCfg.json` VFX.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetEffectBroadcast {
+    pub effect_id: i32,
+    pub pos: [f32; 3],
+    pub yaw: f32,
+    pub target_player_id: u16,
+}
+
+/// Network broadcast requesting playback (or stop) of one `cfg.SoundCfg.json` sound.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetSoundBroadcast {
+    pub sound_id: i32,
+    pub pos: [f32; 3],
+    pub target_player_id: u16,
+    pub stop: bool,
+}
+
+/// Replicated player radiation / battle XP progression synchronized by `BattleScMgr`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NetBattleStatusSync {
+    pub radiation: u16,
+    pub battle_level: u8,
+    pub battle_exp: u32,
+}
+
+/// Replicated character sex flag (`true` = Male, `false` = Female) for remote animation/rig parity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetPeerSexDto {
+    pub player_id: u16,
+    pub sex_male: bool,
+}
+
+/// Maximum entries serialized per [`PacketKind::BsDirectoryPage`] (keeps UDP payload < MTU).
+pub const MAX_BS_PAGE_ITEMS: usize = 6;
+
+/// Authoritative server realm used to filter GlobalServer (`GS`) vs BattleServer (`BS`) packets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ServerRealm {
+    Gs,
+    Bs,
+    Both,
+}
+
+impl ServerRealm {
+    pub fn accepts(self, packet_realm: ServerRealm) -> bool {
+        match (self, packet_realm) {
+            (_, ServerRealm::Both) | (ServerRealm::Both, _) => true,
+            (a, b) => a == b,
+        }
+    }
+}
+
+/// BattleServer (`BS`) catalog entry returned by GS (`SGetBsInfo` / `BsServerInfo`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BsServerInfoDto {
+    pub bs_id: u32,
+    pub region_id: u8,
+    pub mode: u8,
+    pub submode: u8,
+    pub war_type: u8,
+    pub map_id: u8,
+    pub online_num: u16,
+    pub online_max: u16,
+    pub close_time_hours: u16,
+    pub ping_ms: u16,
+    pub has_password: bool,
+    pub name: String,
+    pub ip: String,
+    pub port: u16,
+}
+
+/// Signed-style Lobby (`GS`) -> Battle (`BS`) handoff payload carrying character & progression state.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GsToBsHandoffDto {
+    pub ticket_id: u64,
+    pub bs_id: u32,
+    pub game_mode: u8,
+    pub map_id: u8,
+    pub region_id: u8,
+    pub account_name: String,
+    pub role_name: String,
+    pub sex_male: bool,
+    pub role_preset_id: i32,
+    pub equipped_weapon_id: i32,
+    pub talent_physique_lv: u8,
+    pub talent_mental_lv: u8,
+    pub unlocked_talent_count: u8,
+    pub blueprint_count: u8,
+    pub bs_ip: String,
+    pub bs_port: u16,
+}
+
+/// Sub-codes for [`PacketKind::LobbySyncRequest`] and [`PacketKind::LobbySyncResponse`].
+pub const LOBBY_OP_SHOP_BUY: u8 = 1;
+pub const LOBBY_OP_CLAIM_MAIL: u8 = 2;
+pub const LOBBY_OP_CLAIM_ACHIEVEMENT: u8 = 3;
+pub const LOBBY_OP_UPGRADE_TALENT: u8 = 4;
+pub const LOBBY_OP_CREATE_OR_JOIN_LEGION: u8 = 5;
+pub const LOBBY_OP_FRIEND_ACTION: u8 = 6;
+pub const LOBBY_OP_QUERY_LEADERBOARD: u8 = 7;
 
 /// Framed UDP packet header + variant payload.
 #[derive(Debug, Clone, PartialEq)]
@@ -239,6 +408,96 @@ pub enum PacketKind {
         accepted: bool,
         reason: String,
     },
+    ChatMessage {
+        channel: u8,
+        sender_id: u16,
+        sender_name: String,
+        text: String,
+    },
+    LobbySyncRequest {
+        op: u8,
+        target_id: i32,
+        param: i32,
+        text: String,
+    },
+    LobbySyncResponse {
+        op: u8,
+        target_id: i32,
+        accepted: bool,
+        gold: u32,
+        coupons: u32,
+        diamond: u32,
+        message: String,
+    },
+    RequestBsDirectory {
+        region_id: u8,
+        mode: u8,
+        war_type: u8,
+        competition: bool,
+        page: u16,
+        page_size: u8,
+        search: String,
+    },
+    BsDirectoryPage {
+        region_id: u8,
+        mode: u8,
+        war_type: u8,
+        page: u16,
+        page_max: u16,
+        servers: Vec<BsServerInfoDto>,
+    },
+    RequestBsHandoff {
+        bs_id: u32,
+        role_name: String,
+        sex_male: bool,
+        role_preset_id: i32,
+        equipped_weapon_id: i32,
+        talent_physique_lv: u8,
+        talent_mental_lv: u8,
+        unlocked_talent_count: u8,
+        blueprint_count: u8,
+    },
+    BsHandoffTicket(GsToBsHandoffDto),
+    BsSessionLogin(GsToBsHandoffDto),
+    BattleEvents {
+        server_tick: u32,
+        status: NetBattleStatusSync,
+        effects: Vec<NetEffectBroadcast>,
+        sounds: Vec<NetSoundBroadcast>,
+        peer_sexes: Vec<NetPeerSexDto>,
+        structure_skins: Vec<(u32, i32)>,
+    },
+}
+
+impl PacketKind {
+    /// Classifies every UDP message into `GS` (GlobalServer), `BS` (BattleServer), or `Both`.
+    pub fn realm(&self) -> ServerRealm {
+        match self {
+            Self::Hello { .. }
+            | Self::Welcome { .. }
+            | Self::Reject { .. }
+            | Self::Ping { .. }
+            | Self::Pong { .. }
+            | Self::Disconnect
+            | Self::ChatMessage { .. } => ServerRealm::Both,
+            Self::LobbySyncRequest { .. }
+            | Self::LobbySyncResponse { .. }
+            | Self::RequestBsDirectory { .. }
+            | Self::BsDirectoryPage { .. }
+            | Self::RequestBsHandoff { .. }
+            | Self::BsHandoffTicket(_) => ServerRealm::Gs,
+            Self::InputCmd { .. }
+            | Self::WorldSnapshot { .. }
+            | Self::WorldOp { .. }
+            | Self::WorldStateSync { .. }
+            | Self::InventorySnapshot { .. }
+            | Self::CraftRequest { .. }
+            | Self::CraftStateSync { .. }
+            | Self::CraftResult { .. }
+            | Self::BsSessionLogin(_)
+            | Self::BattleEvents { .. } => ServerRealm::Bs,
+        }
+    }
 }
 
 /// Serializes `env` into a compact binary UDP datagram.
@@ -499,8 +758,200 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.push(u8::from(*accepted));
             write_str_exact(&mut out, reason);
         }
+        PacketKind::ChatMessage {
+            channel,
+            sender_id,
+            sender_name,
+            text,
+        } => {
+            assert!(text.len() <= 192, "chat text exceeds local datagram bound");
+            out.push(15);
+            out.push(*channel);
+            out.extend_from_slice(&sender_id.to_le_bytes());
+            write_str_exact(&mut out, sender_name);
+            write_str_exact(&mut out, text);
+        }
+        PacketKind::LobbySyncRequest {
+            op,
+            target_id,
+            param,
+            text,
+        } => {
+            out.push(16);
+            out.push(*op);
+            out.extend_from_slice(&target_id.to_le_bytes());
+            out.extend_from_slice(&param.to_le_bytes());
+            write_str_exact(&mut out, text);
+        }
+        PacketKind::LobbySyncResponse {
+            op,
+            target_id,
+            accepted,
+            gold,
+            coupons,
+            diamond,
+            message,
+        } => {
+            out.push(17);
+            out.push(*op);
+            out.extend_from_slice(&target_id.to_le_bytes());
+            out.push(u8::from(*accepted));
+            out.extend_from_slice(&gold.to_le_bytes());
+            out.extend_from_slice(&coupons.to_le_bytes());
+            out.extend_from_slice(&diamond.to_le_bytes());
+            write_str_exact(&mut out, message);
+        }
+        PacketKind::RequestBsDirectory {
+            region_id,
+            mode,
+            war_type,
+            competition,
+            page,
+            page_size,
+            search,
+        } => {
+            out.push(18);
+            out.push(*region_id);
+            out.push(*mode);
+            out.push(*war_type);
+            out.push(u8::from(*competition));
+            out.extend_from_slice(&page.to_le_bytes());
+            out.push(*page_size);
+            write_str(&mut out, search);
+        }
+        PacketKind::BsDirectoryPage {
+            region_id,
+            mode,
+            war_type,
+            page,
+            page_max,
+            servers,
+        } => {
+            assert!(
+                servers.len() <= MAX_BS_PAGE_ITEMS,
+                "BS directory page exceeds {MAX_BS_PAGE_ITEMS} items"
+            );
+            out.push(19);
+            out.push(*region_id);
+            out.push(*mode);
+            out.push(*war_type);
+            out.extend_from_slice(&page.to_le_bytes());
+            out.extend_from_slice(&page_max.to_le_bytes());
+            out.push(servers.len() as u8);
+            for s in servers {
+                out.extend_from_slice(&s.bs_id.to_le_bytes());
+                out.push(s.region_id);
+                out.push(s.mode);
+                out.push(s.submode);
+                out.push(s.war_type);
+                out.push(s.map_id);
+                out.extend_from_slice(&s.online_num.to_le_bytes());
+                out.extend_from_slice(&s.online_max.to_le_bytes());
+                out.extend_from_slice(&s.close_time_hours.to_le_bytes());
+                out.extend_from_slice(&s.ping_ms.to_le_bytes());
+                out.push(u8::from(s.has_password));
+                write_str(&mut out, &s.name);
+                write_str(&mut out, &s.ip);
+                out.extend_from_slice(&s.port.to_le_bytes());
+            }
+        }
+        PacketKind::RequestBsHandoff {
+            bs_id,
+            role_name,
+            sex_male,
+            role_preset_id,
+            equipped_weapon_id,
+            talent_physique_lv,
+            talent_mental_lv,
+            unlocked_talent_count,
+            blueprint_count,
+        } => {
+            out.push(20);
+            out.extend_from_slice(&bs_id.to_le_bytes());
+            write_str(&mut out, role_name);
+            out.push(u8::from(*sex_male));
+            out.extend_from_slice(&role_preset_id.to_le_bytes());
+            out.extend_from_slice(&equipped_weapon_id.to_le_bytes());
+            out.push(*talent_physique_lv);
+            out.push(*talent_mental_lv);
+            out.push(*unlocked_talent_count);
+            out.push(*blueprint_count);
+        }
+        PacketKind::BsHandoffTicket(dto) => {
+            out.push(21);
+            write_handoff(&mut out, dto);
+        }
+        PacketKind::BsSessionLogin(dto) => {
+            out.push(22);
+            write_handoff(&mut out, dto);
+        }
+        PacketKind::BattleEvents {
+            server_tick,
+            status,
+            effects,
+            sounds,
+            peer_sexes,
+            structure_skins,
+        } => {
+            out.push(23);
+            out.extend_from_slice(&server_tick.to_le_bytes());
+            out.extend_from_slice(&status.radiation.to_le_bytes());
+            out.push(status.battle_level);
+            out.extend_from_slice(&status.battle_exp.to_le_bytes());
+            let ec = effects.len().min(MAX_SYNC_EFFECTS);
+            out.push(ec as u8);
+            for e in &effects[..ec] {
+                out.extend_from_slice(&e.effect_id.to_le_bytes());
+                out.extend_from_slice(&e.pos[0].to_le_bytes());
+                out.extend_from_slice(&e.pos[1].to_le_bytes());
+                out.extend_from_slice(&e.pos[2].to_le_bytes());
+                out.extend_from_slice(&e.yaw.to_le_bytes());
+                out.extend_from_slice(&e.target_player_id.to_le_bytes());
+            }
+            let sc = sounds.len().min(MAX_SYNC_SOUNDS);
+            out.push(sc as u8);
+            for s in &sounds[..sc] {
+                out.extend_from_slice(&s.sound_id.to_le_bytes());
+                out.extend_from_slice(&s.pos[0].to_le_bytes());
+                out.extend_from_slice(&s.pos[1].to_le_bytes());
+                out.extend_from_slice(&s.pos[2].to_le_bytes());
+                out.extend_from_slice(&s.target_player_id.to_le_bytes());
+                out.push(u8::from(s.stop));
+            }
+            let pc = peer_sexes.len().min(MAX_SYNC_PEER_SEX);
+            out.push(pc as u8);
+            for ps in &peer_sexes[..pc] {
+                out.extend_from_slice(&ps.player_id.to_le_bytes());
+                out.push(u8::from(ps.sex_male));
+            }
+            let skc = structure_skins.len().min(MAX_SYNC_SKINS);
+            out.push(skc as u8);
+            for (sid, skin_id) in &structure_skins[..skc] {
+                out.extend_from_slice(&sid.to_le_bytes());
+                out.extend_from_slice(&skin_id.to_le_bytes());
+            }
+        }
     }
     out
+}
+
+fn write_handoff(out: &mut Vec<u8>, dto: &GsToBsHandoffDto) {
+    out.extend_from_slice(&dto.ticket_id.to_le_bytes());
+    out.extend_from_slice(&dto.bs_id.to_le_bytes());
+    out.push(dto.game_mode);
+    out.push(dto.map_id);
+    out.push(dto.region_id);
+    write_str(out, &dto.account_name);
+    write_str(out, &dto.role_name);
+    out.push(u8::from(dto.sex_male));
+    out.extend_from_slice(&dto.role_preset_id.to_le_bytes());
+    out.extend_from_slice(&dto.equipped_weapon_id.to_le_bytes());
+    out.push(dto.talent_physique_lv);
+    out.push(dto.talent_mental_lv);
+    out.push(dto.unlocked_talent_count);
+    out.push(dto.blueprint_count);
+    write_str(out, &dto.bs_ip);
+    out.extend_from_slice(&dto.bs_port.to_le_bytes());
 }
 
 /// Validates framing magic/version and decodes a UDP datagram.
@@ -778,6 +1229,169 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             accepted: read_bool(&mut cur)?,
             reason: read_str(&mut cur)?,
         },
+        15 => {
+            let channel = read_u8(&mut cur)?;
+            let sender_id = read_u16(&mut cur)?;
+            let sender_name = read_str(&mut cur)?;
+            let text = read_str(&mut cur)?;
+            if text.len() > 192 {
+                return Err("chat message exceeds 192 bytes".to_owned());
+            }
+            PacketKind::ChatMessage {
+                channel,
+                sender_id,
+                sender_name,
+                text,
+            }
+        }
+        16 => PacketKind::LobbySyncRequest {
+            op: read_u8(&mut cur)?,
+            target_id: read_i32(&mut cur)?,
+            param: read_i32(&mut cur)?,
+            text: read_str(&mut cur)?,
+        },
+        17 => PacketKind::LobbySyncResponse {
+            op: read_u8(&mut cur)?,
+            target_id: read_i32(&mut cur)?,
+            accepted: read_bool(&mut cur)?,
+            gold: read_u32(&mut cur)?,
+            coupons: read_u32(&mut cur)?,
+            diamond: read_u32(&mut cur)?,
+            message: read_str(&mut cur)?,
+        },
+        18 => PacketKind::RequestBsDirectory {
+            region_id: read_u8(&mut cur)?,
+            mode: read_u8(&mut cur)?,
+            war_type: read_u8(&mut cur)?,
+            competition: read_bool(&mut cur)?,
+            page: read_u16(&mut cur)?,
+            page_size: read_u8(&mut cur)?,
+            search: read_str(&mut cur)?,
+        },
+        19 => {
+            let region_id = read_u8(&mut cur)?;
+            let mode = read_u8(&mut cur)?;
+            let war_type = read_u8(&mut cur)?;
+            let page = read_u16(&mut cur)?;
+            let page_max = read_u16(&mut cur)?;
+            let count = usize::from(read_u8(&mut cur)?);
+            if count > MAX_BS_PAGE_ITEMS {
+                return Err(format!(
+                    "bs directory count {count} exceeds {MAX_BS_PAGE_ITEMS}"
+                ));
+            }
+            let mut servers = Vec::with_capacity(count);
+            for _ in 0..count {
+                servers.push(BsServerInfoDto {
+                    bs_id: read_u32(&mut cur)?,
+                    region_id: read_u8(&mut cur)?,
+                    mode: read_u8(&mut cur)?,
+                    submode: read_u8(&mut cur)?,
+                    war_type: read_u8(&mut cur)?,
+                    map_id: read_u8(&mut cur)?,
+                    online_num: read_u16(&mut cur)?,
+                    online_max: read_u16(&mut cur)?,
+                    close_time_hours: read_u16(&mut cur)?,
+                    ping_ms: read_u16(&mut cur)?,
+                    has_password: read_bool(&mut cur)?,
+                    name: read_str(&mut cur)?,
+                    ip: read_str(&mut cur)?,
+                    port: read_u16(&mut cur)?,
+                });
+            }
+            PacketKind::BsDirectoryPage {
+                region_id,
+                mode,
+                war_type,
+                page,
+                page_max,
+                servers,
+            }
+        }
+        20 => PacketKind::RequestBsHandoff {
+            bs_id: read_u32(&mut cur)?,
+            role_name: read_str(&mut cur)?,
+            sex_male: read_bool(&mut cur)?,
+            role_preset_id: read_i32(&mut cur)?,
+            equipped_weapon_id: read_i32(&mut cur)?,
+            talent_physique_lv: read_u8(&mut cur)?,
+            talent_mental_lv: read_u8(&mut cur)?,
+            unlocked_talent_count: read_u8(&mut cur)?,
+            blueprint_count: read_u8(&mut cur)?,
+        },
+        21 => PacketKind::BsHandoffTicket(read_handoff(&mut cur)?),
+        22 => PacketKind::BsSessionLogin(read_handoff(&mut cur)?),
+        23 => {
+            let server_tick = read_u32(&mut cur)?;
+            let radiation = read_u16(&mut cur)?;
+            let battle_level = read_u8(&mut cur)?;
+            let battle_exp = read_u32(&mut cur)?;
+            let ec = usize::from(read_u8(&mut cur)?);
+            if ec > MAX_SYNC_EFFECTS {
+                return Err(format!("battle effects {ec} exceeds {MAX_SYNC_EFFECTS}"));
+            }
+            let mut effects = Vec::with_capacity(ec);
+            for _ in 0..ec {
+                effects.push(NetEffectBroadcast {
+                    effect_id: read_i32(&mut cur)?,
+                    pos: [
+                        read_f32(&mut cur)?,
+                        read_f32(&mut cur)?,
+                        read_f32(&mut cur)?,
+                    ],
+                    yaw: read_f32(&mut cur)?,
+                    target_player_id: read_u16(&mut cur)?,
+                });
+            }
+            let sc = usize::from(read_u8(&mut cur)?);
+            if sc > MAX_SYNC_SOUNDS {
+                return Err(format!("battle sounds {sc} exceeds {MAX_SYNC_SOUNDS}"));
+            }
+            let mut sounds = Vec::with_capacity(sc);
+            for _ in 0..sc {
+                sounds.push(NetSoundBroadcast {
+                    sound_id: read_i32(&mut cur)?,
+                    pos: [
+                        read_f32(&mut cur)?,
+                        read_f32(&mut cur)?,
+                        read_f32(&mut cur)?,
+                    ],
+                    target_player_id: read_u16(&mut cur)?,
+                    stop: read_bool(&mut cur)?,
+                });
+            }
+            let pc = usize::from(read_u8(&mut cur)?);
+            if pc > MAX_SYNC_PEER_SEX {
+                return Err(format!("peer sex count {pc} exceeds {MAX_SYNC_PEER_SEX}"));
+            }
+            let mut peer_sexes = Vec::with_capacity(pc);
+            for _ in 0..pc {
+                peer_sexes.push(NetPeerSexDto {
+                    player_id: read_u16(&mut cur)?,
+                    sex_male: read_bool(&mut cur)?,
+                });
+            }
+            let skc = usize::from(read_u8(&mut cur)?);
+            if skc > MAX_SYNC_SKINS {
+                return Err(format!("structure skins {skc} exceeds {MAX_SYNC_SKINS}"));
+            }
+            let mut structure_skins = Vec::with_capacity(skc);
+            for _ in 0..skc {
+                structure_skins.push((read_u32(&mut cur)?, read_i32(&mut cur)?));
+            }
+            PacketKind::BattleEvents {
+                server_tick,
+                status: NetBattleStatusSync {
+                    radiation,
+                    battle_level,
+                    battle_exp,
+                },
+                effects,
+                sounds,
+                peer_sexes,
+                structure_skins,
+            }
+        }
         other => return Err(format!("unknown packet tag {other}")),
     };
 
@@ -785,6 +1399,27 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
         return Err("trailing bytes after packet body".to_owned());
     }
     Ok(PacketEnvelope { seq, kind })
+}
+
+fn read_handoff(cur: &mut Cursor<&[u8]>) -> Result<GsToBsHandoffDto, String> {
+    Ok(GsToBsHandoffDto {
+        ticket_id: read_u64(cur)?,
+        bs_id: read_u32(cur)?,
+        game_mode: read_u8(cur)?,
+        map_id: read_u8(cur)?,
+        region_id: read_u8(cur)?,
+        account_name: read_str(cur)?,
+        role_name: read_str(cur)?,
+        sex_male: read_bool(cur)?,
+        role_preset_id: read_i32(cur)?,
+        equipped_weapon_id: read_i32(cur)?,
+        talent_physique_lv: read_u8(cur)?,
+        talent_mental_lv: read_u8(cur)?,
+        unlocked_talent_count: read_u8(cur)?,
+        blueprint_count: read_u8(cur)?,
+        bs_ip: read_str(cur)?,
+        bs_port: read_u16(cur)?,
+    })
 }
 
 fn validate_inventory_page(page_index: u16, page_count: u16, count: usize) -> Result<(), String> {
@@ -1204,6 +1839,27 @@ mod tests {
                 accepted: false,
                 reason: "materials missing".to_owned(),
             },
+            PacketKind::ChatMessage {
+                channel: 1,
+                sender_id: 7,
+                sender_name: "Andlua".to_owned(),
+                text: "Squad rally at Harbor".to_owned(),
+            },
+            PacketKind::LobbySyncRequest {
+                op: LOBBY_OP_SHOP_BUY,
+                target_id: 5,
+                param: 1,
+                text: "BuyItem".to_owned(),
+            },
+            PacketKind::LobbySyncResponse {
+                op: LOBBY_OP_SHOP_BUY,
+                target_id: 5,
+                accepted: true,
+                gold: 2500,
+                coupons: 40,
+                diamond: 180,
+                message: "Purchased".to_owned(),
+            },
         ];
         for kind in messages {
             let valid = encode_packet(&PacketEnvelope { seq: 1, kind });
@@ -1353,5 +2009,199 @@ mod tests {
             encoded.len()
         );
         assert_eq!(decode_packet(&encoded).unwrap(), sync);
+
+        let chat = PacketEnvelope {
+            seq: 13,
+            kind: PacketKind::ChatMessage {
+                channel: 0,
+                sender_id: 3,
+                sender_name: "Scout".to_owned(),
+                text: "100P island live!".to_owned(),
+            },
+        };
+        let chat_bytes = encode_packet(&chat);
+        assert!(chat_bytes.len() < 256);
+        assert_eq!(decode_packet(&chat_bytes).unwrap(), chat);
+
+        let req = PacketEnvelope {
+            seq: 14,
+            kind: PacketKind::LobbySyncRequest {
+                op: LOBBY_OP_CREATE_OR_JOIN_LEGION,
+                target_id: 1,
+                param: 0,
+                text: "Vanguard".to_owned(),
+            },
+        };
+        assert_eq!(decode_packet(&encode_packet(&req)).unwrap(), req);
+
+        let resp = PacketEnvelope {
+            seq: 15,
+            kind: PacketKind::LobbySyncResponse {
+                op: LOBBY_OP_CREATE_OR_JOIN_LEGION,
+                target_id: 1,
+                accepted: true,
+                gold: 3000,
+                coupons: 50,
+                diamond: 200,
+                message: "Legion synced".to_owned(),
+            },
+        };
+        assert_eq!(decode_packet(&encode_packet(&resp)).unwrap(), resp);
+    }
+
+    #[test]
+    fn roundtrips_gs_bs_directory_handoff_and_realm_filter() {
+        let page_items: Vec<BsServerInfoDto> = (0..MAX_BS_PAGE_ITEMS)
+            .map(|i| BsServerInfoDto {
+                bs_id: 1000 + i as u32,
+                region_id: 3,
+                mode: 7,
+                submode: 0,
+                war_type: 1,
+                map_id: 1,
+                online_num: 42 + i as u16,
+                online_max: 100,
+                close_time_hours: 346,
+                ping_ms: 28 + i as u16,
+                has_password: false,
+                name: format!("ASIA-Mixed-Ranked-{}", i + 1),
+                ip: "127.0.0.1".to_owned(),
+                port: 9300 + i as u16,
+            })
+            .collect();
+        let dir_req = PacketEnvelope {
+            seq: 20,
+            kind: PacketKind::RequestBsDirectory {
+                region_id: 3,
+                mode: 7,
+                war_type: 1,
+                competition: false,
+                page: 1,
+                page_size: MAX_BS_PAGE_ITEMS as u8,
+                search: "ASIA".to_owned(),
+            },
+        };
+        let dir_resp = PacketEnvelope {
+            seq: 21,
+            kind: PacketKind::BsDirectoryPage {
+                region_id: 3,
+                mode: 7,
+                war_type: 1,
+                page: 1,
+                page_max: 2,
+                servers: page_items,
+            },
+        };
+        let encoded_dir = encode_packet(&dir_resp);
+        assert!(
+            encoded_dir.len() < 1100,
+            "BsDirectoryPage at capacity exceeded MTU: {}B",
+            encoded_dir.len()
+        );
+        assert_eq!(decode_packet(&encode_packet(&dir_req)).unwrap(), dir_req);
+        assert_eq!(decode_packet(&encoded_dir).unwrap(), dir_resp);
+        assert!(decode_packet(&encoded_dir[..encoded_dir.len() - 1]).is_err());
+
+        let handoff = GsToBsHandoffDto {
+            ticket_id: 777,
+            bs_id: 1001,
+            game_mode: 6,
+            map_id: 1,
+            region_id: 3,
+            account_name: "Andlua".to_owned(),
+            role_name: "Commander_UA".to_owned(),
+            sex_male: true,
+            role_preset_id: 2,
+            equipped_weapon_id: 52231,
+            talent_physique_lv: 3,
+            talent_mental_lv: 2,
+            unlocked_talent_count: 4,
+            blueprint_count: 2,
+            bs_ip: "127.0.0.1".to_owned(),
+            bs_port: 9301,
+        };
+        let ticket_pkt = PacketEnvelope {
+            seq: 22,
+            kind: PacketKind::BsHandoffTicket(handoff.clone()),
+        };
+        let bs_login_pkt = PacketEnvelope {
+            seq: 23,
+            kind: PacketKind::BsSessionLogin(handoff),
+        };
+        let h_req = PacketEnvelope {
+            seq: 24,
+            kind: PacketKind::RequestBsHandoff {
+                bs_id: 1001,
+                role_name: "Commander_UA".to_owned(),
+                sex_male: true,
+                role_preset_id: 2,
+                equipped_weapon_id: 52231,
+                talent_physique_lv: 3,
+                talent_mental_lv: 2,
+                unlocked_talent_count: 4,
+                blueprint_count: 2,
+            },
+        };
+        assert_eq!(decode_packet(&encode_packet(&ticket_pkt)).unwrap(), ticket_pkt);
+        assert_eq!(
+            decode_packet(&encode_packet(&bs_login_pkt)).unwrap(),
+            bs_login_pkt
+        );
+        assert_eq!(decode_packet(&encode_packet(&h_req)).unwrap(), h_req);
+
+        assert!(ServerRealm::Gs.accepts(dir_req.kind.realm()));
+        assert!(ServerRealm::Gs.accepts(ticket_pkt.kind.realm()));
+        assert!(!ServerRealm::Gs.accepts(bs_login_pkt.kind.realm()));
+        assert!(ServerRealm::Bs.accepts(bs_login_pkt.kind.realm()));
+        assert!(!ServerRealm::Bs.accepts(dir_req.kind.realm()));
+        assert!(ServerRealm::Bs.accepts(ServerRealm::Both));
+        assert!(ServerRealm::Gs.accepts(ServerRealm::Both));
+    }
+
+    #[test]
+    fn roundtrips_battle_events_and_bs_opcodes_within_mtu() {
+        assert_eq!(OP_BUILD_CHILD_PART, 17);
+        assert_eq!(OP_CHANGE_BUILDING_SKIN, 18);
+        assert_eq!(OP_PICKUP_BUILDING, 19);
+        assert_eq!(OP_SYNC_EFFECT, 20);
+        assert_eq!(OP_SYNC_SOUND, 21);
+        assert_eq!(OP_CHANGE_CAMERA_STATE, 22);
+        assert_eq!(OP_SYNC_PLAYER_SEX, 23);
+
+        let evt = PacketEnvelope {
+            seq: 42,
+            kind: PacketKind::BattleEvents {
+                server_tick: 880,
+                status: NetBattleStatusSync {
+                    radiation: 35,
+                    battle_level: 4,
+                    battle_exp: 4200,
+                },
+                effects: vec![NetEffectBroadcast {
+                    effect_id: 35,
+                    pos: [12.5, 4.0, -9.25],
+                    yaw: 1.2,
+                    target_player_id: 7,
+                }],
+                sounds: vec![NetSoundBroadcast {
+                    sound_id: 486,
+                    pos: [12.5, 4.0, -9.25],
+                    target_player_id: 7,
+                    stop: false,
+                }],
+                peer_sexes: (1..=8_u16)
+                    .map(|id| NetPeerSexDto {
+                        player_id: id,
+                        sex_male: id % 2 == 1,
+                    })
+                    .collect(),
+                structure_skins: vec![(11, 600620010), (12, 600630010)],
+            },
+        };
+        let bytes = encode_packet(&evt);
+        assert!(bytes.len() < 600, "BattleEvents packet too large: {}B", bytes.len());
+        assert_eq!(decode_packet(&bytes).unwrap(), evt);
+        assert!(ServerRealm::Bs.accepts(evt.kind.realm()));
+        assert!(!ServerRealm::Gs.accepts(evt.kind.realm()));
     }
 }

@@ -32,6 +32,8 @@ pub fn export_mesh_to_dae(mesh: &DecodedMesh) -> CodecResult<String> {
             mesh_idx: Some(0),
             skin_idx: None,
             is_bone: false,
+            is_static_batched: false,
+            static_batch_root: None,
         }],
         meshes: vec![SceneMesh {
             name: mesh.name.clone(),

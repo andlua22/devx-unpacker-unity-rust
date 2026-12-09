@@ -14,7 +14,8 @@ use std::path::PathBuf;
 /// Launches the native desktop workbench window, optionally opening `initial_path`.
 pub fn run_native_app(initial_path: Option<PathBuf>) -> anyhow::Result<()> {
     let native_options = eframe::NativeOptions {
-        depth_buffer: 24,
+        renderer: eframe::Renderer::Glow,
+        depth_buffer: 0,
         viewport: egui::ViewportBuilder::default()
             .with_title("DevX Unity Unpacker — Rust Edition")
             .with_inner_size([1440.0, 900.0])
@@ -26,7 +27,11 @@ pub fn run_native_app(initial_path: Option<PathBuf>) -> anyhow::Result<()> {
     eframe::run_native(
         "devx_unity_rust",
         native_options,
-        Box::new(move |cc| Ok(Box::new(DevXApp::new(&cc.egui_ctx, initial_path.clone())))),
+        Box::new(move |cc| {
+            let mut app = DevXApp::new(&cc.egui_ctx, initial_path.clone());
+            app.state.mesh_view.glow_available = cc.gl.is_some();
+            Ok(Box::new(app))
+        }),
     )
     .map_err(|err| anyhow::anyhow!("eframe exited with error: {err}"))?;
 

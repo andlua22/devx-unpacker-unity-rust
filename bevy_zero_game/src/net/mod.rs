@@ -1,5 +1,6 @@
 //! Pure-Bevy 100-player networking & spatial replication plugin.
 
+pub mod gs;
 pub mod interest;
 mod inventory;
 pub mod protocol;
@@ -7,20 +8,33 @@ pub mod transport;
 
 use bevy::prelude::*;
 
+use self::gs::{
+    Client2Gs, ServerMgr, poll_client_gs_system, step_global_server_system,
+    sync_server_mgr_system,
+};
 use self::protocol::TICK_HZ;
 use self::transport::{NetClientState, step_embedded_server_system};
 use crate::config::{GameConfigs, LocalizationDb, PlayerSessionPrefs};
 
-/// Registers `FixedUpdate` server stepping and client UDP polling.
+/// Registers `FixedUpdate` GlobalServer/BattleServer stepping and client UDP polling.
 pub struct BevyNetPlugin;
 
 impl Plugin for BevyNetPlugin {
     fn build(&self, app: &mut App) {
         app.insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+            .init_resource::<ServerMgr>()
+            .init_resource::<Client2Gs>()
             .init_resource::<NetClientState>()
+            .add_systems(Update, sync_server_mgr_system)
             .add_systems(
                 FixedUpdate,
-                (step_embedded_server_system, poll_client_transport_system).chain(),
+                (
+                    step_global_server_system,
+                    poll_client_gs_system,
+                    step_embedded_server_system,
+                    poll_client_transport_system,
+                )
+                    .chain(),
             );
     }
 }
@@ -431,5 +445,383 @@ mod tests {
             .import_saved_base(&snapshot)
             .expect("restore saved base");
         assert_eq!(fresh.structures.len(), 2);
+    }
+
+    #[test]
+    fn e2e_100_player_udp_combat_vehicles_chat_and_lobby_services() {
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "MasterE2E100")
+            .expect("master e2e server must bind");
+        server.world.set_stress_bots_enabled(true);
+        assert_eq!(server.world.active_count(), MAX_PLAYERS);
+        let addr = server.local_addr();
+
+        let gs = super::gs::GlobalServerHandle::bind(
+            "127.0.0.1:0",
+            167,
+            "Lite_review".to_owned(),
+            &GameConfigs::default(),
+            addr.port(),
+        )
+        .expect("gs bind");
+        let gs_addr = gs.local_addr;
+
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(server)
+            .insert_resource(gs)
+            .init_resource::<Client2Gs>()
+            .init_resource::<NetClientState>()
+            .init_resource::<PlayerSessionPrefs>()
+            .init_resource::<GameConfigs>()
+            .init_resource::<LocalizationDb>()
+            .add_systems(
+                FixedUpdate,
+                (
+                    step_global_server_system,
+                    poll_client_gs_system,
+                    step_embedded_server_system,
+                    poll_client_transport_system,
+                )
+                    .chain(),
+            );
+
+        app.world_mut()
+            .resource_mut::<Client2Gs>()
+            .connect_direct_addr(
+                gs_addr,
+                167,
+                "Lite_review".to_owned(),
+                "3.14.0.0",
+                "CommanderUA",
+                8,
+            )
+            .expect("gs client connect must bind");
+
+        app.world_mut()
+            .resource_mut::<NetClientState>()
+            .connect(addr, "3.14.0.0", "CommanderUA", 8)
+            .expect("client connect must bind");
+
+        for _ in 0..16 {
+            app.update();
+            let c = app.world().resource::<NetClientState>();
+            let gs_c = app.world().resource::<Client2Gs>();
+            if c.phase == ClientLinkPhase::Connected
+                && gs_c.connected
+                && c.local_player_state().is_some()
+                && !c.vehicles.is_empty()
+                && !c.enemies.is_empty()
+            {
+                break;
+            }
+        }
+
+        // Verify 100/100 capacity + 101st rejection once a human takes the 100th slot.
+        {
+            let mut srv = app.world_mut().resource_mut::<NetServerHandle>();
+            for bot_id in srv
+                .world
+                .players
+                .iter()
+                .filter(|(_, p)| p.is_bot)
+                .map(|(&id, _)| id)
+                .collect::<Vec<_>>()
+            {
+                let bot = srv.world.players.get_mut(&bot_id).unwrap();
+                bot.is_bot = false;
+            }
+            assert_eq!(srv.world.active_count(), MAX_PLAYERS);
+            let overflow = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 42999);
+            assert_eq!(
+                srv.world.accept_or_reject_client(overflow, "Extra".into()),
+                Err("server_full_100")
+            );
+        }
+
+        // Phase 1 & 2: Building + rotate + upgrade + repair + harvest + Bosses/Vehicles over UDP.
+        {
+            let mut client = app.world_mut().resource_mut::<NetClientState>();
+            client.send_world_op(
+                protocol::OP_PLACE_BUILD,
+                0,
+                crate::world_physics::BuildPieceKind::Foundation as u8,
+                0,
+                Vec3::new(0.0, 18.0, -4.0),
+            );
+            client.send_world_op(protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO);
+            // Phase 3: Crouch + Aim + Gun flags + Reload + SpendAmmo + HitEnemy.
+            client.send_input(
+                [0.0, 0.5],
+                0.75,
+                protocol::BTN_CROUCH | protocol::BTN_AIM | protocol::BTN_HAS_GUN,
+            );
+            client.send_world_op(protocol::OP_RELOAD_WEAPON, 0, 0, 0, Vec3::ZERO);
+            client.send_world_op(protocol::OP_SPEND_AMMO, 0, 0, 0, Vec3::ZERO);
+            let enemy_id = client.enemies.keys().next().copied().unwrap_or(1);
+            client.send_world_op(protocol::OP_HIT_ENEMY, u32::from(enemy_id), 0, 24, Vec3::ZERO);
+            // Phase 4: Real UDP Chat (BS) + LobbySync operations (GS).
+            client.send_chat(0, "100P Squad Ready!");
+        }
+        {
+            let mut client_gs = app.world_mut().resource_mut::<Client2Gs>();
+            client_gs.send_lobby_op(protocol::LOBBY_OP_SHOP_BUY, 5, 100, "BuyItem");
+        }
+        for _ in 0..8 {
+            app.update();
+        }
+        {
+            let mut client = app.world_mut().resource_mut::<NetClientState>();
+            assert!(
+                client.structures.len() == 1,
+                "placed foundation must replicate"
+            );
+            let bid = *client.structures.keys().next().unwrap();
+            client.send_world_op(protocol::OP_ROTATE_BUILD, bid, 0, 0, Vec3::ZERO);
+            client.send_world_op(protocol::OP_UPGRADE_BUILD, bid, 0, 0, Vec3::ZERO);
+            client.send_world_op(protocol::OP_REPAIR_BUILD, bid, 0, 0, Vec3::ZERO);
+        }
+        {
+            let mut client_gs = app.world_mut().resource_mut::<Client2Gs>();
+            client_gs.send_lobby_op(protocol::LOBBY_OP_CLAIM_ACHIEVEMENT, 1, 0, "");
+            client_gs.send_lobby_op(protocol::LOBBY_OP_UPGRADE_TALENT, 101, 2, "");
+            client_gs.send_lobby_op(protocol::LOBBY_OP_CREATE_OR_JOIN_LEGION, 1, 0, "Vanguard");
+            client_gs.send_lobby_op(protocol::LOBBY_OP_QUERY_LEADERBOARD, 0, 0, "");
+        }
+        for _ in 0..8 {
+            app.update();
+        }
+
+        let client = app.world().resource::<NetClientState>();
+        let client_gs = app.world().resource::<Client2Gs>();
+        assert_eq!(client.total_online, MAX_PLAYERS as u8);
+        assert!(client.structures.values().any(|s| s.tier >= 2));
+        assert!(client.vehicles.len() <= protocol::MAX_SYNC_VEHICLES && !client.vehicles.is_empty());
+        assert!(client.enemies.len() <= protocol::MAX_SYNC_ENEMIES && !client.enemies.is_empty());
+        let local_st = client.local_player_state().unwrap();
+        assert_ne!(
+            local_st.flags & protocol::NetPlayerState::FLAG_CROUCH,
+            0,
+            "crouch wire flag must replicate"
+        );
+        assert_ne!(
+            local_st.flags & protocol::NetPlayerState::FLAG_AIMING,
+            0,
+            "aim wire flag must replicate"
+        );
+        assert_ne!(
+            local_st.flags & protocol::NetPlayerState::FLAG_HAS_GUN,
+            0,
+            "gun wire flag must replicate"
+        );
+        assert!(
+            client
+                .chat_messages
+                .iter()
+                .any(|(_, _, s, t)| s == "CommanderUA" && t == "100P Squad Ready!"),
+            "chat broadcast over UDP failed: {:?}",
+            client.chat_messages
+        );
+        assert!(
+            client_gs
+                .last_lobby_response
+                .as_ref()
+                .is_some_and(|(op, _, ok, msg)| {
+                    *op == protocol::LOBBY_OP_QUERY_LEADERBOARD
+                        && *ok
+                        && msg.contains("CommanderUA")
+                }),
+            "GS last_lobby_response unexpected: {:?}",
+            client_gs.last_lobby_response
+        );
+    }
+
+    #[test]
+    fn e2e_gs_to_bs_handoff_realm_filter_and_mode_rules() {
+        let cfg_dir = crate::config::resolve_assets_root().join("config");
+        let bundle = crate::config::load_small_configs_from_dir(&cfg_dir);
+        let mut configs = GameConfigs::default();
+        crate::config::apply_small_config_bundle(&mut configs, None, bundle);
+
+        let mut pve_bs =
+            NetServerHandle::bind("127.0.0.1:0", "BS PVE Test").expect("pve bs bind");
+        pve_bs
+            .world
+            .configure_battle_rules(gs::BattleModeRules::from_mode(2, Some(&configs)));
+        let pve_addr = pve_bs.local_addr();
+
+        let mut frenzy_bs =
+            NetServerHandle::bind("127.0.0.1:0", "BS Frenzy Test").expect("frenzy bs bind");
+        frenzy_bs
+            .world
+            .configure_battle_rules(gs::BattleModeRules::from_mode(6, Some(&configs)));
+        let frenzy_addr = frenzy_bs.local_addr();
+
+        let mut gs = gs::GlobalServerHandle::bind(
+            "127.0.0.1:0",
+            167,
+            "Lite_review".to_owned(),
+            &configs,
+            pve_addr.port(),
+        )
+        .expect("gs bind");
+        for bs_entry in &mut gs.bs_catalog {
+            if bs_entry.mode == 2 {
+                bs_entry.port = pve_addr.port();
+            } else if bs_entry.mode == 6 {
+                bs_entry.port = frenzy_addr.port();
+            }
+        }
+        let gs_addr = gs.local_addr;
+
+        // 1. Cross-realm packets must be rejected by both GS and BS.
+        let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        probe.set_nonblocking(true).unwrap();
+        let bad_for_gs = protocol::encode_packet(&protocol::PacketEnvelope {
+            seq: 1,
+            kind: protocol::PacketKind::InputCmd {
+                tick: 1,
+                move_xz: [0.0, 1.0],
+                yaw: 0.0,
+                buttons: 0,
+            },
+        });
+        probe.send_to(&bad_for_gs, gs_addr).unwrap();
+        gs.poll_and_step();
+        assert_eq!(gs.rejected_realm_packets, 1);
+
+        let bad_for_bs = protocol::encode_packet(&protocol::PacketEnvelope {
+            seq: 2,
+            kind: protocol::PacketKind::RequestBsDirectory {
+                region_id: 0,
+                mode: 0,
+                war_type: 1,
+                competition: false,
+                page: 1,
+                page_size: 6,
+                search: String::new(),
+            },
+        });
+        probe.send_to(&bad_for_bs, pve_addr).unwrap();
+        pve_bs.poll_and_step(1.0 / 30.0);
+        assert_eq!(pve_bs.world.rejected_realm_packets, 1);
+
+        // Drain both rejection responses on probe socket.
+        let mut buf = [0u8; 512];
+        let mut reasons = Vec::new();
+        while let Ok((n, _)) = probe.recv_from(&mut buf) {
+            if let Ok(env) = protocol::decode_packet(&buf[..n])
+                && let protocol::PacketKind::Reject { reason } = env.kind
+            {
+                reasons.push(reason);
+            }
+        }
+        assert!(reasons.contains(&"realm_filter_gs_only".to_owned()));
+        assert!(reasons.contains(&"realm_filter_bs_only".to_owned()));
+
+        // 2. Client2Gs directory + RequestBsHandoff -> PVE BS BsSessionLogin & rules check.
+        let mut client_gs = Client2Gs::default();
+        client_gs
+            .connect_direct_addr(
+                gs_addr,
+                167,
+                "Lite_review".to_owned(),
+                "3.14.0.0",
+                "Commander_UA",
+                0,
+            )
+            .unwrap();
+        for _ in 0..4 {
+            gs.poll_and_step();
+            client_gs.poll_receive();
+        }
+        client_gs.request_bs_directory(0, 2, 1, false, 1, "");
+        for _ in 0..4 {
+            gs.poll_and_step();
+            client_gs.poll_receive();
+        }
+        let pve_bs_id = client_gs
+            .bs_directory_page
+            .iter()
+            .find(|b| b.mode == 2)
+            .expect("PVE BS row")
+            .bs_id;
+        let mut profile = crate::config::PlayerProfileSave {
+            role_name: "Commander_UA".to_owned(),
+            ..Default::default()
+        };
+        profile.lobby_meta.talent_physique_lv = 4;
+        client_gs.request_bs_handoff(pve_bs_id, &profile);
+        for _ in 0..4 {
+            gs.poll_and_step();
+            client_gs.poll_receive();
+        }
+        let ticket = client_gs.take_pending_bs_handoff().expect("PVE handoff ticket");
+        assert_eq!(ticket.game_mode, 2);
+        assert_eq!(ticket.role_name, "Commander_UA");
+
+        // Join PVE BattleServer and verify handoff metadata + PvP block + 2x harvest!
+        let mut client_bs = NetClientState::default();
+        client_bs.active_rules = gs::BattleModeRules::from_mode(2, Some(&configs));
+        client_bs
+            .connect(pve_addr, "3.14.0.0", &ticket.account_name, 0)
+            .unwrap();
+        let mut victim_sock = NetClientState::default();
+        victim_sock.connect(pve_addr, "3.14.0.0", "Victim", 0).unwrap();
+        for _ in 0..6 {
+            pve_bs.poll_and_step(1.0 / 30.0);
+            client_bs.poll_receive(&ticket.account_name, "3.14.0.0", 0);
+            victim_sock.poll_receive("Victim", "3.14.0.0", 0);
+        }
+        client_bs.send_world_op(protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO);
+        // Deliver real BsSessionLogin(ticket) over UDP socket from client_bs -> pve_bs!
+        client_bs.send_kind(protocol::PacketKind::BsSessionLogin(ticket));
+        let victim_id = victim_sock.local_player_id.unwrap();
+        client_bs.send_world_op(protocol::OP_HIT_PLAYER, u32::from(victim_id), 0, 50, Vec3::ZERO);
+        for _ in 0..6 {
+            pve_bs.poll_and_step(1.0 / 30.0);
+            client_bs.poll_receive("Commander_UA", "3.14.0.0", 0);
+            victim_sock.poll_receive("Victim", "3.14.0.0", 0);
+        }
+        // Verify PVE mode blocks PvP damage AND UDP BsSessionLogin scaled max_hp to 130!
+        assert_eq!(
+            pve_bs.world.players[&victim_id].hp, 100,
+            "PVE mode must block PvP player damage"
+        );
+        let p = pve_bs
+            .world
+            .players
+            .values()
+            .find(|p| p.role_name == "Commander_UA")
+            .expect("UDP BsSessionLogin must populate role_name on BattleServer player");
+        assert_eq!(p.max_hp, 130, "physique lv 4 must scale BS max HP to 130");
+
+        // Compare Frenzy (mode 6): 3x harvest + PvP damage enabled!
+        let f1: SocketAddr = "127.0.0.1:41201".parse().unwrap();
+        let f2: SocketAddr = "127.0.0.1:41202".parse().unwrap();
+        let f1_id = frenzy_bs
+            .world
+            .accept_or_reject_client(f1, "Attacker".into())
+            .unwrap();
+        let f2_id = frenzy_bs
+            .world
+            .accept_or_reject_client(f2, "Target".into())
+            .unwrap();
+        let wood_before = frenzy_bs.world.players[&f1_id].wood();
+        frenzy_bs
+            .world
+            .apply_world_op(&f1, protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO.into());
+        let wood_after = frenzy_bs.world.players[&f1_id].wood();
+        let frenzy_gain = wood_after - wood_before;
+        assert_eq!(frenzy_gain, 16 * 3, "Frenzy mode must yield 3x wood per swing");
+
+        frenzy_bs
+            .world
+            .apply_world_op(&f1, protocol::OP_HIT_PLAYER, u32::from(f2_id), 0, 40, Vec3::ZERO.into());
+        assert_eq!(
+            frenzy_bs.world.players[&f2_id].hp, 60,
+            "Frenzy mode must permit PvP player damage"
+        );
     }
 }

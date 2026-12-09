@@ -12,14 +12,16 @@ use devx_codecs::particle::DecodedParticleSystem;
 use devx_codecs::scene_extract::{
     EvaluatedScenePose, SceneDocument, SceneMaterial, SceneMesh, blend_scene_poses,
     blend_scene_poses_weighted, deform_node_mesh_world_with_weights, evaluate_scene_pose,
-    extract_unity_scene, resolve_scene_root_transforms, resolve_standalone_mesh_roots,
+    extract_static_batch_submesh_indices, extract_unity_scene, resolve_scene_root_transforms,
+    resolve_standalone_mesh_roots,
 };
 use devx_codecs::texture::{TextureDecodeOptions, decode_texture2d};
 use devx_codecs::terrain::DecodedTerrainData;
 use devx_core::ReferenceGraph;
 use devx_plugin_api::{AssetRef, DecodedImage, DecodedMesh, SubMeshSlice};
 use devx_unity_io::{
-    UnityObject, UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field, read_object,
+    UnityObject, UnityValue, UnityWorkspaceData, extract_bool_field, extract_i32_field,
+    extract_i64_field, read_object,
 };
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -668,6 +670,7 @@ pub fn build_hierarchy_preview(
         include_materials: true,
         include_textures: true,
         max_texture_dim: Some(1024),
+        skip_secondary_lods: true,
         ..GltfSceneOptions::default()
     };
     let scene_roots = if !start_trs.is_empty() {
@@ -691,6 +694,7 @@ pub fn build_hierarchy_preview(
             }
         }
         if !parts.is_empty() {
+            apply_default_part_visibility(&mut parts);
             let bones: Vec<([f32; 3], [f32; 3])> = pose
                 .bone_segments
                 .iter()
@@ -731,6 +735,7 @@ pub fn build_hierarchy_preview(
         return None;
     }
 
+    apply_default_part_visibility(&mut ctx.parts);
     let (bounds_min, bounds_max) = compute_combined_bounds(&ctx.parts, &ctx.bone_segments);
     Some(HierarchyPreviewData::static_from_parts(
         title,
@@ -991,6 +996,16 @@ impl<'a> PreviewBuildCtx<'a> {
         if let Some(go_ref) = self.resolve_pptr(tr_ref.file_index, props.get("m_GameObject"))
             && let Some((_, _, go_obj)) = self.read_asset(go_ref)
         {
+            if depth > 0
+                && go_obj
+                    .class
+                    .properties()
+                    .get("m_IsActive")
+                    .and_then(extract_bool_field)
+                    .is_some_and(|active| !active)
+            {
+                return;
+            }
             self.extract_gameobject_meshes(go_ref, &go_obj, world_mat);
         }
 
@@ -1046,30 +1061,55 @@ impl<'a> PreviewBuildCtx<'a> {
 
         let go_name = go_obj.name().unwrap_or_else(|| "Node".to_owned());
 
-        if let Some((mf_ref, mf_obj)) = mesh_filter
+        let mr_enabled = mesh_renderer.as_ref().is_none_or(|(_, mr_obj)| {
+            mr_obj
+                .class
+                .properties()
+                .get("m_Enabled")
+                .and_then(extract_bool_field)
+                .unwrap_or(true)
+        });
+        if mr_enabled
+            && let Some((mf_ref, mf_obj)) = mesh_filter
             && let Some(mesh_ref) =
                 self.resolve_pptr(mf_ref.file_index, mf_obj.class.properties().get("m_Mesh"))
             && let Some((43, ver, mesh_obj)) = self.read_asset(mesh_ref)
             && let Ok(full) = decode_mesh_full(&mesh_obj, &ver, &self.workspace.streams)
             && self.parts.len() < self.max_parts
         {
-            let mats = if let Some((mr_ref, mr_obj)) = &mesh_renderer {
-                self.resolve_materials(mr_ref.file_index, mr_obj)
+            let (mats, batch_subset) = if let Some((mr_ref, mr_obj)) = &mesh_renderer {
+                (
+                    self.resolve_materials(mr_ref.file_index, mr_obj),
+                    extract_static_batch_submesh_indices(mr_obj.class.properties()),
+                )
             } else {
-                vec![ViewportMaterialSlot::default()]
+                (vec![ViewportMaterialSlot::default()], None)
             };
-            let transformed = transform_decoded_mesh(full.base, world_mat);
-            let vp_subs = build_default_submeshes(&transformed, mats.len());
-            self.parts.push(ViewportMeshPart::from_materials(
-                go_name.clone(),
-                transformed,
-                mats,
-                vp_subs,
-                None,
-            ));
+            let (base_mesh, apply_mat) = if let Some(subset) = batch_subset.as_deref() {
+                (slice_decoded_mesh_subset(full.base, subset), IDENTITY_MAT4)
+            } else {
+                (full.base, world_mat)
+            };
+            if !base_mesh.positions.is_empty() && !base_mesh.indices.is_empty() {
+                let transformed = transform_decoded_mesh(base_mesh, apply_mat);
+                let vp_subs = build_default_submeshes(&transformed, mats.len());
+                self.parts.push(ViewportMeshPart::from_materials(
+                    go_name.clone(),
+                    transformed,
+                    mats,
+                    vp_subs,
+                    None,
+                ));
+            }
         }
 
         if let Some((smr_ref, smr_obj)) = skinned
+            && smr_obj
+                .class
+                .properties()
+                .get("m_Enabled")
+                .and_then(extract_bool_field)
+                .unwrap_or(true)
             && let Some(mesh_ref) =
                 self.resolve_pptr(smr_ref.file_index, smr_obj.class.properties().get("m_Mesh"))
             && let Some((43, ver, mesh_obj)) = self.read_asset(mesh_ref)
@@ -1350,13 +1390,134 @@ fn transform_decoded_mesh(mut mesh: DecodedMesh, m: [f32; 16]) -> DecodedMesh {
     mesh
 }
 
-fn compute_combined_bounds(
+fn slice_decoded_mesh_subset(mesh: DecodedMesh, subset: &[usize]) -> DecodedMesh {
+    let mut vert_remap: HashMap<u32, u32> = HashMap::new();
+    let mut positions = Vec::new();
+    let mut normals = Vec::new();
+    let mut uvs = Vec::new();
+    let mut indices = Vec::new();
+    let mut submeshes = Vec::new();
+    let has_norm = mesh.normals.len() == mesh.positions.len();
+    let has_uv = mesh.uvs.len() == mesh.positions.len();
+
+    for &sub_idx in subset {
+        let Some(slice) = mesh.submeshes.get(sub_idx) else {
+            continue;
+        };
+        let start = slice.first_index as usize;
+        let end = start
+            .saturating_add(slice.index_count as usize)
+            .min(mesh.indices.len());
+        if start + 3 > end {
+            continue;
+        }
+        let out_start = indices.len() as u32;
+        for &orig in &mesh.indices[start..end] {
+            if (orig as usize) >= mesh.positions.len() {
+                continue;
+            }
+            let new_idx = *vert_remap.entry(orig).or_insert_with(|| {
+                let ni = positions.len() as u32;
+                positions.push(mesh.positions[orig as usize]);
+                if has_norm {
+                    normals.push(mesh.normals[orig as usize]);
+                }
+                if has_uv {
+                    uvs.push(mesh.uvs[orig as usize]);
+                }
+                ni
+            });
+            indices.push(new_idx);
+        }
+        let out_count = indices.len() as u32 - out_start;
+        if out_count >= 3 {
+            submeshes.push(SubMeshSlice {
+                first_index: out_start,
+                index_count: out_count,
+                topology: slice.topology,
+            });
+        }
+    }
+
+    DecodedMesh {
+        name: mesh.name,
+        positions,
+        normals,
+        uvs,
+        indices,
+        submeshes,
+        bounds_min: [0.0; 3],
+        bounds_max: [0.0; 3],
+    }
+}
+
+fn is_enclosing_helper_part(label: &str) -> bool {
+    let low = label.trim().to_ascii_lowercase();
+    low.contains("skybox")
+        || low.contains("collider")
+        || low.contains("airwall")
+        || low.contains("air_wall")
+}
+
+fn is_secondary_lod_label(label: &str) -> bool {
+    let low = label.trim().to_ascii_lowercase();
+    let bytes = low.as_bytes();
+    for needle in ["_lod_", "_lod"] {
+        let mut offset = 0;
+        while let Some(pos) = low[offset..].find(needle) {
+            let after = offset + pos + needle.len();
+            if let Some(&b) = bytes.get(after)
+                && b.is_ascii_digit()
+                && b != b'0'
+            {
+                let next_ok = bytes
+                    .get(after + 1)
+                    .is_none_or(|nb| !nb.is_ascii_alphanumeric());
+                if next_ok {
+                    return true;
+                }
+            }
+            offset += pos + needle.len();
+        }
+    }
+    false
+}
+
+/// Auto-hides giant enclosing proxy parts (`skybox`, `collider`, `airwall`) and secondary `LOD1+`
+/// meshes in multi-part scene previews when at least one primary renderable part remains visible.
+pub fn apply_default_part_visibility(parts: &mut [ViewportMeshPart]) {
+    if parts.len() <= 1 {
+        return;
+    }
+    let has_primary = parts
+        .iter()
+        .any(|p| !is_enclosing_helper_part(&p.label) && !is_secondary_lod_label(&p.label));
+    let has_non_helper = parts.iter().any(|p| !is_enclosing_helper_part(&p.label));
+    if !has_non_helper {
+        return;
+    }
+    for part in parts {
+        if is_enclosing_helper_part(&part.label)
+            || (has_primary && is_secondary_lod_label(&part.label))
+        {
+            part.visible = false;
+        }
+    }
+}
+
+/// Computes the union AABB across visible viewport mesh parts (falling back to all parts if
+/// none are visible) and skeleton bone segments.
+pub fn compute_combined_bounds(
     parts: &[ViewportMeshPart],
     bones: &[([f32; 3], [f32; 3])],
 ) -> ([f32; 3], [f32; 3]) {
     let mut min_v = [f32::INFINITY; 3];
     let mut max_v = [f32::NEG_INFINITY; 3];
-    for part in parts {
+    let has_visible = parts.iter().any(|p| p.visible);
+    for part in parts.iter().filter(|p| !has_visible || p.visible) {
+        if part.mesh.positions.is_empty() {
+            continue;
+        }
         for i in 0..3 {
             min_v[i] = min_v[i].min(part.mesh.bounds_min[i]);
             max_v[i] = max_v[i].max(part.mesh.bounds_max[i]);
@@ -1483,4 +1644,64 @@ pub fn build_particle_preview(
         bounds_min,
         bounds_max,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn make_part(label: &str, bounds_min: [f32; 3], bounds_max: [f32; 3]) -> ViewportMeshPart {
+        let mesh = DecodedMesh {
+            name: label.to_owned(),
+            positions: vec![bounds_min, bounds_max, bounds_min],
+            normals: vec![[0.0, 1.0, 0.0]; 3],
+            uvs: vec![[0.0, 0.0]; 3],
+            indices: vec![0, 1, 2],
+            submeshes: vec![SubMeshSlice {
+                first_index: 0,
+                index_count: 3,
+                topology: 0,
+            }],
+            bounds_min,
+            bounds_max,
+        };
+        ViewportMeshPart::static_part(label.to_owned(), mesh, None, [1.0, 1.0, 1.0, 1.0])
+    }
+
+    #[test]
+    fn default_visibility_hides_skybox_and_keeps_terrain_bounds() {
+        let mut parts = vec![
+            make_part("skybox", [-12000.0, -12000.0, -10000.0], [12000.0, 12000.0, 10000.0]),
+            make_part("MeshCollider", [-5000.0, -500.0, -5000.0], [5000.0, 500.0, 5000.0]),
+            make_part("terrain_chunk_0", [0.0, 0.0, 0.0], [400.0, 50.0, 400.0]),
+        ];
+        apply_default_part_visibility(&mut parts);
+        assert!(!parts[0].visible, "skybox should default hidden");
+        assert!(!parts[1].visible, "collider should default hidden");
+        assert!(parts[2].visible, "terrain chunk must stay visible");
+
+        let (bmin, bmax) = compute_combined_bounds(&parts, &[]);
+        assert_eq!(bmin, [0.0, 0.0, 0.0]);
+        assert_eq!(bmax, [400.0, 50.0, 400.0]);
+    }
+
+    #[test]
+    fn standalone_skybox_stays_visible() {
+        let mut parts = vec![make_part("skybox", [-10.0, -10.0, -10.0], [10.0, 10.0, 10.0])];
+        apply_default_part_visibility(&mut parts);
+        assert!(parts[0].visible);
+    }
+
+    #[test]
+    fn default_visibility_hides_secondary_lod2_when_lod0_exists() {
+        let mut parts = vec![
+            make_part("Building_baopo_tiefang", [-2.0, 0.0, -2.0], [2.0, 4.0, 2.0]),
+            make_part("Building_baopo_tiefang_LOD2", [-2.0, 0.0, -2.0], [2.0, 4.0, 2.0]),
+            make_part("Tree_lod_1", [-1.0, 0.0, -1.0], [1.0, 2.0, 1.0]),
+        ];
+        apply_default_part_visibility(&mut parts);
+        assert!(parts[0].visible);
+        assert!(!parts[1].visible, "LOD2 should default hidden when primary part exists");
+        assert!(!parts[2].visible, "lod_1 should default hidden when primary part exists");
+    }
 }

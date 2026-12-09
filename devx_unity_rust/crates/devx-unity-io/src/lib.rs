@@ -23,8 +23,8 @@ pub use vfs::{
 };
 pub use workspace_io::{
     DeferredBundleEntry, LoadedAssetFile, PPtrLink, RawArtifact, UnityWorkspaceData,
-    class_name_for, extract_bytes_field, extract_i32_field, extract_i64_field, read_object,
-    resolve_object_stream, scan_pptrs, unity_value_to_json,
+    class_name_for, extract_bool_field, extract_bytes_field, extract_i32_field, extract_i64_field,
+    read_object, resolve_object_stream, scan_pptrs, unity_value_to_json,
 };
 
 use thiserror::Error;

@@ -9,7 +9,7 @@ use crate::hierarchy::{
 };
 use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
-use devx_codecs::gltf_scene::GltfSceneOptions;
+use devx_codecs::gltf_scene::{GltfSceneOptions, SharedExternalTextureCache};
 use devx_codecs::text_font::decode_font;
 use devx_codecs::texture::{TextureDecodeOptions, decode_sprite_cached, decode_texture2d, encode_png};
 use devx_plugin_api::{AssetRef, DecodedImage};
@@ -17,6 +17,7 @@ use devx_unity_io::{UnityWorkspaceData, read_object, shared_tpk_registry};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 /// Configuration for generating a Bevy `0.20.1` zero-logic showcase project.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -35,6 +36,10 @@ pub struct BevyExportOptions {
     pub max_ui_sprites: usize,
     #[serde(default)]
     pub ui_sprite_filters: Vec<String>,
+    /// When true, exports UI sprites under `ui/icons/<bundle_stem>/<sprite>.png` so
+    /// multiple icon bundles never collide or get renamed on identical file stems.
+    #[serde(default)]
+    pub preserve_sprite_bundle_subdir: bool,
     pub ui_panel_filters: Vec<String>,
     pub max_ui_panels: usize,
     pub max_texture_dim: Option<u32>,
@@ -59,6 +64,7 @@ impl Default for BevyExportOptions {
             max_fonts: 4,
             max_ui_sprites: 32,
             ui_sprite_filters: Vec::new(),
+            preserve_sprite_bundle_subdir: false,
             ui_panel_filters: Vec::new(),
             max_ui_panels: 6,
             max_texture_dim: Some(1024),
@@ -234,12 +240,16 @@ pub fn export_bevy_project(
                 opts.max_props.saturating_mul(2).max(4),
             )
         };
-        let anim_vpaths = select_deferred_candidates(
-            workspace,
-            &opts.anim_filters,
-            &["anim/", "role/animationbundle"],
-            6,
-        );
+        let anim_vpaths = if opts.max_characters > 0 || !opts.anim_filters.is_empty() {
+            select_deferred_candidates(
+                workspace,
+                &opts.anim_filters,
+                &["anim/", "role/animationbundle", "role/role.ab"],
+                8,
+            )
+        } else {
+            Vec::new()
+        };
         let audio_vpaths = if opts.max_audio == 0 {
             Vec::new()
         } else {
@@ -326,6 +336,10 @@ pub fn export_bevy_project(
         .find(|v| !v.is_empty() && !v.starts_with("0."))
         .unwrap_or_else(|| "2021.3.0f1".to_owned());
 
+    let scene_tex_dir = scenes_dir.join("textures");
+    std::fs::create_dir_all(&scene_tex_dir)?;
+    let shared_scene_tex_cache: SharedExternalTextureCache = Arc::new(Mutex::new(HashMap::new()));
+
     let base_glb_opts = GltfSceneOptions {
         include_textures: true,
         include_materials: true,
@@ -335,9 +349,19 @@ pub fn export_bevy_project(
         max_texture_dim: opts.max_texture_dim,
         zero_root_transform: false,
         skip_secondary_lods: true,
+        ..Default::default()
     };
 
-    let showcase_clips = collect_showcase_animation_clips(workspace, &opts.anim_filters);
+    let (male_clips, female_clips, generic_clips) =
+        if opts.max_characters > 0 || !opts.anim_filters.is_empty() {
+            (
+                collect_role_animation_clips(workspace, &opts.anim_filters, RoleClipGender::Male),
+                collect_role_animation_clips(workspace, &opts.anim_filters, RoleClipGender::Female),
+                collect_role_animation_clips(workspace, &opts.anim_filters, RoleClipGender::Generic),
+            )
+        } else {
+            (Vec::new(), Vec::new(), Vec::new())
+        };
     let mut groups = discover_hierarchy_groups(workspace, None);
     groups.sort_by_key(|g| group_priority_key(workspace, &g.source_bundle, &g.stem, &g.roots, opts));
     let has_non_internal_groups = groups
@@ -361,6 +385,27 @@ pub fn export_bevy_project(
             continue;
         }
         let cat = classify_group(workspace, &group.source_bundle, &group.roots, opts);
+        if cat == GlbCategory::Scene
+            && !opts.scene_filters.is_empty()
+            && !matches_any_filter(&group.source_bundle, &opts.scene_filters)
+            && !matches_any_filter(&group.stem, &opts.scene_filters)
+        {
+            continue;
+        }
+        if cat == GlbCategory::Character
+            && !opts.character_filters.is_empty()
+            && !matches_any_filter(&group.source_bundle, &opts.character_filters)
+            && !matches_any_filter(&group.stem, &opts.character_filters)
+        {
+            continue;
+        }
+        if cat == GlbCategory::Prop
+            && !opts.prop_filters.is_empty()
+            && !matches_any_filter(&group.source_bundle, &opts.prop_filters)
+            && !matches_any_filter(&group.stem, &opts.prop_filters)
+        {
+            continue;
+        }
         let (target_dir, subdir, cur_len, cap) = match cat {
             GlbCategory::Scene => (&scenes_dir, "scenes", manifest.scenes.len(), opts.max_scenes),
             GlbCategory::Character => (
@@ -387,13 +432,37 @@ pub fn export_bevy_project(
         // Only attach workspace-wide character AnimationClips to rigged Characters (not static buildings/props).
         let extra_for_group: &[AssetRef] =
             if cat == GlbCategory::Character || group_has_skinned_mesh(workspace, &group.roots) {
-                &showcase_clips
+                let stem_low = stem.to_ascii_lowercase();
+                let bundle_low = group.source_bundle.to_ascii_lowercase();
+                if stem_low.contains("woman")
+                    || stem_low.starts_with("nv")
+                    || bundle_low.contains("/woman_")
+                {
+                    &female_clips
+                } else if stem_low.starts_with("man_")
+                    || stem_low.contains("_man_")
+                    || bundle_low.contains("/man_")
+                {
+                    &male_clips
+                } else {
+                    &generic_clips
+                }
             } else {
                 &[]
             };
-        let glb_opts = GltfSceneOptions {
-            zero_root_transform: cat != GlbCategory::Scene,
-            ..base_glb_opts.clone()
+        let glb_opts = if cat == GlbCategory::Scene {
+            GltfSceneOptions {
+                zero_root_transform: false,
+                external_texture_dir: Some(scene_tex_dir.clone()),
+                max_control_texture_dim: Some(512),
+                shared_texture_cache: Some(shared_scene_tex_cache.clone()),
+                ..base_glb_opts.clone()
+            }
+        } else {
+            GltfSceneOptions {
+                zero_root_transform: cat != GlbCategory::Scene,
+                ..base_glb_opts.clone()
+            }
         };
         let out_glb = target_dir.join(format!("{stem}.glb"));
         match export_hierarchy_glb(workspace, &group.roots, extra_for_group, &out_glb, &glb_opts) {
@@ -450,6 +519,7 @@ pub fn export_bevy_project(
             &ui_dir,
             opts.max_ui_sprites,
             &opts.ui_sprite_filters,
+            opts.preserve_sprite_bundle_subdir,
             &mut manifest,
             &mut warnings,
         );
@@ -489,7 +559,8 @@ pub fn export_bevy_project(
 
 fn is_excluded_deferred_bundle(virtual_path_low: &str) -> bool {
     virtual_path_low.contains("scenetexture/")
-        || virtual_path_low.contains("animationbundle")
+        || (virtual_path_low.contains("animationbundle")
+            && !virtual_path_low.contains("role/animationbundle"))
         || virtual_path_low.contains("panel")
         || virtual_path_low.contains("localization")
         || virtual_path_low.contains("/lua")
@@ -725,50 +796,171 @@ fn is_ui_button_clip_name(name_low: &str) -> bool {
         || name_low.contains("leaderboard")
 }
 
-fn is_core_role_showcase_clip(name_low: &str) -> bool {
-    name_low == "kongshou_zhan_idle01"
-        || name_low == "womankongshou_zhan_idle01"
-        || name_low.contains("kongshou_zhan_idle")
-        || name_low.contains("womankongshou_zhan_idle")
-        || name_low == "idle"
-        || name_low == "idle01"
-        || name_low == "walk"
-        || name_low == "run"
-        || name_low == "jump"
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RoleClipGender {
+    Generic,
+    Male,
+    Female,
 }
 
-fn collect_showcase_animation_clips(
+fn clip_matches_role_gender(name_low: &str, cpath_low: &str, gender: RoleClipGender) -> bool {
+    let is_woman_only = cpath_low.contains("/woman/")
+        || cpath_low.contains("woman@")
+        || name_low.starts_with("woman")
+        || name_low.contains("womankongshou");
+    let is_man_only = cpath_low.contains("/man/")
+        || cpath_low.contains("tongyong/xiashen/zhan_run")
+        || cpath_low.contains("tongyong/xiashen/zhan_rush")
+        || cpath_low.contains("tongyong/xiashen/zhan_stand")
+        || ((cpath_low.is_empty() || !is_woman_only)
+            && (name_low.starts_with("zhan_run_")
+                || name_low.starts_with("zhan_rush_")
+                || name_low == "zhan_stand01"));
+
+    match gender {
+        RoleClipGender::Male => !is_woman_only,
+        RoleClipGender::Female => !is_man_only,
+        RoleClipGender::Generic => !is_woman_only,
+    }
+}
+
+fn role_clip_priority(name_low: &str, cpath_low: &str, gender: RoleClipGender) -> Option<u8> {
+    if !clip_matches_role_gender(name_low, cpath_low, gender) {
+        return None;
+    }
+    match gender {
+        RoleClipGender::Female => {
+            if cpath_low.contains("/woman/")
+                && (name_low.contains("kongshou_zhan_idle")
+                    || name_low.contains("kongshou_zhan_run_")
+                    || name_low.contains("kongshou_zhan_rush_")
+                    || name_low == "zhan_stand01")
+            {
+                return Some(0);
+            }
+            if name_low.starts_with("womankongshou_zhan_")
+                || name_low.starts_with("woman@bishou_zhan_run_")
+                || (name_low.starts_with("kongshou_zhan_run_") && !cpath_low.contains("/man/"))
+                || (name_low.starts_with("kongshou_zhan_rush_") && !cpath_low.contains("/man/"))
+            {
+                return Some(1);
+            }
+        }
+        RoleClipGender::Male => {
+            if matches!(
+                name_low,
+                "kongshou_zhan_idle01"
+                    | "kongshou_zhan_idle02"
+                    | "zhan_stand01"
+                    | "zhan_run_front01"
+                    | "zhan_run_front02"
+                    | "zhan_rush_front01"
+                    | "kongshou_dun_stand01"
+            ) {
+                return Some(0);
+            }
+            if !name_low.contains('@')
+                && (name_low.starts_with("zhan_run_")
+                    || name_low.starts_with("zhan_rush_")
+                    || name_low.starts_with("kongshou_zhan_run_")
+                    || name_low.starts_with("kongshou_zhan_rush_"))
+            {
+                return Some(1);
+            }
+        }
+        RoleClipGender::Generic => {
+            if name_low == "kongshou_zhan_idle01"
+                || name_low == "idle"
+                || name_low == "idle01"
+                || name_low == "walk"
+                || name_low == "run"
+                || name_low == "jump"
+            {
+                return Some(0);
+            }
+        }
+    }
+    if matches!(
+        name_low,
+        "dun_run_front01"
+            | "dun_rush_front01"
+            | "kongshou_dun_stand01"
+            | "kongshou_swim_idle01"
+            | "kongshou_swim_rush01"
+            | "kongshou_lie_idle"
+            | "kongshou_pa_shoushang_walk01"
+            | "kongshou_zhan_jump_idle02"
+            | "kongshou_zhan_attack01"
+            | "pa_walk_front01"
+            | "tongyong@kongshou_shuixia_swim_front01"
+            | "akm_hengwo_zhan_huandan01"
+            | "shouqiang_zhan_huandan01"
+            | "wq_m4_1_zhan_miaozhun_stand01"
+            | "wq_m4_1_zhan_miaozhun_attack01"
+            | "wq_bq_1_zhan_miaozhun_stand01"
+            | "wq_bq_1_zhan_miaozhun_attack01"
+            | "shouqiang_zhan_miaozhun_stand01"
+            | "shouqiang_zhan_miaozhun_attack01"
+            | "wq_sdq_2_zhan_miaozhun_stand01"
+            | "wq_sdq_2_zhan_miaozhun_attack01"
+            | "mg4_zhan_miaozhun_stand01"
+            | "mg4_zhan_miaozhun_attack01"
+            | "huojiantong_zhan_miaozhun_stand01"
+            | "huojiantong_zhan_miaozhun_attack01"
+            | "jujiqiang_pa_miaozhun_stand01"
+            | "jujiqiang_dun_miaozhun_stand01"
+            | "jujiqiang_zhan_rush_front01"
+            | "shuangshouchui_zhan_attack01"
+            | "dao_zhan_rush_front01"
+            | "dao_dun_rush_front01"
+            | "idle"
+            | "idle01"
+            | "walk"
+            | "run"
+            | "jump"
+    ) || name_low.contains("kongshou_zhan_jump_idle")
+        || name_low.contains("kongshou_swim_")
+    {
+        return Some(2);
+    }
+    None
+}
+
+fn collect_role_animation_clips(
     workspace: &UnityWorkspaceData,
     anim_filters: &[String],
+    gender: RoleClipGender,
 ) -> Vec<AssetRef> {
     let mut file_order: Vec<usize> = (0..workspace.files.len()).collect();
     file_order.sort_by_key(|&idx| {
         let low = workspace.files[idx].virtual_path.to_ascii_lowercase();
         let tier = if low.contains("anim/") || low.contains("partanim/") {
             0u8
-        } else if low.contains("role/") || low.contains("partskinmesh/") {
+        } else if low.contains("role/animationbundle") || low.contains("partskinmesh/") {
             1u8
+        } else if low.contains("role/") {
+            2u8
         } else if low.contains("panel")
             || low.contains("/ui")
             || low.contains("uiatlas")
             || low == "resources.assets"
         {
-            3u8
+            4u8
         } else {
-            2u8
+            3u8
         };
         (tier, idx)
     });
 
-    let mut clips = Vec::new();
-    let mut seen_names = HashSet::new();
-    const MAX_SHOWCASE_CLIPS: usize = 64;
-    const MAX_ANIMATIONBUNDLE_CLIPS: usize = 16;
+    let mut ranked_candidates: Vec<(u8, bool, String, AssetRef)> = Vec::new();
+    const MAX_SHOWCASE_CLIPS: usize = 80;
+    const MAX_ANIMATIONBUNDLE_CLIPS: usize = 64;
 
     for file_index in file_order {
         let loaded = &workspace.files[file_index];
         let path_low = loaded.virtual_path.to_ascii_lowercase();
         let is_role_anim_bundle = path_low.contains("role/animationbundle")
+            || path_low.contains("role/role.ab")
             || (path_low.contains("animationbundle") && !anim_filters.is_empty());
         let is_ui_bundle = (!is_role_anim_bundle && path_low.contains("animationbundle"))
             || path_low.contains("panel")
@@ -779,7 +971,6 @@ fn collect_showcase_animation_clips(
         if is_ui_bundle {
             continue;
         }
-        let mut bundle_added = 0usize;
         for info in &loaded.file.objects {
             if info.type_id != 74 {
                 continue;
@@ -794,32 +985,60 @@ fn collect_showcase_animation_clips(
             if name_low.is_empty() || is_ui_button_clip_name(&name_low) {
                 continue;
             }
-            if is_role_anim_bundle {
-                let explicit_hit = anim_filters.iter().any(|filter| {
-                    if let Some(exact) = filter.trim().strip_prefix('=') {
-                        name_low.eq_ignore_ascii_case(exact)
-                    } else {
-                        matches_filter_pattern(&name_low, filter)
-                    }
-                });
-                if !explicit_hit && !is_core_role_showcase_clip(&name_low) {
-                    continue;
-                }
-            }
-            if !seen_names.insert(name_low) {
+            let cpath_low = loaded
+                .bundle_container_paths
+                .get(&info.path_id)
+                .map(|p| p.to_ascii_lowercase())
+                .unwrap_or_default();
+            if !clip_matches_role_gender(&name_low, &cpath_low, gender) {
                 continue;
             }
-            clips.push(AssetRef {
-                file_index,
-                path_id: info.path_id,
+            let explicit_hit = anim_filters.iter().any(|filter| {
+                if let Some(exact) = filter.trim().strip_prefix('=') {
+                    name_low.eq_ignore_ascii_case(exact)
+                } else {
+                    matches_filter_pattern(&name_low, filter)
+                        || (!cpath_low.is_empty() && matches_filter_pattern(&cpath_low, filter))
+                }
             });
+            let prio = if explicit_hit {
+                0u8
+            } else if let Some(p) = role_clip_priority(&name_low, &cpath_low, gender) {
+                p
+            } else if !is_role_anim_bundle {
+                3u8
+            } else {
+                continue;
+            };
+            ranked_candidates.push((
+                prio,
+                is_role_anim_bundle,
+                name_low,
+                AssetRef {
+                    file_index,
+                    path_id: info.path_id,
+                },
+            ));
+        }
+    }
+
+    ranked_candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    let mut clips = Vec::new();
+    let mut seen_names = HashSet::new();
+    let mut bundle_added = 0usize;
+    for (_, is_role_anim_bundle, name_low, aref) in ranked_candidates {
+        if is_role_anim_bundle && bundle_added >= MAX_ANIMATIONBUNDLE_CLIPS {
+            continue;
+        }
+        if !seen_names.insert(name_low) {
+            continue;
+        }
+        clips.push(aref);
+        if is_role_anim_bundle {
             bundle_added += 1;
-            if clips.len() >= MAX_SHOWCASE_CLIPS {
-                return clips;
-            }
-            if is_role_anim_bundle && bundle_added >= MAX_ANIMATIONBUNDLE_CLIPS {
-                break;
-            }
+        }
+        if clips.len() >= MAX_SHOWCASE_CLIPS {
+            break;
         }
     }
     clips
@@ -1237,17 +1456,43 @@ fn export_font_assets(
     }
 }
 
+fn find_identical_existing_ui_png(
+    dir: &Path,
+    base_stem: &str,
+    png_bytes: &[u8],
+) -> Option<String> {
+    let direct = format!("{base_stem}.png");
+    if std::fs::read(dir.join(&direct)).is_ok_and(|existing| existing == png_bytes) {
+        return Some(direct);
+    }
+    for n in 2usize..=16 {
+        let candidate = format!("{base_stem}_{n}.png");
+        let path = dir.join(&candidate);
+        if !path.is_file() {
+            break;
+        }
+        if std::fs::read(&path).is_ok_and(|existing| existing == png_bytes) {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
 fn export_ui_sprite_assets(
     workspace: &UnityWorkspaceData,
     ui_dir: &Path,
     limit: usize,
     ui_sprite_filters: &[String],
+    preserve_bundle_subdir: bool,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
     let tpk = shared_tpk_registry();
     let mut tex_cache: HashMap<(usize, i64), DecodedImage> = HashMap::new();
     let mut used = HashSet::new();
+    let mut used_by_subdir: HashMap<String, HashSet<String>> = HashMap::new();
+    let mut files_with_sprites = HashSet::new();
+    let mut exported_rel_paths = HashSet::new();
 
     let file_order: Vec<usize> = if ui_sprite_filters.is_empty() {
         ordered_file_indices(workspace, &["icon", "uiatlas", "/ui"])
@@ -1276,6 +1521,8 @@ fn export_ui_sprite_assets(
         let loaded = &workspace.files[file_index];
         let bundle_match = !ui_sprite_filters.is_empty()
             && matches_any_filter(&loaded.virtual_path, ui_sprite_filters);
+        let bundle_subdir = preserve_bundle_subdir
+            .then(|| derive_bundle_stem(&loaded.virtual_path, file_index));
         for info in &loaded.file.objects {
             if manifest.ui_sprites.len() >= limit {
                 return;
@@ -1312,14 +1559,36 @@ fn export_ui_sprite_assets(
                     {
                         continue;
                     }
-                    let stem = make_unique_stem(&mut used, &sanitize_stem(&sp.name));
-                    let fname = format!("{stem}.png");
-                    if let Ok(png) = encode_png(&sp.image)
-                        && std::fs::write(ui_dir.join(&fname), &png).is_ok()
-                    {
+                    let Ok(png) = encode_png(&sp.image) else {
+                        continue;
+                    };
+                    let (target_dir, rel_prefix, used_set) = if let Some(ref sub) = bundle_subdir {
+                        let d = ui_dir.join("icons").join(sub);
+                        let _ = std::fs::create_dir_all(&d);
+                        (d, format!("ui/icons/{sub}"), used_by_subdir.entry(sub.clone()).or_default())
+                    } else {
+                        (ui_dir.to_path_buf(), "ui".to_owned(), &mut used)
+                    };
+                    let base_stem = sanitize_stem(&sp.name);
+                    let fname = if let Some(existing_fname) = find_identical_existing_ui_png(&target_dir, &base_stem, &png) {
+                        if let Some(stem_part) = existing_fname.strip_suffix(".png") {
+                            used_set.insert(stem_part.to_owned());
+                        }
+                        existing_fname
+                    } else {
+                        let stem = make_unique_stem(used_set, &base_stem);
+                        let candidate = format!("{stem}.png");
+                        if std::fs::write(target_dir.join(&candidate), &png).is_err() {
+                            continue;
+                        }
+                        candidate
+                    };
+                    files_with_sprites.insert(file_index);
+                    let asset_path = format!("{rel_prefix}/{fname}");
+                    if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
                             name: sp.name,
-                            asset_path: format!("ui/{fname}"),
+                            asset_path,
                             kind: "sprite".to_owned(),
                         });
                     }
@@ -1333,6 +1602,9 @@ fn export_ui_sprite_assets(
     // Fallback to UI bundle Texture2Ds if no `Sprite` objects matched or explicit filters look for raw Texture2Ds.
     if manifest.ui_sprites.is_empty() || !ui_sprite_filters.is_empty() {
         for file_index in file_order {
+            if preserve_bundle_subdir && files_with_sprites.contains(&file_index) {
+                continue;
+            }
             let loaded = &workspace.files[file_index];
             let low = loaded.virtual_path.to_ascii_lowercase();
             let bundle_match = !ui_sprite_filters.is_empty()
@@ -1344,6 +1616,8 @@ fn export_ui_sprite_assets(
             {
                 continue;
             }
+            let bundle_subdir = preserve_bundle_subdir
+                .then(|| derive_bundle_stem(&loaded.virtual_path, file_index));
             for info in &loaded.file.objects {
                 if manifest.ui_sprites.len() >= limit {
                     return;
@@ -1366,7 +1640,7 @@ fn export_ui_sprite_assets(
                     continue;
                 }
                 let sanitized = sanitize_stem(&name);
-                if used.contains(&sanitized) {
+                if bundle_subdir.is_none() && used.contains(&sanitized) {
                     continue;
                 }
                 if let Ok(img) = decode_texture2d(
@@ -1379,12 +1653,31 @@ fn export_ui_sprite_assets(
                     },
                 ) && let Ok(png) = encode_png(&img)
                 {
-                    let stem = make_unique_stem(&mut used, &sanitized);
-                    let fname = format!("{stem}.png");
-                    if std::fs::write(ui_dir.join(&fname), &png).is_ok() {
+                    let (target_dir, rel_prefix, used_set) = if let Some(ref sub) = bundle_subdir {
+                        let d = ui_dir.join("icons").join(sub);
+                        let _ = std::fs::create_dir_all(&d);
+                        (d, format!("ui/icons/{sub}"), used_by_subdir.entry(sub.clone()).or_default())
+                    } else {
+                        (ui_dir.to_path_buf(), "ui".to_owned(), &mut used)
+                    };
+                    let fname = if let Some(existing_fname) = find_identical_existing_ui_png(&target_dir, &sanitized, &png) {
+                        if let Some(stem_part) = existing_fname.strip_suffix(".png") {
+                            used_set.insert(stem_part.to_owned());
+                        }
+                        existing_fname
+                    } else {
+                        let stem = make_unique_stem(used_set, &sanitized);
+                        let candidate = format!("{stem}.png");
+                        if std::fs::write(target_dir.join(&candidate), &png).is_err() {
+                            continue;
+                        }
+                        candidate
+                    };
+                    let asset_path = format!("{rel_prefix}/{fname}");
+                    if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
                             name,
-                            asset_path: format!("ui/{fname}"),
+                            asset_path,
                             kind: "texture2d".to_owned(),
                         });
                     }
@@ -1409,12 +1702,20 @@ fn export_ui_panel_assets(
     let mut ui_cache = UiExtractionCache::default();
     let mut seen_roots: HashSet<AssetRef> = HashSet::new();
     let mut extracted_panels = Vec::new();
-    let extract_cap = (opts.max_ui_panels * 3).max(12);
+    let extract_cap = (opts.max_ui_panels * 4).max(32);
 
     // Collect candidate root GameObjects from loaded UI/panel bundles or Canvases.
-    let mut candidate_roots: Vec<(usize, AssetRef, bool)> = Vec::new();
+    let mut candidate_roots: Vec<(bool, usize, AssetRef, bool)> = Vec::new();
     for (file_index, loaded) in workspace.files.iter().enumerate() {
         let low = loaded.virtual_path.to_ascii_lowercase();
+        let bundle_stem = derive_bundle_stem(&loaded.virtual_path, file_index).to_ascii_lowercase();
+        let exact_bundle_hit = !opts.ui_panel_filters.is_empty()
+            && opts.ui_panel_filters.iter().any(|f| {
+                f.split('|')
+                    .map(|p| p.trim().to_ascii_lowercase())
+                    .filter(|p| !p.is_empty())
+                    .any(|p| bundle_stem == p)
+            });
         let is_ui_bundle = low.starts_with("ui/")
             || low.contains("/ui/")
             || low.contains("panel");
@@ -1439,7 +1740,7 @@ fn export_ui_panel_assets(
                     .iter()
                     .any(|o| o.path_id == path_id && o.type_id == 1)
                 {
-                    candidate_roots.push((file_index, AssetRef { file_index, path_id }, true));
+                    candidate_roots.push((exact_bundle_hit, file_index, AssetRef { file_index, path_id }, true));
                 }
             }
         }
@@ -1450,6 +1751,7 @@ fn export_ui_panel_assets(
             for info in &loaded.file.objects {
                 if info.type_id == 223 {
                     candidate_roots.push((
+                        exact_bundle_hit,
                         file_index,
                         AssetRef {
                             file_index,
@@ -1461,8 +1763,9 @@ fn export_ui_panel_assets(
             }
         }
     }
+    candidate_roots.sort_by_key(|(exact, fi, aref, is_ui)| (!*exact, !*is_ui, *fi, aref.path_id));
 
-    for (_fi, cand_ref, _is_ui_bundle) in candidate_roots {
+    for (_exact, _fi, cand_ref, _is_ui_bundle) in candidate_roots {
         if extracted_panels.len() >= extract_cap {
             break;
         }
@@ -1537,17 +1840,23 @@ fn export_ui_panel_assets(
             let Ok(png) = encode_png(img) else {
                 continue;
             };
-            let stem = make_unique_stem(&mut used_ui_stems, &sanitize_stem(&meta.name));
-            let fname = format!("{stem}.png");
-            let out_png = ui_dir.join(&fname);
-            let already_identical = std::fs::read(&out_png)
-                .map(|existing| existing == png)
-                .unwrap_or(false);
-            if already_identical || std::fs::write(&out_png, &png).is_ok() {
-                let rel = format!("ui/{fname}");
-                meta.asset_path = Some(rel.clone());
-                exported_tex_paths.insert(meta.key.clone(), rel);
-            }
+            let base_stem = sanitize_stem(&meta.name);
+            let fname = if let Some(existing) = find_identical_existing_ui_png(ui_dir, &base_stem, &png) {
+                if let Some(stem_part) = existing.strip_suffix(".png") {
+                    used_ui_stems.insert(stem_part.to_owned());
+                }
+                existing
+            } else {
+                let stem = make_unique_stem(&mut used_ui_stems, &base_stem);
+                let candidate = format!("{stem}.png");
+                if std::fs::write(ui_dir.join(&candidate), &png).is_err() {
+                    continue;
+                }
+                candidate
+            };
+            let rel = format!("ui/{fname}");
+            meta.asset_path = Some(rel.clone());
+            exported_tex_paths.insert(meta.key.clone(), rel);
         }
 
         if doc.stats.missing_texture_count > 0 {
@@ -4040,5 +4349,55 @@ mod tests {
         assert!(matches_any_filter("ui/loginaccoutpanel.ab", &filters));
         assert!(!matches_any_filter("sound/gunshot.ab", &filters));
         assert!(BevyExportOptions::default().ui_sprite_filters.is_empty());
+    }
+
+    #[test]
+    fn role_clip_gender_separates_male_and_female_locomotion_paths() {
+        assert!(!clip_matches_role_gender(
+            "kongshou_zhan_idle01",
+            "assets/roles/animations/woman/quanshen/kongshou_zhan_idle01.anim",
+            RoleClipGender::Male
+        ));
+        assert!(clip_matches_role_gender(
+            "kongshou_zhan_idle01",
+            "assets/roles/animations/woman/quanshen/kongshou_zhan_idle01.anim",
+            RoleClipGender::Female
+        ));
+        assert!(!clip_matches_role_gender(
+            "zhan_run_front01",
+            "assets/roles/animations/tongyong/xiashen/zhan_run_front01.anim",
+            RoleClipGender::Female
+        ));
+        assert!(clip_matches_role_gender(
+            "zhan_run_front01",
+            "assets/roles/animations/tongyong/xiashen/zhan_run_front01.anim",
+            RoleClipGender::Male
+        ));
+        assert_eq!(
+            role_clip_priority(
+                "kongshou_zhan_run_front01",
+                "assets/roles/animations/woman/xiashen/kongshou_zhan_run_front01.anim",
+                RoleClipGender::Female
+            ),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn identical_ui_png_lookup_reuses_canonical_name_without_suffix() {
+        let dir = std::env::temp_dir().join(format!("devx_ui_dedup_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let sample = b"PNG_BYTES_A";
+        std::fs::write(dir.join("btn_common.png"), sample).unwrap();
+        assert_eq!(
+            find_identical_existing_ui_png(&dir, "btn_common", sample).as_deref(),
+            Some("btn_common.png")
+        );
+        assert_eq!(
+            find_identical_existing_ui_png(&dir, "btn_common", b"DIFFERENT_PNG"),
+            None
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

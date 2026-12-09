@@ -649,6 +649,8 @@ mod tests {
                 mesh_idx: Some(0),
                 skin_idx: None,
                 is_bone: false,
+                is_static_batched: false,
+                static_batch_root: None,
             }],
             meshes: vec![SceneMesh {
                 name: "BodyMesh".into(),
@@ -878,6 +880,8 @@ mod tests {
                             image_type: UiImageType::Sliced,
                             preserve_aspect: false,
                             fill_amount: 1.0,
+                            fill_method: None,
+                            fill_origin: None,
                             border: [1.0, 1.0, 1.0, 1.0],
                             raw_name: None,
                         }),

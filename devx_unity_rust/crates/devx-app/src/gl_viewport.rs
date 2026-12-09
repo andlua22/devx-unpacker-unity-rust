@@ -66,12 +66,19 @@ struct GlRenderPacket {
 struct GlViewportResources {
     mesh_program: glow::Program,
     line_program: glow::Program,
+    blit_program: glow::Program,
     mesh_vao: Option<glow::VertexArray>,
     mesh_vbo: glow::Buffer,
     mesh_ebo: glow::Buffer,
     line_vao: Option<glow::VertexArray>,
     line_vbo: glow::Buffer,
+    blit_vao: Option<glow::VertexArray>,
+    blit_vbo: glow::Buffer,
     white_tex: glow::Texture,
+    fbo: Option<glow::Framebuffer>,
+    fbo_color: Option<glow::Texture>,
+    fbo_depth: Option<glow::Renderbuffer>,
+    fbo_size: (i32, i32),
     u_mesh_mvp: Option<glow::UniformLocation>,
     u_mesh_cam_pos: Option<glow::UniformLocation>,
     u_mesh_base_color: Option<glow::UniformLocation>,
@@ -93,6 +100,7 @@ struct GlViewportResources {
     u_mesh_met_tex: Option<glow::UniformLocation>,
     u_line_mvp: Option<glow::UniformLocation>,
     u_line_depth_bias: Option<glow::UniformLocation>,
+    u_blit_tex: Option<glow::UniformLocation>,
     compiled_ok: bool,
     last_error: Option<String>,
 }
@@ -110,12 +118,19 @@ impl GlViewportResources {
                     Self {
                         mesh_program: gl.create_program().unwrap_or_else(|_| panic!("gl program")),
                         line_program: gl.create_program().unwrap_or_else(|_| panic!("gl program")),
+                        blit_program: gl.create_program().unwrap_or_else(|_| panic!("gl program")),
                         mesh_vao: None,
                         mesh_vbo: gl.create_buffer().unwrap_or_else(|_| panic!("gl buffer")),
                         mesh_ebo: gl.create_buffer().unwrap_or_else(|_| panic!("gl buffer")),
                         line_vao: None,
                         line_vbo: gl.create_buffer().unwrap_or_else(|_| panic!("gl buffer")),
+                        blit_vao: None,
+                        blit_vbo: gl.create_buffer().unwrap_or_else(|_| panic!("gl buffer")),
                         white_tex: gl.create_texture().unwrap_or_else(|_| panic!("gl tex")),
+                        fbo: None,
+                        fbo_color: None,
+                        fbo_depth: None,
+                        fbo_size: (0, 0),
                         u_mesh_mvp: None,
                         u_mesh_cam_pos: None,
                         u_mesh_base_color: None,
@@ -137,6 +152,7 @@ impl GlViewportResources {
                         u_mesh_met_tex: None,
                         u_line_mvp: None,
                         u_line_depth_bias: None,
+                        u_blit_tex: None,
                         compiled_ok: false,
                         last_error: Some(err),
                     }
@@ -147,8 +163,15 @@ impl GlViewportResources {
 
     unsafe fn create_inner(gl: &glow::Context) -> Result<Self, String> {
         let ver = ShaderVersion::get(gl);
-        let is_new = ver.is_new_shader_interface();
-        let header = ver.version_declaration();
+        let gl_ver = gl.version();
+        let use_core_330 = !gl_ver.is_embedded
+            && (gl_ver.major > 3 || (gl_ver.major == 3 && gl_ver.minor >= 3));
+        let is_new = use_core_330 || ver.is_new_shader_interface();
+        let header = if use_core_330 {
+            "#version 330 core\n"
+        } else {
+            ver.version_declaration()
+        };
         let precision = if ver.is_embedded() {
             "precision mediump float;\n"
         } else {
@@ -230,7 +253,9 @@ vec3 decode_normal_sample(vec4 nm) {{
         float z = sqrt(max(0.0, 1.0 - dot(xy, xy)));
         return vec3(xy, z);
     }}
-    return normalize(nm.xyz * 2.0 - 1.0);
+    vec3 raw_n = nm.xyz * 2.0 - 1.0;
+    float r_len2 = dot(raw_n, raw_n);
+    return (r_len2 > 1e-10) ? (raw_n * inversesqrt(r_len2)) : vec3(0.0, 0.0, 1.0);
 }}
 void main() {{
     if (u_wire_tint.a > 0.001) {{
@@ -258,7 +283,8 @@ void main() {{
         {frag_target} = vec4(albedo + emi, out_alpha);
         return;
     }}
-    vec3 g_norm = normalize(v_normal);
+    float n_len2 = dot(v_normal, v_normal);
+    vec3 g_norm = (n_len2 > 1e-10) ? (v_normal * inversesqrt(n_len2)) : vec3(0.0, 1.0, 0.0);
     if (!gl_FrontFacing) {{
         g_norm = -g_norm;
     }}
@@ -323,6 +349,27 @@ void main() {{
 }}
 "
         );
+        let blit_vs = format!(
+            "{header}{precision}
+{v_in} vec2 a_pos;
+{v_in} vec2 a_uv;
+{v_out} vec2 v_uv;
+void main() {{
+    gl_Position = vec4(a_pos, 0.0, 1.0);
+    v_uv = a_uv;
+}}
+"
+        );
+        let blit_fs = format!(
+            "{header}{precision}
+uniform sampler2D u_tex;
+{f_in} vec2 v_uv;
+{f_out}
+void main() {{
+    {frag_target} = {tex_fn}(u_tex, v_uv);
+}}
+"
+        );
 
         unsafe {
             let mesh_program = compile_program(
@@ -333,6 +380,8 @@ void main() {{
             )?;
             let line_program =
                 compile_program(gl, &line_vs, &line_fs, &[(0, "a_pos"), (1, "a_color")])?;
+            let blit_program =
+                compile_program(gl, &blit_vs, &blit_fs, &[(0, "a_pos"), (1, "a_uv")])?;
 
             let mesh_vbo = gl.create_buffer()?;
             let mesh_ebo = gl.create_buffer()?;
@@ -340,6 +389,7 @@ void main() {{
                 let vao = gl.create_vertex_array()?;
                 gl.bind_vertex_array(Some(vao));
                 gl.bind_buffer(glow::ARRAY_BUFFER, Some(mesh_vbo));
+                gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, Some(mesh_ebo));
                 let stride = (8 * size_of::<f32>()) as i32;
                 gl.vertex_attrib_pointer_f32(0, 3, glow::FLOAT, false, stride, 0);
                 gl.enable_vertex_attrib_array(0);
@@ -390,6 +440,42 @@ void main() {{
                 None
             };
 
+            let blit_vbo = gl.create_buffer()?;
+            gl.bind_buffer(glow::ARRAY_BUFFER, Some(blit_vbo));
+            let blit_quad: [f32; 16] = [
+                -1.0, -1.0, 0.0, 0.0, //
+                1.0, -1.0, 1.0, 0.0, //
+                -1.0, 1.0, 0.0, 1.0, //
+                1.0, 1.0, 1.0, 1.0,
+            ];
+            gl.buffer_data_u8_slice(
+                glow::ARRAY_BUFFER,
+                as_u8_slice(&blit_quad),
+                glow::STATIC_DRAW,
+            );
+            let blit_vao = if gl.supports_vertex_array() {
+                let vao = gl.create_vertex_array()?;
+                gl.bind_vertex_array(Some(vao));
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(blit_vbo));
+                let stride = (4 * size_of::<f32>()) as i32;
+                gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, stride, 0);
+                gl.enable_vertex_attrib_array(0);
+                gl.vertex_attrib_pointer_f32(
+                    1,
+                    2,
+                    glow::FLOAT,
+                    false,
+                    stride,
+                    (2 * size_of::<f32>()) as i32,
+                );
+                gl.enable_vertex_attrib_array(1);
+                gl.bind_vertex_array(None);
+                Some(vao)
+            } else {
+                None
+            };
+            gl.bind_buffer(glow::ARRAY_BUFFER, None);
+
             let white_tex = gl.create_texture()?;
             gl.bind_texture(glow::TEXTURE_2D, Some(white_tex));
             gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::NEAREST as i32);
@@ -429,14 +515,22 @@ void main() {{
                 u_mesh_met_tex: gl.get_uniform_location(mesh_program, "u_met_tex"),
                 u_line_mvp: gl.get_uniform_location(line_program, "u_mvp"),
                 u_line_depth_bias: gl.get_uniform_location(line_program, "u_depth_bias"),
+                u_blit_tex: gl.get_uniform_location(blit_program, "u_tex"),
                 mesh_program,
                 line_program,
+                blit_program,
                 mesh_vao,
                 mesh_vbo,
                 mesh_ebo,
                 line_vao,
                 line_vbo,
+                blit_vao,
+                blit_vbo,
                 white_tex,
+                fbo: None,
+                fbo_color: None,
+                fbo_depth: None,
+                fbo_size: (0, 0),
                 compiled_ok: true,
                 last_error: None,
             })
@@ -447,30 +541,159 @@ void main() {{
         unsafe {
             gl.delete_program(self.mesh_program);
             gl.delete_program(self.line_program);
+            gl.delete_program(self.blit_program);
             if let Some(v) = self.mesh_vao {
                 gl.delete_vertex_array(v);
             }
             if let Some(v) = self.line_vao {
                 gl.delete_vertex_array(v);
             }
+            if let Some(v) = self.blit_vao {
+                gl.delete_vertex_array(v);
+            }
             gl.delete_buffer(self.mesh_vbo);
             gl.delete_buffer(self.mesh_ebo);
             gl.delete_buffer(self.line_vbo);
+            gl.delete_buffer(self.blit_vbo);
             gl.delete_texture(self.white_tex);
+            if let Some(fbo) = self.fbo {
+                gl.delete_framebuffer(fbo);
+            }
+            if let Some(tex) = self.fbo_color {
+                gl.delete_texture(tex);
+            }
+            if let Some(rbo) = self.fbo_depth {
+                gl.delete_renderbuffer(rbo);
+            }
         }
     }
 
-    fn paint(&self, painter: &egui_glow::Painter, packet: &GlRenderPacket) {
+    /// Lazily allocates or resizes the offscreen RGBA8 + 24-bit depth FBO so hardware depth
+    /// testing works reliably across all OpenGL drivers regardless of default swapchain depth.
+    unsafe fn ensure_fbo_size(
+        &mut self,
+        gl: &glow::Context,
+        target_fbo: Option<glow::Framebuffer>,
+        w: i32,
+        h: i32,
+    ) -> bool {
+        if w <= 0 || h <= 0 {
+            return false;
+        }
+        if self.fbo.is_some() && self.fbo_size == (w, h) {
+            return true;
+        }
+        unsafe {
+            if let Some(fbo) = self.fbo.take() {
+                gl.delete_framebuffer(fbo);
+            }
+            if let Some(tex) = self.fbo_color.take() {
+                gl.delete_texture(tex);
+            }
+            if let Some(rbo) = self.fbo_depth.take() {
+                gl.delete_renderbuffer(rbo);
+            }
+            self.fbo_size = (0, 0);
+
+            let Ok(fbo) = gl.create_framebuffer() else {
+                return false;
+            };
+            let Ok(tex) = gl.create_texture() else {
+                gl.delete_framebuffer(fbo);
+                return false;
+            };
+            let Ok(rbo) = gl.create_renderbuffer() else {
+                gl.delete_texture(tex);
+                gl.delete_framebuffer(fbo);
+                return false;
+            };
+
+            gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MIN_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_MAG_FILTER, glow::LINEAR as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_parameter_i32(glow::TEXTURE_2D, glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE as i32);
+            gl.tex_image_2d(
+                glow::TEXTURE_2D,
+                0,
+                glow::RGBA8 as i32,
+                w,
+                h,
+                0,
+                glow::RGBA,
+                glow::UNSIGNED_BYTE,
+                glow::PixelUnpackData::Slice(None),
+            );
+            gl.bind_texture(glow::TEXTURE_2D, None);
+
+            gl.bind_renderbuffer(glow::RENDERBUFFER, Some(rbo));
+            gl.renderbuffer_storage(glow::RENDERBUFFER, glow::DEPTH24_STENCIL8, w, h);
+            gl.bind_renderbuffer(glow::RENDERBUFFER, None);
+
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(tex),
+                0,
+            );
+            gl.framebuffer_renderbuffer(
+                glow::FRAMEBUFFER,
+                glow::DEPTH_STENCIL_ATTACHMENT,
+                glow::RENDERBUFFER,
+                Some(rbo),
+            );
+            let complete =
+                gl.check_framebuffer_status(glow::FRAMEBUFFER) == glow::FRAMEBUFFER_COMPLETE;
+            gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
+
+            if !complete {
+                gl.delete_renderbuffer(rbo);
+                gl.delete_texture(tex);
+                gl.delete_framebuffer(fbo);
+                return false;
+            }
+            self.fbo = Some(fbo);
+            self.fbo_color = Some(tex);
+            self.fbo_depth = Some(rbo);
+            self.fbo_size = (w, h);
+            true
+        }
+    }
+
+    fn paint(
+        &mut self,
+        info: &egui::PaintCallbackInfo,
+        painter: &egui_glow::Painter,
+        packet: &GlRenderPacket,
+    ) {
         if !self.compiled_ok {
             return;
         }
         let gl = painter.gl();
+        let vp = info.viewport_in_pixels();
+        let clip = info.clip_rect_in_pixels();
+        let target_fbo = painter.intermediate_fbo();
         unsafe {
+            let use_offscreen =
+                self.ensure_fbo_size(gl, target_fbo, vp.width_px, vp.height_px);
+            if use_offscreen {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, self.fbo);
+                gl.disable(glow::SCISSOR_TEST);
+                gl.viewport(0, 0, vp.width_px, vp.height_px);
+                gl.color_mask(true, true, true, true);
+                gl.depth_mask(true);
+                gl.clear_color(24.0 / 255.0, 27.0 / 255.0, 33.0 / 255.0, 1.0);
+                gl.clear_depth_f32(1.0);
+                gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
+            } else {
+                gl.depth_mask(true);
+                gl.clear_depth_f32(1.0);
+                gl.clear(glow::DEPTH_BUFFER_BIT);
+            }
             gl.enable(glow::DEPTH_TEST);
             gl.depth_func(glow::LEQUAL);
-            gl.depth_mask(true);
-            gl.clear_depth_f32(1.0);
-            gl.clear(glow::DEPTH_BUFFER_BIT);
 
             // Grid floor lines first (behind geometry in Z)
             if !packet.grid_line_verts.is_empty() {
@@ -635,11 +858,46 @@ void main() {{
 
             gl.disable(glow::CULL_FACE);
             gl.disable(glow::DEPTH_TEST);
+
+            if use_offscreen && let Some(tex) = self.fbo_color {
+                gl.bind_framebuffer(glow::FRAMEBUFFER, target_fbo);
+                gl.viewport(vp.left_px, vp.from_bottom_px, vp.width_px, vp.height_px);
+                gl.enable(glow::SCISSOR_TEST);
+                gl.scissor(clip.left_px, clip.from_bottom_px, clip.width_px, clip.height_px);
+                gl.disable(glow::BLEND);
+                gl.color_mask(true, true, true, true);
+                gl.use_program(Some(self.blit_program));
+                gl.active_texture(glow::TEXTURE0);
+                gl.bind_texture(glow::TEXTURE_2D, Some(tex));
+                gl.uniform_1_i32(self.u_blit_tex.as_ref(), 0);
+                if let Some(vao) = self.blit_vao {
+                    gl.bind_vertex_array(Some(vao));
+                }
+                gl.bind_buffer(glow::ARRAY_BUFFER, Some(self.blit_vbo));
+                if self.blit_vao.is_none() {
+                    let stride = (4 * size_of::<f32>()) as i32;
+                    gl.vertex_attrib_pointer_f32(0, 2, glow::FLOAT, false, stride, 0);
+                    gl.enable_vertex_attrib_array(0);
+                    gl.vertex_attrib_pointer_f32(
+                        1,
+                        2,
+                        glow::FLOAT,
+                        false,
+                        stride,
+                        (2 * size_of::<f32>()) as i32,
+                    );
+                    gl.enable_vertex_attrib_array(1);
+                }
+                gl.draw_arrays(glow::TRIANGLE_STRIP, 0, 4);
+            }
+
             gl.bind_vertex_array(None);
             gl.bind_buffer(glow::ARRAY_BUFFER, None);
             gl.bind_buffer(glow::ELEMENT_ARRAY_BUFFER, None);
             gl.bind_texture(glow::TEXTURE_2D, None);
             gl.use_program(None);
+            gl.enable(glow::BLEND);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
         }
     }
 
@@ -741,7 +999,12 @@ void main() {{
             gl.use_program(Some(self.line_program));
             gl.uniform_matrix_4_f32_slice(self.u_line_mvp.as_ref(), false, mvp);
             gl.uniform_1_f32(self.u_line_depth_bias.as_ref(), depth_bias);
-            gl.line_width(width);
+            let safe_width = if gl.version().is_embedded {
+                width
+            } else {
+                width.min(1.0)
+            };
+            gl.line_width(safe_width);
             if let Some(vao) = self.line_vao {
                 gl.bind_vertex_array(Some(vao));
             }
@@ -839,6 +1102,9 @@ pub fn paint_gpu_scene_viewport(
     bounds_max: [f32; 3],
     cam: &MeshViewportState,
 ) -> bool {
+    if !cam.glow_available {
+        return false;
+    }
     {
         let guard = cam.gpu.inner.lock();
         if let Some(ref res) = *guard
@@ -975,11 +1241,11 @@ pub fn paint_gpu_scene_viewport(
     });
 
     let gpu_handle = cam.gpu.clone();
-    let cb = egui_glow::CallbackFn::new(move |_info, painter| {
+    let cb = egui_glow::CallbackFn::new(move |info, painter| {
         let mut guard = gpu_handle.inner.lock();
         let res = guard.get_or_insert_with(|| GlViewportResources::create(painter.gl()));
         if res.compiled_ok {
-            res.paint(painter, &packet);
+            res.paint(&info, painter, &packet);
         }
     });
 
@@ -1184,8 +1450,8 @@ pub fn build_view_projection_matrix(
     let sy = 2.0 * scale / h;
     let px = cam.pan.x * h / w;
     let py = -cam.pan.y;
-    let z_near = 0.05_f32;
-    let z_far = 80.0_f32;
+    let z_near = (cam.distance * 0.005).clamp(0.0005, 0.05);
+    let z_far = (cam.distance + 15.0).max(120.0);
     let a = (z_far + z_near) / (z_far - z_near);
     let b = -(2.0 * z_far * z_near) / (z_far - z_near);
 

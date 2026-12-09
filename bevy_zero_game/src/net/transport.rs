@@ -8,21 +8,34 @@ use std::time::{Duration, Instant};
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
 
-use crate::config::ServerEntry;
+use crate::config::{GameConfigs, ServerEntry};
 use crate::crafting::{
     CraftCatalog, CraftContext, CraftMode, CraftQueue, CraftRequest, ItemAmount, ItemInventory,
 };
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, LootDropKind, ReplicatedEnemy, ReplicatedLootDrop,
     ReplicatedResourceNode, ReplicatedStructure, ResourceNodeKind, TerrainColliderGrid,
-    generate_default_enemies, generate_default_loot_drops, generate_default_resource_nodes,
-    step_player_kinematics,
+    WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
+    generate_default_resource_nodes, step_player_kinematics, water_depth_at,
 };
 
+use super::gs::BattleModeRules;
 use super::interest::{InterestGrid, SpatialPeer};
 use super::protocol::{
-    MAX_PLAYERS, MAX_SNAPSHOT_PEERS, NetEnemyDto, NetLootDropDto, NetPlayerState, PacketEnvelope,
-    PacketKind, TICK_HZ, decode_packet, encode_packet,
+    BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
+    BTN_SPRINT, GsToBsHandoffDto, LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CLAIM_MAIL,
+    LOBBY_OP_CREATE_OR_JOIN_LEGION, LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD,
+    LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
+    MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
+    NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState,
+    NetSoundBroadcast, OP_BAG_ACTION, OP_BUILD_CHILD_PART, OP_CHANGE_BUILDING_SKIN,
+    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_SYNC_EFFECT,
+    OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
+    PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
+    PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
+    PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
+    PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, PLAYER_ANIM_WALK, PacketEnvelope,
+    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet,
 };
 
 const PLAYER_MOVE_SPEED: f32 = 5.5;
@@ -35,9 +48,13 @@ const STONE_ITEM_ID: i32 = 50006;
 const IRON_ITEM_ID: i32 = 50008;
 const RIFLE_AMMO_ITEM_ID: i32 = 53202;
 const BANDAGE_ITEM_ID: i32 = 55101;
+const STARTER_RED_DOT_BLUEPRINT_ID: i32 = 57008;
+const STARTER_HELMET_BLUEPRINT_ID: i32 = 57048;
+const STARTER_RED_DOT_OPTIC_ID: i32 = 53601;
+const STARTER_HIDE_HELMET_ID: i32 = 54003;
 
 fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
-    // Retain existing local-host starter quantities; original spawn inventory remains unknown.
+    // Retain existing local-host starter quantities + starter blueprint & gear items for Bag/Learn flows.
     ItemInventory::from_counts(
         catalog,
         [
@@ -47,9 +64,33 @@ fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
             (CLOTH_ITEM_ID, 30),
             (RIFLE_AMMO_ITEM_ID, 60),
             (BANDAGE_ITEM_ID, 2),
+            (STARTER_RED_DOT_BLUEPRINT_ID, 1),
+            (STARTER_HELMET_BLUEPRINT_ID, 1),
+            (STARTER_RED_DOT_OPTIC_ID, 1),
+            (STARTER_HIDE_HELMET_ID, 1),
         ],
     )
     .expect("starter inventory uses installed native ItemCfg IDs")
+}
+
+fn load_battle_level_thresholds() -> Vec<(u8, u32)> {
+    let path = crate::config::resolve_assets_root().join("config/cfg.BattleLevelCfg.json");
+    if let Ok(raw) = std::fs::read_to_string(path)
+        && let Ok(parsed) = serde_json::from_str::<
+            crate::config::DecodedOcFile<crate::config::BattleLevelCfgEntry>,
+        >(&raw)
+    {
+        let mut out: Vec<(u8, u32)> = parsed
+            .records
+            .into_iter()
+            .filter_map(|r| (r.id > 0 && r.exp >= 0).then_some((r.id as u8, r.exp as u32)))
+            .collect();
+        if !out.is_empty() {
+            out.sort_by_key(|(lv, _)| *lv);
+            return out;
+        }
+    }
+    vec![(1, 8400), (2, 10500), (3, 12600), (4, 14700), (5, 16800)]
 }
 
 /// Server-owned authoritative state for one connected player or virtual stress-test peer.
@@ -66,19 +107,40 @@ pub struct ServerPlayer {
     pub ascend_held: bool,
     pub descend: bool,
     pub sprint: bool,
+    pub crouch: bool,
+    pub prone: bool,
+    pub aiming: bool,
+    pub reloading: bool,
+    pub reload_timer: f32,
+    pub has_gun: bool,
+    pub melee: bool,
     pub anim_state: u8,
     pub hp: u16,
+    pub max_hp: u16,
+    pub role_name: String,
+    pub sex_male: bool,
+    pub role_preset_id: i32,
+    pub equipped_weapon_id: i32,
+    pub talent_physique_lv: u8,
+    pub talent_mental_lv: u8,
+    pub unlocked_talent_count: u8,
+    pub blueprint_count: u8,
+    pub ticket_id: u64,
     pub inventory: ItemInventory,
     pub craft_queue: CraftQueue,
     pub craft_context: CraftContext,
-    craft_requests: HashMap<u32, (CraftRequest, i64, bool, String)>,
+    pub craft_requests: HashMap<u32, (CraftRequest, i64, bool, String)>,
     newest_craft_request: Option<u32>,
+    pub radiation: u16,
+    pub battle_level: u8,
+    pub battle_exp: u32,
+    pub camera_state: u8,
     pub is_bot: bool,
     pub last_heard_tick: u32,
 }
 
 impl ServerPlayer {
-    fn wood(&self) -> u32 {
+    pub(crate) fn wood(&self) -> u32 {
         self.inventory.amount(WOOD_ITEM_ID) as u32
     }
     fn stone(&self) -> u32 {
@@ -117,6 +179,29 @@ impl ServerPlayer {
             .collect();
         self.inventory.consume_atomic(&amounts).is_ok()
     }
+
+    pub fn packed_flags(&self, base_flags: u8, in_vehicle: bool) -> u8 {
+        let mut flags = base_flags;
+        if self.crouch {
+            flags |= NetPlayerState::FLAG_CROUCH;
+        }
+        if self.prone {
+            flags |= NetPlayerState::FLAG_PRONE;
+        }
+        if self.aiming {
+            flags |= NetPlayerState::FLAG_AIMING;
+        }
+        if self.reloading {
+            flags |= NetPlayerState::FLAG_RELOADING;
+        }
+        if self.has_gun {
+            flags |= NetPlayerState::FLAG_HAS_GUN;
+        }
+        if in_vehicle {
+            flags |= NetPlayerState::FLAG_IN_VEHICLE;
+        }
+        flags
+    }
 }
 
 /// Authoritative server simulation enforcing [`MAX_PLAYERS`] and per-observer [`InterestGrid`]
@@ -130,6 +215,9 @@ pub struct ServerWorld {
     pub storage_server_id: u32,
     battle_craft_mode: CraftMode,
     battle_mode: i32,
+    pub battle_rules: BattleModeRules,
+    pub active_handoffs: HashMap<u16, GsToBsHandoffDto>,
+    pub rejected_realm_packets: u32,
     saved_production: HashMap<String, (ItemInventory, CraftQueue)>,
     detached_building_owners: HashMap<u32, String>,
     addr_to_id: HashMap<SocketAddr, u16>,
@@ -144,10 +232,18 @@ pub struct ServerWorld {
     pub generator_fuels: HashMap<u32, f32>,
     pub generator_active: HashMap<u32, bool>,
     pub base_power_pct: u8,
+    pub structure_skins: HashMap<u32, i32>,
+    pub pending_effects: Vec<NetEffectBroadcast>,
+    pub pending_sounds: Vec<NetSoundBroadcast>,
+    pub battle_level_thresholds: Vec<(u8, u32)>,
     next_build_id: u32,
-    next_drop_id: u16,
+    pub next_drop_id: u16,
     pub world_rev: u32,
     last_broadcast_rev: u32,
+    pub chat_log: Vec<(u8, u16, String, String)>,
+    pub server_legions: Vec<(u32, String, u32)>,
+    pub player_wallets: HashMap<String, (u32, u32, u32)>,
+    pub monster_specs: crate::monster_controller::MonsterSpecTable,
 }
 
 impl ServerWorld {
@@ -160,6 +256,7 @@ impl ServerWorld {
         let enemies = generate_default_enemies(&terrain);
         let loot_drops = generate_default_loot_drops(&terrain);
         let vehicles = crate::world_physics::generate_default_vehicles(&terrain);
+        let battle_level_thresholds = load_battle_level_thresholds();
         Self {
             server_name: server_name.into(),
             tick: 0,
@@ -169,6 +266,9 @@ impl ServerWorld {
             storage_server_id: 0,
             battle_craft_mode: CraftMode::Island,
             battle_mode: 0,
+            battle_rules: BattleModeRules::default(),
+            active_handoffs: HashMap::new(),
+            rejected_realm_packets: 0,
             saved_production: HashMap::new(),
             detached_building_owners: HashMap::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
@@ -183,10 +283,260 @@ impl ServerWorld {
             generator_fuels: HashMap::new(),
             generator_active: HashMap::new(),
             base_power_pct: 0,
+            structure_skins: HashMap::new(),
+            pending_effects: Vec::new(),
+            pending_sounds: Vec::new(),
+            battle_level_thresholds,
             next_build_id: 1,
             next_drop_id: 100,
             world_rev: 1,
             last_broadcast_rev: 0,
+            chat_log: Vec::new(),
+            server_legions: vec![
+                (1, "Rust Vanguard".to_owned(), 48),
+                (2, "Harbor Raiders".to_owned(), 32),
+            ],
+            player_wallets: HashMap::new(),
+            monster_specs: crate::monster_controller::MonsterSpecTable::default(),
+        }
+    }
+
+    pub fn set_monster_specs(&mut self, configs: &GameConfigs) {
+        self.monster_specs = crate::monster_controller::MonsterSpecTable::from_configs(configs);
+    }
+
+    pub fn record_chat_message(
+        &mut self,
+        src: &SocketAddr,
+        channel: u8,
+        raw_text: &str,
+    ) -> Vec<(SocketAddr, PacketKind)> {
+        let (sender_id, sender_name) = self
+            .addr_to_id
+            .get(src)
+            .and_then(|id| self.players.get(id))
+            .map(|p| (p.player_id, p.account_name.clone()))
+            .unwrap_or((0, "Survivor".to_owned()));
+        let text = clamp_utf8(raw_text.trim(), 192);
+        if text.is_empty() {
+            return Vec::new();
+        }
+        self.chat_log
+            .push((channel, sender_id, sender_name.clone(), text.clone()));
+        if self.chat_log.len() > 64 {
+            let drain = self.chat_log.len() - 64;
+            self.chat_log.drain(..drain);
+        }
+        self.addr_to_id
+            .keys()
+            .copied()
+            .map(|addr| {
+                (
+                    addr,
+                    PacketKind::ChatMessage {
+                        channel,
+                        sender_id,
+                        sender_name: sender_name.clone(),
+                        text: text.clone(),
+                    },
+                )
+            })
+            .collect()
+    }
+
+    pub fn gm_grant_local_item(&mut self, item_id: i32, num: i32) {
+        let catalog = self.craft_catalog.clone();
+        for p in self.players.values_mut() {
+            if !p.is_bot {
+                let _ = p.inventory.add(&catalog, item_id, num);
+            }
+        }
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    pub fn gm_heal_local_players(&mut self) {
+        for p in self.players.values_mut() {
+            if !p.is_bot {
+                p.hp = p.max_hp;
+            }
+        }
+        for v in &mut self.vehicles {
+            v.hp = v.max_hp;
+            v.fuel = v.max_fuel;
+        }
+    }
+
+    pub fn gm_self_ko_local_players(&mut self) {
+        for p in self.players.values_mut() {
+            if !p.is_bot {
+                p.hp = 1;
+            }
+        }
+    }
+
+    pub fn gm_spawn_vehicle(&mut self, kind: crate::world_physics::VehicleKind) {
+        let base = self
+            .players
+            .values()
+            .find(|p| !p.is_bot)
+            .map(|p| (p.pos, p.yaw))
+            .unwrap_or((Vec3::ZERO, 0.0));
+        let fwd = Vec3::new(base.1.sin(), 0.0, base.1.cos());
+        let pos_xz = base.0 + fwd * 8.0;
+        let y = if kind.is_watercraft() {
+            crate::world_physics::SEA_LEVEL_Y - 0.12
+        } else {
+            self.terrain
+                .ground_y(pos_xz.x, pos_xz.z)
+                .max(crate::world_physics::SEA_LEVEL_Y + 0.35)
+        };
+        let next_id = self
+            .vehicles
+            .iter()
+            .map(|v| v.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        self.vehicles.push(crate::world_physics::ReplicatedVehicle {
+            id: next_id,
+            kind,
+            pos: Vec3::new(pos_xz.x, y, pos_xz.z),
+            yaw: base.1,
+            speed: 0.0,
+            vel_y: 0.0,
+            hp: kind.max_hp(),
+            max_hp: kind.max_hp(),
+            fuel: kind.max_fuel(),
+            max_fuel: kind.max_fuel(),
+            driver_id: 0,
+            weapon_cooldown: 0.0,
+        });
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    pub fn gm_spawn_monster(&mut self, kind: crate::world_physics::EnemyKind) {
+        let base = self
+            .players
+            .values()
+            .find(|p| !p.is_bot)
+            .map(|p| (p.pos, p.yaw))
+            .unwrap_or((Vec3::ZERO, 0.0));
+        let fwd = Vec3::new(base.1.sin(), 0.0, base.1.cos());
+        let pos_xz = base.0 + fwd * 14.0;
+        let ground_y = self
+            .terrain
+            .ground_y(pos_xz.x, pos_xz.z)
+            .max(crate::world_physics::SEA_LEVEL_Y + 0.35);
+        let y = if kind == EnemyKind::BossHelicopter {
+            ground_y + 18.0
+        } else {
+            ground_y
+        };
+        let next_id = self
+            .enemies
+            .iter()
+            .map(|e| e.id)
+            .max()
+            .unwrap_or(0)
+            .saturating_add(1);
+        let max_hp = match kind {
+            EnemyKind::BossTank => 1600,
+            EnemyKind::BossHelicopter => 1400,
+            EnemyKind::PortBossMech => 1100,
+            EnemyKind::PortBrute => 260,
+            EnemyKind::ZombieRunner => 120,
+        };
+        let spawn_pos = Vec3::new(pos_xz.x, y, pos_xz.z);
+        self.enemies.push(ReplicatedEnemy {
+            id: next_id,
+            kind,
+            pos: spawn_pos,
+            home_pos: spawn_pos,
+            yaw: base.1 + std::f32::consts::PI,
+            is_moving: false,
+            is_attacking: false,
+            smoke: false,
+            burning: false,
+            crashed: false,
+            rocket_salvo: false,
+            hp: max_hp,
+            max_hp,
+            attack_cooldown: 0.5,
+            respawn_secs: 0.0,
+        });
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    pub fn apply_lobby_sync(
+        &mut self,
+        src: &SocketAddr,
+        op: u8,
+        target_id: i32,
+        param: i32,
+        text: &str,
+    ) -> PacketKind {
+        let account = self
+            .addr_to_id
+            .get(src)
+            .and_then(|id| self.players.get(id))
+            .map(|p| p.account_name.clone())
+            .unwrap_or_else(|| "Survivor".to_owned());
+        let wallet = self
+            .player_wallets
+            .entry(account.clone())
+            .or_insert((2_500, 50, 180));
+        let mut accepted = true;
+        let msg = match op {
+            LOBBY_OP_SHOP_BUY => {
+                let cost = u32::try_from(param.max(0)).unwrap_or(0);
+                if wallet.0 >= cost {
+                    wallet.0 -= cost;
+                    format!("Purchased shop #{target_id}")
+                } else {
+                    accepted = false;
+                    "Insufficient gold".to_owned()
+                }
+            }
+            LOBBY_OP_CLAIM_MAIL => {
+                wallet.0 = wallet.0.saturating_add(500);
+                wallet.2 = wallet.2.saturating_add(20);
+                format!("Claimed mail #{target_id}")
+            }
+            LOBBY_OP_CLAIM_ACHIEVEMENT => {
+                wallet.0 = wallet.0.saturating_add(250);
+                wallet.1 = wallet.1.saturating_add(15);
+                format!("Claimed achievement #{target_id}")
+            }
+            LOBBY_OP_UPGRADE_TALENT => format!("Talent #{target_id} Lv.{}", param.max(1)),
+            LOBBY_OP_CREATE_OR_JOIN_LEGION => {
+                let clean = clamp_utf8(text.trim(), 48);
+                if !clean.is_empty() && !self.server_legions.iter().any(|(_, n, _)| n == &clean) {
+                    let next_id = self.server_legions.len() as u32 + 1;
+                    self.server_legions.push((next_id, clean.clone(), 1));
+                    format!("Created legion {clean}")
+                } else {
+                    format!("Joined legion #{target_id}")
+                }
+            }
+            LOBBY_OP_FRIEND_ACTION => format!("Friend roster updated ({account})"),
+            LOBBY_OP_QUERY_LEADERBOARD => {
+                let online = self.players.len();
+                format!("Leaderboard: #1 {account} ({online}/{MAX_PLAYERS} online)")
+            }
+            _ => {
+                accepted = false;
+                format!("Unsupported lobby op {op}")
+            }
+        };
+        let (gold, coupons, diamond) = *wallet;
+        PacketKind::LobbySyncResponse {
+            op,
+            target_id,
+            accepted,
+            gold,
+            coupons,
+            diamond,
+            message: clamp_utf8(&msg, 240),
         }
     }
 
@@ -194,6 +544,7 @@ impl ServerWorld {
         self.players.len()
     }
 
+    #[allow(dead_code)]
     pub fn bot_count(&self) -> usize {
         self.players.values().filter(|p| p.is_bot).count()
     }
@@ -256,7 +607,7 @@ impl ServerWorld {
             player_id,
             ServerPlayer {
                 player_id,
-                account_name,
+                account_name: account_name.clone(),
                 pos: Vec3::new(sx, sy, sz),
                 wish_xz: Vec2::ZERO,
                 yaw: 0.0,
@@ -266,8 +617,25 @@ impl ServerWorld {
                 ascend_held: false,
                 descend: false,
                 sprint: false,
-                anim_state: 0,
+                crouch: false,
+                prone: false,
+                aiming: false,
+                reloading: false,
+                reload_timer: 0.0,
+                has_gun: true,
+                melee: false,
+                anim_state: PLAYER_ANIM_IDLE,
                 hp: 100,
+                max_hp: 100,
+                role_name: account_name.clone(),
+                sex_male: true,
+                role_preset_id: 1,
+                equipped_weapon_id: 0,
+                talent_physique_lv: 1,
+                talent_mental_lv: 1,
+                unlocked_talent_count: 0,
+                blueprint_count: 0,
+                ticket_id: 0,
                 inventory,
                 craft_queue,
                 craft_context: CraftContext {
@@ -278,6 +646,10 @@ impl ServerWorld {
                 },
                 craft_requests: HashMap::new(),
                 newest_craft_request: None,
+                radiation: 0,
+                battle_level: 1,
+                battle_exp: 0,
+                camera_state: 0,
                 is_bot: false,
                 last_heard_tick: self.tick,
             },
@@ -293,6 +665,44 @@ impl ServerWorld {
             player.craft_context.mode = mode;
             player.craft_context.battle_mode = battle_mode;
         }
+    }
+
+    /// Applies full BattleModeRules synced from GS / WarChoice onto the authoritative BattleServer.
+    pub fn configure_battle_rules(&mut self, rules: BattleModeRules) {
+        self.battle_rules = rules;
+        self.configure_battle(
+            rules.craft_mode,
+            if rules.is_base_mode { 9 } else { rules.mode_id },
+        );
+    }
+
+    /// Applies Lobby -> Battle handoff character, talent, and equipment state for `addr`.
+    pub fn apply_bs_handoff(&mut self, addr: SocketAddr, dto: GsToBsHandoffDto) {
+        let player_id = if let Some(&id) = self.addr_to_id.get(&addr) {
+            id
+        } else {
+            let Ok(id) = self.accept_or_reject_client(addr, dto.account_name.clone()) else {
+                return;
+            };
+            id
+        };
+        if let Some(p) = self.players.get_mut(&player_id) {
+            p.role_name = dto.role_name.clone();
+            p.sex_male = dto.sex_male;
+            p.role_preset_id = dto.role_preset_id;
+            p.equipped_weapon_id = dto.equipped_weapon_id;
+            p.talent_physique_lv = dto.talent_physique_lv;
+            p.talent_mental_lv = dto.talent_mental_lv;
+            p.unlocked_talent_count = dto.unlocked_talent_count;
+            p.blueprint_count = dto.blueprint_count;
+            p.ticket_id = dto.ticket_id;
+            let scaled_max_hp =
+                100_u16.saturating_add(u16::from(dto.talent_physique_lv.saturating_sub(1)) * 10);
+            p.max_hp = scaled_max_hp;
+            p.hp = scaled_max_hp;
+        }
+        self.active_handoffs.insert(player_id, dto);
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     fn allocate_player_id(&mut self) -> Option<u16> {
@@ -450,8 +860,25 @@ impl ServerWorld {
                     ascend_held: false,
                     descend: false,
                     sprint: false,
-                    anim_state: 1,
+                    crouch: false,
+                    prone: false,
+                    aiming: false,
+                    reloading: false,
+                    reload_timer: 0.0,
+                    has_gun: true,
+                    melee: false,
+                    anim_state: PLAYER_ANIM_WALK,
                     hp: 100,
+                    max_hp: 100,
+                    role_name: format!("SimBot_{idx:02}"),
+                    sex_male: idx.is_multiple_of(2),
+                    role_preset_id: 1,
+                    equipped_weapon_id: 0,
+                    talent_physique_lv: 1,
+                    talent_mental_lv: 1,
+                    unlocked_talent_count: 0,
+                    blueprint_count: 0,
+                    ticket_id: 0,
                     inventory: ItemInventory::default(),
                     craft_queue: CraftQueue::default(),
                     craft_context: CraftContext {
@@ -460,11 +887,28 @@ impl ServerWorld {
                     },
                     craft_requests: HashMap::new(),
                     newest_craft_request: None,
+                    radiation: 0,
+                    battle_level: 1,
+                    battle_exp: 0,
+                    camera_state: 0,
                     is_bot: true,
                     last_heard_tick: self.tick,
                 },
             );
             idx += 1;
+        }
+    }
+
+    /// Grants authoritative Battle XP and advances `battle_level` using `cfg.BattleLevelCfg.json`.
+    pub fn grant_battle_exp(&mut self, pid: u16, amount: u32) {
+        let Some(p) = self.players.get_mut(&pid) else {
+            return;
+        };
+        p.battle_exp = p.battle_exp.saturating_add(amount);
+        for &(lv, req) in &self.battle_level_thresholds {
+            if p.battle_exp >= req && p.battle_level < lv {
+                p.battle_level = lv;
+            }
         }
     }
 
@@ -482,18 +926,65 @@ impl ServerWorld {
             wish
         };
         p.yaw = yaw;
-        p.sprint = (buttons & 2) != 0;
-        p.ascend_held = (buttons & 4) != 0;
-        p.descend = (buttons & 8) != 0;
-        if (buttons & 4) != 0 {
+        p.sprint = (buttons & BTN_SPRINT) != 0;
+        p.ascend_held = (buttons & BTN_JUMP) != 0;
+        p.crouch = (buttons & BTN_CROUCH) != 0;
+        p.prone = (buttons & BTN_PRONE) != 0;
+        p.descend = p.crouch;
+        p.aiming = (buttons & BTN_AIM) != 0;
+        if (buttons & BTN_RELOAD) != 0 {
+            p.reloading = true;
+            p.reload_timer = 1.6;
+        }
+        p.has_gun = (buttons & BTN_HAS_GUN) != 0;
+        p.melee = (buttons & BTN_MELEE) != 0;
+        if (buttons & BTN_JUMP) != 0 {
             p.jump_pressed = true;
         }
-        p.anim_state = if (buttons & 1) != 0 {
-            3 // attack/action bit
-        } else if p.wish_xz.length_squared() > 0.04 {
-            if p.sprint { 2 } else { 1 }
+        let depth = water_depth_at(p.pos);
+        let moving = p.wish_xz.length_squared() > 0.04;
+        p.anim_state = if p.hp == 0 {
+            PLAYER_ANIM_DEAD
+        } else if (buttons & BTN_ATTACK) != 0 {
+            if p.melee {
+                PLAYER_ANIM_MELEE_ATTACK
+            } else {
+                PLAYER_ANIM_SHOOT
+            }
+        } else if p.reloading {
+            PLAYER_ANIM_RELOAD
+        } else if depth > WATER_SWIM_DEPTH + 0.55 {
+            PLAYER_ANIM_UNDERWATER_SWIM
+        } else if depth > WATER_SWIM_DEPTH {
+            if moving {
+                PLAYER_ANIM_SWIM_MOVE
+            } else {
+                PLAYER_ANIM_SWIM_IDLE
+            }
+        } else if !p.grounded {
+            PLAYER_ANIM_JUMP
+        } else if p.prone {
+            if moving {
+                PLAYER_ANIM_PRONE_MOVE
+            } else {
+                PLAYER_ANIM_PRONE_IDLE
+            }
+        } else if p.crouch {
+            if moving {
+                PLAYER_ANIM_CROUCH_MOVE
+            } else {
+                PLAYER_ANIM_CROUCH_IDLE
+            }
+        } else if p.aiming && !moving {
+            PLAYER_ANIM_AIM_IDLE
+        } else if moving {
+            if p.sprint {
+                PLAYER_ANIM_RUN
+            } else {
+                PLAYER_ANIM_WALK
+            }
         } else {
-            0 // idle
+            PLAYER_ANIM_IDLE
         };
         p.last_heard_tick = self.tick;
     }
@@ -530,19 +1021,20 @@ impl ServerWorld {
                     }
                     let node_kind = node.kind;
                     let node_pos = node.pos;
+                    let gather_mult = i32::from(self.battle_rules.gather_multiplier.max(1));
                     match node_kind {
                         ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => {
-                            p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 16)]);
-                            p.grant(&self.craft_catalog, &[(CLOTH_ITEM_ID, 6)]);
+                            p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 16 * gather_mult)]);
+                            p.grant(&self.craft_catalog, &[(CLOTH_ITEM_ID, 6 * gather_mult)]);
                         }
                         ResourceNodeKind::OreBoulder => {
-                            p.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 14)]);
-                            p.grant(&self.craft_catalog, &[(IRON_ITEM_ID, 6)]);
+                            p.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 14 * gather_mult)]);
+                            p.grant(&self.craft_catalog, &[(IRON_ITEM_ID, 6 * gather_mult)]);
                         }
                         ResourceNodeKind::SupplyCrate => {
-                            p.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 12)]);
+                            p.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 12 * gather_mult)]);
                             p.grant(&self.craft_catalog, &[(BANDAGE_ITEM_ID, 1)]);
-                            p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 8)]);
+                            p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 8 * gather_mult)]);
                         }
                     }
                     if node.hp == 0 && node_kind == ResourceNodeKind::SupplyCrate {
@@ -552,12 +1044,15 @@ impl ServerWorld {
                 }
             }
             super::protocol::OP_HIT_PLAYER => {
+                if !self.battle_rules.pvp_enabled {
+                    return;
+                }
                 let victim_id = target_id as u16;
                 let dmg = u16::from(param_b.clamp(5, 65));
                 if let Some(victim) = self.players.get_mut(&victim_id) {
                     victim.hp = victim.hp.saturating_sub(dmg);
                     if victim.hp == 0 {
-                        victim.hp = 100;
+                        victim.hp = victim.max_hp;
                         let angle = (f32::from(victim_id) * 1.1) % std::f32::consts::TAU;
                         let rx = angle.cos() * 28.0;
                         let rz = angle.sin() * 28.0;
@@ -612,6 +1107,19 @@ impl ServerWorld {
                     self.generator_fuels.insert(id, 600.0);
                     self.generator_active.insert(id, true);
                 }
+                self.pending_effects.push(NetEffectBroadcast {
+                    effect_id: 35,
+                    pos: [p_pos.x, p_pos.y, p_pos.z],
+                    yaw: 0.0,
+                    target_player_id: pid,
+                });
+                self.pending_sounds.push(NetSoundBroadcast {
+                    sound_id: 486,
+                    pos: [p_pos.x, p_pos.y, p_pos.z],
+                    target_player_id: pid,
+                    stop: false,
+                });
+                self.grant_battle_exp(pid, 120);
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
             super::protocol::OP_UPGRADE_BUILD => {
@@ -639,13 +1147,35 @@ impl ServerWorld {
                 st.tier += 1;
                 st.max_hp = st.kind.max_hp_for_tier(st.tier);
                 st.hp = st.max_hp;
+                let st_pos = st.pos;
+                let up_sound_id = match st.tier {
+                    2 => 487,
+                    3 => 488,
+                    _ => 489,
+                };
+                self.pending_effects.push(NetEffectBroadcast {
+                    effect_id: 35,
+                    pos: [st_pos.x, st_pos.y, st_pos.z],
+                    yaw: 0.0,
+                    target_player_id: pid,
+                });
+                self.pending_sounds.push(NetSoundBroadcast {
+                    sound_id: up_sound_id,
+                    pos: [st_pos.x, st_pos.y, st_pos.z],
+                    target_player_id: pid,
+                    stop: false,
+                });
+                self.grant_battle_exp(pid, 250);
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
             super::protocol::OP_TOGGLE_DOOR => {
                 if let Some(st) = self
                     .structures
                     .iter_mut()
-                    .find(|s| s.id == target_id && s.kind == BuildPieceKind::Door)
+                    .find(|s| {
+                        s.id == target_id
+                            && matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
+                    })
                 {
                     st.is_open = !st.is_open;
                     self.world_rev = self.world_rev.wrapping_add(1);
@@ -661,11 +1191,11 @@ impl ServerWorld {
                     .copied()
                     .filter(|value| value.is_finite() && *value > 0.0)
                     .unwrap_or(0.0) as u16;
-                if p.bandages() > 0 && p.hp < 100 {
+                if p.bandages() > 0 && p.hp < p.max_hp {
                     if !p.spend(&[(BANDAGE_ITEM_ID, 1)]) {
                         return;
                     }
-                    p.hp = p.hp.saturating_add(healing).min(100);
+                    p.hp = p.hp.saturating_add(healing).min(p.max_hp);
                     self.world_rev = self.world_rev.wrapping_add(1);
                 }
             }
@@ -678,15 +1208,27 @@ impl ServerWorld {
                 let dmg = u16::from(param_b.clamp(5, 85));
                 if let Some((killed_kind, drop_pos)) = self.damage_enemy(enemy_id, dmg) {
                     if let Some(attacker) = self.players.get_mut(&pid) {
-                        let mult = if killed_kind == EnemyKind::PortBossMech {
-                            4
-                        } else {
-                            1
-                        };
+                        let mult = if killed_kind.is_world_boss() { 4 } else { 1 };
                         attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 15 * mult)]);
                         attacker.grant(&self.craft_catalog, &[(IRON_ITEM_ID, 8 * mult)]);
                     }
-                    let drop_kind = if killed_kind == EnemyKind::PortBossMech {
+                    let exp_gain = if killed_kind.is_world_boss() { 500 } else { 150 };
+                    self.grant_battle_exp(pid, exp_gain);
+                    self.pending_effects.push(NetEffectBroadcast {
+                        effect_id: if killed_kind.is_world_boss() { 39 } else { 4 },
+                        pos: [drop_pos.x, drop_pos.y + 0.5, drop_pos.z],
+                        yaw: 0.0,
+                        target_player_id: pid,
+                    });
+                    if killed_kind.is_world_boss() {
+                        self.pending_sounds.push(NetSoundBroadcast {
+                            sound_id: 274,
+                            pos: [drop_pos.x, drop_pos.y, drop_pos.z],
+                            target_player_id: pid,
+                            stop: false,
+                        });
+                    }
+                    let drop_kind = if killed_kind.is_world_boss() {
                         LootDropKind::SeniorCrate
                     } else {
                         LootDropKind::DropSack
@@ -850,6 +1392,250 @@ impl ServerWorld {
                     self.world_rev = self.world_rev.wrapping_add(1);
                 }
             }
+            super::protocol::OP_DEMOLISH_BUILD => {
+                let p_pos = p.pos;
+                let allow_raid = self.battle_rules.raid_enabled && self.battle_rules.pvp_enabled;
+                if let Some(idx) = self.structures.iter().position(|s| {
+                    s.id == target_id
+                        && (s.owner_id == pid || allow_raid)
+                        && s.pos.distance(p_pos) <= 14.0
+                }) {
+                    let removed = self.structures.swap_remove(idx);
+                    self.generator_fuels.remove(&removed.id);
+                    self.generator_active.remove(&removed.id);
+                    self.structure_skins.remove(&removed.id);
+                    let refund = (removed.kind.wood_cost() / 2).max(1) as i32;
+                    if let Some(p_mut) = self.players.get_mut(&pid) {
+                        p_mut.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, refund)]);
+                    }
+                    self.pending_effects.push(NetEffectBroadcast {
+                        effect_id: 25,
+                        pos: [removed.pos.x, removed.pos.y, removed.pos.z],
+                        yaw: 0.0,
+                        target_player_id: pid,
+                    });
+                    self.pending_sounds.push(NetSoundBroadcast {
+                        sound_id: 482,
+                        pos: [removed.pos.x, removed.pos.y, removed.pos.z],
+                        target_player_id: pid,
+                        stop: false,
+                    });
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
+            super::protocol::OP_ROTATE_BUILD => {
+                let p_pos = p.pos;
+                if let Some(st) = self.structures.iter_mut().find(|s| {
+                    s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
+                }) {
+                    st.rot_steps = (st.rot_steps + 1) & 3;
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
+            super::protocol::OP_REPAIR_BUILD => {
+                let p_pos = p.pos;
+                if p.wood() >= 5
+                    && let Some(st) = self.structures.iter_mut().find(|s| {
+                        s.id == target_id && s.hp < s.max_hp && s.pos.distance(p_pos) <= 14.0
+                    })
+                {
+                    st.hp = st.hp.saturating_add(120).min(st.max_hp);
+                    let st_pos = st.pos;
+                    if let Some(p_mut) = self.players.get_mut(&pid)
+                        && !p_mut.spend(&[(WOOD_ITEM_ID, 5)])
+                    {
+                        return;
+                    }
+                    self.pending_sounds.push(NetSoundBroadcast {
+                        sound_id: 486,
+                        pos: [st_pos.x, st_pos.y, st_pos.z],
+                        target_player_id: pid,
+                        stop: false,
+                    });
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
+            super::protocol::OP_RELOAD_WEAPON => {
+                p.reloading = true;
+                p.reload_timer = 1.6;
+                p.anim_state = PLAYER_ANIM_RELOAD;
+                self.world_rev = self.world_rev.wrapping_add(1);
+            }
+            OP_BUILD_CHILD_PART => {
+                let kind = BuildPieceKind::from_u8(param_a);
+                let cost = kind.wood_cost();
+                if p.wood() >= cost {
+                    let p_pos = Vec3::new(
+                        pos[0].clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT),
+                        pos[1],
+                        pos[2].clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT),
+                    );
+                    if !self
+                        .structures
+                        .iter()
+                        .any(|s| s.kind == kind && s.pos.distance_squared(p_pos) < 0.25)
+                        && p.spend(&[(WOOD_ITEM_ID, cost as i32)])
+                    {
+                        let id = self.next_build_id;
+                        self.next_build_id = self.next_build_id.wrapping_add(1);
+                        let max_hp = kind.max_hp_for_tier(1);
+                        self.structures.push(ReplicatedStructure {
+                            id,
+                            owner_id: pid,
+                            kind,
+                            tier: 1,
+                            pos: p_pos,
+                            rot_steps: param_b & 3,
+                            hp: max_hp,
+                            max_hp,
+                            is_open: false,
+                        });
+                        self.pending_effects.push(NetEffectBroadcast {
+                            effect_id: 35,
+                            pos: [p_pos.x, p_pos.y, p_pos.z],
+                            yaw: 0.0,
+                            target_player_id: pid,
+                        });
+                        self.pending_sounds.push(NetSoundBroadcast {
+                            sound_id: 486,
+                            pos: [p_pos.x, p_pos.y, p_pos.z],
+                            target_player_id: pid,
+                            stop: false,
+                        });
+                        self.grant_battle_exp(pid, 120);
+                        self.world_rev = self.world_rev.wrapping_add(1);
+                    }
+                }
+            }
+            OP_CHANGE_BUILDING_SKIN => {
+                let p_pos = p.pos;
+                if let Some(st) = self.structures.iter().find(|s| {
+                    s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
+                }) {
+                    let skin_id = (i32::from(param_a) << 8) | i32::from(param_b);
+                    let st_pos = st.pos;
+                    self.structure_skins.insert(target_id, skin_id);
+                    self.pending_sounds.push(NetSoundBroadcast {
+                        sound_id: 486,
+                        pos: [st_pos.x, st_pos.y, st_pos.z],
+                        target_player_id: pid,
+                        stop: false,
+                    });
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
+            OP_PICKUP_BUILDING => {
+                let p_pos = p.pos;
+                if let Some(idx) = self.structures.iter().position(|s| {
+                    s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
+                }) {
+                    let removed = self.structures.swap_remove(idx);
+                    self.generator_fuels.remove(&removed.id);
+                    self.generator_active.remove(&removed.id);
+                    self.structure_skins.remove(&removed.id);
+                    let wood_refund = removed.kind.wood_cost() as i32;
+                    if let Some(p_mut) = self.players.get_mut(&pid) {
+                        p_mut.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, wood_refund)]);
+                    }
+                    self.pending_effects.push(NetEffectBroadcast {
+                        effect_id: 25,
+                        pos: [removed.pos.x, removed.pos.y, removed.pos.z],
+                        yaw: 0.0,
+                        target_player_id: pid,
+                    });
+                    self.pending_sounds.push(NetSoundBroadcast {
+                        sound_id: 482,
+                        pos: [removed.pos.x, removed.pos.y, removed.pos.z],
+                        target_player_id: pid,
+                        stop: false,
+                    });
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
+            OP_SYNC_EFFECT => {
+                if self.pending_effects.len() < MAX_SYNC_EFFECTS {
+                    self.pending_effects.push(NetEffectBroadcast {
+                        effect_id: target_id as i32,
+                        pos,
+                        yaw: f32::from(param_a) * (std::f32::consts::TAU / 255.0),
+                        target_player_id: pid,
+                    });
+                }
+            }
+            OP_SYNC_SOUND => {
+                if self.pending_sounds.len() < MAX_SYNC_SOUNDS {
+                    self.pending_sounds.push(NetSoundBroadcast {
+                        sound_id: target_id as i32,
+                        pos,
+                        target_player_id: pid,
+                        stop: param_b != 0,
+                    });
+                }
+            }
+            OP_CHANGE_CAMERA_STATE => {
+                p.camera_state = param_a;
+            }
+            OP_SYNC_PLAYER_SEX => {
+                p.sex_male = param_a != 0;
+                self.world_rev = self.world_rev.wrapping_add(1);
+            }
+            OP_LEARN_DRAWING => {
+                let drawing_id = target_id as i32;
+                if self.craft_catalog.drawing(drawing_id).is_some()
+                    && !p.craft_context.learned_drawings.contains(&drawing_id)
+                    && p.inventory.amount(drawing_id) >= 1
+                    && p.spend(&[(drawing_id, 1)])
+                {
+                    p.craft_context.learned_drawings.insert(drawing_id);
+                    self.grant_battle_exp(pid, 50);
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
+            OP_BAG_ACTION => {
+                let item_id = target_id as i32;
+                let qty = i32::from(param_b.max(1));
+                match param_a {
+                    // 1 = Use consumable or blueprint from Bag
+                    1 => {
+                        if item_id == BANDAGE_ITEM_ID || item_id == 55102 {
+                            let heal = if item_id == 55102 { 45 } else { 25 };
+                            if p.inventory.amount(item_id) >= 1
+                                && p.hp < p.max_hp
+                                && p.spend(&[(item_id, 1)])
+                            {
+                                p.hp = p.hp.saturating_add(heal).min(p.max_hp);
+                                self.world_rev = self.world_rev.wrapping_add(1);
+                            }
+                        } else if self.craft_catalog.drawing(item_id).is_some() {
+                            if !p.craft_context.learned_drawings.contains(&item_id)
+                                && p.inventory.amount(item_id) >= 1
+                                && p.spend(&[(item_id, 1)])
+                            {
+                                p.craft_context.learned_drawings.insert(item_id);
+                                self.grant_battle_exp(pid, 50);
+                                self.world_rev = self.world_rev.wrapping_add(1);
+                            }
+                        } else if self
+                            .craft_catalog
+                            .item(item_id)
+                            .is_some_and(|it| it.can_use)
+                            && p.inventory.amount(item_id) >= 1
+                            && p.spend(&[(item_id, 1)])
+                        {
+                            self.world_rev = self.world_rev.wrapping_add(1);
+                        }
+                    }
+                    // 2 = Discard / Drop item into world LootDrop sack
+                    2 => {
+                        let drop_pos = p.pos + Vec3::new(0.8, 0.0, 0.8);
+                        if p.inventory.amount(item_id) >= qty && p.spend(&[(item_id, qty)]) {
+                            self.spawn_loot_drop(LootDropKind::DropSack, drop_pos);
+                            self.world_rev = self.world_rev.wrapping_add(1);
+                        }
+                    }
+                    _ => {}
+                }
+            }
             _ => {}
         }
     }
@@ -885,10 +1671,17 @@ impl ServerWorld {
             .iter_mut()
             .find(|e| e.id == enemy_id && e.hp > 0)?;
         enemy.hp = enemy.hp.saturating_sub(dmg);
+        if enemy.kind.is_world_boss() {
+            let max_hp = enemy.max_hp.max(1);
+            enemy.smoke = enemy.hp <= (max_hp * 2) / 5;
+            enemy.burning = enemy.hp <= max_hp / 10;
+        }
         if enemy.hp == 0 {
             enemy.is_moving = false;
             enemy.is_attacking = false;
-            enemy.respawn_secs = if enemy.kind == EnemyKind::PortBossMech {
+            enemy.rocket_salvo = false;
+            enemy.crashed = enemy.kind.damaged_glb_stem().is_some();
+            enemy.respawn_secs = if enemy.kind.is_world_boss() {
                 90.0
             } else {
                 35.0
@@ -910,11 +1703,22 @@ impl ServerWorld {
 
         for enemy in &mut self.enemies {
             if enemy.hp == 0 {
+                if enemy.crashed && enemy.kind.is_airborne() {
+                    let floor_y = self
+                        .terrain
+                        .ground_y(enemy.pos.x, enemy.pos.z)
+                        .max(crate::world_physics::SEA_LEVEL_Y);
+                    enemy.pos.y = (enemy.pos.y - 12.0 * dt).max(floor_y);
+                }
                 if enemy.respawn_secs > 0.0 {
                     enemy.respawn_secs = (enemy.respawn_secs - dt).max(0.0);
                     if enemy.respawn_secs <= 0.0 {
                         enemy.hp = enemy.max_hp;
                         enemy.pos = enemy.home_pos;
+                        enemy.smoke = false;
+                        enemy.burning = false;
+                        enemy.crashed = false;
+                        enemy.rocket_salvo = false;
                         self.world_rev = self.world_rev.wrapping_add(1);
                     }
                 }
@@ -922,8 +1726,30 @@ impl ServerWorld {
             }
             enemy.attack_cooldown = (enemy.attack_cooldown - dt).max(0.0);
             enemy.is_attacking = enemy.attack_cooldown > 1.05;
+            if !enemy.is_attacking {
+                enemy.rocket_salvo = false;
+            }
 
-            let aggro_r = enemy.kind.aggro_radius();
+            let max_hp = enemy.max_hp.max(1);
+            if enemy.kind.is_world_boss() {
+                enemy.smoke = enemy.hp <= (max_hp * 2) / 5;
+                enemy.burning = enemy.hp <= max_hp / 10;
+            }
+
+            // Unity `SystemTankController::Update` step-on-tank hazard check (width=4m, length=7m).
+            if enemy.kind == EnemyKind::BossTank {
+                for &(pid, ppos) in &human_targets {
+                    let dx = (ppos.x - enemy.pos.x).abs();
+                    let dz = (ppos.z - enemy.pos.z).abs();
+                    let dy = ppos.y - enemy.pos.y;
+                    if dx < 2.2 && dz < 3.6 && (-0.5..=3.2).contains(&dy) && self.tick.is_multiple_of(12) {
+                        player_damage.push((pid, 8));
+                    }
+                }
+            }
+
+            let spec = self.monster_specs.spec(enemy.kind);
+            let aggro_r = spec.defence_range;
             let nearest = human_targets
                 .iter()
                 .filter_map(|&(pid, ppos)| {
@@ -932,15 +1758,45 @@ impl ServerWorld {
                 })
                 .min_by(|a, b| a.2.total_cmp(&b.2));
 
-            if let Some((pid, ppos, dist)) = nearest {
+            let home_dist = enemy.pos.distance(enemy.home_pos);
+            let ai_state = spec.evaluate_state(
+                enemy.hp,
+                enemy.max_hp,
+                nearest.map(|n| n.2),
+                home_dist,
+                true,
+            );
+            use crate::monster_controller::MonsterAiState;
+
+            if matches!(ai_state, MonsterAiState::Chase | MonsterAiState::Attack)
+                && let Some((pid, ppos, dist)) = nearest
+            {
                 let to_p = Vec2::new(ppos.x - enemy.pos.x, ppos.z - enemy.pos.z);
                 if to_p.length_squared() > 1e-4 {
                     enemy.yaw = to_p.x.atan2(to_p.y);
                 }
-                let atk_r = enemy.kind.attack_range();
-                if dist > atk_r * 0.82 {
+                let atk_r = spec.attack_range;
+                if enemy.kind == EnemyKind::BossHelicopter {
+                    let stand_r = 26.0;
+                    let orbit_ang = t * 0.55;
+                    let target_x = ppos.x + orbit_ang.cos() * stand_r;
+                    let target_z = ppos.z + orbit_ang.sin() * stand_r;
+                    let to_t = Vec2::new(target_x - enemy.pos.x, target_z - enemy.pos.z);
+                    let dir = to_t.normalize_or_zero();
+                    let spd = spec.run_speed;
+                    enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
+                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                    enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
+                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                    enemy.pos.y = self
+                        .terrain
+                        .ground_y(enemy.pos.x, enemy.pos.z)
+                        .max(crate::world_physics::SEA_LEVEL_Y)
+                        + 24.0;
+                    enemy.is_moving = true;
+                } else if dist > atk_r * 0.82 && spec.can_move {
                     let dir = to_p.normalize_or_zero();
-                    let spd = enemy.kind.move_speed();
+                    let spd = spec.run_speed;
                     enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
                         .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
                     enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
@@ -951,23 +1807,77 @@ impl ServerWorld {
                     enemy.is_moving = false;
                 }
                 if dist <= atk_r && enemy.attack_cooldown <= 0.0 {
-                    enemy.attack_cooldown = 1.45;
+                    enemy.attack_cooldown = spec.attack_cooldown_secs;
                     enemy.is_attacking = true;
-                    player_damage.push((pid, enemy.kind.attack_damage()));
+                    enemy.rocket_salvo = enemy.kind.is_world_boss() && self.tick.is_multiple_of(3);
+                    let dmg = if enemy.rocket_salvo {
+                        enemy.kind.attack_damage().saturating_add(8)
+                    } else {
+                        enemy.kind.attack_damage()
+                    };
+                    player_damage.push((pid, dmg));
+                }
+            } else if matches!(ai_state, MonsterAiState::Escape | MonsterAiState::ReturnHome)
+                && spec.can_move
+            {
+                let target_pt = if ai_state == MonsterAiState::Escape
+                    && let Some((_, ppos, _)) = nearest
+                {
+                    let away = (enemy.pos - ppos).normalize_or_zero();
+                    enemy.pos + away * 12.0
+                } else {
+                    enemy.home_pos
+                };
+                let to_h = Vec2::new(target_pt.x - enemy.pos.x, target_pt.z - enemy.pos.z);
+                let dist_h = to_h.length();
+                if dist_h > 0.4 {
+                    let dir = to_h / dist_h;
+                    let spd = if ai_state == MonsterAiState::Escape {
+                        spec.run_speed
+                    } else {
+                        spec.walk_speed.max(spec.run_speed * 0.65)
+                    };
+                    enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
+                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                    enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
+                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                    enemy.pos.y = if enemy.kind.is_airborne() {
+                        self.terrain
+                            .ground_y(enemy.pos.x, enemy.pos.z)
+                            .max(crate::world_physics::SEA_LEVEL_Y)
+                            + 24.0
+                    } else {
+                        self.terrain.ground_y(enemy.pos.x, enemy.pos.z)
+                    };
+                    enemy.yaw = dir.x.atan2(dir.y);
+                    enemy.is_moving = true;
                 }
             } else {
-                // Gentle patrol orbit around home spawn point.
-                let phase = t * 0.45 + f32::from(enemy.id) * 1.3;
-                let target_x = enemy.home_pos.x + phase.cos() * 3.5;
-                let target_z = enemy.home_pos.z + phase.sin() * 3.5;
+                let (orbit_r, rate, spd_mult) = match enemy.kind {
+                    EnemyKind::BossHelicopter => (76.0, 0.24, 0.95),
+                    EnemyKind::BossTank => (18.0, 0.22, 0.65),
+                    _ => (spec.free_move_range.min(6.0), 0.45, 0.42),
+                };
+                let phase = t * rate + f32::from(enemy.id) * 1.3;
+                let target_x = enemy.home_pos.x + phase.cos() * orbit_r;
+                let target_z = enemy.home_pos.z + phase.sin() * orbit_r;
                 let to_t = Vec2::new(target_x - enemy.pos.x, target_z - enemy.pos.z);
                 let dist_t = to_t.length();
-                if dist_t > 0.25 {
+                if dist_t > 0.25 && spec.can_move {
                     let dir = to_t / dist_t;
-                    let spd = enemy.kind.move_speed() * 0.42;
-                    enemy.pos.x += dir.x * spd * dt;
-                    enemy.pos.z += dir.y * spd * dt;
-                    enemy.pos.y = self.terrain.ground_y(enemy.pos.x, enemy.pos.z);
+                    let spd = spec.walk_speed.max(enemy.kind.move_speed() * spd_mult);
+                    enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
+                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                    enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
+                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                    enemy.pos.y = if enemy.kind.is_airborne() {
+                        self.terrain
+                            .ground_y(enemy.pos.x, enemy.pos.z)
+                            .max(crate::world_physics::SEA_LEVEL_Y)
+                            + 24.0
+                    } else {
+                        self.terrain.ground_y(enemy.pos.x, enemy.pos.z)
+                    };
                     enemy.yaw = dir.x.atan2(dir.y);
                     enemy.is_moving = true;
                 } else {
@@ -1104,7 +2014,7 @@ impl ServerWorld {
                     let _ = (dx, dz);
                     let e_id = self.enemies[ei].id;
                     if let Some((killed_kind, drop_pos)) = self.damage_enemy(e_id, dmg) {
-                        let dk = if killed_kind == EnemyKind::PortBossMech {
+                        let dk = if killed_kind.is_world_boss() {
                             LootDropKind::SeniorCrate
                         } else {
                             LootDropKind::DropSack
@@ -1188,7 +2098,7 @@ impl ServerWorld {
                     self.vehicles[vi].weapon_cooldown = 0.45;
                     self.vehicles[vi].speed *= 0.65;
                     if let Some((killed_kind, drop_pos)) = self.damage_enemy(eid, 42) {
-                        let dk = if killed_kind == EnemyKind::PortBossMech {
+                        let dk = if killed_kind.is_world_boss() {
                             LootDropKind::SeniorCrate
                         } else {
                             LootDropKind::DropSack
@@ -1289,7 +2199,7 @@ impl ServerWorld {
                 .validate(&self.craft_catalog)
                 .map_err(|error| error.to_string())?;
             if save.craft_queue.entries.len() > 5 {
-                return Err("Saved production queue exceeds native mock capacity".to_owned());
+                return Err("Saved production queue exceeds BattleServer capacity".to_owned());
             }
             if let Some(player) = self
                 .players
@@ -1421,6 +2331,12 @@ impl ServerWorld {
             .filter_map(|v| (v.driver_id != 0).then_some(v.driver_id))
             .collect();
         for player in self.players.values_mut() {
+            if player.reload_timer > 0.0 {
+                player.reload_timer = (player.reload_timer - dt).max(0.0);
+                if player.reload_timer <= 0.0 {
+                    player.reloading = false;
+                }
+            }
             if player.is_bot {
                 let orbit_speed = 0.25 + ((player.player_id % 5) as f32) * 0.05;
                 let phase = f32::from(player.player_id) * 0.37 + t * orbit_speed;
@@ -1434,12 +2350,38 @@ impl ServerWorld {
                 if delta.length_squared() > 1e-6 {
                     player.yaw = delta.x.atan2(delta.y);
                 }
+                player.has_gun = true;
+                let cycle = ((t + f32::from(player.player_id) * 0.43) % 6.0).abs();
+                if cycle < 0.45 {
+                    player.aiming = true;
+                    player.anim_state = PLAYER_ANIM_SHOOT;
+                } else if cycle < 1.3 {
+                    player.aiming = true;
+                    player.anim_state = PLAYER_ANIM_AIM_IDLE;
+                } else if (player.player_id % 3) == 0 {
+                    player.aiming = false;
+                    player.anim_state = PLAYER_ANIM_RUN;
+                } else {
+                    player.aiming = false;
+                    player.anim_state = PLAYER_ANIM_WALK;
+                }
             } else if !driving_ids.contains(&player.player_id) {
-                let speed = if player.sprint {
+                let posture_mult = if player.prone {
+                    0.32
+                } else if player.crouch {
+                    0.55
+                } else if player.aiming {
+                    0.70
+                } else {
+                    1.0
+                };
+                let base_speed = if player.sprint && !player.crouch && !player.prone && !player.aiming
+                {
                     PLAYER_SPRINT_SPEED
                 } else {
                     PLAYER_MOVE_SPEED
                 };
+                let speed = base_speed * posture_mult;
                 let jump = std::mem::take(&mut player.jump_pressed);
                 step_player_kinematics(
                     &self.terrain,
@@ -1470,11 +2412,57 @@ impl ServerWorld {
         self.grid.rebuild(&spatial_peers);
 
         let total_online = self.players.len().min(u8::MAX as usize) as u8;
+        let send_events = !self.pending_effects.is_empty()
+            || !self.pending_sounds.is_empty()
+            || self.tick.is_multiple_of(15)
+            || self.world_rev != self.last_broadcast_rev;
         let send_sync = self.tick.is_multiple_of(3) || self.world_rev != self.last_broadcast_rev;
         if send_sync {
             self.last_broadcast_rev = self.world_rev;
         }
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 2 } else { 1 });
+
+        let shared_effects: Vec<NetEffectBroadcast> = if send_events {
+            self.pending_effects
+                .iter()
+                .take(MAX_SYNC_EFFECTS)
+                .copied()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let shared_sounds: Vec<NetSoundBroadcast> = if send_events {
+            self.pending_sounds
+                .iter()
+                .take(MAX_SYNC_SOUNDS)
+                .copied()
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let shared_skins: Vec<(u32, i32)> = if send_events {
+            self.structure_skins
+                .iter()
+                .take(MAX_SYNC_SKINS)
+                .map(|(&id, &skin)| (id, skin))
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let shared_sexes: Vec<NetPeerSexDto> = if send_events {
+            sorted_ids
+                .iter()
+                .filter_map(|id| {
+                    self.players.get(id).map(|p| NetPeerSexDto {
+                        player_id: p.player_id,
+                        sex_male: p.sex_male,
+                    })
+                })
+                .take(MAX_SYNC_PEER_SEX)
+                .collect()
+        } else {
+            Vec::new()
+        };
 
         for (&addr, &viewer_id) in &self.addr_to_id {
             let Some(viewer) = self.players.get(&viewer_id) else {
@@ -1486,7 +2474,10 @@ impl ServerWorld {
                 pos: [viewer.pos.x, viewer.pos.y, viewer.pos.z],
                 yaw: viewer.yaw,
                 anim_state: viewer.anim_state,
-                flags: NetPlayerState::FLAG_LOCAL_PLAYER,
+                flags: viewer.packed_flags(
+                    NetPlayerState::FLAG_LOCAL_PLAYER,
+                    driving_ids.contains(&viewer.player_id),
+                ),
             });
             let visible_indices = self.grid.query_nearby(
                 &spatial_peers,
@@ -1502,11 +2493,14 @@ impl ServerWorld {
                         pos: [peer.pos.x, peer.pos.y, peer.pos.z],
                         yaw: peer.yaw,
                         anim_state: peer.anim_state,
-                        flags: if peer.is_bot {
-                            NetPlayerState::FLAG_BOT
-                        } else {
-                            0
-                        },
+                        flags: peer.packed_flags(
+                            if peer.is_bot {
+                                NetPlayerState::FLAG_BOT
+                            } else {
+                                0
+                            },
+                            driving_ids.contains(&peer.player_id),
+                        ),
                     });
                 }
             }
@@ -1561,7 +2555,11 @@ impl ServerWorld {
                     .iter()
                     .map(|e| (e.pos.distance_squared(viewer.pos), e))
                     .collect();
-                near_enemies.sort_by(|a, b| a.0.total_cmp(&b.0));
+                near_enemies.sort_by(|a, b| {
+                    (!a.1.kind.is_world_boss())
+                        .cmp(&(!b.1.kind.is_world_boss()))
+                        .then_with(|| a.0.total_cmp(&b.0))
+                });
                 let enemies = near_enemies
                     .into_iter()
                     .take(super::protocol::MAX_SYNC_ENEMIES)
@@ -1572,6 +2570,18 @@ impl ServerWorld {
                         }
                         if e.is_attacking {
                             flags |= NetEnemyDto::FLAG_ATTACKING;
+                        }
+                        if e.smoke {
+                            flags |= NetEnemyDto::FLAG_SMOKE;
+                        }
+                        if e.burning {
+                            flags |= NetEnemyDto::FLAG_BURNING;
+                        }
+                        if e.crashed {
+                            flags |= NetEnemyDto::FLAG_CRASHED;
+                        }
+                        if e.rocket_salvo {
+                            flags |= NetEnemyDto::FLAG_ROCKET_SALVO;
                         }
                         NetEnemyDto {
                             id: e.id,
@@ -1680,6 +2690,28 @@ impl ServerWorld {
                     },
                 ));
             }
+            if send_events {
+                out.push((
+                    addr,
+                    PacketKind::BattleEvents {
+                        server_tick: self.tick,
+                        status: NetBattleStatusSync {
+                            radiation: viewer.radiation,
+                            battle_level: viewer.battle_level,
+                            battle_exp: viewer.battle_exp,
+                        },
+                        effects: shared_effects.clone(),
+                        sounds: shared_sounds.clone(),
+                        peer_sexes: shared_sexes.clone(),
+                        structure_skins: shared_skins.clone(),
+                    },
+                ));
+            }
+        }
+
+        if send_events {
+            self.pending_effects.clear();
+            self.pending_sounds.clear();
         }
 
         out
@@ -1725,7 +2757,20 @@ impl NetServerHandle {
             let Ok(env) = decode_packet(&buf[..len]) else {
                 continue;
             };
+            if !ServerRealm::Bs.accepts(env.kind.realm()) {
+                self.world.rejected_realm_packets += 1;
+                self.send_to(
+                    src,
+                    PacketKind::Reject {
+                        reason: "realm_filter_bs_only".to_owned(),
+                    },
+                );
+                continue;
+            }
             match env.kind {
+                PacketKind::BsSessionLogin(dto) => {
+                    self.world.apply_bs_handoff(src, dto);
+                }
                 PacketKind::Hello { account_name, .. } => {
                     let reply = match self.world.accept_or_reject_client(src, account_name) {
                         Ok(player_id) => PacketKind::Welcome {
@@ -1782,6 +2827,23 @@ impl NetServerHandle {
                     );
                     self.send_to(src, reply);
                 }
+                PacketKind::ChatMessage { channel, text, .. } => {
+                    let outbound = self.world.record_chat_message(&src, channel, &text);
+                    for (dst, pkt) in outbound {
+                        self.send_to(dst, pkt);
+                    }
+                }
+                PacketKind::LobbySyncRequest {
+                    op,
+                    target_id,
+                    param,
+                    text,
+                } => {
+                    let reply = self
+                        .world
+                        .apply_lobby_sync(&src, op, target_id, param, &text);
+                    self.send_to(src, reply);
+                }
                 PacketKind::Disconnect => {
                     self.world.remove_addr(&src);
                 }
@@ -1830,6 +2892,9 @@ pub struct NetClientState {
     pub last_status: String,
     pub world_rev: u32,
     pub hp: u16,
+    pub active_rules: BattleModeRules,
+    pub active_handoff: Option<GsToBsHandoffDto>,
+    pending_handoff_login: Option<GsToBsHandoffDto>,
     pub wood: u32,
     pub stone: u32,
     pub iron: u32,
@@ -1849,6 +2914,14 @@ pub struct NetClientState {
     pub loot_drops: HashMap<u16, ReplicatedLootDrop>,
     pub vehicles: HashMap<u16, crate::world_physics::ReplicatedVehicle>,
     pub base_power_pct: u8,
+    pub chat_messages: Vec<(u8, u16, String, String)>,
+    pub last_lobby_response: Option<(u8, i32, bool, String)>,
+    pub peer_sex_male: HashMap<u16, bool>,
+    pub structure_skins: HashMap<u32, i32>,
+    pub battle_status: NetBattleStatusSync,
+    pub incoming_effects: Vec<NetEffectBroadcast>,
+    pub incoming_sounds: Vec<NetSoundBroadcast>,
+    last_camera_state_sent: u8,
     seq: u32,
     start_instant: Instant,
     last_hello_ms: u64,
@@ -1870,6 +2943,9 @@ impl Default for NetClientState {
             last_status: "Offline".to_owned(),
             world_rev: 0,
             hp: 100,
+            active_rules: BattleModeRules::default(),
+            active_handoff: None,
+            pending_handoff_login: None,
             wood: 120,
             stone: 60,
             iron: 25,
@@ -1889,6 +2965,14 @@ impl Default for NetClientState {
             loot_drops: HashMap::new(),
             vehicles: HashMap::new(),
             base_power_pct: 0,
+            chat_messages: Vec::new(),
+            last_lobby_response: None,
+            peer_sex_male: HashMap::new(),
+            structure_skins: HashMap::new(),
+            battle_status: NetBattleStatusSync::default(),
+            incoming_effects: Vec::new(),
+            incoming_sounds: Vec::new(),
+            last_camera_state_sent: 0,
             seq: 0,
             start_instant: Instant::now(),
             last_hello_ms: 0,
@@ -1925,6 +3009,12 @@ impl NetClientState {
         self.loot_drops.clear();
         self.vehicles.clear();
         self.base_power_pct = 0;
+        self.peer_sex_male.clear();
+        self.structure_skins.clear();
+        self.battle_status = NetBattleStatusSync::default();
+        self.incoming_effects.clear();
+        self.incoming_sounds.clear();
+        self.last_camera_state_sent = 0;
         self.world_rev = 0;
         self.hp = 100;
         self.wood = 120;
@@ -1964,6 +3054,10 @@ impl NetClientState {
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
+        self.peer_sex_male.clear();
+        self.structure_skins.clear();
+        self.incoming_effects.clear();
+        self.incoming_sounds.clear();
         self.last_status = "Disconnected".to_owned();
     }
 
@@ -1980,8 +3074,94 @@ impl NetClientState {
         });
     }
 
-    /// Starts an authoritative local loopback 100-player server (if `srv.is_local_loopback`) or
-    /// resolves `srv.gate_url:srv.port`, then connects this client socket and sends `Hello`.
+    #[allow(dead_code)]
+    pub fn send_play_effect(&mut self, effect_id: i32, pos: Vec3, yaw: f32) {
+        let q_yaw = ((yaw.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU) * 255.0)
+            .round() as u8;
+        self.send_world_op(OP_SYNC_EFFECT, effect_id as u32, q_yaw, 0, pos);
+    }
+
+    #[allow(dead_code)]
+    pub fn send_sync_sound(&mut self, sound_id: i32, pos: Vec3, stop: bool) {
+        self.send_world_op(OP_SYNC_SOUND, sound_id as u32, 0, u8::from(stop), pos);
+    }
+
+    pub fn send_camera_state(&mut self, state_code: u8) {
+        if self.last_camera_state_sent == state_code {
+            return;
+        }
+        self.last_camera_state_sent = state_code;
+        self.send_world_op(OP_CHANGE_CAMERA_STATE, 0, state_code, 0, Vec3::ZERO);
+    }
+
+    #[allow(dead_code)]
+    pub fn send_build_child_part(&mut self, parent_id: u32, kind: u8, rot_steps: u8, pos: Vec3) {
+        self.send_world_op(OP_BUILD_CHILD_PART, parent_id, kind, rot_steps, pos);
+    }
+
+    pub fn send_change_building_skin(&mut self, target_id: u32, hi: u8, lo: u8) {
+        self.send_world_op(OP_CHANGE_BUILDING_SKIN, target_id, hi, lo, Vec3::ZERO);
+    }
+
+    pub fn send_pickup_building(&mut self, target_id: u32, pos: Vec3) {
+        self.send_world_op(OP_PICKUP_BUILDING, target_id, 0, 0, pos);
+    }
+
+    pub fn send_player_sex(&mut self, sex_male: bool) {
+        self.send_world_op(OP_SYNC_PLAYER_SEX, 0, u8::from(sex_male), 0, Vec3::ZERO);
+    }
+
+    pub fn send_learn_drawing(&mut self, drawing_id: i32) {
+        if drawing_id > 0 {
+            self.send_world_op(OP_LEARN_DRAWING, drawing_id as u32, 0, 0, Vec3::ZERO);
+        }
+    }
+
+    pub fn send_bag_action(&mut self, item_id: i32, action_code: u8, param: u8) {
+        if item_id > 0 {
+            self.send_world_op(OP_BAG_ACTION, item_id as u32, action_code, param, Vec3::ZERO);
+        }
+    }
+
+    pub fn drain_net_effects(&mut self) -> Vec<NetEffectBroadcast> {
+        std::mem::take(&mut self.incoming_effects)
+    }
+
+    pub fn drain_net_sounds(&mut self) -> Vec<NetSoundBroadcast> {
+        std::mem::take(&mut self.incoming_sounds)
+    }
+
+    pub fn send_chat(&mut self, channel: u8, text: &str) {
+        if self.phase != ClientLinkPhase::Connected {
+            return;
+        }
+        let clean = clamp_utf8(text.trim(), 192);
+        if clean.is_empty() {
+            return;
+        }
+        self.send_kind(PacketKind::ChatMessage {
+            channel,
+            sender_id: self.local_player_id.unwrap_or(0),
+            sender_name: String::new(),
+            text: clean,
+        });
+    }
+
+    pub fn send_lobby_op(&mut self, op: u8, target_id: i32, param: i32, text: &str) {
+        if self.phase != ClientLinkPhase::Connected {
+            return;
+        }
+        self.send_kind(PacketKind::LobbySyncRequest {
+            op,
+            target_id,
+            param,
+            text: clamp_utf8(text.trim(), 240),
+        });
+    }
+
+    /// Starts an authoritative local BattleServer (when `srv.is_loopback_host()` and
+    /// `BEVY_EXTERNAL_BS` is unset and no external server holds `srv.port`) or resolves
+    /// `srv.gate_url:srv.port`, then connects this client UDP socket and sends `Hello`.
     pub fn connect_to_server_entry(
         &mut self,
         commands: &mut Commands,
@@ -1990,7 +3170,10 @@ impl NetClientState {
         account_name: &str,
         desired_lang: i32,
     ) -> Result<(), String> {
-        let target_addr = if srv.is_local_loopback {
+        let target_addr = if srv.is_loopback_host()
+            && std::env::var_os("BEVY_EXTERNAL_BS").is_none()
+            && !loopback_udp_port_in_use(srv.port)
+        {
             let mut server = NetServerHandle::bind("127.0.0.1:0", &srv.name)?;
             server.world.storage_server_id = srv.id;
             let addr = server.local_addr();
@@ -2000,12 +3183,7 @@ impl NetClientState {
             commands.remove_resource::<NetServerHandle>();
             let mut addrs = (srv.gate_url.as_str(), srv.port)
                 .to_socket_addrs()
-                .map_err(|e| {
-                    format!(
-                        "Cannot reach `{}:{}` ({e}). Select Localhost 100P UDP Host.",
-                        srv.gate_url, srv.port
-                    )
-                })?;
+                .map_err(|e| format!("Cannot reach `{}:{}` ({e}).", srv.gate_url, srv.port))?;
             addrs
                 .next()
                 .ok_or_else(|| format!("Resolved 0 addresses for {}:{}", srv.gate_url, srv.port))?
@@ -2015,6 +3193,64 @@ impl NetClientState {
             self.phase = ClientLinkPhase::Failed(err.clone());
             return Err(err);
         }
+        Ok(())
+    }
+
+    /// Connects directly into an authoritative BattleServer using a GS-issued [`GsToBsHandoffDto`].
+    pub fn connect_to_bs_handoff(
+        &mut self,
+        commands: &mut Commands,
+        handoff: &GsToBsHandoffDto,
+        configs: &GameConfigs,
+        client_version: &str,
+        desired_lang: i32,
+    ) -> Result<(), String> {
+        let rules = BattleModeRules::from_mode(i32::from(handoff.game_mode), Some(configs));
+        let bs_name = format!(
+            "BS-{} {}",
+            handoff.bs_id,
+            super::gs::short_mode_label(handoff.game_mode)
+        );
+        let is_loopback = matches!(handoff.bs_ip.as_str(), "127.0.0.1" | "localhost" | "::1");
+        let target_addr = if is_loopback
+            && std::env::var_os("BEVY_EXTERNAL_BS").is_none()
+            && !loopback_udp_port_in_use(handoff.bs_port)
+        {
+            let mut server = NetServerHandle::bind("127.0.0.1:0", &bs_name)?;
+            server.world.storage_server_id = handoff.bs_id;
+            server.world.configure_battle_rules(rules);
+            server.world.set_monster_specs(configs);
+            let addr = server.local_addr();
+            commands.insert_resource(server);
+            addr
+        } else {
+            commands.remove_resource::<NetServerHandle>();
+            let mut addrs = (handoff.bs_ip.as_str(), handoff.bs_port)
+                .to_socket_addrs()
+                .map_err(|e| {
+                    format!(
+                        "Cannot reach BattleServer `{}:{}` ({e}).",
+                        handoff.bs_ip, handoff.bs_port
+                    )
+                })?;
+            addrs.next().ok_or_else(|| {
+                format!(
+                    "Resolved 0 addresses for BS {}:{}",
+                    handoff.bs_ip, handoff.bs_port
+                )
+            })?
+        };
+        self.active_rules = rules;
+        self.active_handoff = Some(handoff.clone());
+        self.pending_handoff_login = Some(handoff.clone());
+        self.server_name = bs_name;
+        if let Err(err) =
+            self.connect(target_addr, client_version, &handoff.account_name, desired_lang)
+        {
+            self.phase = ClientLinkPhase::Failed(err.clone());
+            return Err(err);
+        }
+        self.send_kind(PacketKind::BsSessionLogin(handoff.clone()));
         Ok(())
     }
 
@@ -2110,6 +3346,9 @@ impl NetClientState {
                     self.last_status = format!(
                         "Connected to `{server_name}` as slot #{player_id} ({active_players}/{max_players})"
                     );
+                    if let Some(handoff) = self.pending_handoff_login.take() {
+                        self.send_kind(PacketKind::BsSessionLogin(handoff));
+                    }
                 }
                 PacketKind::Reject { reason } => {
                     self.phase = ClientLinkPhase::Failed(reason.clone());
@@ -2210,6 +3449,10 @@ impl NetClientState {
                                 yaw: dto.yaw,
                                 is_moving: (dto.flags & NetEnemyDto::FLAG_MOVING) != 0,
                                 is_attacking: (dto.flags & NetEnemyDto::FLAG_ATTACKING) != 0,
+                                smoke: (dto.flags & NetEnemyDto::FLAG_SMOKE) != 0,
+                                burning: (dto.flags & NetEnemyDto::FLAG_BURNING) != 0,
+                                crashed: (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0,
+                                rocket_salvo: (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0,
                                 hp: dto.hp,
                                 max_hp: dto.max_hp,
                                 attack_cooldown: 0.0,
@@ -2287,6 +3530,46 @@ impl NetClientState {
                 } if self.pending_crafts.remove(&request_id).is_some() => {
                     self.craft_status = reason;
                 }
+                PacketKind::ChatMessage {
+                    channel,
+                    sender_id,
+                    sender_name,
+                    text,
+                } => {
+                    self.chat_messages
+                        .push((channel, sender_id, sender_name, text));
+                    if self.chat_messages.len() > 64 {
+                        let drain = self.chat_messages.len() - 64;
+                        self.chat_messages.drain(..drain);
+                    }
+                }
+                PacketKind::LobbySyncResponse {
+                    op,
+                    target_id,
+                    accepted,
+                    message,
+                    ..
+                } => {
+                    self.last_lobby_response = Some((op, target_id, accepted, message));
+                }
+                PacketKind::BattleEvents {
+                    status,
+                    effects,
+                    sounds,
+                    peer_sexes,
+                    structure_skins,
+                    ..
+                } => {
+                    self.battle_status = status;
+                    self.incoming_effects.extend(effects);
+                    self.incoming_sounds.extend(sounds);
+                    for ps in peer_sexes {
+                        self.peer_sex_male.insert(ps.player_id, ps.sex_male);
+                    }
+                    for (sid, skin_id) in structure_skins {
+                        self.structure_skins.insert(sid, skin_id);
+                    }
+                }
                 _ => {}
             }
         }
@@ -2330,7 +3613,7 @@ impl NetClientState {
         self.start_instant.elapsed().as_millis() as u64
     }
 
-    fn send_kind(&mut self, kind: PacketKind) {
+    pub(crate) fn send_kind(&mut self, kind: PacketKind) {
         let (Some(sock), Some(addr)) = (&self.socket, self.target_addr) else {
             return;
         };
@@ -2343,10 +3626,67 @@ impl NetClientState {
     }
 }
 
+fn loopback_udp_port_in_use(port: u16) -> bool {
+    #[cfg(test)]
+    {
+        let _ = port;
+        false
+    }
+    #[cfg(not(test))]
+    {
+        port > 0 && UdpSocket::bind(("127.0.0.1", port)).is_err()
+    }
+}
+
+/// Standalone headless BattleServer runner configured for a specific `cfg.ZhanJuCfg.json` mode.
+pub fn run_headless_bs(bind_addr: &str, mode_id: i32, configs: &GameConfigs) {
+    let rules = BattleModeRules::from_mode(mode_id, Some(configs));
+    let mut server = match NetServerHandle::bind(
+        bind_addr,
+        format!("BattleServer {} ({})", mode_id, super::gs::short_mode_label(mode_id as u8)),
+    ) {
+        Ok(s) => {
+            eprintln!(
+                "[BS] BattleServer listening on {} [{}]",
+                s.local_addr(),
+                rules.hud_summary()
+            );
+            info!(
+                "Headless BattleServer listening on {} [{}]",
+                s.local_addr(),
+                rules.hud_summary()
+            );
+            s
+        }
+        Err(err) => {
+            eprintln!("[BS] Failed to start BattleServer on {bind_addr}: {err}");
+            error!("{err}");
+            return;
+        }
+    };
+    server.world.configure_battle_rules(rules);
+    server.world.set_monster_specs(configs);
+
+    App::new()
+        .add_plugins(
+            MinimalPlugins.set(ScheduleRunnerPlugin::run_loop(Duration::from_secs_f64(
+                1.0 / TICK_HZ,
+            ))),
+        )
+        .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+        .insert_resource(server)
+        .add_systems(FixedUpdate, step_embedded_server_system)
+        .run();
+}
+
 /// Standalone headless server runner using Pure Bevy `MinimalPlugins` + `FixedUpdate`.
 pub fn run_headless_server(bind_addr: &str) {
     let server = match NetServerHandle::bind(bind_addr, "BevyZero Dedicated 100P") {
         Ok(s) => {
+            eprintln!(
+                "[SERVER] Dedicated 100-player UDP server listening on {}",
+                s.local_addr()
+            );
             info!(
                 "Headless 100-player UDP server listening on {}",
                 s.local_addr()
@@ -2354,6 +3694,7 @@ pub fn run_headless_server(bind_addr: &str) {
             s
         }
         Err(err) => {
+            eprintln!("[SERVER] Failed to start dedicated server on {bind_addr}: {err}");
             error!("{err}");
             return;
         }
@@ -2379,6 +3720,17 @@ pub fn step_embedded_server_system(
     if let Some(mut server) = server_opt {
         server.poll_and_step(time.delta_secs());
     }
+}
+
+fn clamp_utf8(s: &str, max_bytes: usize) -> String {
+    if s.len() <= max_bytes {
+        return s.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    s[..end].to_owned()
 }
 
 #[cfg(test)]
@@ -2500,7 +3852,7 @@ mod tests {
     }
 
     #[test]
-    fn native_mock_queue_allows_five_entries_then_rejects_without_cost() {
+    fn queue_limit_allows_five_entries_then_rejects_without_cost() {
         let (mut world, address, player_id) = world_with_player();
         for id in 1..=5 {
             assert!(accepted(
@@ -2726,5 +4078,37 @@ mod tests {
         assert_ne!(owner_id, other_id);
         assert_eq!(restored.structures[0].owner_id, owner_id);
         assert!(restored.export_saved_base(other_id).structures.is_empty());
+    }
+
+    #[test]
+    fn learn_drawing_and_bag_actions_sync_over_world_ops() {
+        let (mut world, address, player_id) = world_with_player();
+        assert_eq!(world.players[&player_id].inventory.amount(57008), 1);
+        assert!(!world.players[&player_id]
+            .craft_context
+            .learned_drawings
+            .contains(&57008));
+
+        // Learn drawing 57008 from bag consumes blueprint and unlocks recipe.
+        world.apply_world_op(&address, OP_LEARN_DRAWING, 57008, 0, 0, [0.0; 3]);
+        assert_eq!(world.players[&player_id].inventory.amount(57008), 0);
+        assert!(world.players[&player_id]
+            .craft_context
+            .learned_drawings
+            .contains(&57008));
+
+        // Using a blueprint via OP_BAG_ACTION action 1 also learns drawing 57048.
+        world.apply_world_op(&address, OP_BAG_ACTION, 57048, 1, 1, [0.0; 3]);
+        assert_eq!(world.players[&player_id].inventory.amount(57048), 0);
+        assert!(world.players[&player_id]
+            .craft_context
+            .learned_drawings
+            .contains(&57048));
+
+        // Discard 10 wood spawns a drop sack and deducts from inventory.
+        let drops_before = world.loot_drops.len();
+        world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, 2, 10, [0.0; 3]);
+        assert_eq!(world.players[&player_id].inventory.amount(WOOD_ITEM_ID), 110);
+        assert_eq!(world.loot_drops.len(), drops_before + 1);
     }
 }

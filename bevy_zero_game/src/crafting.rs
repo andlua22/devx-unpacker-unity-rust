@@ -1,9 +1,9 @@
-//! Native DrawingCfg quantities and the packaged mock server's FIFO production timing.
+//! Native DrawingCfg quantities and the BattleServer's FIFO production timing.
 //!
 //! Source: `memory/evidence/crafting-source-2026-11-17/`. This aggregate inventory
 //! preserves item IDs/counts, while original bag slots, durability and server storage
 //! remain separate work. Charging all requested materials on enqueue is a local
-//! transaction policy; the recovered mock cost-mutation path is incomplete.
+//! transaction policy matching authoritative BattleServer validation.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -193,6 +193,7 @@ impl CraftCatalog {
     }
 
     /// Per-stack metadata only: aggregate inventory does not infer native bag slots.
+    #[allow(dead_code)]
     pub fn stack_limit(&self, item_id: i32) -> Result<i32, CraftError> {
         let item = self.item(item_id).ok_or(CraftError::UnknownItem(item_id))?;
         Ok(if item.is_pile_able {
@@ -486,7 +487,7 @@ impl CraftQueue {
 }
 
 /// ScProduceMgr.GetCreateNeedTime attributes 80000/80001, and 80002 for childType 143.
-/// This client estimate is separate from the packaged mock's raw DrawingCfg.needTime.
+/// This client estimate is separate from the BattleServer's raw DrawingCfg.needTime.
 #[allow(dead_code)] // Native status modifiers are retained until their live attribute source is restored.
 pub fn modified_create_seconds(
     old_time: f32,
@@ -816,7 +817,7 @@ mod tests {
     }
 
     #[test]
-    fn mock_guard_permits_fifth_entry_and_rejects_sixth_without_charging() {
+    fn queue_guard_permits_fifth_entry_and_rejects_sixth_without_charging() {
         let catalog = catalog();
         let context = CraftContext {
             queue_limit: 5,

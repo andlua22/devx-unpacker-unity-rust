@@ -107,6 +107,10 @@ pub enum UiGraphic {
         image_type: UiImageType,
         preserve_aspect: bool,
         fill_amount: f32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill_method: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fill_origin: Option<u8>,
         /// 9-slice border in pixels `[left, top, right, bottom]`.
         border: [f32; 4],
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -192,12 +196,26 @@ pub struct UiAspectRatioFitterDto {
     pub ratio: f32,
 }
 
+fn is_false(b: &bool) -> bool {
+    !*b
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct UiWidgetPropsDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub colors: Option<[[f32; 4]; 4]>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_graphic_ref: Option<AssetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slider_range: Option<[f32; 3]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slider_fill_ref: Option<AssetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slider_handle_ref: Option<AssetRef>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slider_direction: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub slider_whole_numbers: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_on: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -506,6 +524,106 @@ pub fn extract_ui_canvas_cached(
     })
 }
 
+/// Applies Unity `Slider.UpdateVisuals()` driven anchors on `Fill` and `Handle` descendants
+/// before `RectTransform` layout resolution so initial fill bars and thumbs match `m_Value`.
+fn apply_slider_driven_rects(node: &mut UiCanvasNode) {
+    for child in &mut node.children {
+        apply_slider_driven_rects(child);
+    }
+    if node.widget_kind.as_deref() != Some("Slider") {
+        return;
+    }
+    let Some(ref props) = node.widget_props else {
+        return;
+    };
+    let Some([min_v, max_v, cur_v]) = props.slider_range else {
+        return;
+    };
+    let t = if (max_v - min_v).abs() > 1e-5 {
+        ((cur_v - min_v) / (max_v - min_v)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let dir = props.slider_direction.unwrap_or(0);
+    let fill_ref = props.slider_fill_ref;
+    let handle_ref = props.slider_handle_ref;
+
+    fn find_slider_target_mut<'a>(
+        root: &'a mut UiCanvasNode,
+        target_ref: Option<AssetRef>,
+        fallback_path: &[&str],
+    ) -> Option<&'a mut UiCanvasNode> {
+        if let Some(r) = target_ref
+            && find_by_go(root, r)
+        {
+            return find_by_go_mut(root, r);
+        }
+        find_by_path_mut(root, fallback_path)
+    }
+
+    fn find_by_go(n: &UiCanvasNode, target: AssetRef) -> bool {
+        n.go_ref == target || n.children.iter().any(|ch| find_by_go(ch, target))
+    }
+
+    fn find_by_go_mut(n: &mut UiCanvasNode, target: AssetRef) -> Option<&mut UiCanvasNode> {
+        if n.go_ref == target {
+            return Some(n);
+        }
+        for ch in &mut n.children {
+            if let Some(found) = find_by_go_mut(ch, target) {
+                return Some(found);
+            }
+        }
+        None
+    }
+
+    fn find_by_path_mut<'a>(
+        n: &'a mut UiCanvasNode,
+        segments: &[&str],
+    ) -> Option<&'a mut UiCanvasNode> {
+        let Some((&first, rest)) = segments.split_first() else {
+            return Some(n);
+        };
+        let child = n.children.iter_mut().find(|c| c.name == first)?;
+        find_by_path_mut(child, rest)
+    }
+
+    if let Some(fill) = find_slider_target_mut(node, fill_ref, &["Fill Area", "Fill"]) {
+        if let Some(UiGraphic::Image {
+            image_type: UiImageType::Filled,
+            fill_amount,
+            ..
+        }) = fill.graphic.as_mut()
+        {
+            *fill_amount = t;
+            fill.anchor_min = [0.0, 0.0];
+            fill.anchor_max = [1.0, 1.0];
+        } else {
+            let (amin, amax) = match dir {
+                1 => ([1.0 - t, 0.0], [1.0, 1.0]), // RightToLeft
+                2 => ([0.0, 0.0], [1.0, t]),       // BottomToTop
+                3 => ([0.0, 1.0 - t], [1.0, 1.0]), // TopToBottom
+                _ => ([0.0, 0.0], [t, 1.0]),       // LeftToRight
+            };
+            fill.anchor_min = amin;
+            fill.anchor_max = amax;
+        }
+    }
+
+    if let Some(handle) =
+        find_slider_target_mut(node, handle_ref, &["Handle Slide Area", "Handle"])
+    {
+        let (amin, amax) = match dir {
+            1 => ([1.0 - t, 0.0], [1.0 - t, 1.0]),
+            2 => ([0.0, t], [1.0, t]),
+            3 => ([0.0, 1.0 - t], [1.0, 1.0 - t]),
+            _ => ([t, 0.0], [t, 1.0]),
+        };
+        handle.anchor_min = amin;
+        handle.anchor_max = amax;
+    }
+}
+
 /// Recomputes `canvas_rect`, `local_rect`, `effective_alpha`, `active_in_hierarchy`, `flip_x`,
 /// and `flip_y` across the entire UI node tree for a given reference resolution `(width, height)`.
 pub fn recompute_ui_layout(doc: &mut UiCanvasDocument, width: f32, height: f32) {
@@ -513,6 +631,7 @@ pub fn recompute_ui_layout(doc: &mut UiCanvasDocument, width: f32, height: f32) 
     let ref_h = height.max(64.0);
     doc.reference_width = ref_w;
     doc.reference_height = ref_h;
+    apply_slider_driven_rects(&mut doc.root);
     let mut pref_memo: HashMap<usize, [f32; 2]> = HashMap::new();
     populate_preferred_sizes_tree(&doc.root, &mut pref_memo);
     let root_map = UiCanvasMapping {
@@ -1983,11 +2102,32 @@ impl<'a> ExtractContext<'a> {
                     .unwrap_or([0.78, 0.78, 0.78, 0.5]);
                 props.colors = Some([norm, high, press, dis]);
             }
+            if let Some(tg_ref) = obj
+                .get("m_TargetGraphic")
+                .and_then(|v| resolve_pptr_ref(self.workspace, file_index, v))
+                .and_then(|r| resolve_game_object_from_comp(self.workspace, r))
+            {
+                props.target_graphic_ref = Some(tg_ref);
+            }
             if obj.get("m_MaxValue").is_some() && obj.get("m_Value").is_some() {
                 let min_v = obj.get("m_MinValue").and_then(extract_f32).unwrap_or(0.0);
                 let max_v = obj.get("m_MaxValue").and_then(extract_f32).unwrap_or(1.0);
                 let cur_v = obj.get("m_Value").and_then(extract_f32).unwrap_or(0.5);
                 props.slider_range = Some([min_v, max_v, cur_v]);
+                props.slider_fill_ref = obj
+                    .get("m_FillRect")
+                    .and_then(|v| resolve_pptr_ref(self.workspace, file_index, v))
+                    .and_then(|r| resolve_game_object_from_comp(self.workspace, r));
+                props.slider_handle_ref = obj
+                    .get("m_HandleRect")
+                    .and_then(|v| resolve_pptr_ref(self.workspace, file_index, v))
+                    .and_then(|r| resolve_game_object_from_comp(self.workspace, r));
+                props.slider_direction = obj
+                    .get("m_Direction")
+                    .and_then(extract_i32_field)
+                    .map(|d| d.clamp(0, 3) as u8);
+                props.slider_whole_numbers =
+                    extract_bool_prop(obj, "m_WholeNumbers").unwrap_or(false);
             }
             if let Some(on) = extract_bool_prop(obj, "m_IsOn") {
                 props.is_on = Some(on);
@@ -2094,6 +2234,14 @@ impl<'a> ExtractContext<'a> {
                 .and_then(extract_f32)
                 .unwrap_or(1.0)
                 .clamp(0.0, 1.0);
+            let fill_method = obj
+                .get("m_FillMethod")
+                .and_then(extract_i32_field)
+                .map(|m| m.clamp(0, 4) as u8);
+            let fill_origin = obj
+                .get("m_FillOrigin")
+                .and_then(extract_i32_field)
+                .map(|o| o.clamp(0, 7) as u8);
             let raw_name = extract_string_prop(obj, "RawName").filter(|s| !s.is_empty());
 
             let sprite_val = obj.get("m_Sprite");
@@ -2120,6 +2268,8 @@ impl<'a> ExtractContext<'a> {
                 image_type,
                 preserve_aspect,
                 fill_amount,
+                fill_method,
+                fill_origin,
                 border,
                 raw_name,
             });
@@ -3453,5 +3603,144 @@ mod tests {
                 .iter()
                 .all(|c| c.tracks[0].path_name.as_deref() == Some(""))
         );
+    }
+
+    #[test]
+    fn slider_driven_rects_update_fill_and_handle_from_slider_range() {
+        let fill_go = AssetRef {
+            file_index: 0,
+            path_id: 101,
+        };
+        let handle_go = AssetRef {
+            file_index: 0,
+            path_id: 102,
+        };
+
+        let make_slider_doc = |direction: u8, cur_v: f32| {
+            let mut root = dummy_node("Canvas");
+            root.has_canvas = true;
+
+            let mut slider = dummy_node("m_slide");
+            slider.widget_kind = Some("Slider".into());
+            slider.widget_props = Some(UiWidgetPropsDto {
+                slider_range: Some([0.0, 2.0, cur_v]),
+                slider_fill_ref: Some(fill_go),
+                slider_handle_ref: Some(handle_go),
+                slider_direction: Some(direction),
+                slider_whole_numbers: false,
+                ..Default::default()
+            });
+            slider.size_delta = [400.0, 12.0];
+
+            let mut fill_area = dummy_node("Fill Area");
+            fill_area.anchor_min = [0.0, 0.0];
+            fill_area.anchor_max = [1.0, 1.0];
+            fill_area.size_delta = [0.0, 0.0];
+
+            let mut fill = dummy_node("Fill");
+            fill.go_ref = fill_go;
+            fill.anchor_min = [0.0, 0.0];
+            fill.anchor_max = [0.0, 0.0];
+            fill.size_delta = [0.0, 0.0];
+            fill_area.children.push(fill);
+
+            let mut handle_area = dummy_node("Handle Slide Area");
+            handle_area.anchor_min = [0.0, 0.0];
+            handle_area.anchor_max = [1.0, 1.0];
+            handle_area.size_delta = [0.0, 0.0];
+
+            let mut handle = dummy_node("Handle");
+            handle.go_ref = handle_go;
+            handle.anchor_min = [0.0, 0.0];
+            handle.anchor_max = [0.0, 0.0];
+            handle.anchored_position = [0.0, 0.0];
+            handle.size_delta = [20.0, 0.0];
+            handle.pivot = [0.5, 0.5];
+            handle_area.children.push(handle);
+
+            slider.children.push(fill_area);
+            slider.children.push(handle_area);
+            root.children.push(slider);
+
+            UiCanvasDocument {
+                name: "SliderTest".into(),
+                root_ref: root.go_ref,
+                selected_ref: None,
+                source_bundle: "ui/settingpanel.ab".into(),
+                reference_width: 1920.0,
+                reference_height: 1080.0,
+                scale_mode: UiScaleMode::ScaleWithScreenSize,
+                match_width_or_height: 0.5,
+                root,
+                textures: Vec::new(),
+                script_bindings: Vec::new(),
+                animations: Vec::new(),
+                warnings: Vec::new(),
+                stats: UiCanvasStats::default(),
+            }
+        };
+
+        let mut ltr = make_slider_doc(0, 1.5); // normalized t = 0.75
+        recompute_ui_layout(&mut ltr, 1920.0, 1080.0);
+        let fill = &ltr.root.children[0].children[0].children[0];
+        let handle = &ltr.root.children[0].children[1].children[0];
+        assert!(
+            (fill.canvas_rect[2] - 300.0).abs() < 0.1,
+            "LTR 75% fill width expected 300, got {:?}",
+            fill.canvas_rect
+        );
+        assert!(
+            (fill.canvas_rect[3] - 12.0).abs() < 0.1,
+            "LTR fill height expected 12, got {:?}",
+            fill.canvas_rect
+        );
+        assert_eq!(handle.anchor_min, [0.75, 0.0]);
+        assert_eq!(handle.anchor_max, [0.75, 1.0]);
+        let slider_x = ltr.root.children[0].canvas_rect[0];
+        assert!(
+            ((handle.canvas_rect[0] + handle.canvas_rect[2] * 0.5) - (slider_x + 300.0)).abs()
+                < 0.1,
+            "handle center should sit at 75% track"
+        );
+
+        let mut rtl = make_slider_doc(1, 0.5); // normalized t = 0.25 -> RTL right-aligned 25%
+        recompute_ui_layout(&mut rtl, 1920.0, 1080.0);
+        let r_fill = &rtl.root.children[0].children[0].children[0];
+        let r_handle = &rtl.root.children[0].children[1].children[0];
+        assert_eq!(r_fill.anchor_min, [0.75, 0.0]);
+        assert_eq!(r_fill.anchor_max, [1.0, 1.0]);
+        assert!((r_fill.canvas_rect[2] - 100.0).abs() < 0.1);
+        assert_eq!(r_handle.anchor_min, [0.75, 0.0]);
+    }
+
+    #[test]
+    fn widget_props_new_slider_fields_are_optional_on_legacy_json() {
+        let old = r#"{"slider_range":[0.0,1.0,0.5],"is_password":false}"#;
+        let props: UiWidgetPropsDto = serde_json::from_str(old).expect("legacy slider json");
+        assert_eq!(props.slider_range, Some([0.0, 1.0, 0.5]));
+        assert!(props.slider_fill_ref.is_none());
+        assert!(props.slider_handle_ref.is_none());
+        assert!(props.slider_direction.is_none());
+        assert!(!props.slider_whole_numbers);
+        assert!(props.target_graphic_ref.is_none());
+    }
+
+    #[test]
+    fn image_graphic_fill_method_and_origin_are_optional_on_legacy_json() {
+        let old = r#"{"kind":"image","color":[1,1,1,1],"image_type":"filled","preserve_aspect":false,"fill_amount":0.6,"border":[0,0,0,0]}"#;
+        let g: UiGraphic = serde_json::from_str(old).expect("legacy image json");
+        match g {
+            UiGraphic::Image {
+                fill_amount,
+                fill_method,
+                fill_origin,
+                ..
+            } => {
+                assert!((fill_amount - 0.6).abs() < 1e-5);
+                assert!(fill_method.is_none());
+                assert!(fill_origin.is_none());
+            }
+            _ => panic!("expected Image"),
+        }
     }
 }

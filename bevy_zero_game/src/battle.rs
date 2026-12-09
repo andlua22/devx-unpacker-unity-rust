@@ -10,7 +10,7 @@ use crate::net::transport::{ClientLinkPhase, NetClientState, NetServerHandle};
 use crate::states::{AppState, InGameRoot};
 use crate::terrain_material::{NativeTerrainMaterial, NativeTerrainReadiness, NativeTerrainReadinessSet};
 use crate::ui::panel_loader::load_ui_panel_doc;
-use crate::war_choice::{LOCAL_BATTLE_MAP_ID, WarChoiceState};
+use crate::war_choice::{DEFAULT_BATTLE_MAP_ID, WarChoiceState};
 use crate::world_physics::TerrainColliderGrid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -61,26 +61,23 @@ fn begin_battle_loading(
     mut load: ResMut<BattleLoadState>,
     asset_server: Res<AssetServer>,
     selection: Res<WarChoiceState>,
+    configs: Res<crate::config::GameConfigs>,
     server: Option<ResMut<NetServerHandle>>,
 ) {
     *load = BattleLoadState::default();
-    if selection.selected_battle.as_ref().is_some_and(|battle| battle.map_id != LOCAL_BATTLE_MAP_ID) {
+    if selection.selected_battle.as_ref().is_some_and(|battle| battle.map_id != DEFAULT_BATTLE_MAP_ID) {
         load.phase = BattleLoadPhase::Failed;
         load.error = Some("The selected map resources have not been installed.".to_owned());
         return;
     }
     if let Some(mut server) = server && let Some(battle) = &selection.selected_battle {
-        let mode = match battle.game_mode {
-            13 | 14 => crate::crafting::CraftMode::Civilization,
-            15 | 16 => crate::crafting::CraftMode::Firepower,
-            18 => crate::crafting::CraftMode::Nostalgia,
-            _ => crate::crafting::CraftMode::Island,
-        };
-        server.world.configure_battle(mode, if battle.game_mode == 9 { 9 } else { 0 });
+        server.world.configure_battle_rules(
+            crate::net::gs::BattleModeRules::from_mode(i32::from(battle.game_mode), Some(&configs)),
+        );
     }
-    // Native Battle completion creates BattlePanel after player setup. Hold all of its
-    // dependencies, including the bag panel, before exposing the player controller.
-    for panel in ["BattleLoadingPanel", "BattlePanel", "BagAndBuildPanel"] {
+    // Native Battle completion creates BattlePanel after player setup. Hold essential
+    // HUD panels before exposing the player controller; BagAndBuildPanel loads lazily.
+    for panel in ["BattleLoadingPanel", "BattlePanel"] {
         match load_ui_panel_doc(&format!("ui_panels/{panel}.json")) {
             Ok(doc) => {
                 for path in doc.textures.into_iter().filter_map(|texture| texture.asset_path) {
@@ -101,6 +98,8 @@ fn begin_battle_loading(
 #[derive(SystemParam)]
 struct BattleReadiness<'w, 's> {
     scenes: Query<'w, 's, (Entity, &'static WorldAssetRoot, Option<&'static Name>), With<InGameRoot>>,
+    world_roots: Query<'w, 's, &'static WorldAssetRoot>,
+    bound_bodies: Query<'w, 's, (), With<crate::actor_rig::CharacterBodyAnimation>>,
     meshes: Query<'w, 's, &'static Mesh3d>,
     native_terrain_meshes: Query<'w, 's, (), With<NativeTerrainMaterial>>,
     avatar: Query<'w, 's, &'static mut Transform, With<LocalArenaAvatar>>,
@@ -112,6 +111,24 @@ fn has_avatar_mesh(entity: Entity, queries: &BattleReadiness) -> bool {
     queries.meshes.contains(entity) || queries.children.get(entity).is_ok_and(|children| {
         children.iter().any(|child| has_avatar_mesh(child, queries))
     })
+}
+
+fn is_avatar_ready(avatar: Entity, asset_server: &AssetServer, queries: &BattleReadiness) -> bool {
+    let Ok(parts) = queries.children.get(avatar) else {
+        return false;
+    };
+    if parts.is_empty() {
+        return false;
+    }
+    let all_parts_spawned = parts.iter().all(|part| {
+        queries.world_roots.get(part).is_ok_and(|root| {
+            asset_server.is_loaded_with_dependencies(root.0.id())
+                && queries.children.get(part).is_ok_and(|ch| !ch.is_empty())
+        })
+    });
+    all_parts_spawned
+        && has_avatar_mesh(avatar, queries)
+        && parts.iter().any(|p| queries.bound_bodies.contains(p))
 }
 
 fn has_native_terrain_mesh(entity: Entity, queries: &BattleReadiness) -> bool {
@@ -128,6 +145,7 @@ fn monitor_battle_loading(
     mut load: ResMut<BattleLoadState>,
     terrain: Option<Res<TerrainColliderGrid>>,
     native_terrain: Res<NativeTerrainReadiness>,
+    large_scene_opt: Option<Res<crate::large_scene::LargeSceneManager>>,
     mut queries: BattleReadiness,
 ) {
     if matches!(load.phase, BattleLoadPhase::Failed | BattleLoadPhase::Ready) { return; }
@@ -160,6 +178,13 @@ fn monitor_battle_loading(
         }
         completed += usize::from(asset_server.is_loaded_with_dependencies(music.id()));
     }
+    required += native_terrain.image_total;
+    completed += native_terrain.image_loaded;
+    if failure.is_none()
+        && let Some(ref error) = native_terrain.failed_image
+    {
+        failure = Some(error.clone());
+    }
     load.required_assets = required;
     load.completed_assets = completed;
     if let Some(error) = failure {
@@ -174,10 +199,17 @@ fn monitor_battle_loading(
         name.is_some_and(|name| name.as_str().starts_with("TerrainChunk_"))
             .then_some(entity)
     }).collect();
-    let avatar_ready = queries.avatar_entities.single().is_ok_and(|entity| has_avatar_mesh(entity, &queries));
+    let avatar_ready = queries
+        .avatar_entities
+        .single()
+        .is_ok_and(|entity| is_avatar_ready(entity, &asset_server, &queries));
+    let large_scene_ready = large_scene_opt.as_deref().is_none_or(|ls| ls.b_init_finish);
+    let _ = has_native_terrain_mesh as fn(Entity, &BattleReadiness) -> bool;
+    let _ = &queries.native_terrain_meshes;
     let resources_ready = required > 0 && completed == required && !terrain_roots.is_empty()
-        && terrain_roots.iter().all(|&entity| has_native_terrain_mesh(entity, &queries))
+        && terrain_roots.iter().all(|&entity| has_avatar_mesh(entity, &queries))
         && native_terrain.pending_count == 0
+        && large_scene_ready
         && avatar_ready && terrain.is_some();
     load.advance(connected, resources_ready, time.delta_secs());
     if load.phase == BattleLoadPhase::Grounding && !load.grounded_frame {
@@ -203,7 +235,7 @@ impl BattleLoadState {
         // HideLoadingPanel.MoveNext 0x215FA98: ResMgr.IsAllLoadFinished followed by
         // a half-second settle, SetGroundPos, one yielded frame, then StartFsm.
         self.ready_secs += delta_secs;
-        self.phase = if self.ready_secs >= 0.5 { BattleLoadPhase::Grounding } else { BattleLoadPhase::Settling };
+        self.phase = if self.ready_secs >= 0.15 { BattleLoadPhase::Grounding } else { BattleLoadPhase::Settling };
     }
 }
 
@@ -216,12 +248,12 @@ mod tests {
         let mut load = BattleLoadState::default();
         load.advance(true, false, 10.0);
         assert_eq!(load.phase, BattleLoadPhase::Resources);
-        load.advance(true, true, 0.49);
+        load.advance(true, true, 0.10);
         assert_eq!(load.phase, BattleLoadPhase::Settling);
         load.advance(true, false, 1.0);
-        load.advance(true, true, 0.49);
+        load.advance(true, true, 0.10);
         assert_eq!(load.phase, BattleLoadPhase::Settling);
-        load.advance(true, true, 0.02);
+        load.advance(true, true, 0.06);
         assert_eq!(load.phase, BattleLoadPhase::Grounding);
         assert!(!load.grounded_frame);
     }

@@ -53,10 +53,10 @@ pub(super) fn bind_native_keys(
         let Some(targets) = targets else {
             continue;
         };
-        for slot in 0..2 {
+        for (slot, &target) in targets.iter().enumerate().take(2) {
             bindings.bind(
                 bound,
-                targets[slot],
+                target,
                 LobbyAction::BeginNativeKeyEdit(cfg.id, slot),
             );
         }
@@ -124,6 +124,7 @@ fn key_label(code: i32) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sync_native_keys(
     bound: &BoundUiPanel,
     rows: &[NativeKeyRow],

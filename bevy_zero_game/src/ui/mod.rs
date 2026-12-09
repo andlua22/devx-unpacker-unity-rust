@@ -1,25 +1,34 @@
 //! Pure-Bevy UI subsystem and menu-camera management.
 
+pub mod alert_box;
+pub mod battle_map;
+pub mod gm_panel;
 pub mod ingame_hud;
+pub mod language_panel;
 pub mod launcher;
 pub mod loading_panel;
 pub mod login;
 pub mod main_lobby;
 pub mod panel_loader;
+pub mod reward_panel;
 pub mod widgets;
 pub(crate) mod retained_cells;
 
 use bevy::prelude::*;
 
 use crate::states::{AppState, MenuCamera2d, despawn_roots_with};
+use self::alert_box::AlertBoxPlugin;
+use self::battle_map::BattleMapPlugin;
+use self::gm_panel::GmPanelPlugin;
 use self::ingame_hud::InGameHudPlugin;
 use self::launcher::LauncherSplashPlugin;
 use self::login::LoginUiPlugin;
 use self::main_lobby::MainLobbyUiPlugin;
 use self::panel_loader::{
-    BoundUiClick, UiPreviewInteractionState, drive_ui_panel_animations, resize_ui_panel_frames,
-    style_palette_buttons,
+    BoundUiClick, UiPreviewInteractionState, drive_ui_panel_animations, fit_aspect_icons_system,
+    resize_ui_panel_frames, style_palette_buttons,
 };
+use self::reward_panel::RewardPanelPlugin;
 use self::widgets::UiWidgetsRuntimePlugin;
 
 #[derive(Resource, Default)]
@@ -34,16 +43,19 @@ impl Plugin for GameUiPlugin {
             .init_resource::<WarmMenuTextures>()
             .add_message::<BoundUiClick>()
             .add_plugins((
+                AlertBoxPlugin,
+                RewardPanelPlugin,
+                GmPanelPlugin,
                 UiWidgetsRuntimePlugin,
                 LauncherSplashPlugin,
                 LoginUiPlugin,
                 MainLobbyUiPlugin,
                 InGameHudPlugin,
+                BattleMapPlugin,
             ))
             .add_systems(Startup, warm_key_menu_textures)
             .add_systems(OnEnter(AppState::MainLobby), despawn_roots_with::<MenuCamera2d>)
             .add_systems(OnEnter(AppState::InGame), despawn_roots_with::<MenuCamera2d>)
-            .add_systems(OnEnter(AppState::DevSandbox), despawn_roots_with::<MenuCamera2d>)
             .add_systems(
                 Update,
                 (
@@ -51,6 +63,7 @@ impl Plugin for GameUiPlugin {
                     refresh_early_fonts,
                     style_palette_buttons,
                     resize_ui_panel_frames,
+                    fit_aspect_icons_system,
                     drive_ui_panel_animations,
                 ),
             );

@@ -6,7 +6,6 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::input_focus::{FocusCause, InputFocus};
-use bevy::picking::Pickable;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::ui::{Pressed, ScrollPosition, UiGlobalTransform};
@@ -107,6 +106,8 @@ pub struct UiSlider {
     pub fill_entity: Option<Entity>,
     pub handle_entity: Option<Entity>,
     pub label_entity: Option<Entity>,
+    /// Native Unity handle left-edge offset inside `Handle Slide Area` (in percent of track width).
+    pub handle_origin_left_pct: f32,
 }
 
 impl UiSlider {
@@ -229,8 +230,44 @@ pub fn attach_slider_observers(ec: &mut EntityCommands) {
     ));
 }
 
-/// Attaches click toggle behavior to a [`UiToggle`] entity.
-
+/// Forwards click/drag pointer events on a slider's `Handle` child directly to `slider_entity`.
+pub fn attach_slider_handle_observers(handle_cmd: &mut EntityCommands, slider_entity: Entity) {
+    handle_cmd.insert((
+        Hovered::default(),
+        observe(
+            move |press: On<PointerPress>,
+                  mut sliders: Query<(&mut UiSlider, &ComputedNode, &UiGlobalTransform)>,
+                  mut out: MessageWriter<UiSliderChanged>,
+                  mut nodes: Query<&mut Node>,
+                  mut texts: Query<&mut Text>| {
+                apply_slider_pointer(
+                    slider_entity,
+                    press.pointer.position,
+                    &mut sliders,
+                    &mut out,
+                    &mut nodes,
+                    &mut texts,
+                );
+            },
+        ),
+        observe(
+            move |drag: On<PointerDrag>,
+                  mut sliders: Query<(&mut UiSlider, &ComputedNode, &UiGlobalTransform)>,
+                  mut out: MessageWriter<UiSliderChanged>,
+                  mut nodes: Query<&mut Node>,
+                  mut texts: Query<&mut Text>| {
+                apply_slider_pointer(
+                    slider_entity,
+                    drag.pointer.position,
+                    &mut sliders,
+                    &mut out,
+                    &mut nodes,
+                    &mut texts,
+                );
+            },
+        ),
+    ));
+}
 
 fn apply_slider_pointer(
     entity: Entity,
@@ -272,12 +309,15 @@ pub fn sync_one_slider_visuals(
     if let Some(fill_e) = slider.fill_entity
         && let Ok(mut n) = nodes.get_mut(fill_e)
     {
+        n.left = Val::Px(0.0);
+        n.top = Val::Px(0.0);
         n.width = Val::Percent(pct);
+        n.height = Val::Percent(100.0);
     }
     if let Some(handle_e) = slider.handle_entity
         && let Ok(mut n) = nodes.get_mut(handle_e)
     {
-        n.left = Val::Percent(pct);
+        n.left = Val::Percent(pct + slider.handle_origin_left_pct);
     }
     if let Some(lbl_e) = slider.label_entity
         && let Ok(mut t) = texts.get_mut(lbl_e)
@@ -292,10 +332,6 @@ pub fn sync_one_slider_visuals(
         }
     }
 }
-
-/// Spawns a complete Pure-Bevy styled slider widget bar inside a parent UI container.
-#[allow(clippy::too_many_arguments)]
-
 
 type SelectableColorsItem<'w> = (
     &'w Hovered,
@@ -414,7 +450,7 @@ fn push_char_if_fits(
     } else {
         (inp.value.chars().count(), 1)
     };
-    if char_count.saturating_add(added) > inp.max_len.max(1) {
+    if inp.max_len > 0 && char_count.saturating_add(added) > inp.max_len {
         return;
     }
     inp.value.push(ch);
@@ -527,6 +563,41 @@ fn sync_filled_bars(mut bars: Query<(&UiFilledBar, &mut Node), Changed<UiFilledB
     }
 }
 
+/// Attaches LMB pointer-drag scrolling alongside `MouseWheel` scrolling on a [`UiScrollArea`].
+pub fn attach_scroll_drag_observers(ec: &mut EntityCommands) {
+    ec.insert(observe(
+        |drag: On<PointerDrag>,
+         mut areas: Query<(&UiScrollArea, &Node, &ComputedNode, &mut ScrollPosition)>| {
+            if drag.button != PointerButton::Primary {
+                return;
+            }
+            let Ok((area, node, computed, mut pos)) = areas.get_mut(drag.entity) else {
+                return;
+            };
+            apply_scroll_drag_delta(area, node, computed, &mut pos, drag.delta);
+        },
+    ));
+}
+
+fn apply_scroll_drag_delta(
+    area: &UiScrollArea,
+    node: &Node,
+    computed: &ComputedNode,
+    pos: &mut ScrollPosition,
+    delta_logical: Vec2,
+) {
+    let inv = computed.inverse_scale_factor.max(1e-4);
+    let max_scroll_y = ((computed.content_size().y - computed.size().y) * inv).max(0.0);
+    let max_scroll_x = ((computed.content_size().x - computed.size().x) * inv).max(0.0);
+    let speed = area.speed_px.max(1.0);
+    if node.overflow.y == OverflowAxis::Scroll {
+        pos.y = (pos.y - delta_logical.y * speed).clamp(0.0, max_scroll_y);
+    }
+    if node.overflow.x == OverflowAxis::Scroll {
+        pos.x = (pos.x - delta_logical.x * speed).clamp(0.0, max_scroll_x);
+    }
+}
+
 fn update_scroll_areas(
     mut wheels: MessageReader<MouseWheel>,
     mut areas: Query<(
@@ -579,6 +650,7 @@ fn update_scroll_areas(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::input::keyboard::KeyCode;
 
     #[test]
@@ -668,12 +740,49 @@ mod tests {
             fill_entity: None,
             handle_entity: None,
             label_entity: None,
+            handle_origin_left_pct: 0.0,
         };
         assert!((s.normalized() - 0.5).abs() < 1e-4);
         assert!(s.set_normalized(1.4));
         assert!((s.value - 1.0).abs() < 1e-4);
         assert!(s.set_normalized(-0.5));
         assert!(s.value.abs() < 1e-4);
+    }
+
+    #[test]
+    fn slider_handle_origin_offset_keeps_thumb_inside_track() {
+        let mut world = World::new();
+        let fill = world.spawn(Node::default()).id();
+        let handle = world.spawn(Node::default()).id();
+        let label = world.spawn(Text::default()).id();
+        let s = UiSlider {
+            tag: "speaker".into(),
+            min: 0.0,
+            max: 2.0,
+            value: 0.0,
+            fill_entity: Some(fill),
+            handle_entity: Some(handle),
+            label_entity: Some(label),
+            handle_origin_left_pct: -13.63,
+        };
+        let sync = |w: &mut World, val: f32| {
+            let mut slider = s.clone();
+            slider.value = val;
+            let _ = w.run_system_once(move |mut nq: Query<&mut Node>, mut tq: Query<&mut Text>| {
+                sync_one_slider_visuals(&slider, &mut nq, &mut tq);
+            });
+        };
+        sync(&mut world, 0.0);
+        assert_eq!(world.get::<Node>(handle).unwrap().left, Val::Percent(-13.63));
+        assert_eq!(world.get::<Node>(fill).unwrap().width, Val::Percent(0.0));
+
+        sync(&mut world, 2.0);
+        assert_eq!(
+            world.get::<Node>(handle).unwrap().left,
+            Val::Percent(100.0 - 13.63)
+        );
+        assert_eq!(world.get::<Node>(fill).unwrap().width, Val::Percent(100.0));
+        assert_eq!(world.get::<Text>(label).unwrap().0, "2");
     }
 
     #[test]
@@ -765,5 +874,109 @@ mod tests {
             app.world().get::<UiTextInput>(entity).unwrap().value,
             "0123456789😀"
         );
+    }
+
+    #[test]
+    fn scroll_drag_respects_native_axes_and_bounds() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        let computed = ComputedNode {
+            size: Vec2::new(100.0, 100.0),
+            content_size: Vec2::new(300.0, 400.0),
+            inverse_scale_factor: 1.0,
+            ..default()
+        };
+        let spawn_area = |world: &mut World, overflow| {
+            let e = world
+                .spawn((
+                    UiScrollArea { speed_px: 1.0 },
+                    Hovered(true),
+                    Node {
+                        overflow,
+                        ..default()
+                    },
+                    computed,
+                    ScrollPosition::default(),
+                ))
+                .id();
+            let _ = world.run_system_once(move |mut commands: Commands| {
+                let mut ec = commands.entity(e);
+                attach_scroll_drag_observers(&mut ec);
+            });
+            e
+        };
+        let vertical = spawn_area(app.world_mut(), Overflow::scroll_y());
+        let horizontal = spawn_area(app.world_mut(), Overflow::scroll_x());
+
+        let ptr = bevy::picking::events::Pointer::new(
+            bevy::picking::pointer::PointerId::Mouse,
+            bevy::picking::pointer::Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 1920,
+                    height: 1080,
+                },
+                position: Vec2::ZERO,
+            },
+        );
+        app.world_mut().trigger(PointerDrag {
+            entity: vertical,
+            pointer: ptr.clone(),
+            button: PointerButton::Primary,
+            distance: Vec2::new(0.0, -50.0),
+            delta: Vec2::new(20.0, -50.0),
+        });
+        assert_eq!(app.world().get::<ScrollPosition>(vertical).unwrap().0, Vec2::new(0.0, 50.0));
+
+        // Secondary mouse drag must not scroll
+        app.world_mut().trigger(PointerDrag {
+            entity: vertical,
+            pointer: ptr.clone(),
+            button: PointerButton::Secondary,
+            distance: Vec2::new(0.0, -50.0),
+            delta: Vec2::new(0.0, -50.0),
+        });
+        assert_eq!(app.world().get::<ScrollPosition>(vertical).unwrap().0, Vec2::new(0.0, 50.0));
+
+        app.world_mut().trigger(PointerDrag {
+            entity: horizontal,
+            pointer: ptr,
+            button: PointerButton::Primary,
+            distance: Vec2::new(-500.0, -40.0),
+            delta: Vec2::new(-500.0, -40.0),
+        });
+        assert_eq!(app.world().get::<ScrollPosition>(horizontal).unwrap().0, Vec2::new(200.0, 0.0));
+    }
+
+    #[test]
+    fn text_input_zero_max_len_is_unlimited() {
+        let mut app = App::new();
+        app.init_resource::<InputFocus>()
+            .add_message::<KeyboardInput>()
+            .add_message::<UiTextInputChanged>()
+            .add_systems(Update, handle_text_input_typing);
+        let entity = app
+            .world_mut()
+            .spawn(UiTextInput {
+                value: String::new(),
+                max_len: 0,
+                count_utf16_units: true,
+                ..default()
+            })
+            .id();
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(entity, FocusCause::Pressed);
+        for ch in ["a", "b", "c", "d"] {
+            app.world_mut().write_message(KeyboardInput {
+                key_code: KeyCode::KeyA,
+                logical_key: Key::Character(ch.into()),
+                state: ButtonState::Pressed,
+                text: Some(ch.into()),
+                repeat: false,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
+        assert_eq!(app.world().get::<UiTextInput>(entity).unwrap().value, "abcd");
     }
 }

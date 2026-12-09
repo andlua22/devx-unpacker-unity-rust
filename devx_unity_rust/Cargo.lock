@@ -1348,6 +1348,7 @@ dependencies = [
  "unity-asset-binary",
  "unity-asset-core",
  "unity-asset-yaml",
+ "zip",
 ]
 
 [[package]]

@@ -14,7 +14,6 @@ pub enum AppState {
     WarChoice,
     LoadingScene,
     InGame,
-    DevSandbox,
 }
 
 /// Marker on root entities belonging to `LauncherSplash` so `OnExit` cleans them up completely.
@@ -32,10 +31,6 @@ pub struct LoadingSceneUiRoot;
 /// Marker on entities belonging to active `InGame` session (`OnExit` cleanup).
 #[derive(Component)]
 pub struct InGameRoot;
-
-/// Marker on entities belonging to `DevSandbox` (`OnExit` cleanup).
-#[derive(Component)]
-pub struct SandboxRoot;
 
 /// Marker on transient 2D UI camera active during Splash / Login / LoadingScene states.
 #[derive(Component)]

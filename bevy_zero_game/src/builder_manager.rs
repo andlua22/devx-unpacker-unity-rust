@@ -1,0 +1,1487 @@
+//! Pure-Bevy 1:1 `EasyBuildSystem` `BuildManager` & `BuilderBehaviour` controller backed by
+//! decoded `cfg.BuildPart.json`, socket support validation, and UDP structure operations.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use bevy::prelude::*;
+
+use crate::audio_mgr::AudioManager;
+use crate::config::{
+    BuildPartDetectCfgEntry, BuildPartEntry, BuildSkinCfgEntry, DecodedOcFile, GameConfigs,
+    resolve_assets_root,
+};
+use crate::effect_mgr::EffectMgr;
+use crate::net::protocol::{
+    OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
+};
+use crate::net::transport::NetClientState;
+use crate::states::AppState;
+use crate::survival::{HotbarItem, SurvivalSessionState};
+use crate::world_physics::{
+    BuildPieceKind, ReplicatedStructure, SEA_LEVEL_Y, TerrainColliderGrid, WorldRayHit,
+    compute_build_snap,
+};
+
+/// Authentic `EasyBuildSystem` socket category (`SocketType`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SocketType {
+    Socket,
+    Attachment,
+}
+
+/// Allowed snap piece & local offset transform on a socket (`PartOffset`).
+#[allow(dead_code)]
+#[derive(Debug, Clone)]
+pub struct PartOffset {
+    pub part_type: BuildPieceKind,
+    pub position: Vec3,
+    pub rotation_steps: u8,
+    pub scale: Vec3,
+}
+
+/// Authored socket descriptor on a structural piece (`SocketBehaviour`).
+#[allow(dead_code)]
+#[derive(Component, Debug, Clone)]
+pub struct SocketBehaviour {
+    pub parent_structure_id: u32,
+    pub socket_id: u8,
+    pub socket_type: SocketType,
+    pub world_pos: Vec3,
+    pub occupied_by: Option<u32>,
+    pub part_offsets: Vec<PartOffset>,
+}
+
+/// Replicated building component tracking stability, socket graph, skin, and parent (`PartBehaviour`).
+#[allow(dead_code)]
+#[derive(Component, Debug, Clone)]
+pub struct PartBehaviour {
+    pub structure_id: u32,
+    pub part_id: i32,
+    pub kind: BuildPieceKind,
+    pub tier: u8,
+    pub skin_id: i32,
+    pub stability: f32,
+    pub grounded: bool,
+    pub parent_id: Option<u32>,
+    pub child_ids: Vec<u32>,
+    pub sockets: Vec<SocketBehaviour>,
+}
+
+/// Explicit rejection reason matching `CantBuildType` in `BuilderBehaviour`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CantBuildReason {
+    #[default]
+    None,
+    InsufficientMaterial,
+    TooFar,
+    Underwater,
+    SteepSlope,
+    SocketOccupied,
+    MissingSupport,
+    DetectOverlap,
+}
+
+/// Authoritative client-side `BuildManager` holding all `622` `BuildPart.json` entries,
+/// `BuildPartDetectCfg` collision rules, `BuildSkinCfg` variants, and the live `part_dic`.
+#[derive(Resource, Default)]
+pub struct BuildManager {
+    pub by_id: HashMap<i32, BuildPartEntry>,
+    pub part_dic: HashMap<u32, PartBehaviour>,
+    pub detect_cfgs: Vec<BuildPartDetectCfgEntry>,
+    pub skins_by_build_id: HashMap<i32, Vec<BuildSkinCfgEntry>>,
+    pub synced: bool,
+}
+
+impl BuildManager {
+    pub fn sync_from_configs(&mut self, configs: &GameConfigs) {
+        if self.synced && !self.by_id.is_empty() {
+            return;
+        }
+        self.by_id = configs
+            .build_parts
+            .iter()
+            .map(|e| (e.id, e.clone()))
+            .collect();
+        self.detect_cfgs = configs.build_part_detect_cfgs.clone();
+        self.skins_by_build_id.clear();
+        for skin in &configs.build_skin_cfgs {
+            self.skins_by_build_id
+                .entry(skin.build_id)
+                .or_default()
+                .push(skin.clone());
+        }
+        self.synced = !self.by_id.is_empty();
+    }
+
+    pub fn base_part_id(kind: BuildPieceKind, tier: u8) -> i32 {
+        let base = match kind {
+            BuildPieceKind::Foundation => 24000,
+            BuildPieceKind::Wall => 24012,
+            BuildPieceKind::Roof => 24036,
+            BuildPieceKind::DoorFrame => 24076,
+            BuildPieceKind::Door => 24056,
+            BuildPieceKind::Ramp => 24008,
+            BuildPieceKind::Workbench => 28000,
+            BuildPieceKind::Turret => 504101,
+            BuildPieceKind::Generator => 24080,
+            BuildPieceKind::Battery => 24084,
+            BuildPieceKind::ElectricTurret => 504111,
+            BuildPieceKind::TriangleFoundation => 24004,
+            BuildPieceKind::HalfWall => 24016,
+            BuildPieceKind::WindowWall => 24044,
+            BuildPieceKind::TriangleRoof => 24040,
+            BuildPieceKind::SlopedRoof => 24024,
+            BuildPieceKind::LStairs => 24028,
+            BuildPieceKind::DoubleDoor => 24060,
+            BuildPieceKind::Fence => 24020,
+            BuildPieceKind::TerritoryCabinet => 26006,
+            BuildPieceKind::Furnace => 26508,
+        };
+        if matches!(
+            kind,
+            BuildPieceKind::Foundation
+                | BuildPieceKind::TriangleFoundation
+                | BuildPieceKind::Wall
+                | BuildPieceKind::HalfWall
+                | BuildPieceKind::WindowWall
+                | BuildPieceKind::Fence
+                | BuildPieceKind::Roof
+                | BuildPieceKind::TriangleRoof
+                | BuildPieceKind::SlopedRoof
+                | BuildPieceKind::LStairs
+                | BuildPieceKind::DoorFrame
+                | BuildPieceKind::Door
+                | BuildPieceKind::DoubleDoor
+        ) {
+            base + i32::from(tier.saturating_sub(1).min(3))
+        } else {
+            base
+        }
+    }
+
+    /// Generates `EasyBuildSystem` sockets for a placed `ReplicatedStructure`.
+    pub fn sockets_for_structure(s: &ReplicatedStructure) -> Vec<SocketBehaviour> {
+        let mut out = Vec::new();
+        let yaw = Quat::from_rotation_y(f32::from(s.rot_steps & 3) * std::f32::consts::FRAC_PI_2);
+        let wall_kinds = [
+            BuildPieceKind::Wall,
+            BuildPieceKind::HalfWall,
+            BuildPieceKind::WindowWall,
+            BuildPieceKind::DoorFrame,
+            BuildPieceKind::Fence,
+        ];
+        let roof_kinds = [
+            BuildPieceKind::Roof,
+            BuildPieceKind::TriangleRoof,
+            BuildPieceKind::SlopedRoof,
+        ];
+        match s.kind {
+            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
+                let half = crate::world_physics::BUILD_GRID_SIZE * 0.5;
+                let edges = [
+                    (Vec3::new(0.0, 2.0, half), Vec3::new(0.0, 0.0, half * 2.0)),
+                    (Vec3::new(half, 2.0, 0.0), Vec3::new(half * 2.0, 0.0, 0.0)),
+                    (Vec3::new(0.0, 2.0, -half), Vec3::new(0.0, 0.0, -half * 2.0)),
+                    (Vec3::new(-half, 2.0, 0.0), Vec3::new(-half * 2.0, 0.0, 0.0)),
+                ];
+                for (i, (edge_off, adj_off)) in edges.into_iter().enumerate() {
+                    let mut offsets = Vec::with_capacity(8);
+                    for wk in wall_kinds {
+                        offsets.push(PartOffset {
+                            part_type: wk,
+                            position: edge_off,
+                            rotation_steps: i as u8,
+                            scale: Vec3::ONE,
+                        });
+                    }
+                    offsets.push(PartOffset {
+                        part_type: BuildPieceKind::Foundation,
+                        position: adj_off,
+                        rotation_steps: 0,
+                        scale: Vec3::ONE,
+                    });
+                    offsets.push(PartOffset {
+                        part_type: BuildPieceKind::TriangleFoundation,
+                        position: adj_off,
+                        rotation_steps: 0,
+                        scale: Vec3::ONE,
+                    });
+                    offsets.push(PartOffset {
+                        part_type: BuildPieceKind::Ramp,
+                        position: adj_off + Vec3::new(0.0, 2.0, 0.0),
+                        rotation_steps: i as u8,
+                        scale: Vec3::ONE,
+                    });
+                    out.push(SocketBehaviour {
+                        parent_structure_id: s.id,
+                        socket_id: i as u8,
+                        socket_type: SocketType::Socket,
+                        world_pos: s.pos + yaw * edge_off,
+                        occupied_by: None,
+                        part_offsets: offsets,
+                    });
+                }
+                let center_off = Vec3::new(0.0, 2.0, 0.0);
+                out.push(SocketBehaviour {
+                    parent_structure_id: s.id,
+                    socket_id: 4,
+                    socket_type: SocketType::Attachment,
+                    world_pos: s.pos + center_off,
+                    occupied_by: None,
+                    part_offsets: [
+                        BuildPieceKind::LStairs,
+                        BuildPieceKind::Workbench,
+                        BuildPieceKind::TerritoryCabinet,
+                        BuildPieceKind::Furnace,
+                        BuildPieceKind::Generator,
+                        BuildPieceKind::Battery,
+                        BuildPieceKind::Turret,
+                        BuildPieceKind::ElectricTurret,
+                    ]
+                    .into_iter()
+                    .map(|part_type| PartOffset {
+                        part_type,
+                        position: center_off,
+                        rotation_steps: 0,
+                        scale: Vec3::ONE,
+                    })
+                    .collect(),
+                });
+            }
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::DoorFrame => {
+                let story_h = if s.kind == BuildPieceKind::HalfWall {
+                    2.0
+                } else {
+                    crate::world_physics::BUILD_STORY_HEIGHT
+                };
+                let half = crate::world_physics::BUILD_GRID_SIZE * 0.5;
+                let mut top_offsets = Vec::new();
+                for rk in roof_kinds {
+                    top_offsets.push(PartOffset {
+                        part_type: rk,
+                        position: Vec3::new(0.0, story_h, half),
+                        rotation_steps: 0,
+                        scale: Vec3::ONE,
+                    });
+                    top_offsets.push(PartOffset {
+                        part_type: rk,
+                        position: Vec3::new(0.0, story_h, -half),
+                        rotation_steps: 2,
+                        scale: Vec3::ONE,
+                    });
+                }
+                for wk in wall_kinds {
+                    top_offsets.push(PartOffset {
+                        part_type: wk,
+                        position: Vec3::new(0.0, story_h, 0.0),
+                        rotation_steps: 0,
+                        scale: Vec3::ONE,
+                    });
+                }
+                out.push(SocketBehaviour {
+                    parent_structure_id: s.id,
+                    socket_id: 0,
+                    socket_type: SocketType::Socket,
+                    world_pos: s.pos + Vec3::new(0.0, story_h, 0.0),
+                    occupied_by: None,
+                    part_offsets: top_offsets,
+                });
+                if s.kind == BuildPieceKind::DoorFrame {
+                    out.push(SocketBehaviour {
+                        parent_structure_id: s.id,
+                        socket_id: 1,
+                        socket_type: SocketType::Attachment,
+                        world_pos: s.pos,
+                        occupied_by: None,
+                        part_offsets: vec![
+                            PartOffset {
+                                part_type: BuildPieceKind::Door,
+                                position: Vec3::ZERO,
+                                rotation_steps: 0,
+                                scale: Vec3::ONE,
+                            },
+                            PartOffset {
+                                part_type: BuildPieceKind::DoubleDoor,
+                                position: Vec3::ZERO,
+                                rotation_steps: 0,
+                                scale: Vec3::ONE,
+                            },
+                        ],
+                    });
+                }
+            }
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof => {
+                let span = crate::world_physics::BUILD_GRID_SIZE;
+                let half = span * 0.5;
+                let edges = [
+                    (Vec3::new(0.0, 0.0, span), Vec3::new(0.0, 0.0, half)),
+                    (Vec3::new(span, 0.0, 0.0), Vec3::new(half, 0.0, 0.0)),
+                    (Vec3::new(0.0, 0.0, -span), Vec3::new(0.0, 0.0, -half)),
+                    (Vec3::new(-span, 0.0, 0.0), Vec3::new(-half, 0.0, 0.0)),
+                ];
+                for (i, (off, wall_off)) in edges.into_iter().enumerate() {
+                    let mut offsets = Vec::new();
+                    for rk in roof_kinds {
+                        offsets.push(PartOffset {
+                            part_type: rk,
+                            position: off,
+                            rotation_steps: 0,
+                            scale: Vec3::ONE,
+                        });
+                    }
+                    for wk in wall_kinds {
+                        offsets.push(PartOffset {
+                            part_type: wk,
+                            position: wall_off,
+                            rotation_steps: i as u8,
+                            scale: Vec3::ONE,
+                        });
+                    }
+                    out.push(SocketBehaviour {
+                        parent_structure_id: s.id,
+                        socket_id: i as u8,
+                        socket_type: SocketType::Socket,
+                        world_pos: s.pos + yaw * off,
+                        occupied_by: None,
+                        part_offsets: offsets,
+                    });
+                }
+                out.push(SocketBehaviour {
+                    parent_structure_id: s.id,
+                    socket_id: 4,
+                    socket_type: SocketType::Attachment,
+                    world_pos: s.pos,
+                    occupied_by: None,
+                    part_offsets: [
+                        BuildPieceKind::LStairs,
+                        BuildPieceKind::Workbench,
+                        BuildPieceKind::TerritoryCabinet,
+                        BuildPieceKind::Furnace,
+                        BuildPieceKind::Generator,
+                        BuildPieceKind::Battery,
+                        BuildPieceKind::Turret,
+                        BuildPieceKind::ElectricTurret,
+                    ]
+                    .into_iter()
+                    .map(|part_type| PartOffset {
+                        part_type,
+                        position: Vec3::ZERO,
+                        rotation_steps: 0,
+                        scale: Vec3::ONE,
+                    })
+                    .collect(),
+                });
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// Evaluates `cfg.BuildPartDetectCfg.json` 6-axis overlap extents (`±X, ±Y, ±Z`),
+    /// respecting `ignorePartId` and `includePartType`.
+    pub fn check_detect_overlap(
+        &self,
+        candidate_part_id: i32,
+        candidate_pos: Vec3,
+        candidate_kind: BuildPieceKind,
+        structures: &[ReplicatedStructure],
+    ) -> bool {
+        let Some(rule) = self.detect_cfgs.iter().find(|r| r.id_or_type == candidate_part_id)
+        else {
+            return false;
+        };
+        let d = &rule.detect_length_list;
+        let pad_pos = Vec3::new(
+            *d.first().unwrap_or(&0.0),
+            *d.get(2).unwrap_or(&0.0),
+            *d.get(4).unwrap_or(&0.0),
+        );
+        let pad_neg = Vec3::new(
+            *d.get(1).unwrap_or(&0.0),
+            *d.get(3).unwrap_or(&0.0),
+            *d.get(5).unwrap_or(&0.0),
+        );
+        let half = candidate_kind.local_half_extents();
+        let cand_min = candidate_pos - Vec3::new(half.x + pad_neg.x, pad_neg.y, half.z + pad_neg.z);
+        let cand_max =
+            candidate_pos + Vec3::new(half.x + pad_pos.x, half.y * 2.0 + pad_pos.y, half.z + pad_pos.z);
+
+        for existing in structures {
+            let ex_part_id = Self::base_part_id(existing.kind, existing.tier);
+            if rule.ignore_part_id.contains(&ex_part_id) {
+                continue;
+            }
+            if !rule.include_part_type.is_empty() {
+                let ex_type = self
+                    .by_id
+                    .get(&ex_part_id)
+                    .map(|e| e.part_type)
+                    .unwrap_or_else(|| Self::default_part_type(existing.kind));
+                if !rule.include_part_type.contains(&ex_type) {
+                    continue;
+                }
+            }
+            let eh = existing.kind.local_half_extents();
+            let ex_min = existing.pos - Vec3::new(eh.x, 0.0, eh.z);
+            let ex_max = existing.pos + Vec3::new(eh.x, eh.y * 2.0, eh.z);
+            if cand_min.x < ex_max.x
+                && cand_max.x > ex_min.x
+                && cand_min.y < ex_max.y
+                && cand_max.y > ex_min.y
+                && cand_min.z < ex_max.z
+                && cand_max.z > ex_min.z
+            {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn default_part_type(kind: BuildPieceKind) -> i32 {
+        match kind {
+            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => 2,
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence => 3,
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => 8,
+            BuildPieceKind::LStairs => 4,
+            BuildPieceKind::DoorFrame => 6,
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => 5,
+            _ => 9,
+        }
+    }
+
+    /// Rebuilds `part_dic`, updates socket occupancy, runs structural stability BFS starting from
+    /// grounded Foundations/Ramps, and returns any unsupported structure IDs (`stability <= 0.0`).
+    pub fn recompute_stability(
+        &mut self,
+        structures: &[ReplicatedStructure],
+        structure_skins: &HashMap<u32, i32>,
+    ) -> Vec<u32> {
+        self.part_dic.clear();
+        let mut by_id_idx: HashMap<u32, usize> = HashMap::with_capacity(structures.len());
+        let mut stabilities = vec![0.0_f32; structures.len()];
+        let mut parents = vec![None; structures.len()];
+        let mut queue = VecDeque::new();
+
+        for (i, s) in structures.iter().enumerate() {
+            by_id_idx.insert(s.id, i);
+            let grounded = matches!(
+                s.kind,
+                BuildPieceKind::Foundation
+                    | BuildPieceKind::TriangleFoundation
+                    | BuildPieceKind::Ramp
+                    | BuildPieceKind::Workbench
+                    | BuildPieceKind::Turret
+                    | BuildPieceKind::Generator
+                    | BuildPieceKind::Battery
+                    | BuildPieceKind::ElectricTurret
+                    | BuildPieceKind::TerritoryCabinet
+                    | BuildPieceKind::Furnace
+            );
+            if grounded {
+                stabilities[i] = 1.0;
+                queue.push_back(i);
+            }
+        }
+
+        let mut visited: HashSet<usize> = queue.iter().copied().collect();
+        while let Some(curr_idx) = queue.pop_front() {
+            let curr = &structures[curr_idx];
+            let next_stab = stabilities[curr_idx] - 0.20;
+            if next_stab <= 0.05 {
+                continue;
+            }
+            for (cand_idx, cand) in structures.iter().enumerate() {
+                if visited.contains(&cand_idx) {
+                    continue;
+                }
+                let max_snap = match cand.kind {
+                    BuildPieceKind::Door | BuildPieceKind::DoubleDoor => 1.35,
+                    _ => 5.5,
+                };
+                if curr.pos.distance(cand.pos) <= max_snap {
+                    stabilities[cand_idx] = next_stab;
+                    parents[cand_idx] = Some(curr.id);
+                    visited.insert(cand_idx);
+                    queue.push_back(cand_idx);
+                }
+            }
+        }
+
+        let mut unsupported = Vec::new();
+        for (i, s) in structures.iter().enumerate() {
+            let mut sockets = Self::sockets_for_structure(s);
+            for sock in &mut sockets {
+                if let Some(occ) = structures
+                    .iter()
+                    .find(|o| o.id != s.id && o.pos.distance_squared(sock.world_pos) < 0.8)
+                {
+                    sock.occupied_by = Some(occ.id);
+                }
+            }
+            let stab = stabilities[i];
+            if stab <= 0.0 {
+                unsupported.push(s.id);
+            }
+            let part_id = Self::base_part_id(s.kind, s.tier);
+            let skin_id = structure_skins.get(&s.id).copied().unwrap_or(0);
+            self.part_dic.insert(
+                s.id,
+                PartBehaviour {
+                    structure_id: s.id,
+                    part_id,
+                    kind: s.kind,
+                    tier: s.tier,
+                    skin_id,
+                    stability: stab,
+                    grounded: stab >= 0.99,
+                    parent_id: parents[i],
+                    child_ids: Vec::new(),
+                    sockets,
+                },
+            );
+        }
+        // Populate child_ids cleanly.
+        let parent_links: Vec<(u32, u32)> = self
+            .part_dic
+            .iter()
+            .filter_map(|(&id, p)| p.parent_id.map(|pid| (pid, id)))
+            .collect();
+        for (pid, cid) in parent_links {
+            if let Some(parent) = self.part_dic.get_mut(&pid) {
+                parent.child_ids.push(cid);
+            }
+        }
+        unsupported
+    }
+}
+
+/// Executes an EasyBuildSystem `BuilderBehaviour` structure action with VFX, AudioMgr SFX, and BS RPC.
+#[allow(dead_code)]
+pub fn perform_builder_operation(
+    op_kind: BuilderOpKind,
+    target_id: u32,
+    client: &mut NetClientState,
+    configs: &GameConfigs,
+    audio: &mut AudioManager,
+    fx: &mut EffectMgr,
+) {
+    let pos = client
+        .structures
+        .get(&target_id)
+        .map_or(Vec3::ZERO, |s| s.pos);
+    match op_kind {
+        BuilderOpKind::Upgrade => {
+            client.send_world_op(OP_UPGRADE_BUILD, target_id, 0, 0, pos);
+            fx.play_effect_at_world_pos(35, pos, 0.0, Some(configs));
+            audio.play_at_pos(487, pos, Some(configs));
+        }
+        BuilderOpKind::Repair => {
+            client.send_world_op(OP_REPAIR_BUILD, target_id, 0, 0, pos);
+            audio.play_at_pos(486, pos, Some(configs));
+        }
+        BuilderOpKind::Rotate => {
+            client.send_world_op(OP_ROTATE_BUILD, target_id, 0, 0, pos);
+            audio.play_at_pos(486, pos, Some(configs));
+        }
+        BuilderOpKind::Demolish => {
+            client.send_world_op(OP_DEMOLISH_BUILD, target_id, 0, 0, pos);
+            fx.play_effect_at_world_pos(25, pos, 0.0, Some(configs));
+            audio.play_at_pos(482, pos, Some(configs));
+        }
+        BuilderOpKind::CycleSkin(skin_id) => {
+            let hi = ((skin_id >> 8) & 0xff) as u8;
+            let lo = (skin_id & 0xff) as u8;
+            client.send_change_building_skin(target_id, hi, lo);
+            audio.play_at_pos(486, pos, Some(configs));
+        }
+        BuilderOpKind::PickUp => {
+            client.send_pickup_building(target_id, pos);
+            fx.play_effect_at_world_pos(25, pos, 0.0, Some(configs));
+            audio.play_at_pos(482, pos, Some(configs));
+        }
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BuilderOpKind {
+    Upgrade,
+    Repair,
+    Rotate,
+    Demolish,
+    CycleSkin(i32),
+    PickUp,
+}
+
+/// Operating mode mirroring `EasyBuildSystem.Runtimes.Internal.Builder.BuilderBehaviour`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BuilderMode {
+    #[default]
+    Inactive,
+    Placement,
+    Operate,
+}
+
+/// Catalog resolving each [`BuildPieceKind`] to its authentic `cfg.BuildPart.json` record.
+#[derive(Resource, Clone, Default)]
+pub struct BuildPartCatalog {
+    by_kind: HashMap<u8, BuildPartEntry>,
+    pub total_records: usize,
+}
+
+impl BuildPartCatalog {
+    /// Builds the catalog from decoded `BuildPartEntry` records.
+    pub fn from_entries(entries: &[BuildPartEntry]) -> Self {
+        let mut by_kind = HashMap::new();
+        for kind in BuildPieceKind::ALL {
+            if let Some(entry) = match_entry_for_kind(kind, entries) {
+                by_kind.insert(kind as u8, entry.clone());
+            }
+        }
+        Self {
+            by_kind,
+            total_records: entries.len(),
+        }
+    }
+
+    /// Loads `cfg.BuildPart.json` directly from assets (handy for offline tests).
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub fn load_default() -> Result<Self, String> {
+        let path = resolve_assets_root().join("config/cfg.BuildPart.json");
+        let raw = std::fs::read_to_string(&path)
+            .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+        let file: DecodedOcFile<BuildPartEntry> = serde_json::from_str(&raw)
+            .map_err(|e| format!("failed to parse {}: {e}", path.display()))?;
+        Ok(Self::from_entries(&file.records))
+    }
+
+    /// Returns the authentic `cfg.BuildPart.json` entry for `kind`.
+    pub fn entry_for(&self, kind: BuildPieceKind) -> Option<&BuildPartEntry> {
+        self.by_kind.get(&(kind as u8))
+    }
+
+    /// Rotation step count (`1` step = `90°` by default, or `once_angle / 90` from config).
+    pub fn rot_step_delta(&self, kind: BuildPieceKind) -> u8 {
+        self.entry_for(kind)
+            .map(|e| {
+                let step = (e.once_angle / 90).clamp(1, 2) as u8;
+                if step == 0 { 1 } else { step }
+            })
+            .unwrap_or(1)
+    }
+
+    /// Whether placed structures of `kind` permit post-placement rotation.
+    pub fn can_rotate_after_build(&self, kind: BuildPieceKind) -> bool {
+        self.entry_for(kind).is_none_or(|e| e.can_rotate_after_build)
+    }
+}
+
+fn match_entry_for_kind(
+    kind: BuildPieceKind,
+    entries: &[BuildPartEntry],
+) -> Option<&BuildPartEntry> {
+    let preferred_id = match kind {
+        BuildPieceKind::Foundation => 24000,
+        BuildPieceKind::Wall => 24012,
+        BuildPieceKind::Roof => 24036,
+        BuildPieceKind::DoorFrame => 24076,
+        BuildPieceKind::Door => 24056,
+        BuildPieceKind::Ramp => 24008,
+        BuildPieceKind::Workbench => 28000,
+        BuildPieceKind::Turret => 504101,
+        BuildPieceKind::Generator => 24080,
+        BuildPieceKind::Battery => 24084,
+        BuildPieceKind::ElectricTurret => 504111,
+        BuildPieceKind::TriangleFoundation => 24004,
+        BuildPieceKind::HalfWall => 24016,
+        BuildPieceKind::WindowWall => 24044,
+        BuildPieceKind::TriangleRoof => 24040,
+        BuildPieceKind::SlopedRoof => 24024,
+        BuildPieceKind::LStairs => 24028,
+        BuildPieceKind::DoubleDoor => 24060,
+        BuildPieceKind::Fence => 24020,
+        BuildPieceKind::TerritoryCabinet => 26006,
+        BuildPieceKind::Furnace => 26508,
+    };
+    if let Some(exact) = entries.iter().find(|e| e.id == preferred_id) {
+        return Some(exact);
+    }
+    let needle = match kind {
+        BuildPieceKind::Foundation => "地基",
+        BuildPieceKind::TriangleFoundation => "三角地基",
+        BuildPieceKind::Wall => "墙壁",
+        BuildPieceKind::HalfWall => "半墙",
+        BuildPieceKind::WindowWall => "窗户墙",
+        BuildPieceKind::Roof => "天花板",
+        BuildPieceKind::TriangleRoof => "三角天花板",
+        BuildPieceKind::SlopedRoof => "屋顶",
+        BuildPieceKind::LStairs => "L形楼梯",
+        BuildPieceKind::DoorFrame => "门框",
+        BuildPieceKind::Door => "单扇门",
+        BuildPieceKind::DoubleDoor => "双扇门",
+        BuildPieceKind::Fence => "围栏",
+        BuildPieceKind::Ramp => "台阶",
+        BuildPieceKind::Workbench => "工作台",
+        BuildPieceKind::TerritoryCabinet => "领地柜",
+        BuildPieceKind::Furnace => "熔炉",
+        BuildPieceKind::Turret | BuildPieceKind::ElectricTurret => "机枪",
+        BuildPieceKind::Generator => "发电",
+        BuildPieceKind::Battery => "蓄电",
+    };
+    entries.iter().find(|e| e.name.contains(needle))
+}
+
+/// Live client-side `BuildManager` / `BuilderBehaviour` placement and operation state.
+#[derive(Resource)]
+pub struct BuilderManagerState {
+    pub mode: BuilderMode,
+    pub selected_piece: BuildPieceKind,
+    pub rotation_steps: u8,
+    pub free_build_mode: bool,
+    pub build_bar_expanded: bool,
+    pub aimed_structure_id: Option<u32>,
+    pub aimed_structure_dist: f32,
+    pub last_preview_valid: bool,
+    pub last_preview_pos: Vec3,
+    pub last_preview_rot_steps: u8,
+    pub last_preview_reason: String,
+    pub last_snapped_to_socket: bool,
+    pub last_stability_pct: u8,
+    catalog_synced: bool,
+}
+
+impl Default for BuilderManagerState {
+    fn default() -> Self {
+        Self {
+            mode: BuilderMode::Inactive,
+            selected_piece: BuildPieceKind::Foundation,
+            rotation_steps: 0,
+            free_build_mode: false,
+            build_bar_expanded: false,
+            aimed_structure_id: None,
+            aimed_structure_dist: f32::MAX,
+            last_preview_valid: false,
+            last_preview_pos: Vec3::ZERO,
+            last_preview_rot_steps: 0,
+            last_preview_reason: String::new(),
+            last_snapped_to_socket: false,
+            last_stability_pct: 100,
+            catalog_synced: false,
+        }
+    }
+}
+
+/// Result of evaluating a candidate building placement against sockets, collisions, terrain, and wood stock.
+#[derive(Debug, Clone)]
+pub struct BuildPlacementEval {
+    pub valid: bool,
+    pub pos: Vec3,
+    pub rot_steps: u8,
+    pub snapped_to_socket: bool,
+    pub stability_pct: u8,
+    pub reason: String,
+}
+
+fn find_best_socket_snap(
+    structures: &[ReplicatedStructure],
+    hit_point: Vec3,
+    kind: BuildPieceKind,
+    user_rot_steps: u8,
+) -> Option<(Vec3, u8, u8)> {
+    // Deployables place freely on floors/terrain rather than locking solely to the tile center.
+    if matches!(
+        kind,
+        BuildPieceKind::Workbench
+            | BuildPieceKind::Turret
+            | BuildPieceKind::Generator
+            | BuildPieceKind::Battery
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace
+    ) {
+        return None;
+    }
+
+    let is_door = matches!(kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor);
+    let max_snap_radius = if is_door { 3.2 } else { 2.65 };
+    let mut best: Option<(f32, Vec3, u8, u8)> = None;
+
+    for parent in structures {
+        let yaw = Quat::from_rotation_y(parent.yaw_radians());
+        for sock in BuildManager::sockets_for_structure(parent) {
+            for po in &sock.part_offsets {
+                if po.part_type != kind {
+                    continue;
+                }
+                let cand_pos = parent.pos + yaw * po.position;
+                let dist = hit_point
+                    .distance(sock.world_pos)
+                    .min(hit_point.distance(cand_pos));
+                if dist > max_snap_radius {
+                    continue;
+                }
+                let occupied = structures.iter().any(|existing| {
+                    existing.kind == kind && existing.pos.distance_squared(cand_pos) < 0.36
+                });
+                if occupied {
+                    continue;
+                }
+                let cand_rot = if is_door {
+                    parent.rot_steps & 3
+                } else if matches!(
+                    kind,
+                    BuildPieceKind::Foundation
+                        | BuildPieceKind::TriangleFoundation
+                        | BuildPieceKind::Roof
+                        | BuildPieceKind::TriangleRoof
+                        | BuildPieceKind::SlopedRoof
+                        | BuildPieceKind::LStairs
+                ) {
+                    user_rot_steps & 3
+                } else {
+                    (parent.rot_steps + po.rotation_steps) & 3
+                };
+                let parent_stab = match parent.kind {
+                    BuildPieceKind::Foundation
+                    | BuildPieceKind::TriangleFoundation
+                    | BuildPieceKind::Ramp => 100_u8,
+                    BuildPieceKind::Wall
+                    | BuildPieceKind::HalfWall
+                    | BuildPieceKind::WindowWall
+                    | BuildPieceKind::DoorFrame => 85,
+                    _ => 70,
+                };
+                if best.is_none_or(|b| dist < b.0) {
+                    best = Some((dist, cand_pos, cand_rot, parent_stab));
+                }
+            }
+        }
+    }
+
+    best.map(|(_, p, r, stab)| (p, r, stab))
+}
+
+/// Evaluates 1:1 socket snapping, structural support, duplicate overlap, slope, waterline, and resource cost.
+#[allow(clippy::too_many_arguments)]
+pub fn evaluate_build_placement(
+    terrain: &TerrainColliderGrid,
+    structures: &[ReplicatedStructure],
+    player_pos: Vec3,
+    hit: &WorldRayHit,
+    kind: BuildPieceKind,
+    rot_steps: u8,
+    free_build_mode: bool,
+    wood_stock: u32,
+) -> BuildPlacementEval {
+    let (pos, snapped_rot, snapped_to_socket, stability_pct) = if free_build_mode {
+        (hit.point, rot_steps & 3, false, 100)
+    } else if let Some((s_pos, s_rot, stab)) =
+        find_best_socket_snap(structures, hit.point, kind, rot_steps)
+    {
+        (s_pos, s_rot, true, stab)
+    } else {
+        let (p, r) = compute_build_snap(terrain, structures, hit.point, hit.target, kind, rot_steps);
+        let stab = match kind {
+            BuildPieceKind::Foundation
+            | BuildPieceKind::TriangleFoundation
+            | BuildPieceKind::Ramp
+            | BuildPieceKind::Workbench
+            | BuildPieceKind::Turret
+            | BuildPieceKind::Generator
+            | BuildPieceKind::Battery
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace => 100,
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => 70,
+            _ => 85,
+        };
+        (p, r, false, stab)
+    };
+
+    if wood_stock < kind.wood_cost() {
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: format!(
+                "Need {} Wood for {} (Have {wood_stock})",
+                kind.wood_cost(),
+                kind.label()
+            ),
+        };
+    }
+
+    if pos.distance(player_pos) > 22.0 {
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: "Too far to build here".to_owned(),
+        };
+    }
+
+    if pos.y < SEA_LEVEL_Y - 1.2 {
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: format!("Cannot build {} deep underwater", kind.label()),
+        };
+    }
+
+    if matches!(
+        kind,
+        BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
+    ) && !snapped_to_socket
+        && hit.normal.y < 0.35
+        && !free_build_mode
+    {
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: "Slope too steep for Foundation".to_owned(),
+        };
+    }
+
+    // Reject duplicate identical pieces occupying the exact same socket position.
+    if structures
+        .iter()
+        .any(|s| s.kind == kind && s.pos.distance_squared(pos) < 0.36)
+    {
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: format!("{} socket already occupied", kind.label()),
+        };
+    }
+
+    // Enforce authentic EasyBuildSystem socket support when snapping in Standard mode.
+    if !free_build_mode {
+        let supported = match kind {
+            BuildPieceKind::Foundation
+            | BuildPieceKind::TriangleFoundation
+            | BuildPieceKind::Ramp
+            | BuildPieceKind::Workbench
+            | BuildPieceKind::Turret
+            | BuildPieceKind::Generator
+            | BuildPieceKind::Battery
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace => true,
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence
+            | BuildPieceKind::DoorFrame => structures.iter().any(|s| {
+                matches!(
+                    s.kind,
+                    BuildPieceKind::Foundation
+                        | BuildPieceKind::TriangleFoundation
+                        | BuildPieceKind::Wall
+                        | BuildPieceKind::HalfWall
+                        | BuildPieceKind::WindowWall
+                        | BuildPieceKind::DoorFrame
+                        | BuildPieceKind::Roof
+                        | BuildPieceKind::TriangleRoof
+                ) && s.pos.distance(pos) <= 5.4
+            }),
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => structures
+                .iter()
+                .any(|s| s.kind == BuildPieceKind::DoorFrame && s.pos.distance(pos) <= 1.35),
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => {
+                structures.iter().any(|s| {
+                    matches!(
+                        s.kind,
+                        BuildPieceKind::Wall
+                            | BuildPieceKind::HalfWall
+                            | BuildPieceKind::WindowWall
+                            | BuildPieceKind::DoorFrame
+                            | BuildPieceKind::Roof
+                            | BuildPieceKind::TriangleRoof
+                    ) && s.pos.distance(pos) <= 5.4
+                })
+            }
+            BuildPieceKind::LStairs => structures.iter().any(|s| {
+                matches!(
+                    s.kind,
+                    BuildPieceKind::Foundation
+                        | BuildPieceKind::TriangleFoundation
+                        | BuildPieceKind::Roof
+                        | BuildPieceKind::TriangleRoof
+                ) && s.pos.distance(pos) <= 5.0
+            }),
+        };
+        if !supported {
+            let need = match kind {
+                BuildPieceKind::Door | BuildPieceKind::DoubleDoor => "a Doorframe",
+                BuildPieceKind::Roof
+                | BuildPieceKind::TriangleRoof
+                | BuildPieceKind::SlopedRoof => "Walls or Roofs",
+                BuildPieceKind::LStairs => "a Foundation or Floor",
+                _ => "a Foundation",
+            };
+            return BuildPlacementEval {
+                valid: false,
+                pos,
+                rot_steps: snapped_rot,
+                snapped_to_socket,
+                stability_pct,
+                reason: format!("{} requires {need} socket support", kind.label()),
+            };
+        }
+    }
+
+    let snap_tag = if free_build_mode {
+        "Free"
+    } else if snapped_to_socket {
+        "Socket Snap"
+    } else {
+        "Grid"
+    };
+    BuildPlacementEval {
+        valid: true,
+        pos,
+        rot_steps: snapped_rot,
+        snapped_to_socket,
+        stability_pct,
+        reason: format!(
+            "[LMB] Place {} (-{} Wood) | [R] Rotate | {} ({stability_pct}%)",
+            kind.label(),
+            kind.wood_cost(),
+            snap_tag,
+        ),
+    }
+}
+
+/// Synchronizes [`BuildPartCatalog`], [`BuildManager`], and [`BuilderManagerState`] during `InGame`.
+pub struct BuilderManagerPlugin;
+
+impl Plugin for BuilderManagerPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<BuildPartCatalog>()
+            .init_resource::<BuildManager>()
+            .init_resource::<BuilderManagerState>()
+            .add_systems(
+                Update,
+                sync_builder_manager_state.run_if(in_state(AppState::InGame)),
+            );
+    }
+}
+
+fn sync_builder_manager_state(
+    configs: Res<GameConfigs>,
+    survival: Res<SurvivalSessionState>,
+    client: Res<NetClientState>,
+    mut catalog: ResMut<BuildPartCatalog>,
+    mut builder: ResMut<BuilderManagerState>,
+    mut mgr_opt: Option<ResMut<BuildManager>>,
+    mut last_rev: Local<u32>,
+) {
+    if (!builder.catalog_synced || catalog.total_records == 0) && !configs.build_parts.is_empty() {
+        *catalog = BuildPartCatalog::from_entries(&configs.build_parts);
+        builder.catalog_synced = true;
+    }
+    if let Some(ref mut mgr) = mgr_opt {
+        mgr.sync_from_configs(&configs);
+        if *last_rev != client.world_rev {
+            *last_rev = client.world_rev;
+            let list: Vec<ReplicatedStructure> = client.structures.values().cloned().collect();
+            let _ = mgr.recompute_stability(&list, &client.structure_skins);
+        }
+    }
+
+    match survival.active_item() {
+        HotbarItem::Build(kind) => {
+            builder.mode = BuilderMode::Placement;
+            builder.selected_piece = kind;
+            builder.build_bar_expanded = true;
+        }
+        _ => {
+            builder.mode = if survival.aimed_structure_id.is_some() {
+                BuilderMode::Operate
+            } else {
+                BuilderMode::Inactive
+            };
+        }
+    }
+    builder.rotation_steps = survival.build_rot_steps & 3;
+    builder.aimed_structure_id = survival.aimed_structure_id;
+    builder.aimed_structure_dist = survival
+        .aimed_structure_id
+        .and_then(|sid| client.structures.get(&sid))
+        .zip(client.local_player_state())
+        .map(|(s, p)| s.pos.distance(Vec3::from_array(p.pos)))
+        .unwrap_or(f32::MAX);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world_physics::WorldHitTarget;
+
+    #[test]
+    fn loads_real_build_part_cfg_and_maps_all_piece_kinds() {
+        let catalog = BuildPartCatalog::load_default().expect("cfg.BuildPart.json must load");
+        assert!(catalog.total_records >= 500);
+        for kind in BuildPieceKind::ALL {
+            assert!(
+                catalog.entry_for(kind).is_some(),
+                "BuildPieceKind::{kind:?} must map to a decoded BuildPart record"
+            );
+        }
+        assert_eq!(catalog.rot_step_delta(BuildPieceKind::Foundation), 1);
+        assert!(catalog.can_rotate_after_build(BuildPieceKind::Foundation));
+    }
+
+    #[test]
+    fn socket_snapping_places_wall_on_foundation_and_rejects_duplicate_overlap() {
+        let terrain = TerrainColliderGrid::default();
+        let foundation = ReplicatedStructure {
+            id: 1,
+            owner_id: 1,
+            kind: BuildPieceKind::Foundation,
+            tier: 1,
+            pos: Vec3::new(0.0, SEA_LEVEL_Y + 2.0, 0.0),
+            rot_steps: 0,
+            hp: 250,
+            max_hp: 250,
+            is_open: false,
+        };
+        let wall_hit = WorldRayHit {
+            dist: 4.0,
+            point: Vec3::new(2.0, SEA_LEVEL_Y + 4.0, 0.0),
+            normal: Vec3::Y,
+            target: WorldHitTarget::Structure(1),
+        };
+        let eval_ok = evaluate_build_placement(
+            &terrain,
+            std::slice::from_ref(&foundation),
+            Vec3::new(0.0, SEA_LEVEL_Y + 4.0, 3.0),
+            &wall_hit,
+            BuildPieceKind::Wall,
+            0,
+            false,
+            100,
+        );
+        assert!(eval_ok.valid, "wall should snap to foundation edge: {}", eval_ok.reason);
+
+        // Duplicate identical piece at the snapped coordinate must be rejected.
+        let existing_wall = ReplicatedStructure {
+            id: 2,
+            owner_id: 1,
+            kind: BuildPieceKind::Wall,
+            tier: 1,
+            pos: eval_ok.pos,
+            rot_steps: eval_ok.rot_steps,
+            hp: 250,
+            max_hp: 250,
+            is_open: false,
+        };
+        let eval_dup = evaluate_build_placement(
+            &terrain,
+            &[foundation, existing_wall],
+            Vec3::new(0.0, SEA_LEVEL_Y + 4.0, 3.0),
+            &wall_hit,
+            BuildPieceKind::Wall,
+            0,
+            false,
+            100,
+        );
+        assert!(!eval_dup.valid, "duplicate socket placement must fail");
+
+        // Unsupported door without doorframe fails in snap mode, succeeds in free-build mode.
+        let terrain_hit = WorldRayHit {
+            dist: 4.0,
+            point: Vec3::new(6.0, SEA_LEVEL_Y + 4.0, 0.0),
+            normal: Vec3::Y,
+            target: WorldHitTarget::Terrain,
+        };
+        let unsupported = evaluate_build_placement(
+            &terrain,
+            &[],
+            Vec3::new(4.0, SEA_LEVEL_Y + 4.0, 2.0),
+            &terrain_hit,
+            BuildPieceKind::Door,
+            0,
+            false,
+            100,
+        );
+        assert!(!unsupported.valid);
+        let free_ok = evaluate_build_placement(
+            &terrain,
+            &[],
+            Vec3::new(4.0, SEA_LEVEL_Y + 4.0, 2.0),
+            &terrain_hit,
+            BuildPieceKind::Door,
+            0,
+            true,
+            100,
+        );
+        assert!(free_ok.valid);
+    }
+
+    #[test]
+    fn aim_detection_selects_closest_placed_structure_for_operations() {
+        let survival = SurvivalSessionState {
+            aimed_structure_id: Some(7),
+            build_rot_steps: 2,
+            active_slot: 0,
+            ..default()
+        };
+        let mut app = App::new();
+        let mut client = NetClientState::default();
+        client.local_player_id = Some(1);
+        client.structures.insert(
+            7,
+            ReplicatedStructure {
+                id: 7,
+                owner_id: 1,
+                kind: BuildPieceKind::Foundation,
+                tier: 1,
+                pos: Vec3::new(0.0, SEA_LEVEL_Y + 2.0, 5.0),
+                rot_steps: 0,
+                hp: 250,
+                max_hp: 250,
+                is_open: false,
+            },
+        );
+        app.insert_resource(GameConfigs::default())
+            .insert_resource(survival)
+            .insert_resource(client)
+            .init_resource::<BuildPartCatalog>()
+            .init_resource::<BuilderManagerState>()
+            .add_systems(Update, sync_builder_manager_state);
+        app.update();
+
+        let b = app.world().resource::<BuilderManagerState>();
+        assert_eq!(b.mode, BuilderMode::Operate);
+        assert_eq!(b.aimed_structure_id, Some(7));
+        assert_eq!(b.rotation_steps, 2);
+
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .enter_build_mode(BuildPieceKind::Foundation);
+        app.update();
+        let b2 = app.world().resource::<BuilderManagerState>();
+        assert_eq!(b2.mode, BuilderMode::Placement);
+        assert_eq!(b2.selected_piece, BuildPieceKind::Foundation);
+    }
+
+    #[test]
+    fn sockets_detect_overlap_and_bfs_stability_behave_as_expected() {
+        let foundation = ReplicatedStructure {
+            id: 1,
+            owner_id: 1,
+            kind: BuildPieceKind::Foundation,
+            tier: 1,
+            pos: Vec3::ZERO,
+            rot_steps: 0,
+            hp: 250,
+            max_hp: 250,
+            is_open: false,
+        };
+        let sockets = BuildManager::sockets_for_structure(&foundation);
+        assert_eq!(sockets.len(), 5);
+        assert_eq!(
+            sockets
+                .iter()
+                .filter(|s| s.socket_type == SocketType::Socket)
+                .count(),
+            4
+        );
+
+        let doorframe = ReplicatedStructure {
+            id: 2,
+            kind: BuildPieceKind::DoorFrame,
+            pos: Vec3::new(0.0, 0.5, 2.0),
+            ..foundation.clone()
+        };
+        let df_sockets = BuildManager::sockets_for_structure(&doorframe);
+        assert_eq!(df_sockets.len(), 2);
+        assert!(
+            df_sockets
+                .iter()
+                .any(|s| s.socket_type == SocketType::Attachment)
+        );
+
+        let supported_wall = ReplicatedStructure {
+            id: 3,
+            kind: BuildPieceKind::Wall,
+            pos: Vec3::new(0.0, 0.5, -2.0),
+            ..foundation.clone()
+        };
+        let floating_roof = ReplicatedStructure {
+            id: 4,
+            kind: BuildPieceKind::Roof,
+            pos: Vec3::new(40.0, 12.0, 40.0),
+            ..foundation.clone()
+        };
+
+        let mut mgr = BuildManager::default();
+        mgr.detect_cfgs.push(BuildPartDetectCfgEntry {
+            id_or_type: 24036,
+            detect_length_list: vec![0.3, 0.3, 0.0, 0.0, 0.0, 0.0],
+            ignore_part_id: Vec::new(),
+            include_part_type: vec![8],
+        });
+        assert!(mgr.check_detect_overlap(
+            24036,
+            Vec3::new(40.1, 12.0, 40.0),
+            BuildPieceKind::Roof,
+            std::slice::from_ref(&floating_roof),
+        ));
+        assert!(!mgr.check_detect_overlap(
+            24036,
+            Vec3::new(10.0, 0.0, 10.0),
+            BuildPieceKind::Roof,
+            std::slice::from_ref(&floating_roof),
+        ));
+
+        let unsupported = mgr.recompute_stability(
+            &[foundation, supported_wall, floating_roof],
+            &HashMap::new(),
+        );
+        assert_eq!(unsupported, vec![4]);
+        assert!((mgr.part_dic[&1].stability - 1.0).abs() < 1e-4);
+        assert_eq!(mgr.part_dic[&3].parent_id, Some(1));
+        assert!(mgr.part_dic[&3].stability > 0.5);
+        assert_eq!(mgr.part_dic[&4].stability, 0.0);
+    }
+
+    #[test]
+    fn magnetic_socket_snap_supports_all_new_build_pieces() {
+        let terrain = TerrainColliderGrid::load_default();
+        let found = ReplicatedStructure {
+            id: 10,
+            owner_id: 1,
+            kind: BuildPieceKind::Foundation,
+            tier: 1,
+            pos: Vec3::new(0.0, 15.0, 0.0),
+            rot_steps: 0,
+            hp: 250,
+            max_hp: 250,
+            is_open: false,
+        };
+        let wall_hit = WorldRayHit {
+            dist: 3.0,
+            point: Vec3::new(0.0, 17.0, 2.05),
+            normal: Vec3::Y,
+            target: WorldHitTarget::Structure(10),
+        };
+        for wall_kind in [
+            BuildPieceKind::WindowWall,
+            BuildPieceKind::HalfWall,
+            BuildPieceKind::Fence,
+        ] {
+            let eval = evaluate_build_placement(
+                &terrain,
+                std::slice::from_ref(&found),
+                Vec3::new(0.0, 17.0, 0.0),
+                &wall_hit,
+                wall_kind,
+                0,
+                false,
+                200,
+            );
+            assert!(eval.valid, "{wall_kind:?} should snap validly to foundation edge");
+            assert!(eval.snapped_to_socket);
+            assert!((eval.pos.y - 17.0).abs() < 0.05);
+        }
+
+        let df = ReplicatedStructure {
+            id: 11,
+            kind: BuildPieceKind::DoorFrame,
+            pos: Vec3::new(0.0, 17.0, 2.1),
+            ..found.clone()
+        };
+        let door_hit = WorldRayHit {
+            dist: 2.0,
+            point: Vec3::new(0.0, 17.5, 2.1),
+            normal: Vec3::Z,
+            target: WorldHitTarget::Structure(11),
+        };
+        let d_eval = evaluate_build_placement(
+            &terrain,
+            &[found.clone(), df.clone()],
+            Vec3::new(0.0, 17.0, 0.0),
+            &door_hit,
+            BuildPieceKind::DoubleDoor,
+            2,
+            false,
+            200,
+        );
+        assert!(d_eval.valid && d_eval.snapped_to_socket);
+        assert_eq!(d_eval.rot_steps, 0);
+
+        let roof_hit = WorldRayHit {
+            dist: 3.0,
+            point: Vec3::new(0.0, 21.0, 0.2),
+            normal: Vec3::Y,
+            target: WorldHitTarget::Structure(11),
+        };
+        let r_eval = evaluate_build_placement(
+            &terrain,
+            &[found.clone(), df],
+            Vec3::new(0.0, 17.0, 0.0),
+            &roof_hit,
+            BuildPieceKind::SlopedRoof,
+            0,
+            false,
+            200,
+        );
+        assert!(r_eval.valid && r_eval.snapped_to_socket);
+
+        let adj_eval = evaluate_build_placement(
+            &terrain,
+            std::slice::from_ref(&found),
+            Vec3::new(0.0, 17.0, 0.0),
+            &WorldRayHit {
+                dist: 3.0,
+                point: Vec3::new(2.2, 16.9, 0.0),
+                normal: Vec3::Y,
+                target: WorldHitTarget::Structure(10),
+            },
+            BuildPieceKind::TriangleFoundation,
+            0,
+            false,
+            200,
+        );
+        assert!(adj_eval.valid && adj_eval.snapped_to_socket);
+
+        let tc_eval = evaluate_build_placement(
+            &terrain,
+            std::slice::from_ref(&found),
+            Vec3::new(0.0, 17.0, 0.0),
+            &WorldRayHit {
+                dist: 2.0,
+                point: Vec3::new(0.5, 17.0, 0.5),
+                normal: Vec3::Y,
+                target: WorldHitTarget::Structure(10),
+            },
+            BuildPieceKind::TerritoryCabinet,
+            0,
+            false,
+            200,
+        );
+        assert!(tc_eval.valid);
+    }
+}

@@ -1,8 +1,13 @@
 //! Native lobby controller destinations and retained SettingPanel pages.
 
 use super::*;
-use crate::ui::panel_loader::UiAssetRefDto;
-use crate::ui::widgets::{UiSlider, attach_slider_observers, sync_one_slider_visuals};
+use crate::actor_rig::{select_weapon_prop, selectable_weapon_prop_indices};
+use crate::ui::panel_loader::{
+    BoundNodeButtonMeta, UiAssetRefDto, find_panel_node_dto, shift_node_subtree,
+};
+use crate::ui::widgets::{
+    UiSlider, attach_slider_handle_observers, attach_slider_observers, sync_one_slider_visuals,
+};
 
 #[path = "native_store.rs"]
 mod native_store;
@@ -12,10 +17,18 @@ pub(super) use native_store::sync_native_store;
 mod native_settings_input;
 pub(super) use native_settings_input::capture_native_keys;
 
+#[path = "lobby_services.rs"]
+mod lobby_services;
+pub(super) use lobby_services::frame_hero_portrait_nodes;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NativeLobbyPanel {
     Shop,
+    ShopRecharge,
     Store,
+    RoleInfo,
+    RoleInfoChange,
+    RoleRename,
     Mail,
     Friends,
     Leaderboard,
@@ -23,6 +36,13 @@ pub(crate) enum NativeLobbyPanel {
     Chat,
     Face,
     Talent,
+    TalentOperate,
+    TalentSkill,
+    TalentCombine,
+    TalentTitle,
+    TalentResetConfirm,
+    TalentGet,
+    Help,
     Blueprints,
     WeaponSkins,
     Community,
@@ -46,10 +66,14 @@ impl NativeLobbyPanel {
             _ => 0,
         }
     }
-    pub(super) fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Shop => "ShopOutBattlePanel",
+            Self::ShopRecharge => "ShopRechargePanel",
             Self::Store => "StorePanel",
+            Self::RoleInfo => "InforPanel",
+            Self::RoleInfoChange => "InforPanelChangePanel",
+            Self::RoleRename => "InforRenamePanel",
             Self::Mail => "MailPanel",
             Self::Friends => "FriendPanel",
             Self::Leaderboard => "LeaderboardPanel",
@@ -57,11 +81,20 @@ impl NativeLobbyPanel {
             Self::Chat => "ChatPanel",
             Self::Face => "FacePanel",
             Self::Talent => "TalentPanel1",
+            Self::TalentOperate => "TalentOperatePanel",
+            Self::TalentSkill => "TalentSkillPanel",
+            Self::TalentCombine => "TalentCombinePanel",
+            Self::TalentTitle => "TalentTitlePanel",
+            Self::TalentResetConfirm => "TalentResetConfirmPanel",
+            Self::TalentGet => "TalentGetPanel",
+            Self::Help => "HelpPanel",
             Self::Blueprints => "BluePrintBuildPanel",
             Self::WeaponSkins => "WeaponsInstitutePanel",
             Self::Community => "CommunityEntrancePanel",
-            Self::Vip => "VipPanel",
-            Self::Magazine => "FashionMagazinePanel",
+            // `test/lite4.0.apk` omits standalone `vippanel.ab` / `fashionmagazinepanel.ab` UI
+            // prefabs (shipping only atlas icons); route cleanly to their exported equivalents.
+            Self::Vip => "PrivilegePanel",
+            Self::Magazine => "ActivityNewPanel",
             Self::Privilege => "PrivilegePanel",
             Self::FirstPunch => "FirstPunchPanel",
             Self::LadderNotice => "LadderNoticePanel",
@@ -76,7 +109,11 @@ impl NativeLobbyPanel {
     pub(super) fn label(self) -> &'static str {
         match self {
             Self::Shop => "Shop",
+            Self::ShopRecharge => "Coupon Recharge",
             Self::Store => "Storage",
+            Self::RoleInfo => "Character Info",
+            Self::RoleInfoChange => "Edit Profile",
+            Self::RoleRename => "Rename Survivor",
             Self::Mail => "Mail",
             Self::Friends => "Friends",
             Self::Leaderboard => "Leaderboard",
@@ -84,6 +121,13 @@ impl NativeLobbyPanel {
             Self::Chat => "Chat",
             Self::Face => "Appearance",
             Self::Talent => "Talents",
+            Self::TalentOperate => "Talent Details",
+            Self::TalentSkill => "Talent Skills",
+            Self::TalentCombine => "Talent Resonance",
+            Self::TalentTitle => "Talent Titles",
+            Self::TalentResetConfirm => "Reset Talents",
+            Self::TalentGet => "Acquire Talent Points",
+            Self::Help => "Guide & Rules",
             Self::Blueprints => "Blueprints",
             Self::WeaponSkins => "Weapon skins",
             Self::Community => "Community",
@@ -102,38 +146,46 @@ impl NativeLobbyPanel {
 }
 
 #[derive(Component)]
-pub(super) struct NativeLobbyBindings {
+pub(crate) struct NativeLobbyBindings {
     panel_name: String,
     actions: HashMap<Entity, LobbyAction>,
 }
 
 impl NativeLobbyBindings {
-    fn new(bound: &BoundUiPanel) -> Self {
+    pub(super) fn new(bound: &BoundUiPanel) -> Self {
         Self {
             panel_name: bound.panel_name.clone(),
             actions: HashMap::new(),
         }
     }
 
-    pub(super) fn action(&self, click: &BoundUiClick) -> Option<LobbyAction> {
+    pub(crate) fn action(&self, click: &BoundUiClick) -> Option<LobbyAction> {
         (click.panel_name == self.panel_name)
             .then(|| self.actions.get(&click.entity).copied())
             .flatten()
     }
 
-    fn bind(&mut self, bound: &BoundUiPanel, entity: Entity, action: LobbyAction) {
-        let Some(path) = entity_path(bound, entity) else {
-            return;
-        };
-        let prefix = format!("{path}/");
-        for (&target, _) in bound.by_path.iter().filter_map(|(candidate, target)| {
-            (candidate == path || candidate.starts_with(&prefix)).then_some((target, candidate))
-        }) {
+    pub(super) fn bind(&mut self, bound: &BoundUiPanel, entity: Entity, action: LobbyAction) {
+        for target in bound.subtree_entities(entity) {
             self.actions.insert(target, action);
+        }
+        if let Some(path) = entity_path(bound, entity) {
+            let prefix = format!("{path}/");
+            for (&target, _) in bound.by_path.iter().filter_map(|(candidate, target)| {
+                (candidate == path || candidate.starts_with(&prefix)).then_some((target, candidate))
+            }) {
+                self.actions.insert(target, action);
+            }
         }
     }
 
-    fn bind_root_slot(&mut self, bound: &BoundUiPanel, slot: usize, action: LobbyAction) {
+    pub(super) fn bind_all(&mut self, bound: &BoundUiPanel, name: &str, action: LobbyAction) {
+        for &entity in bound.all(name) {
+            self.bind(bound, entity, action);
+        }
+    }
+
+    pub(super) fn bind_root_slot(&mut self, bound: &BoundUiPanel, slot: usize, action: LobbyAction) {
         if let Some(entity) = bound.game_object_slot(slot) {
             self.bind(bound, entity, action);
         }
@@ -145,6 +197,18 @@ fn entity_path(bound: &BoundUiPanel, entity: Entity) -> Option<&str> {
         .by_path
         .iter()
         .find_map(|(path, &target)| (target == entity).then_some(path.as_str()))
+}
+
+pub(super) fn mark_nodes_interactive_recursive(node: &mut UiPanelNodeDto, names: &[&str]) {
+    if names.contains(&node.name.as_str()) {
+        node.is_interactive = true;
+        if node.widget_kind.is_none() {
+            node.widget_kind = Some("Button".to_owned());
+        }
+    }
+    for ch in &mut node.children {
+        mark_nodes_interactive_recursive(ch, names);
+    }
 }
 
 pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
@@ -182,24 +246,48 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
     bindings.bind_root_slot(bound, 30, LobbyAction::OpenWarChoice(0));
     bindings.bind_root_slot(bound, 28, LobbyAction::OpenWarChoice(0));
     bindings.bind_root_slot(bound, 133, LobbyAction::OpenWarChoice(1));
-    bindings.bind_root_slot(
-        bound,
-        130,
-        LobbyAction::NativeServiceUnavailable("Customer support"),
-    );
-    // Currency controls open native acquisition flows; they never grant local rewards.
-    for (slot, service) in [
-        (7, "Coupon acquisition"),
-        (9, "Gold acquisition"),
-        (39, "Diamond acquisition"),
-        (112, "Vehicle access"),
-        (68, "Competition access"),
-        (81, "Firepower access"),
-        (122, "Community server access"),
-        (21, "Player profile"),
-        (84, "Blueprint acquisition"),
+    // Currency '+' buttons route to ShopRechargePanel, Blueprint '+' to BluePrintBuildPanel,
+    // Vehicle to Store Vehicles tab, Avatar & Frame to InforPanel, Help to Lobby Help,
+    // Battle modes to WarChoicePanel.
+    for (slot, panel) in [
+        (7, Panel::ShopRecharge),
+        (9, Panel::ShopRecharge),
+        (39, Panel::ShopRecharge),
+        (84, Panel::Blueprints),
+        (21, Panel::RoleInfo),
+        (22, Panel::RoleInfo),
+        (24, Panel::RoleInfo),
+        (25, Panel::RoleInfo),
     ] {
-        bindings.bind_root_slot(bound, slot, LobbyAction::NativeServiceUnavailable(service));
+        bindings.bind_root_slot(bound, slot, LobbyAction::OpenNativePanel(panel));
+    }
+    for avatar_node in [
+        "m_head_icon",
+        "m_touxiangk",
+        "head",
+        "txt_player_name",
+        "txt_id",
+    ] {
+        bindings.bind_all(bound, avatar_node, LobbyAction::OpenNativePanel(Panel::RoleInfo));
+    }
+    bindings.bind_root_slot(bound, 112, LobbyAction::OpenStoreVehicles);
+    bindings.bind_root_slot(bound, 130, LobbyAction::ShowLobbyHelp);
+    bindings.bind_root_slot(bound, 68, LobbyAction::OpenWarChoice(0));
+    bindings.bind_root_slot(bound, 81, LobbyAction::OpenWarChoice(0));
+    bindings.bind_root_slot(bound, 122, LobbyAction::OpenWarChoice(1));
+    if let Some(e) = bound.first("btn_actMgrStore") {
+        bindings.bind(bound, e, LobbyAction::OpenNativePanel(Panel::Store));
+    }
+    if let Some(e) = bound.first("btn_action") {
+        bindings.bind(bound, e, LobbyAction::ToggleEmoteDrawer);
+    }
+    for (idx, action_id) in [120001_i32, 120002, 120003, 120004, 120005, 120006]
+        .into_iter()
+        .enumerate()
+    {
+        if let Some(e) = bound.first(&format!("emote_cell_{idx}")) {
+            bindings.bind(bound, e, LobbyAction::PlayLobbyEmote(action_id));
+        }
     }
     if let Some(root) = bound.by_canvas_path("") {
         commands.entity(root).insert(bindings);
@@ -260,6 +348,95 @@ fn bind_setting_choices(
 
 const PIC_CONTROLLER: i64 = -5_573_862_520_862_777_783;
 const BASIC_CONTROLLER: i64 = -3_157_394_200_045_618_298;
+const OPERATE_CONTROLLER: i64 = -3_056_852_252_049_320_441;
+const SENSITIVITY_CONTROLLER: i64 = 6_892_356_099_708_331_960;
+const TRUSTEESHIP_CONTROLLER: i64 = -2_301_125_079_781_137_651;
+
+const SENSITIVITY_SLIDER_KEYS: [&str; 14] = [
+    "m_sensitivity_vertical",
+    "m_sensitivity_horizontal",
+    "m_sensitivity_red_aim",
+    "m_sensitivity_2_aim",
+    "m_sensitivity_4_aim",
+    "m_sensitivity_8_aim",
+    "m_gyro_vertical",
+    "m_gyro_horizontal",
+    "m_gyro_red_aim",
+    "m_gyro_2_aim",
+    "m_gyro_4_aim",
+    "m_gyro_8_aim",
+    "m_free_view_vertical",
+    "m_free_view_horizontal",
+];
+
+const OPERATE_CHOICES: [(usize, &str, f32); 5] = [
+    (0, "OperateTab", 0.0),
+    (1, "OperateTab", 1.0),
+    (2, "OperatePreset", 0.0),
+    (3, "OperatePreset", 1.0),
+    (4, "OperatePreset", 2.0),
+];
+
+const SENSITIVITY_CHOICES: [(usize, &str, f32); 5] = [
+    (13, "SensitivityLevel", 0.0),
+    (14, "SensitivityLevel", 1.0),
+    (12, "SensitivityLevel", 2.0),
+    (0, "SensitivityLevel", 3.0),
+    (9, "GyroInvert", 1.0),
+];
+
+const TRUSTEESHIP_CHOICES: [(usize, &str, f32); 3] = [
+    (1, "AutoFood", 1.0),
+    (2, "AutoMedicine", 1.0),
+    (8, "AutoDrink", 1.0),
+];
+
+const GATHER_CKB_SECTIONS: [(&str, [&str; 6]); 4] = [
+    (
+        "scp_resource",
+        [
+            "Gather_scp_resource_0",
+            "Gather_scp_resource_1",
+            "Gather_scp_resource_2",
+            "Gather_scp_resource_3",
+            "Gather_scp_resource_4",
+            "Gather_scp_resource_5",
+        ],
+    ),
+    (
+        "scp_tool",
+        [
+            "Gather_scp_tool_0",
+            "Gather_scp_tool_1",
+            "Gather_scp_tool_2",
+            "Gather_scp_tool_3",
+            "Gather_scp_tool_4",
+            "Gather_scp_tool_5",
+        ],
+    ),
+    (
+        "scp_weapon",
+        [
+            "Gather_scp_weapon_0",
+            "Gather_scp_weapon_1",
+            "Gather_scp_weapon_2",
+            "Gather_scp_weapon_3",
+            "Gather_scp_weapon_4",
+            "Gather_scp_weapon_5",
+        ],
+    ),
+    (
+        "scp_collect",
+        [
+            "Gather_scp_collect_0",
+            "Gather_scp_collect_1",
+            "Gather_scp_collect_2",
+            "Gather_scp_collect_3",
+            "Gather_scp_collect_4",
+            "Gather_scp_collect_5",
+        ],
+    ),
+];
 
 // SettingGPicPage.OnInit/refresh methods: native SettingMgr keys and chosen values.
 const GRAPHICS_CHOICES: [(usize, &str, f32); 32] = [
@@ -333,6 +510,10 @@ pub(super) fn setting_value(profile: &PlayerProfileSave, key: &str) -> f32 {
                 "ShadowQuality" | "RenderQuality" => 3.0,
                 "LeftShootMode" | "OptionsKaijingMode" => 2.0,
                 "micValume" | "speakerVlume" => 1.0,
+                "AutoFood" | "AutoMedicine" | "AutoDrink" | "SensitivityLevel" => 1.0,
+                "m_hp_slider" | "m_food_slider" | "m_water_slider" => 0.5,
+                k if k.starts_with("Gather_scp_") => 1.0,
+                k if SENSITIVITY_SLIDER_KEYS.contains(&k) => 0.5,
                 _ => 0.0,
             }),
     }
@@ -340,6 +521,47 @@ pub(super) fn setting_value(profile: &PlayerProfileSave, key: &str) -> f32 {
 
 pub(super) fn set_native_setting(profile: &mut PlayerProfileSave, key: &str, value: f32) {
     match key {
+        "AutoFood" | "AutoMedicine" | "AutoDrink" | "GyroInvert" => {
+            let cur = setting_value(profile, key);
+            let next = if cur > 0.5 { 0.0 } else { 1.0 };
+            profile.native_settings.insert(key.into(), next);
+        }
+        k if k.starts_with("Gather_scp_") => {
+            let cur = setting_value(profile, k);
+            let next = if cur > 0.5 { 0.0 } else { 1.0 };
+            profile.native_settings.insert(k.into(), next);
+        }
+        "GatherBatchResource" | "GatherBatchTool" | "GatherBatchWeapon" => {
+            let section_idx = match key {
+                "GatherBatchResource" => 0,
+                "GatherBatchTool" => 1,
+                _ => 2,
+            };
+            for item_key in GATHER_CKB_SECTIONS[section_idx].1 {
+                let next = if value > 0.5 {
+                    1.0
+                } else if setting_value(profile, item_key) > 0.5 {
+                    0.0
+                } else {
+                    1.0
+                };
+                profile.native_settings.insert(item_key.into(), next);
+            }
+        }
+        "SensitivityLevel" => {
+            profile.native_settings.insert(key.into(), value);
+            let preset = match value as i32 {
+                0 => Some(0.25),
+                1 => Some(0.50),
+                2 => Some(0.80),
+                _ => None,
+            };
+            if let Some(p) = preset {
+                for sk in SENSITIVITY_SLIDER_KEYS {
+                    profile.native_settings.insert(sk.into(), p);
+                }
+            }
+        }
         "ResetGraphics" => {
             for (_, key, _) in GRAPHICS_CHOICES {
                 profile.native_settings.remove(key);
@@ -390,7 +612,49 @@ fn child_entity(bound: &BoundUiPanel, entity: Entity, child: &str) -> Option<Ent
     bound.by_canvas_path(&format!("{path}/{child}"))
 }
 
-fn set_active(commands: &mut Commands, entity: Entity, active: bool) {
+fn node_dto_by_entity<'a>(
+    bound: &BoundUiPanel,
+    root: &'a UiPanelNodeDto,
+    entity: Entity,
+) -> Option<&'a UiPanelNodeDto> {
+    let path = entity_path(bound, entity)?;
+    if path.is_empty() {
+        return Some(root);
+    }
+    let mut cur = root;
+    for seg in path.split('/') {
+        cur = cur.children.iter().find(|ch| ch.name == seg)?;
+    }
+    Some(cur)
+}
+
+fn compute_slider_handle_origin_left_pct(
+    bound: &BoundUiPanel,
+    doc: &UiPanelDoc,
+    slider: Entity,
+) -> f32 {
+    let Some(slider_node) = node_dto_by_entity(bound, &doc.root, slider) else {
+        return 0.0;
+    };
+    let Some(area) = slider_node
+        .children
+        .iter()
+        .find(|ch| ch.name == "Handle Slide Area")
+    else {
+        return 0.0;
+    };
+    let Some(handle) = area.children.iter().find(|ch| ch.name == "Handle") else {
+        return 0.0;
+    };
+    let area_w = area.canvas_rect[2].max(1.0);
+    let handle_w = handle
+        .size_delta
+        .map_or(handle.canvas_rect[2], |s| s[0] * handle.scale[0].abs());
+    let pivot_x = handle.pivot.map_or(0.5, |p| p[0]);
+    ((handle.anchored_position[0] - handle_w * pivot_x) / area_w) * 100.0
+}
+
+pub(super) fn set_active(commands: &mut Commands, entity: Entity, active: bool) {
     commands.entity(entity).insert(if active {
         Visibility::Inherited
     } else {
@@ -424,6 +688,140 @@ fn root_slot_ref(doc: &UiPanelDoc, slot: usize) -> Option<UiAssetRefDto> {
     })
 }
 
+fn apply_settings_fallback_translations(node: &mut UiPanelNodeDto, l10n: &LocalizationDb) {
+    if l10n.selected_lang_index >= 0
+        && let Some(crate::ui::panel_loader::UiPanelGraphicDto::Text { ref mut text, .. }) =
+            node.graphic
+    {
+        let trimmed = text.trim();
+        if l10n.tr(trimmed) == trimmed
+            && let Some(en) = match trimmed {
+                "自动饮水" => Some("Auto Drink"),
+                "当水量低于30%" => Some("When Water < 30%"),
+                "采集工具选择" => Some("Gather Tool Selection"),
+                "采集武器选择" => Some("Gather Weapon Selection"),
+                "自动采集范围设置" => Some("Auto Gather Zone"),
+                "中心点个数" => Some("Center Count"),
+                "移除" => Some("Remove"),
+                "添加" => Some("Add"),
+                "拖动" => Some("Drag"),
+                "名称" => Some("Name"),
+                "半径" => Some("Radius"),
+                "地图" => Some("Map"),
+                s if s.contains("选择第一优先级") => Some("1  1st Priority"),
+                s if s.contains("选择第二优先级") => Some("2  2nd Priority"),
+                _ => None,
+            }
+        {
+            *text = en.to_owned();
+        }
+    }
+    for ch in &mut node.children {
+        apply_settings_fallback_translations(ch, l10n);
+    }
+}
+
+fn prepare_gather_settings_doc(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
+    if let Some(trust) = find_panel_node_mut(&mut doc.root, "m_trusteeship") {
+        // Ensure priority radio buttons show a single active state rather than overlapping On+Off.
+        for (btn_name, on_active) in [("btn_radio1", true), ("btn_radio2", false)] {
+            if let Some(btn) = find_panel_node_mut(trust, btn_name) {
+                for ch in &mut btn.children {
+                    if ch.name == "On" {
+                        ch.active_self = on_active;
+                    } else if ch.name == "Off" {
+                        ch.active_self = !on_active;
+                    }
+                }
+            }
+        }
+        let sections: &[(&str, &[(&str, &str)])] = &[
+            (
+                "scp_resource",
+                &[
+                    ("Wood", "木头"),
+                    ("Stone", "石头"),
+                    ("Sulfur", "硫磺"),
+                    ("Iron Ore", "铁矿"),
+                    ("Titanium", "钛矿"),
+                    ("Cloth", "布料"),
+                ],
+            ),
+            (
+                "scp_tool",
+                &[
+                    ("Stone Hatchet", "石斧"),
+                    ("Iron Hatchet", "铁斧"),
+                    ("Pickaxe", "铁镐"),
+                    ("Chainsaw", "电锯"),
+                    ("Drill", "电钻"),
+                    ("Torch", "火把"),
+                ],
+            ),
+            (
+                "scp_weapon",
+                &[
+                    ("Bow", "弓箭"),
+                    ("Pistol", "手枪"),
+                    ("SMG", "冲锋枪"),
+                    ("Shotgun", "霰弹枪"),
+                    ("Rifle", "步枪"),
+                    ("Sniper", "狙击枪"),
+                ],
+            ),
+            (
+                "scp_collect",
+                &[
+                    ("Resources", "资源"),
+                    ("Ammo", "弹药"),
+                    ("Meds", "药品"),
+                    ("Food", "食物"),
+                    ("Parts", "零件"),
+                    ("Blueprints", "图纸"),
+                ],
+            ),
+        ];
+        for (scroll_name, labels) in sections {
+            let Some(scroll) = find_panel_node_mut(trust, scroll_name) else {
+                continue;
+            };
+            let Some(cell) = find_panel_node_mut(scroll, "m_cell") else {
+                continue;
+            };
+            let Some(ckbs) = find_panel_node_mut(cell, "m_ckbs") else {
+                continue;
+            };
+            let use_en = l10n.selected_lang_index >= 0;
+            for (idx, ckb) in ckbs.children.iter_mut().enumerate() {
+                ckb.name = format!("Gather_{scroll_name}_{idx}");
+                ckb.is_interactive = true;
+                ckb.widget_kind = Some("Button".to_owned());
+                let label = labels.get(idx).copied().unwrap_or(("Item", "物品"));
+                let display = if use_en { label.0 } else { label.1 };
+                for ch in &mut ckb.children {
+                    if ch.name == "txt_name"
+                        && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = ch.graphic
+                    {
+                        *text = display.to_owned();
+                    } else if ch.name == "txt_type"
+                        && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = ch.graphic
+                    {
+                        text.clear();
+                    } else if ch.name == "Background" {
+                        for tex in &mut ch.children {
+                            match tex.name.as_str() {
+                                "m_tex1" => tex.active_self = true,
+                                "m_tex0" | "m_tex2" => tex.active_self = false,
+                                _ => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn spawn_native_settings(
     root: &mut ChildSpawnerCommands,
     ui_state: &MainLobbyUiState,
@@ -434,6 +832,8 @@ pub(super) fn spawn_native_settings(
     let Ok(mut doc) = load_ui_panel_doc("ui_panels/SettingPanel.json") else {
         return;
     };
+    prepare_gather_settings_doc(&mut doc, &ctx.l10n);
+    apply_settings_fallback_translations(&mut doc.root, &ctx.l10n);
     let page = if SETTING_PAGES
         .iter()
         .any(|&(page, _, _)| page == ui_state.settings_subtab)
@@ -448,12 +848,23 @@ pub(super) fn spawn_native_settings(
         }
     }
     let fit_scale = compute_panel_canvas_metrics(&doc, win_size, true).scale;
+    let mut hidden_nodes = HashSet::from([
+        // Desktop build ships complete bundles; mobile partial download tab would collide with footer.
+        "btn_donload".to_owned(),
+        // Mutually exclusive sponsorship countdown labels; player starts unsponsored in offline lobby.
+        "txt_timeText".to_owned(),
+        "txt_restime".to_owned(),
+        // Transient graphics-quality switching overlay should stay hidden unless applying presets.
+        "m_change".to_owned(),
+    ]);
+    // Keep existing panel defaults (sibling inactive pages) hidden as well.
     let opts = UiRetainedOptions {
         fullscreen: true,
         viewport_size: Some(win_size),
         fit_scale,
         localize_text: true,
         preview_mode: false,
+        hidden_nodes: std::mem::take(&mut hidden_nodes),
         ..default()
     };
     let bound =
@@ -501,6 +912,108 @@ pub(super) fn spawn_native_settings(
             setting_value(&ctx.profile, "speakerVlume"),
             2.0,
         ),
+        (
+            3_284_491_459_048_642_750,
+            "m_hp_slider",
+            setting_value(&ctx.profile, "m_hp_slider"),
+            1.0,
+        ),
+        (
+            2_743_705_825_762_134_116,
+            "m_food_slider",
+            setting_value(&ctx.profile, "m_food_slider"),
+            1.0,
+        ),
+        (
+            -7_922_547_356_994_184_616,
+            "m_water_slider",
+            setting_value(&ctx.profile, "m_water_slider"),
+            1.0,
+        ),
+        (
+            4_801_047_010_730_148_757,
+            "m_sensitivity_vertical",
+            setting_value(&ctx.profile, "m_sensitivity_vertical"),
+            1.0,
+        ),
+        (
+            5_335_196_353_855_717_379,
+            "m_sensitivity_horizontal",
+            setting_value(&ctx.profile, "m_sensitivity_horizontal"),
+            1.0,
+        ),
+        (
+            -6_322_264_205_252_010_539,
+            "m_sensitivity_red_aim",
+            setting_value(&ctx.profile, "m_sensitivity_red_aim"),
+            1.0,
+        ),
+        (
+            503_690_842_796_656_983,
+            "m_sensitivity_2_aim",
+            setting_value(&ctx.profile, "m_sensitivity_2_aim"),
+            1.0,
+        ),
+        (
+            -6_873_587_168_486_124_157,
+            "m_sensitivity_4_aim",
+            setting_value(&ctx.profile, "m_sensitivity_4_aim"),
+            1.0,
+        ),
+        (
+            8_251_772_854_945_170_034,
+            "m_sensitivity_8_aim",
+            setting_value(&ctx.profile, "m_sensitivity_8_aim"),
+            1.0,
+        ),
+        (
+            2_130_781_624_656_561_367,
+            "m_gyro_vertical",
+            setting_value(&ctx.profile, "m_gyro_vertical"),
+            1.0,
+        ),
+        (
+            5_165_362_682_353_981_544,
+            "m_gyro_horizontal",
+            setting_value(&ctx.profile, "m_gyro_horizontal"),
+            1.0,
+        ),
+        (
+            -2_163_816_018_373_396_795,
+            "m_gyro_red_aim",
+            setting_value(&ctx.profile, "m_gyro_red_aim"),
+            1.0,
+        ),
+        (
+            8_811_465_231_626_250_445,
+            "m_gyro_2_aim",
+            setting_value(&ctx.profile, "m_gyro_2_aim"),
+            1.0,
+        ),
+        (
+            6_847_080_269_494_415_519,
+            "m_gyro_4_aim",
+            setting_value(&ctx.profile, "m_gyro_4_aim"),
+            1.0,
+        ),
+        (
+            8_697_730_282_979_211_682,
+            "m_gyro_8_aim",
+            setting_value(&ctx.profile, "m_gyro_8_aim"),
+            1.0,
+        ),
+        (
+            -1_438_333_791_061_168_950,
+            "m_free_view_vertical",
+            setting_value(&ctx.profile, "m_free_view_vertical"),
+            1.0,
+        ),
+        (
+            -4_948_967_224_679_400_270,
+            "m_free_view_horizontal",
+            setting_value(&ctx.profile, "m_free_view_horizontal"),
+            1.0,
+        ),
     ] {
         let Some(controller) = controller_ref(&doc, path_id) else {
             continue;
@@ -508,11 +1021,23 @@ pub(super) fn spawn_native_settings(
         let Some(slider) = bound.controller_slot(controller, "GameObjects", 2) else {
             continue;
         };
-        let fill = child_entity(&bound, slider, "Fill Area/Fill");
-        let handle = child_entity(&bound, slider, "Handle Slide Area/Handle");
+        let slider_props = node_dto_by_entity(&bound, &doc.root, slider)
+            .and_then(|node| node.widget_props.as_ref());
+        let fill = slider_props
+            .and_then(|p| p.slider_fill_ref)
+            .and_then(|r| bound.by_go_ref.get(&r).copied())
+            .or_else(|| child_entity(&bound, slider, "Fill Area/Fill"));
+        let handle = slider_props
+            .and_then(|p| p.slider_handle_ref)
+            .and_then(|r| bound.by_go_ref.get(&r).copied())
+            .or_else(|| child_entity(&bound, slider, "Handle Slide Area/Handle"));
+        let handle_image = handle
+            .and_then(|h| child_entity(&bound, h, "Image"))
+            .or_else(|| child_entity(&bound, slider, "Handle Slide Area/Handle/Image"));
         let label = bound
             .controller_slot(controller, "GameObjects", 3)
             .map(|label| bound.node_text_child.get(&label).copied().unwrap_or(label));
+        let handle_origin_left_pct = compute_slider_handle_origin_left_pct(&bound, &doc, slider);
         let mut commands = root.commands();
         let mut entity_commands = commands.entity(slider);
         entity_commands.insert(UiSlider {
@@ -527,10 +1052,17 @@ pub(super) fn spawn_native_settings(
             fill_entity: fill,
             handle_entity: handle,
             label_entity: label,
+            handle_origin_left_pct,
         });
         attach_slider_observers(&mut entity_commands);
-        for entity in [fill, handle].into_iter().flatten() {
+        for entity in [fill, handle_image].into_iter().flatten() {
             commands.entity(entity).insert(Pickable::IGNORE);
+        }
+        if let Some(handle_e) = handle {
+            let mut hcmd = commands.entity(handle_e);
+            hcmd.remove::<Button>()
+                .remove::<BoundNodeButtonMeta>();
+            attach_slider_handle_observers(&mut hcmd, slider);
         }
         for (slot, step) in [(0, -1), (1, 1)] {
             if let Some(entity) = bound.controller_slot(controller, "GameObjects", slot) {
@@ -553,9 +1085,64 @@ pub(super) fn spawn_native_settings(
         &BASIC_CHOICES,
         &mut bindings,
     ));
+    choices.extend(bind_setting_choices(
+        &bound,
+        &doc,
+        OPERATE_CONTROLLER,
+        &OPERATE_CHOICES,
+        &mut bindings,
+    ));
+    choices.extend(bind_setting_choices(
+        &bound,
+        &doc,
+        SENSITIVITY_CONTROLLER,
+        &SENSITIVITY_CHOICES,
+        &mut bindings,
+    ));
+    choices.extend(bind_setting_choices(
+        &bound,
+        &doc,
+        TRUSTEESHIP_CONTROLLER,
+        &TRUSTEESHIP_CHOICES,
+        &mut bindings,
+    ));
+    for (radio_name, prio_val) in [("btn_radio1", 0.0), ("btn_radio2", 1.0)] {
+        if let Some(entity) = bound.first(radio_name) {
+            bindings.bind(&bound, entity, LobbyAction::SetNativeSetting("GatherPriority", prio_val));
+            choices.push(NativeSettingChoice {
+                key: "GatherPriority",
+                value: prio_val,
+                on: child_entity(&bound, entity, "On"),
+                off: child_entity(&bound, entity, "Off"),
+            });
+        }
+    }
+    for (_, keys) in GATHER_CKB_SECTIONS {
+        for key in keys {
+            if let Some(entity) = bound.first(key) {
+                bindings.bind(&bound, entity, LobbyAction::SetNativeSetting(key, 1.0));
+                choices.push(NativeSettingChoice {
+                    key,
+                    value: 1.0,
+                    on: child_entity(&bound, entity, "Background/m_tex1"),
+                    off: child_entity(&bound, entity, "Background/m_tex0"),
+                });
+            }
+        }
+    }
+    for (btn_name, batch_key, batch_val) in [
+        ("btn_resource_all", "GatherBatchResource", 1.0),
+        ("btn_resource_inverse", "GatherBatchResource", 0.0),
+        ("btn_tool_all", "GatherBatchTool", 1.0),
+        ("btn_tool_inverse", "GatherBatchTool", 0.0),
+        ("btn_weapon_all", "GatherBatchWeapon", 1.0),
+        ("btn_weapon_inverse", "GatherBatchWeapon", 0.0),
+    ] {
+        bindings.bind_all(&bound, btn_name, LobbyAction::SetNativeSetting(batch_key, batch_val));
+    }
     if let Some(controller) = controller_ref(&doc, BASIC_CONTROLLER) {
         for (slot, action) in [
-            (0, LobbyAction::CycleLanguage),
+            (0, LobbyAction::OpenLanguageModal),
             (21, LobbyAction::BackToLogin),
             (17, LobbyAction::NativeServiceUnavailable("Player reports")),
             (
@@ -592,6 +1179,7 @@ pub(super) fn spawn_native_settings(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn sync_native_settings(
     profile: Res<PlayerProfileSave>,
     ui_state: Res<MainLobbyUiState>,
@@ -636,7 +1224,7 @@ pub(super) fn sync_native_settings(
                 if let Some(label) = slider.label_entity
                     && let Ok(mut text) = texts.get_mut(label)
                 {
-                    text.0 = format!("{}", (slider.value * 100.0) as i32);
+                    text.0 = format!("{}", (slider.value * 100.0).round() as i32);
                 }
             }
         }
@@ -662,6 +1250,354 @@ pub(super) fn sync_native_settings(
     }
 }
 
+pub(super) fn clear_cloned_go_refs_recursive(node: &mut UiPanelNodeDto) {
+    node.go_ref = None;
+    for child in &mut node.children {
+        clear_cloned_go_refs_recursive(child);
+    }
+}
+
+pub(super) fn set_node_text(node: &mut UiPanelNodeDto, target: &str, value: &str) {
+    if let Some(child) = find_panel_node_mut(node, target)
+        && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = child.graphic
+    {
+        *text = value.to_owned();
+    }
+}
+
+pub(super) fn set_doc_node_icon_in_node(
+    textures: &mut Vec<UiTextureDto>,
+    node: &mut UiPanelNodeDto,
+    target: &str,
+    asset_path: &str,
+) {
+    if !textures.iter().any(|t| t.key == asset_path) {
+        textures.push(UiTextureDto {
+            key: asset_path.to_owned(),
+            asset_path: Some(asset_path.to_owned()),
+            width: 0,
+            height: 0,
+        });
+    }
+    if let Some(child) = find_panel_node_mut(node, target) {
+        match &mut child.graphic {
+            Some(UiPanelGraphicDto::Image {
+                texture_key,
+                missing_texture,
+                color,
+                preserve_aspect,
+                ..
+            }) => {
+                *texture_key = Some(asset_path.to_owned());
+                *missing_texture = false;
+                *color = [1.0, 1.0, 1.0, 1.0];
+                *preserve_aspect = true;
+            }
+            _ => {
+                child.graphic = Some(UiPanelGraphicDto::Image {
+                    color: [1.0, 1.0, 1.0, 1.0],
+                    texture_key: Some(asset_path.to_owned()),
+                    missing_texture: false,
+                    image_type: String::new(),
+                    preserve_aspect: true,
+                    fill_amount: 1.0,
+                    fill_method: None,
+                    fill_origin: None,
+                    border: [0.0; 4],
+                    raw_name: None,
+                });
+            }
+        }
+    }
+}
+
+fn weapon_icon_for_prop(prop_name: &str) -> Option<&'static str> {
+    let low = prop_name.to_ascii_lowercase();
+    if low.contains("lewis") || low.contains("mg4") {
+        Some("ui/wq_lewis_10001.png")
+    } else if low.contains("uts") || low.contains("cfq") {
+        Some("ui/wq_uts_10001.png")
+    } else if low.contains("sdq") {
+        Some("ui/wq_sdq_1_30003.png")
+    } else if low.contains("xhq") {
+        Some("ui/wq_xhq_1.png")
+    } else if low.contains("munu") || low.contains("bq") {
+        Some("ui/wq_munu.png")
+    } else if low.contains("zjq") || low.contains("m4") || low.contains("qbu") {
+        Some("ui/affine_2026_11_17/wq_zjq_2_40001.png")
+    } else {
+        None
+    }
+}
+
+pub(super) fn spawn_native_weapons_institute(
+    root: &mut ChildSpawnerCommands,
+    ctx: &LobbyUiReadCtx,
+    win_size: Vec2,
+    font: &FontSource,
+) {
+    let Ok(mut doc) = load_ui_panel_doc("ui_panels/WeaponsInstitutePanel.json") else {
+        return;
+    };
+
+    // Hide inactive/unused overlays and show only Weapon Armory view by default.
+    for hide_name in [
+        "m_role",
+        "m_choose",
+        "m_kill",
+        "m_penqi",
+        "m_lvupmaterial",
+        "btn_gotoget",
+        "btn_cannotlvup",
+        "btn_alreadylvup",
+        "m_lvupred",
+        "m_bgrolehead",
+        "m_health",
+        "m_defence",
+        "m_lock",
+        "m_lock_xz",
+        "m_unlock_xz",
+    ] {
+        fn hide_all_named(node: &mut UiPanelNodeDto, target: &str) {
+            if node.name == target {
+                node.active_self = false;
+            }
+            for ch in &mut node.children {
+                hide_all_named(ch, target);
+            }
+        }
+        hide_all_named(&mut doc.root, hide_name);
+    }
+    for (btn_name, on_active) in [("btn_weapon", true), ("btn_appearance", false)] {
+        if let Some(btn) = find_panel_node_mut(&mut doc.root, btn_name) {
+            for ch in &mut btn.children {
+                if ch.name == "On" {
+                    ch.active_self = on_active;
+                } else if ch.name == "Off" {
+                    ch.active_self = !on_active;
+                }
+            }
+        }
+    }
+
+    set_node_text(&mut doc.root, "txt_gold", &ctx.profile.gold.to_string());
+    set_node_text(
+        &mut doc.root,
+        "txt_coupon",
+        &ctx.profile.coupons.to_string(),
+    );
+    set_node_text(&mut doc.root, "txt_myq", &ctx.profile.diamond.to_string());
+    set_node_text(&mut doc.root, "txt_choosetxt", "All Weapons");
+    set_node_text(&mut doc.root, "Text (4)", "Owned");
+    if let Some(title_node) = find_panel_node_mut(&mut doc.root, "name")
+        && let Some(help_btn) = find_panel_node_mut(title_node, "btn_help")
+    {
+        shift_node_subtree(help_btn, 235.0, 0.0);
+    }
+
+    if let Some(eq_prop) = select_weapon_prop(&ctx.manifest, ctx.profile.equipped_prop_idx) {
+        let meta = ctx
+            .configs
+            .weapon_catalog
+            .get(ctx.profile.equipped_prop_idx % ctx.configs.weapon_catalog.len().max(1));
+        let item_id = meta.map(|w| w.item_id).unwrap_or(0);
+        let dmg = meta.map(|w| w.base_damage).unwrap_or(14);
+        let q = meta.map(|w| w.quality).unwrap_or(1);
+        let cat = meta
+            .map(|w| ctx.l10n.tr(&w.category_cn))
+            .unwrap_or("Tactical");
+        let name_tag = meta
+            .map(|w| ctx.l10n.tr(&w.name_cn))
+            .unwrap_or(&eq_prop.name);
+        let sfx = meta
+            .map(|w| w.sound_hint.as_str())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("gunshot.ab");
+        set_node_text(&mut doc.root, "m_name", name_tag);
+        set_node_text(&mut doc.root, "level", "Research Tier");
+        set_node_text(&mut doc.root, "m_level_num", &format!("Q{q}/8"));
+        set_node_text(&mut doc.root, "txt_attribute", "Weapon Stats");
+        set_node_text(&mut doc.root, "txt_weaponPoint", &format!("#{item_id}"));
+        set_node_text(
+            &mut doc.root,
+            "txt_descname",
+            &format!("{cat} • {}", eq_prop.name),
+        );
+        set_node_text(
+            &mut doc.root,
+            "txt_desccontent",
+            &format!(
+                "Item #{item_id} | Base Damage {dmg} | Audio {sfx} | {} triangles",
+                eq_prop.triangle_count
+            ),
+        );
+        set_node_text(&mut doc.root, "Text_update", "Equipped / Ready");
+        if let Some(dmg_row) = find_panel_node_mut(&mut doc.root, "m_damage") {
+            set_node_text(dmg_row, "txt_name", "Damage");
+            set_node_text(dmg_row, "txt_num", &dmg.to_string());
+        }
+        if let Some(ammo_row) = find_panel_node_mut(&mut doc.root, "m_ammunition") {
+            set_node_text(ammo_row, "txt_name", "Tier");
+            set_node_text(ammo_row, "txt_num", &format!("Q{q}"));
+        }
+        if let Some(rate_row) = find_panel_node_mut(&mut doc.root, "m_rateoffire") {
+            set_node_text(rate_row, "txt_name", "Triangles");
+            set_node_text(rate_row, "txt_num", &eq_prop.triangle_count.to_string());
+        }
+        if let Some(recoil_row) = find_panel_node_mut(&mut doc.root, "m_recoil") {
+            set_node_text(recoil_row, "txt_name", "Category");
+            set_node_text(recoil_row, "txt_num", cat);
+        }
+    }
+
+    let mut weapon_indices = selectable_weapon_prop_indices(&ctx.manifest);
+    if let Some(pos) = weapon_indices
+        .iter()
+        .position(|&i| i == ctx.profile.equipped_prop_idx)
+    {
+        weapon_indices.swap(0, pos);
+    }
+    let mut cell_actions: Vec<(String, usize)> = Vec::new();
+    let assets_root = crate::config::resolve_assets_root();
+    if let Some(scroll) = find_panel_node_mut(&mut doc.root, "scp_skin")
+        && let Some(content) = find_panel_node_mut(scroll, "content")
+        && let Some(template) = find_panel_node_dto(content, "m_cell").cloned()
+    {
+        let stride_y = template.canvas_rect[3].max(160.0);
+        let content_x = content.canvas_rect[0];
+        let content_y = content.canvas_rect[1];
+        content.children.clear();
+        for (idx, prop_idx) in weapon_indices.iter().copied().enumerate() {
+            let prop = &ctx.manifest.props[prop_idx];
+            let equipped = prop_idx == ctx.profile.equipped_prop_idx;
+            let meta = ctx
+                .configs
+                .weapon_catalog
+                .get(prop_idx % ctx.configs.weapon_catalog.len().max(1));
+            let dmg = meta.map(|w| w.base_damage).unwrap_or(14);
+            let q = meta.map(|w| w.quality).unwrap_or(1);
+            let name_tag = meta.map(|w| ctx.l10n.tr(&w.name_cn)).unwrap_or(&prop.name);
+
+            let mut cell = template.clone();
+            clear_cloned_go_refs_recursive(&mut cell);
+            shift_node_subtree(
+                &mut cell,
+                content_x - template.canvas_rect[0],
+                (content_y - template.canvas_rect[1]) + idx as f32 * stride_y,
+            );
+            let cell_name = format!("m_armory_weapon_{prop_idx}");
+            cell.name = cell_name.clone();
+            cell.active_self = true;
+            cell.is_interactive = true;
+            cell.widget_kind = Some("Button".to_owned());
+            if let Some(sel) = find_panel_node_mut(&mut cell, "m_select") {
+                sel.active_self = equipped;
+            }
+            if let Some(inuse) = find_panel_node_mut(&mut cell, "m_inuse") {
+                inuse.active_self = equipped;
+                set_node_text(inuse, "text", "In Use");
+            }
+            if let Some(tryout) = find_panel_node_mut(&mut cell, "m_tryout") {
+                tryout.active_self = false;
+            }
+            if let Some(sep) = find_panel_node_mut(&mut cell, "m_fen_ge_xian") {
+                sep.active_self = false;
+            }
+            let cell_x = cell.canvas_rect[0];
+            let cell_y = cell.canvas_rect[1];
+            if let Some(icon_node) = find_panel_node_mut(&mut cell, "m_icon") {
+                let r = [cell_x + 24.0, cell_y + 44.0, 316.0, 108.0];
+                icon_node.canvas_rect = r;
+                icon_node.canvas_render_rect = Some(r);
+            }
+            if let Some(txt_node) = find_panel_node_mut(&mut cell, "txt_name") {
+                // Prefab ships `txt_name` with `m_Enabled = 0` (`graphic_enabled: false`) and a
+                // negative x offset clipped by `scp_skin`; enable & align cleanly inside the card.
+                txt_node.graphic_enabled = true;
+                txt_node.active_self = true;
+                let r = [cell_x + 24.0, cell_y + 158.0, 320.0, 38.0];
+                txt_node.canvas_rect = r;
+                txt_node.canvas_render_rect = Some(r);
+                if let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = txt_node.graphic {
+                    *text = format!("{name_tag} (Q{q} • DMG {dmg})");
+                }
+            }
+            if let Some(icon_path) = weapon_icon_for_prop(&prop.name)
+                && assets_root.join(icon_path).exists()
+                && let Some(icon_node) = find_panel_node_mut(&mut cell, "m_icon")
+                && let Some(UiPanelGraphicDto::Image {
+                    ref mut texture_key,
+                    ..
+                }) = icon_node.graphic
+            {
+                let key = format!("armory_icon_{prop_idx}");
+                *texture_key = Some(key.clone());
+                doc.textures.push(crate::ui::panel_loader::UiTextureDto {
+                    key,
+                    asset_path: Some(icon_path.to_owned()),
+                    ..default()
+                });
+            }
+            cell_actions.push((cell_name, prop_idx));
+            content.children.push(cell);
+        }
+        let total_h = (weapon_indices.len().max(1) as f32 * stride_y).max(content.canvas_rect[3]);
+        content.canvas_rect[3] = total_h;
+        if let Some(ref mut rr) = content.canvas_render_rect {
+            rr[3] = total_h;
+        }
+    }
+
+    let mut whitelist = HashSet::from(["btn_back".to_owned(), "btn_lvup".to_owned()]);
+    for (name, _) in &cell_actions {
+        whitelist.insert(name.clone());
+    }
+    let mut opts = UiRetainedOptions {
+        fullscreen: true,
+        viewport_size: Some(win_size),
+        fit_scale: compute_panel_canvas_metrics(&doc, win_size, true).scale,
+        localize_text: true,
+        preview_mode: false,
+        interactive_whitelist: Some(whitelist),
+        ..default()
+    };
+    opts.hide_offscreen_nodes = true;
+    let bound =
+        spawn_retained_panel_into(root, &doc, &ctx.asset_server, Some(&ctx.l10n), font, &opts);
+    let mut bindings = NativeLobbyBindings::new(&bound);
+    bindings.bind_root_slot(&bound, 10, LobbyAction::SwitchTab(LobbyTab::Overview));
+    if let Some(back_e) = bound.first("btn_back") {
+        bindings.bind(&bound, back_e, LobbyAction::SwitchTab(LobbyTab::Overview));
+    }
+    if let Some(lvup_e) = bound.first("btn_lvup") {
+        bindings.bind(&bound, lvup_e, LobbyAction::DeployMatch);
+    }
+    for (cell_name, prop_idx) in cell_actions {
+        if let Some(entity) = bound.first(&cell_name) {
+            bindings.bind(&bound, entity, LobbyAction::EquipWeapon(prop_idx));
+        }
+    }
+    if let Some(entity) = bound.by_canvas_path("") {
+        root.commands().entity(entity).insert(bindings);
+    }
+}
+
+#[cfg(test)]
+fn prepare_achievement_panel_doc(doc: &mut UiPanelDoc, profile: &PlayerProfileSave) {
+    lobby_services::prepare_achievement_panel_doc_with_cfg(
+        doc,
+        profile,
+        None,
+        0,
+        &LocalizationDb::default(),
+    );
+}
+
+#[cfg(test)]
+fn prepare_mail_panel_doc(doc: &mut UiPanelDoc) {
+    lobby_services::prepare_mail_panel_doc_with_profile(doc, &PlayerProfileSave::default());
+}
+
 pub(super) fn spawn_native_lobby_panel(
     root: &mut ChildSpawnerCommands,
     panel: NativeLobbyPanel,
@@ -674,34 +1610,267 @@ pub(super) fn spawn_native_lobby_panel(
         native_store::spawn_native_store(root, ui_state, ctx, win_size, font);
         return;
     }
-    let Ok(doc) = load_ui_panel_doc(&format!("ui_panels/{}.json", panel.name())) else {
+    if panel == NativeLobbyPanel::WeaponSkins {
+        spawn_native_weapons_institute(root, ctx, win_size, font);
         return;
-    };
-    let opts = UiRetainedOptions {
-        fullscreen: true,
-        viewport_size: Some(win_size),
-        fit_scale: compute_panel_canvas_metrics(&doc, win_size, true).scale,
-        localize_text: true,
-        preview_mode: false,
-        ..default()
-    };
-    let bound =
-        spawn_retained_panel_into(root, &doc, &ctx.asset_server, Some(&ctx.l10n), font, &opts);
-    let mut bindings = NativeLobbyBindings::new(&bound);
-    // Each destination keeps its original retained hierarchy. Controller-specific bindings
-    // below are populated from recovered Awake/onInit methods, never shared name handlers.
-    for binding in doc.script_bindings.iter().filter(|binding| {
-        binding.owner_path.as_deref() == Some("")
-            && ["btn_back", "btn_close", "Btn_Back", "Btn_Close"]
-                .contains(&binding.target_name.as_str())
-    }) {
-        if let Some(reference) = binding.target_go_ref
-            && let Some(&entity) = bound.by_go_ref.get(&reference)
-        {
-            bindings.bind(&bound, entity, LobbyAction::SwitchTab(LobbyTab::Overview));
+    }
+    let _ =
+        lobby_services::spawn_configured_native_panel(root, panel, ui_state, ctx, win_size, font);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    #[test]
+    fn all_native_lobby_panels_exist_and_have_no_missing_textures() {
+        let all_panels = [
+            NativeLobbyPanel::Shop,
+            NativeLobbyPanel::ShopRecharge,
+            NativeLobbyPanel::Store,
+            NativeLobbyPanel::RoleInfo,
+            NativeLobbyPanel::RoleInfoChange,
+            NativeLobbyPanel::RoleRename,
+            NativeLobbyPanel::Mail,
+            NativeLobbyPanel::Friends,
+            NativeLobbyPanel::Leaderboard,
+            NativeLobbyPanel::UnionJoin,
+            NativeLobbyPanel::Chat,
+            NativeLobbyPanel::Face,
+            NativeLobbyPanel::Talent,
+            NativeLobbyPanel::Blueprints,
+            NativeLobbyPanel::WeaponSkins,
+            NativeLobbyPanel::Community,
+            NativeLobbyPanel::Vip,
+            NativeLobbyPanel::Magazine,
+            NativeLobbyPanel::Privilege,
+            NativeLobbyPanel::FirstPunch,
+            NativeLobbyPanel::LadderNotice,
+            NativeLobbyPanel::Achievement,
+            NativeLobbyPanel::Activity,
+            NativeLobbyPanel::DailyGift,
+            NativeLobbyPanel::LobbyMarket,
+            NativeLobbyPanel::BlueDiamond,
+        ];
+        let assets = crate::config::resolve_assets_root();
+        for panel in all_panels {
+            let doc = load_ui_panel_doc(&format!("ui_panels/{}.json", panel.name()))
+                .unwrap_or_else(|e| panic!("{panel:?} ({}) missing: {e}", panel.name()));
+            for tex in &doc.textures {
+                if let Some(path) = tex.asset_path.as_deref() {
+                    assert!(
+                        assets.join(path).exists(),
+                        "{panel:?} ({}) missing texture `{path}`",
+                        panel.name()
+                    );
+                }
+            }
         }
     }
-    if let Some(entity) = bound.by_canvas_path("") {
-        root.commands().entity(entity).insert(bindings);
+
+    #[test]
+    fn gather_settings_doc_replaces_wood_placeholders_and_clears_badge_numbers() {
+        let mut doc = load_ui_panel_doc("ui_panels/SettingPanel.json").unwrap();
+        let l10n = LocalizationDb {
+            selected_lang_index: 0,
+            ..default()
+        };
+        prepare_gather_settings_doc(&mut doc, &l10n);
+        let scp_res = find_panel_node_dto(&doc.root, "scp_resource").unwrap();
+        let texts: Vec<&str> = scp_res
+            .children
+            .iter()
+            .flat_map(|c| &c.children)
+            .flat_map(|m| &m.children)
+            .flat_map(|ckb| &ckb.children)
+            .flat_map(|ckb_ch| &ckb_ch.children)
+            .filter_map(|n| match &n.graphic {
+                Some(UiPanelGraphicDto::Text { text, .. }) if !text.is_empty() => {
+                    Some(text.as_str())
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(texts.contains(&"Wood") && texts.contains(&"Stone"), "{texts:?}");
+        assert!(!texts.contains(&"木头"), "{texts:?}");
+    }
+
+    #[test]
+    fn achievement_and_mail_docs_clear_placeholders_and_double_tabs() {
+        let mut ach_doc = load_ui_panel_doc("ui_panels/AchievementPanel.json").unwrap();
+        let profile = PlayerProfileSave {
+            gold: 2500,
+            coupons: 45,
+            ..default()
+        };
+        prepare_achievement_panel_doc(&mut ach_doc, &profile);
+
+        let btn_all = find_panel_node_dto(&ach_doc.root, "btn_all").unwrap();
+        assert!(
+            btn_all
+                .children
+                .iter()
+                .find(|c| c.name == "On")
+                .unwrap()
+                .active_self
+        );
+        assert!(
+            !btn_all
+                .children
+                .iter()
+                .find(|c| c.name == "Off")
+                .unwrap()
+                .active_self
+        );
+        let btn_tab1 = find_panel_node_dto(&ach_doc.root, "btn_tab1").unwrap();
+        assert!(
+            !btn_tab1
+                .children
+                .iter()
+                .find(|c| c.name == "On")
+                .unwrap()
+                .active_self
+        );
+        assert!(
+            btn_tab1
+                .children
+                .iter()
+                .find(|c| c.name == "Off")
+                .unwrap()
+                .active_self
+        );
+        for dot in ["m_all_red", "m_tab1_red", "m_award_red"] {
+            assert!(
+                !find_panel_node_dto(&ach_doc.root, dot).unwrap().active_self,
+                "{dot} should be hidden"
+            );
+        }
+        assert!(matches!(
+            &find_panel_node_dto(&ach_doc.root, "txt_gold").unwrap().graphic,
+            Some(UiPanelGraphicDto::Text { text, .. }) if text == "2500"
+        ));
+        assert!(matches!(
+            &find_panel_node_dto(&ach_doc.root, "txt_coupon").unwrap().graphic,
+            Some(UiPanelGraphicDto::Text { text, .. }) if text == "45"
+        ));
+        assert!(matches!(
+            &find_panel_node_dto(&ach_doc.root, "txt_progress").unwrap().graphic,
+            Some(UiPanelGraphicDto::Text { text, .. }) if text == "1/12"
+        ));
+
+        let mut mail_doc = load_ui_panel_doc("ui_panels/MailPanel.json").unwrap();
+        prepare_mail_panel_doc(&mut mail_doc);
+        assert!(
+            !find_panel_node_dto(&mail_doc.root, "m_notMailInfo")
+                .unwrap()
+                .active_self
+        );
+        assert!(
+            !find_panel_node_dto(&mail_doc.root, "btn_yetGetAward")
+                .unwrap()
+                .active_self
+        );
+        assert!(matches!(
+            &find_panel_node_dto(&mail_doc.root, "txt_mailNum_max").unwrap().graphic,
+            Some(UiPanelGraphicDto::Text { text, .. }) if text == "3/99"
+        ));
+        let mail_award = find_panel_node_dto(&mail_doc.root, "m_mailAward").unwrap();
+        assert!(matches!(
+            &find_panel_node_dto(mail_award, "txt_name").unwrap().graphic,
+            Some(UiPanelGraphicDto::Text { text, .. }) if text == "Gold Coins"
+        ));
+        let cell = find_panel_node_dto(&mail_doc.root, "m_cell_0").unwrap();
+        assert!(find_panel_node_dto(cell, "m_weidu").unwrap().active_self);
+        assert!(!find_panel_node_dto(cell, "m_yidu").unwrap().active_self);
+        assert!(find_panel_node_dto(cell, "m_isSelect").unwrap().active_self);
+    }
+
+    #[test]
+    fn bind_main_panel_routes_header_and_mode_slots_without_unavailable_services() {
+        let mut world = World::new();
+        let root = world.spawn_empty().id();
+        let mut by_path = HashMap::from([("".to_owned(), root)]);
+        let mut go_slots: Vec<Option<Entity>> = vec![None; 150];
+        let mut slot_entities = HashMap::new();
+        for (idx, slot_ref) in go_slots.iter_mut().enumerate() {
+            let e = world.spawn_empty().id();
+            by_path.insert(format!("slot_{idx}"), e);
+            *slot_ref = Some(e);
+            slot_entities.insert(idx, e);
+        }
+        let mut slots = HashMap::new();
+        slots.insert("GameObjects".to_owned(), go_slots);
+        let bound = BoundUiPanel {
+            panel_name: "MainPanel".to_owned(),
+            ref_w: 1920.0,
+            ref_h: 1080.0,
+            nodes: HashMap::new(),
+            by_path,
+            by_go_ref: HashMap::new(),
+            children_of: HashMap::new(),
+            text_nodes: HashMap::new(),
+            node_text_child: HashMap::new(),
+            tex_handles: HashMap::new(),
+            slots,
+            controller_slots: HashMap::new(),
+            animator_entity: None,
+        };
+        world
+            .run_system_once(move |commands: Commands| {
+                bind_main_panel(&bound, commands);
+            })
+            .expect("bind_main_panel");
+
+        let bindings = world
+            .get::<NativeLobbyBindings>(root)
+            .expect("NativeLobbyBindings on root");
+        let click = |entity: Entity| BoundUiClick {
+            panel_name: "MainPanel".to_owned(),
+            node_name: String::new(),
+            entity,
+        };
+        for (&idx, &e) in &slot_entities {
+            if let Some(act) = bindings.action(&click(e)) {
+                assert!(
+                    !matches!(act, LobbyAction::NativeServiceUnavailable(_)),
+                    "MainPanel slot {idx} must not route to NativeServiceUnavailable"
+                );
+            }
+        }
+        for (slot, expected_panel) in [
+            (7usize, NativeLobbyPanel::ShopRecharge),
+            (9, NativeLobbyPanel::ShopRecharge),
+            (39, NativeLobbyPanel::ShopRecharge),
+            (84, NativeLobbyPanel::Blueprints),
+            (21, NativeLobbyPanel::RoleInfo),
+            (22, NativeLobbyPanel::RoleInfo),
+        ] {
+            let act = bindings.action(&click(slot_entities[&slot]));
+            assert!(
+                matches!(act, Some(LobbyAction::OpenNativePanel(p)) if p == expected_panel),
+                "slot {slot} routed unexpectedly"
+            );
+        }
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&112])),
+            Some(LobbyAction::OpenStoreVehicles)
+        ));
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&130])),
+            Some(LobbyAction::ShowLobbyHelp)
+        ));
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&68])),
+            Some(LobbyAction::OpenWarChoice(0))
+        ));
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&81])),
+            Some(LobbyAction::OpenWarChoice(0))
+        ));
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&122])),
+            Some(LobbyAction::OpenWarChoice(1))
+        ));
     }
 }
