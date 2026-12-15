@@ -1,5 +1,4 @@
 //! Pure Bevy `0.20.1` WESL shaders ported from `lite4.0.apk` `assets/shader/shaders.ab`:
-//! - `EasyWaterMaterial` (`assets/shaders/easy_water.wesl` <- `EWater/Reflective/EasyWater14_C2TBDOR`)
 //! - `BuildHologramMaterial` (`assets/shaders/building_alpha.wesl` <- `_URP/Custom/BulidingAlpha` / `HolographicEffect`)
 //! - `VfxAdditiveMaterial` (`assets/shaders/vfx_particle_add.wesl` <- `particle_add` / `lizirongjie`)
 //! - `VfxAlphaBlendMaterial` (`assets/shaders/vfx_particle_blend.wesl` <- `particle_alphablend`)
@@ -9,6 +8,11 @@
 
 use std::collections::HashMap;
 
+use bevy::asset::LoadContext;
+use bevy::gltf::extensions::{
+    ErasedGltfExtensionHandler, GltfExtensionHandler, GltfExtensionHandlers,
+};
+use bevy::gltf::{GltfMaterial, gltf};
 use bevy::material::OpaqueRendererMethod;
 use bevy::mesh::MeshVertexBufferLayoutRef;
 use bevy::pbr::{
@@ -20,6 +24,7 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 use bevy::ui_render::prelude::{UiMaterial, UiMaterialPlugin};
+use serde::Deserialize;
 
 use crate::actor_rig::{
     CharacterPartTintKind, OriginalMaterialBaseColor, parse_skin_hex_color,
@@ -32,8 +37,13 @@ pub struct GameShadersPlugin;
 
 impl Plugin for GameShadersPlugin {
     fn build(&self, app: &mut App) {
+        bevy::asset::embedded_asset!(app, "shaders/scope_lens.wesl");
+        if let Some(handlers) = app.world().get_resource::<GltfExtensionHandlers>()
+            && let Some(mut guard) = handlers.0.try_write()
+        {
+            guard.push(Box::new(UrpSurfaceGltfExtension::default()));
+        }
         app.add_plugins((
-            MaterialPlugin::<EasyWaterMaterial>::default(),
             MaterialPlugin::<BuildHologramMaterial>::default(),
             MaterialPlugin::<VfxAdditiveMaterial>::default(),
             MaterialPlugin::<VfxAlphaBlendMaterial>::default(),
@@ -59,7 +69,7 @@ impl Plugin for GameShadersPlugin {
         .add_systems(
             Update,
             (
-                tick_water_and_holo_uniforms_system,
+                tick_holo_and_foliage_uniforms,
                 upgrade_foliage_wind_materials_system,
                 upgrade_character_rim_materials_system,
             )
@@ -80,55 +90,6 @@ fn cleanup_ingame_shader_caches(
     foliage.by_std.clear();
     chars.by_key.clear();
     commands.remove_resource::<SharedHologramMaterials>();
-}
-
-#[derive(Clone, Copy, Debug, ShaderType)]
-pub struct EasyWaterUniforms {
-    pub deep_color: Vec4,
-    pub shallow_color: Vec4,
-    pub foam_color: Vec4,
-    pub sun_dir_gloss: Vec4,
-    pub wave_params: Vec4,
-}
-
-#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
-pub struct EasyWaterMaterial {
-    #[uniform(0)]
-    pub uniforms: EasyWaterUniforms,
-}
-
-impl Default for EasyWaterMaterial {
-    fn default() -> Self {
-        Self {
-            uniforms: EasyWaterUniforms {
-                deep_color: Vec4::new(0.02, 0.22, 0.36, 0.90),
-                shallow_color: Vec4::new(0.08, 0.44, 0.58, 0.78),
-                foam_color: Vec4::new(0.92, 0.96, 1.0, 0.72),
-                sun_dir_gloss: Vec4::new(0.42, 0.78, 0.32, 0.68),
-                wave_params: Vec4::new(0.0, 1.45, 1.12, 0.95),
-            },
-        }
-    }
-}
-
-impl Material for EasyWaterMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "shaders/easy_water.wesl".into()
-    }
-
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Blend
-    }
-
-    fn specialize(
-        _pipeline: &MaterialPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        _layout: &MeshVertexBufferLayoutRef,
-        _key: MaterialPipelineKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
 }
 
 #[derive(Clone, Copy, Debug, ShaderType)]
@@ -216,6 +177,14 @@ impl Material for VfxAdditiveMaterial {
         AlphaMode::Add
     }
 
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
     fn specialize(
         _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -245,6 +214,14 @@ impl Material for VfxAlphaBlendMaterial {
         AlphaMode::Blend
     }
 
+    fn enable_prepass() -> bool {
+        false
+    }
+
+    fn enable_shadows() -> bool {
+        false
+    }
+
     fn specialize(
         _pipeline: &MaterialPipeline,
         descriptor: &mut RenderPipelineDescriptor,
@@ -271,13 +248,23 @@ impl MaterialExtension for FoliageWindExt {
     fn vertex_shader() -> ShaderRef {
         "shaders/foliage_wind.wesl".into()
     }
+
+    fn enable_prepass() -> bool {
+        // Swaying foliage displaces vertices in `foliage_wind.wesl`; skipping the static depth
+        // prepass prevents un-swayed prepass depth from punching sky-blue ClearColor silhouettes
+        // through trees when `ContactShadows` (`DepthPrepass`) is active on `Camera3d`.
+        false
+    }
 }
 
 pub type FoliageWindMaterial = ExtendedMaterial<StandardMaterial, FoliageWindExt>;
 
-/// Marker inserted on tree resource-node roots so their meshes upgrade to [`FoliageWindMaterial`].
+/// Marker inserted on tree resource-node & world-prefab roots so their meshes upgrade to [`FoliageWindMaterial`].
 #[derive(Component)]
 pub struct FoliageWindTarget;
+
+#[derive(Component)]
+struct FoliageWindResolved;
 
 #[derive(Resource, Default)]
 struct FoliageMaterialCache {
@@ -326,20 +313,16 @@ pub struct ScopeLensUiMaterial {
 
 impl UiMaterial for ScopeLensUiMaterial {
     fn fragment_shader() -> ShaderRef {
-        "shaders/scope_lens.wesl".into()
+        "embedded://bevy_zero_game/shaders/scope_lens.wesl".into()
     }
 }
 
-fn tick_water_and_holo_uniforms_system(
+fn tick_holo_and_foliage_uniforms(
     time: Res<Time>,
-    mut water_mats: ResMut<Assets<EasyWaterMaterial>>,
     mut holo_mats: ResMut<Assets<BuildHologramMaterial>>,
     mut foliage_mats: ResMut<Assets<FoliageWindMaterial>>,
 ) {
     let t = time.elapsed_secs();
-    for (_, mat) in water_mats.iter_mut() {
-        mat.uniforms.wave_params.x = t;
-    }
     for (_, mat) in holo_mats.iter_mut() {
         mat.uniforms.params.x = t;
     }
@@ -351,46 +334,54 @@ fn tick_water_and_holo_uniforms_system(
 #[allow(clippy::too_many_arguments)]
 fn upgrade_foliage_wind_materials_system(
     mut commands: Commands,
-    targets: Query<Entity, With<FoliageWindTarget>>,
+    targets: Query<Entity, (With<FoliageWindTarget>, Without<FoliageWindResolved>)>,
     children_q: Query<&Children>,
     std_meshes: Query<&MeshMaterial3d<StandardMaterial>>,
-    mut std_mats: ResMut<Assets<StandardMaterial>>,
+    std_mats: Res<Assets<StandardMaterial>>,
     mut wind_mats: ResMut<Assets<FoliageWindMaterial>>,
     mut cache: ResMut<FoliageMaterialCache>,
 ) {
-    let mut stack: Vec<Entity> = targets.iter().collect();
-    while let Some(e) = stack.pop() {
-        if let Ok(mat_h) = std_meshes.get(e) {
-            let new_h = if let Some(cached) = cache.by_std.get(&mat_h.0.id()) {
-                Some(cached.clone())
-            } else if let Some(base) = std_mats.get(&mat_h.0).cloned() {
-                let mut fwd = base;
-                fwd.opaque_render_method = OpaqueRendererMethod::Forward;
-                let h = wind_mats.add(ExtendedMaterial {
-                    base: fwd,
-                    extension: FoliageWindExt {
-                        uniforms: FoliageWindUniforms {
-                            time_wind: Vec4::new(0.0, 0.14, 1.85, 0.38),
+    for root in &targets {
+        let mut stack = vec![root];
+        let mut upgraded_any = false;
+        let mut pending_std = false;
+        while let Some(e) = stack.pop() {
+            if let Ok(mat_h) = std_meshes.get(e) {
+                let new_h = if let Some(cached) = cache.by_std.get(&mat_h.0.id()) {
+                    Some(cached.clone())
+                } else if let Some(base) = std_mats.get(&mat_h.0).cloned() {
+                    let mut fwd = base;
+                    fwd.opaque_render_method = OpaqueRendererMethod::Forward;
+                    let h = wind_mats.add(ExtendedMaterial {
+                        base: fwd,
+                        extension: FoliageWindExt {
+                            uniforms: FoliageWindUniforms {
+                                time_wind: Vec4::new(0.0, 0.14, 1.85, 0.38),
+                            },
                         },
-                    },
-                });
-                cache.by_std.insert(mat_h.0.id(), h.clone());
-                Some(h)
-            } else {
-                None
-            };
-            if let Some(h) = new_h {
-                commands
-                    .entity(e)
-                    .remove::<MeshMaterial3d<StandardMaterial>>()
-                    .insert(MeshMaterial3d(h));
+                    });
+                    cache.by_std.insert(mat_h.0.id(), h.clone());
+                    Some(h)
+                } else {
+                    pending_std = true;
+                    None
+                };
+                if let Some(h) = new_h {
+                    upgraded_any = true;
+                    commands
+                        .entity(e)
+                        .remove::<MeshMaterial3d<StandardMaterial>>()
+                        .insert(MeshMaterial3d(h));
+                }
+            }
+            if let Ok(ch) = children_q.get(e) {
+                stack.extend(ch.iter());
             }
         }
-        if let Ok(ch) = children_q.get(e) {
-            stack.extend(ch.iter());
+        if upgraded_any && !pending_std {
+            commands.entity(root).insert(FoliageWindResolved);
         }
     }
-    let _ = &mut std_mats;
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -436,19 +427,19 @@ fn upgrade_character_rim_materials_system(
                 profile.skin_color_id,
                 0_u8,
                 skin_vec,
-                Vec4::new(0.95, 0.85, 0.78, 0.07),
+                Vec4::new(0.95, 0.85, 0.78, 0.014),
             ),
             CharacterPartTintKind::Hair => (
                 profile.hair_color_id,
                 1_u8,
                 hair_vec,
-                Vec4::new(0.85, 0.90, 1.0, 0.16),
+                Vec4::new(0.85, 0.90, 1.0, 0.024),
             ),
             CharacterPartTintKind::Cloth => (
                 0,
                 2_u8,
                 Vec4::new(1.0, 1.0, 1.0, 0.0),
-                Vec4::new(0.70, 0.84, 1.0, 0.18),
+                Vec4::new(0.70, 0.84, 1.0, 0.020),
             ),
         };
 
@@ -462,9 +453,18 @@ fn upgrade_character_rim_materials_system(
                     if let Some(orig) = orig_opt {
                         base.base_color = orig.0;
                     }
-                    if kind == CharacterPartTintKind::Skin {
-                        base.perceptual_roughness = base.perceptual_roughness.max(0.76);
-                        base.metallic = 0.0;
+                    base.metallic = 0.0;
+                    base.reflectance = 0.08;
+                    match kind {
+                        CharacterPartTintKind::Skin => {
+                            base.perceptual_roughness = base.perceptual_roughness.max(0.82);
+                        }
+                        CharacterPartTintKind::Cloth => {
+                            base.perceptual_roughness = base.perceptual_roughness.max(0.85);
+                        }
+                        CharacterPartTintKind::Hair => {
+                            base.perceptual_roughness = base.perceptual_roughness.max(0.68);
+                        }
                     }
                     base.opaque_render_method = OpaqueRendererMethod::Forward;
                     let h = rim_mats.add(ExtendedMaterial {
@@ -496,5 +496,349 @@ fn upgrade_character_rim_materials_system(
                 stack.extend(ch.iter());
             }
         }
+    }
+}
+
+#[derive(Deserialize, Default)]
+struct DevxMaterialExtras {
+    devx_surface_shader: Option<String>,
+    devx_terrain: Option<serde_json::Value>,
+}
+
+/// Adapts a Bevy [`StandardMaterial`] loaded from a DevX-exported glTF so its BRDF matches
+/// the APK's decompiled Unity URP shaders (`_URP/LambertLit`, `_URP/Foliage/Tree.VertexLit`,
+/// `_URP/Rock.SimpleLit`, `_URP/SimpleLit`, and `KHR_materials_specular`) instead of Bevy's
+/// default `reflectance = 0.5` plastic Fresnel sheen.
+pub fn adapt_urp_surface_material(
+    mat: &mut StandardMaterial,
+    mat_name: Option<&str>,
+    shader_name: Option<&str>,
+    specular_factor: Option<f32>,
+) -> bool {
+    let low_name = mat_name.unwrap_or("").trim().to_ascii_lowercase();
+    let has_albedo_tex = mat.base_color_texture.is_some();
+    let is_glass_name = low_name.contains("boli") || low_name.contains("glass");
+
+    // 1. Untextured architectural/industrial glass (`building_airport_boli_ba`, `project_fangdanboli_01_d`).
+    if !has_albedo_tex && is_glass_name {
+        mat.base_color = Color::srgba(0.54, 0.70, 0.78, 0.32);
+        mat.alpha_mode = AlphaMode::Blend;
+        mat.perceptual_roughness = 0.14;
+        mat.metallic = 0.05;
+        mat.reflectance = 0.42;
+        mat.double_sided = true;
+        mat.cull_mode = None;
+        return true;
+    }
+
+    // 2. Untextured solid-white placeholder trim (`assemble-mat`, bunker floor fallback).
+    if !has_albedo_tex
+        && (low_name == "assemble-mat"
+            || low_name.starts_with("default")
+            || low_name.contains("fangkongdong_di"))
+    {
+        let c = mat.base_color.to_srgba();
+        if c.red > 0.94 && c.green > 0.94 && c.blue > 0.94 {
+            mat.base_color = Color::srgb(0.54, 0.55, 0.57);
+        }
+        mat.reflectance = 0.04;
+        mat.perceptual_roughness = 0.90;
+        mat.metallic = 0.0;
+        return true;
+    }
+
+    // 3. `_URP/Foliage/Tree.VertexLit` & botanical canopies (`tree_*`, `plant_*`, `yezishu*`, `guanmu*`).
+    let is_foliage = matches!(
+        shader_name,
+        Some("_URP/Foliage/Tree.VertexLit" | "Tree_AlphaTest_LOD2")
+    ) || low_name.starts_with("tree_")
+        || low_name.starts_with("plant_")
+        || low_name.contains("yezishu")
+        || low_name.contains("guanmu")
+        || low_name.starts_with("grass");
+    if is_foliage {
+        mat.reflectance = 0.02;
+        mat.metallic = 0.0;
+        mat.perceptual_roughness = 0.92;
+        mat.diffuse_transmission = 0.26;
+        mat.double_sided = true;
+        mat.cull_mode = None;
+        if let AlphaMode::Mask(cutoff) = mat.alpha_mode {
+            mat.alpha_mode = AlphaMode::Mask(cutoff.clamp(0.28, 0.55));
+        }
+        let c = mat.base_color.to_srgba();
+        if c.red > 0.95 && c.green > 0.95 && c.blue > 0.95 {
+            mat.base_color = Color::srgba(0.90, 0.94, 0.88, c.alpha);
+        }
+        return true;
+    }
+
+    // 4. `_URP/Rock.SimpleLit` & cliffs/boulders (`stone_*`, `rock_*`, `sg_*`, `yanshi*`).
+    let is_rock = shader_name == Some("_URP/Rock.SimpleLit")
+        || low_name.starts_with("stone_")
+        || low_name.starts_with("rock_")
+        || low_name.starts_with("sg_")
+        || low_name.contains("yanshi")
+        || low_name.contains("cliff");
+    if is_rock {
+        let spec = specular_factor.unwrap_or(0.0);
+        mat.reflectance = (spec * 0.14).clamp(0.0, 0.05);
+        mat.metallic = 0.0;
+        mat.perceptual_roughness = mat.perceptual_roughness.max(0.86);
+        let c = mat.base_color.to_srgba();
+        if c.red > 0.94 && c.green > 0.94 && c.blue > 0.94 {
+            // Matches APK `_URP/Rock.SimpleLit` `_Brightness` (~0.6..0.8) so rocks keep rich mineral contrast.
+            mat.base_color = Color::srgba(0.82, 0.81, 0.78, c.alpha);
+        }
+        return true;
+    }
+
+    // 5. `_URP/LambertLit` — pure diffuse lighting with zero specular reflection in Unity URP.
+    if matches!(
+        shader_name,
+        Some("_URP/LambertLit" | "_URP/LambertLit.FarView")
+    ) {
+        mat.reflectance = 0.0;
+        mat.metallic = 0.0;
+        mat.perceptual_roughness = 0.96;
+        return true;
+    }
+
+    // 6. `_URP/SimpleLit` — Blinn-Phong `_SpecColor` without PBR Fresnel `F90 -> 1.0` grazing glare.
+    if matches!(shader_name, Some("_URP/SimpleLit" | "_URP/Road.SimpleLit")) && !is_glass_name {
+        let spec = specular_factor.unwrap_or(0.35);
+        mat.reflectance = (spec * 0.28).clamp(0.0, 0.14);
+        mat.metallic = 0.0;
+        mat.perceptual_roughness = mat.perceptual_roughness.max(0.66);
+        return true;
+    }
+
+    // 7. Vehicles, world bosses, character gear & weapons (`hanma`, `car_*`, `ship*`, `plane_*`, `npc_*`).
+    // Without an IBL reflection probe, high glTF `metallic` (e.g. 0.8 on `hanma`, 0.32 on tanks)
+    // kills diffuse camo saturation while `reflectance = 0.5` adds a pale grey-white specular wash.
+    if !is_glass_name {
+        if low_name.contains("luntai") || low_name.contains("lvdai") {
+            mat.metallic = 0.04;
+            mat.perceptual_roughness = 0.86;
+            mat.reflectance = 0.06;
+            return true;
+        }
+        if low_name.contains("paoche") || low_name.contains("huracan") {
+            mat.metallic = 0.08;
+            mat.perceptual_roughness = mat.perceptual_roughness.clamp(0.32, 0.44);
+            mat.reflectance = 0.30;
+            return true;
+        }
+        if low_name.starts_with("car_")
+            || low_name.starts_with("hanma")
+            || low_name.starts_with("ship")
+            || low_name.starts_with("plane_")
+            || low_name.starts_with("npc_")
+            || low_name.starts_with("moto_")
+        {
+            mat.metallic = mat.metallic.min(0.08);
+            mat.perceptual_roughness = mat.perceptual_roughness.clamp(0.66, 0.84);
+            mat.reflectance = 0.14;
+            let c = mat.base_color.to_srgba();
+            if c.red > 0.95 && c.green > 0.95 && c.blue > 0.95 {
+                mat.base_color = Color::srgba(0.90, 0.90, 0.88, c.alpha);
+            }
+            return true;
+        }
+        if low_name.starts_with("man_")
+            || low_name.starts_with("woman_")
+            || low_name.starts_with("gun_")
+            || low_name.starts_with("weapon_")
+        {
+            mat.metallic = mat.metallic.min(0.12);
+            mat.perceptual_roughness = mat.perceptual_roughness.max(0.76);
+            mat.reflectance = 0.10;
+            return true;
+        }
+    }
+
+    // 8. Generic `KHR_materials_specular` or architectural `building_*` / `road_*` / `project_*` surfaces.
+    if !is_glass_name {
+        if let Some(spec) = specular_factor {
+            mat.reflectance = (spec * 0.35).clamp(0.0, 0.22);
+            if spec <= 0.05 {
+                mat.perceptual_roughness = mat.perceptual_roughness.max(0.88);
+            }
+            return true;
+        }
+        if (low_name.starts_with("building_")
+            || low_name.starts_with("buliding_")
+            || low_name.starts_with("road_")
+            || low_name.starts_with("project_"))
+            && mat.metallic < 0.2
+        {
+            mat.reflectance = mat.reflectance.min(0.14);
+            mat.perceptual_roughness = mat.perceptual_roughness.max(0.68);
+            return true;
+        }
+    }
+
+    false
+}
+
+fn gltf_to_standard_material(material: &GltfMaterial) -> StandardMaterial {
+    StandardMaterial {
+        base_color: material.base_color,
+        base_color_channel: material.base_color_channel.clone(),
+        base_color_texture: material.base_color_texture.clone(),
+        emissive: material.emissive,
+        emissive_channel: material.emissive_channel.clone(),
+        emissive_texture: material.emissive_texture.clone(),
+        perceptual_roughness: material.perceptual_roughness,
+        metallic: material.metallic,
+        metallic_roughness_channel: material.metallic_roughness_channel.clone(),
+        metallic_roughness_texture: material.metallic_roughness_texture.clone(),
+        reflectance: material.reflectance,
+        specular_tint: material.specular_tint,
+        specular_transmission: material.specular_transmission,
+        thickness: material.thickness,
+        ior: material.ior,
+        attenuation_distance: material.attenuation_distance,
+        attenuation_color: material.attenuation_color,
+        normal_map_channel: material.normal_map_channel.clone(),
+        normal_map_texture: material.normal_map_texture.clone(),
+        occlusion_channel: material.occlusion_channel.clone(),
+        occlusion_texture: material.occlusion_texture.clone(),
+        clearcoat: material.clearcoat,
+        clearcoat_perceptual_roughness: material.clearcoat_perceptual_roughness,
+        anisotropy_strength: material.anisotropy_strength,
+        anisotropy_rotation: material.anisotropy_rotation,
+        double_sided: material.double_sided,
+        cull_mode: material.cull_mode,
+        unlit: material.unlit,
+        alpha_mode: material.alpha_mode,
+        uv_transform: material.uv_transform,
+        ..Default::default()
+    }
+}
+
+#[derive(Default)]
+struct UrpSurfaceGltfExtension {
+    upgraded_labels: HashMap<String, String>,
+}
+
+impl GltfExtensionHandler for UrpSurfaceGltfExtension {
+    fn dyn_clone(&self) -> Box<dyn ErasedGltfExtensionHandler> {
+        Box::new(Self::default())
+    }
+
+    fn on_material(
+        &mut self,
+        load_context: &mut LoadContext<'_>,
+        gltf_material: &gltf::Material,
+        _material: Handle<GltfMaterial>,
+        material_asset: &GltfMaterial,
+        material_label: &str,
+    ) {
+        let extras = gltf_material
+            .extras()
+            .as_ref()
+            .and_then(|raw| serde_json::from_str::<DevxMaterialExtras>(raw.get()).ok())
+            .unwrap_or_default();
+        if extras.devx_terrain.is_some() {
+            return;
+        }
+        let specular_factor = gltf_material.specular().map(|s| s.specular_factor());
+        let mut std_mat = gltf_to_standard_material(material_asset);
+        if adapt_urp_surface_material(
+            &mut std_mat,
+            gltf_material.name(),
+            extras.devx_surface_shader.as_deref(),
+            specular_factor,
+        ) {
+            let urp_label = format!("{material_label}/urp");
+            load_context.add_labeled_asset(urp_label.clone(), std_mat);
+            self.upgraded_labels
+                .insert(material_label.to_owned(), urp_label);
+        }
+    }
+
+    fn on_spawn_mesh_and_material(
+        &mut self,
+        load_context: &mut LoadContext<'_>,
+        _primitive: &gltf::Primitive,
+        _mesh: &gltf::Mesh,
+        _material: &gltf::Material,
+        entity: &mut EntityWorldMut,
+        material_label: &str,
+    ) {
+        if let Some(urp_label) = self.upgraded_labels.get(material_label) {
+            let handle = load_context.get_label_handle::<StandardMaterial>(urp_label.clone());
+            entity.insert(MeshMaterial3d(handle));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn urp_surface_adapter_eliminates_chalky_plastic_glare_on_trees_rocks_buildings_and_glass() {
+        let mut lambert = StandardMaterial::default();
+        assert!(adapt_urp_surface_material(
+            &mut lambert,
+            Some("building_cangku_01"),
+            Some("_URP/LambertLit"),
+            Some(0.0),
+        ));
+        assert_eq!(lambert.reflectance, 0.0);
+        assert!(lambert.perceptual_roughness >= 0.95);
+
+        let mut tree = StandardMaterial {
+            alpha_mode: AlphaMode::Mask(0.5),
+            ..default()
+        };
+        assert!(adapt_urp_surface_material(
+            &mut tree,
+            Some("tree_tongyongshu_04_d"),
+            Some("_URP/Foliage/Tree.VertexLit"),
+            Some(0.0),
+        ));
+        assert!(tree.reflectance <= 0.03);
+        assert!(tree.diffuse_transmission > 0.2);
+        assert!(tree.double_sided && tree.cull_mode.is_none());
+
+        let mut rock = StandardMaterial::default();
+        assert!(adapt_urp_surface_material(
+            &mut rock,
+            Some("stone_shamo_01_d"),
+            Some("_URP/Rock.SimpleLit"),
+            Some(0.0),
+        ));
+        assert!(rock.reflectance <= 0.05);
+        assert!(rock.perceptual_roughness >= 0.85);
+        assert!(rock.base_color.to_srgba().red < 0.86);
+
+        let mut glass = StandardMaterial::default();
+        assert!(adapt_urp_surface_material(
+            &mut glass,
+            Some("building_airport_boli_ba"),
+            None,
+            None,
+        ));
+        assert!(matches!(glass.alpha_mode, AlphaMode::Blend));
+        assert!(glass.base_color.to_srgba().alpha < 0.4);
+
+        let mut tank = StandardMaterial {
+            metallic: 0.8,
+            perceptual_roughness: 0.38,
+            ..default()
+        };
+        assert!(adapt_urp_surface_material(
+            &mut tank,
+            Some("car_kuanglongtk_01"),
+            None,
+            None,
+        ));
+        assert!(tank.metallic <= 0.10);
+        assert!(tank.perceptual_roughness >= 0.65);
+        assert!(tank.reflectance <= 0.16);
+        assert!(!FoliageWindExt::enable_prepass());
     }
 }

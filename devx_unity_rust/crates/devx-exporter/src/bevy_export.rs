@@ -5,7 +5,7 @@
 //! ready-to-run Bevy `0.20.1` crate with `manifest.json` and multi-mode stage viewer.
 
 use crate::hierarchy::{
-    derive_bundle_stem, discover_hierarchy_groups, export_hierarchy_glb, sanitize_stem,
+    derive_bundle_stem, discover_groups, export_hierarchy_glb, sanitize_stem,
 };
 use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
@@ -73,59 +73,8 @@ impl Default for BevyExportOptions {
     }
 }
 
-/// Exported `.glb` entry recorded in `assets/manifest.json`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BevyGlbEntry {
-    pub name: String,
-    pub asset_path: String,
-    pub source_bundle: String,
-    pub node_count: usize,
-    pub mesh_count: usize,
-    pub material_count: usize,
-    pub texture_count: usize,
-    pub skin_count: usize,
-    pub animation_count: usize,
-    pub triangle_count: usize,
-    pub animation_names: Vec<String>,
-}
-
-/// Exported audio/font/UI media entry recorded in `assets/manifest.json`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BevyMediaEntry {
-    pub name: String,
-    pub asset_path: String,
-    pub kind: String,
-}
-
-/// Exported Unity uGUI panel layout entry recorded in `assets/manifest.json`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct BevyUiPanelEntry {
-    pub name: String,
-    pub asset_path: String,
-    pub source_bundle: String,
-    pub reference_width: f32,
-    pub reference_height: f32,
-    pub node_count: usize,
-    pub graphic_count: usize,
-    pub text_count: usize,
-    pub resolved_texture_count: usize,
-    pub missing_texture_count: usize,
-}
-
-/// Complete manifest written to `<out_dir>/assets/manifest.json` and read by Bevy at startup.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct BevyExportManifest {
-    pub project_name: String,
-    pub unity_version: String,
-    pub scenes: Vec<BevyGlbEntry>,
-    pub characters: Vec<BevyGlbEntry>,
-    pub props: Vec<BevyGlbEntry>,
-    pub audio: Vec<BevyMediaEntry>,
-    pub fonts: Vec<BevyMediaEntry>,
-    pub ui_sprites: Vec<BevyMediaEntry>,
-    #[serde(default)]
-    pub ui_panels: Vec<BevyUiPanelEntry>,
-}
+pub use devx_unity_schema::{BevyExportManifest, BevyGlbEntry, BevyMediaEntry, BevyUiPanelEntry};
+use devx_unity_schema::{ObjectId, SCHEMA_VERSION};
 
 /// Summary report returned to the CLI or GUI caller after exporting a Bevy project.
 #[derive(Debug, Clone)]
@@ -152,6 +101,11 @@ pub fn export_bevy_project(
     opts: &BevyExportOptions,
 ) -> ExportResult<BevyExportReport> {
     let assets_dir = out_dir.join("assets");
+    if opts.assets_only && assets_dir.join("manifest.json").is_file() {
+        let existing = std::fs::read(assets_dir.join("manifest.json"))?;
+        serde_json::from_slice::<BevyExportManifest>(&existing)
+            .map_err(|e| ExportError::Yaml(format!("invalid existing manifest: {e}")))?;
+    }
     let scenes_dir = assets_dir.join("scenes");
     let models_dir = assets_dir.join("models");
     let audio_dir = assets_dir.join("audio");
@@ -362,17 +316,28 @@ pub fn export_bevy_project(
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
-    let mut groups = discover_hierarchy_groups(workspace, None);
+    let (mut groups, mut runtime_groups) = discover_groups(workspace, None, true);
     groups.sort_by_key(|g| group_priority_key(workspace, &g.source_bundle, &g.stem, &g.roots, opts));
     let has_non_internal_groups = groups
         .iter()
         .any(|g| !g.source_bundle.to_ascii_lowercase().contains("bin/data/"));
 
     let mut manifest = BevyExportManifest {
+        schema_version: SCHEMA_VERSION,
         project_name: sanitize_package_name(&opts.project_name),
         unity_version,
         ..Default::default()
     };
+
+    // Give scene AudioSources stable references to clips selected by this export.
+    export_audio_assets(
+        workspace,
+        &audio_dir,
+        opts.max_audio,
+        &opts.audio_filters,
+        &mut manifest,
+        &mut warnings,
+    );
 
     let mut used_glb_names = HashSet::new();
     for group in groups {
@@ -429,9 +394,12 @@ pub fn export_bevy_project(
             stem = format!("{stem}_{n}");
         }
 
-        // Only attach workspace-wide character AnimationClips to rigged Characters (not static buildings/props).
+        // Only attach workspace-wide character AnimationClips to rigged Characters (not static buildings/props/weapons).
+        let is_weapon_prop = stem.to_ascii_lowercase().starts_with("wq_");
         let extra_for_group: &[AssetRef] =
-            if cat == GlbCategory::Character || group_has_skinned_mesh(workspace, &group.roots) {
+            if !is_weapon_prop
+                && (cat == GlbCategory::Character || group_has_skinned_mesh(workspace, &group.roots))
+            {
                 let stem_low = stem.to_ascii_lowercase();
                 let bundle_low = group.source_bundle.to_ascii_lowercase();
                 if stem_low.contains("woman")
@@ -469,9 +437,23 @@ pub fn export_bevy_project(
             Ok(rep) => {
                 if rep.summary.mesh_count == 0 {
                     let _ = std::fs::remove_file(&out_glb);
+                    runtime_groups.push(group);
                     continue;
                 }
+                let scene = crate::runtime_scene::extract(workspace, &group.roots, &stem,
+                    &format!("{subdir}/{stem}.glb"), &rep.summary, &manifest.audio);
+                warnings.extend(scene.warnings.iter().cloned());
+                let hierarchy = if scene.objects.is_empty() {
+                    None
+                } else {
+                    let path = format!("{subdir}/{stem}.unity.json");
+                    std::fs::write(assets_dir.join(&path), serde_json::to_vec(&scene)
+                        .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
+                    Some(path)
+                };
                 let entry = BevyGlbEntry {
+                    sources: group.roots.iter().map(|r| ObjectId::new(&workspace.files[r.file_index].virtual_path, r.path_id)).collect(),
+                    hierarchy,
                     name: stem.clone(),
                     asset_path: format!("{subdir}/{stem}.glb"),
                     source_bundle: group.source_bundle,
@@ -493,19 +475,43 @@ pub fn export_bevy_project(
             Err(err) => {
                 let _ = std::fs::remove_file(&out_glb);
                 warnings.push(format!("glb `{stem}`: {err}"));
+                runtime_groups.push(group);
             }
         }
     }
 
-    // 3. Extract audio clips (`class_id == 83`).
-    export_audio_assets(
-        workspace,
-        &audio_dir,
-        opts.max_audio,
-        &opts.audio_filters,
-        &mut manifest,
-        &mut warnings,
-    );
+    // Preserve non-visual scenes without taking slots away from the existing GLB viewer.
+    let mut runtime_names = HashSet::new();
+    for group in runtime_groups {
+        if manifest.scenes.len() + manifest.runtime_scenes.len() >= opts.max_scenes {
+            break;
+        }
+        if is_excluded_ui_or_meta_group(workspace, &group.source_bundle, &group.stem, &group.roots, opts)
+            || (!opts.scene_filters.is_empty()
+                && !matches_any_filter(&group.source_bundle, &opts.scene_filters)
+                && !matches_any_filter(&group.stem, &opts.scene_filters))
+        {
+            continue;
+        }
+        let stem = make_unique_stem(&mut runtime_names, &sanitize_stem(&group.stem));
+        let scene = crate::runtime_scene::extract(
+            workspace, &group.roots, &stem, "", &Default::default(), &manifest.audio,
+        );
+        warnings.extend(scene.warnings.iter().cloned());
+        if scene.objects.is_empty() {
+            continue;
+        }
+        let path = format!("runtime/{stem}.unity.json");
+        std::fs::create_dir_all(assets_dir.join("runtime"))?;
+        std::fs::write(assets_dir.join(&path), serde_json::to_vec(&scene)
+            .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
+        manifest.runtime_scenes.push(BevyMediaEntry {
+            name: stem,
+            asset_path: path,
+            kind: "unity.json".into(),
+            sources: scene.objects.into_iter().filter(|o| o.parent.is_none()).map(|o| o.id).collect(),
+        });
+    }
 
     // 4. Extract fonts (`class_id == 128`).
     if opts.max_fonts > 0 {
@@ -550,6 +556,10 @@ pub fn export_bevy_project(
         write_bevy_project_files(out_dir, &manifest)?;
     }
 
+    let mut audit = devx_validation::audit(&assets_dir).map_err(ExportError::Yaml)?;
+    audit.export_warnings = warnings.clone();
+    std::fs::write(assets_dir.join("validation.json"),serde_json::to_vec_pretty(&audit)
+        .map_err(|e|ExportError::Yaml(e.to_string()))?)?;
     Ok(BevyExportReport {
         output_dir: out_dir.to_path_buf(),
         manifest,
@@ -911,8 +921,22 @@ fn role_clip_priority(name_low: &str, cpath_low: &str, gender: RoleClipGender) -
             | "jujiqiang_dun_miaozhun_stand01"
             | "jujiqiang_zhan_rush_front01"
             | "shuangshouchui_zhan_attack01"
+            | "shuangshouchui_zhan_attack02"
+            | "shuangshouchui_zhan_stand01"
+            | "shuangshouchui_zhan_rush01"
             | "dao_zhan_rush_front01"
             | "dao_dun_rush_front01"
+            | "dao_zhan_attack01"
+            | "dao_zhan_attack02"
+            | "fu_zhan_attack_01"
+            | "gao_zhan_attack01"
+            | "tongyong@bishou_zhan_stand01"
+            | "tongyong@bishou_zhan_attack01"
+            | "tongyong@bishou_zhan_attack02"
+            | "tongyong@bishou_zhan_run_front01"
+            | "tongyong@bishou_dun_stand01"
+            | "tongyong@bishou_dun_attack01"
+            | "tongyong@bishou_dun_rush_front01"
             | "idle"
             | "idle01"
             | "walk"
@@ -1254,12 +1278,16 @@ fn merge_and_write_manifest(manifest_path: &Path, incoming: &BevyExportManifest)
     let existing_raw = std::fs::read_to_string(manifest_path)?;
     let mut root_val: serde_json::Value = serde_json::from_str(&existing_raw)
         .map_err(|e| ExportError::Yaml(format!("manifest parse: {e}")))?;
+    serde_json::from_value::<BevyExportManifest>(root_val.clone())
+        .map_err(|e|ExportError::Yaml(format!("invalid existing manifest: {e}")))?;
+    root_val["schema_version"] = SCHEMA_VERSION.into();
     let incoming_val = serde_json::to_value(incoming)
         .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?;
 
     if let (Some(dst_obj), Some(src_obj)) = (root_val.as_object_mut(), incoming_val.as_object()) {
         for key in [
             "scenes",
+            "runtime_scenes",
             "characters",
             "props",
             "audio",
@@ -1296,8 +1324,9 @@ fn merge_and_write_manifest(manifest_path: &Path, incoming: &BevyExportManifest)
                     dst_arr.push(item.clone());
                 } else if let Some(slot) = dst_arr.iter_mut().find(|d| {
                     d.get("asset_path").and_then(|p| p.as_str()) == Some(path)
-                }) {
-                    *slot = item.clone();
+                }) && let (Some(existing), Some(update)) = (slot.as_object_mut(), item.as_object()) {
+                    existing.remove("hierarchy");
+                    existing.extend(update.clone());
                 }
             }
         }
@@ -1403,6 +1432,7 @@ fn export_audio_assets(
                     let fname = format!("{unique}.{ext}");
                     if std::fs::write(audio_dir.join(&fname), &bytes).is_ok() {
                         manifest.audio.push(BevyMediaEntry {
+                            sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
                             name: decoded.name.clone(),
                             asset_path: format!("audio/{fname}"),
                             kind: ext.to_owned(),
@@ -1444,6 +1474,7 @@ fn export_font_assets(
                     let fname = format!("{stem}.{ext}");
                     if std::fs::write(fonts_dir.join(&fname), &font.data).is_ok() {
                         manifest.fonts.push(BevyMediaEntry {
+                            sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
                             name: font.name,
                             asset_path: format!("fonts/{fname}"),
                             kind: ext.to_owned(),
@@ -1587,6 +1618,7 @@ fn export_ui_sprite_assets(
                     let asset_path = format!("{rel_prefix}/{fname}");
                     if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
+                            sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
                             name: sp.name,
                             asset_path,
                             kind: "sprite".to_owned(),
@@ -1676,6 +1708,7 @@ fn export_ui_sprite_assets(
                     let asset_path = format!("{rel_prefix}/{fname}");
                     if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
+                            sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
                             name,
                             asset_path,
                             kind: "texture2d".to_owned(),
@@ -1886,6 +1919,7 @@ fn export_ui_panel_assets(
         }
 
         manifest.ui_panels.push(BevyUiPanelEntry {
+            sources: vec![ObjectId::new(&doc.source_bundle, doc.root_ref.path_id)],
             name: doc.name.clone(),
             asset_path: panel_rel,
             source_bundle: doc.source_bundle.clone(),
@@ -1935,14 +1969,37 @@ fn write_bevy_project_files(out_dir: &Path, manifest: &BevyExportManifest) -> Ex
     let src_dir = out_dir.join("src");
     std::fs::create_dir_all(&src_dir)?;
 
+    // Bundle the exact wire format with the standalone project, even off the workspace.
+    let schema_dir = out_dir.join("devx-unity-schema");
+    std::fs::create_dir_all(schema_dir.join("src"))?;
+    std::fs::write(schema_dir.join("Cargo.toml"), r#"[package]
+name = "devx-unity-schema"
+version = "0.1.0"
+edition = "2024"
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+"#)?;
+    for (file, source) in [
+        ("lib.rs", include_str!("../../devx-unity-schema/src/lib.rs")),
+        ("ui.rs", include_str!("../../devx-unity-schema/src/ui.rs")),
+        ("scene.rs", include_str!("../../devx-unity-schema/src/scene.rs")),
+        ("animator.rs", include_str!("../../devx-unity-schema/src/animator.rs")),
+        ("coordinates.rs", include_str!("../../devx-unity-schema/src/coordinates.rs")),
+    ] {
+        std::fs::write(schema_dir.join("src").join(file), source)?;
+    }
     let cargo_toml = format!(
-        r#"[package]
+        r#"[workspace]
+
+[package]
 name = "{}"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-bevy = {{ version = "0.20.1", features = ["wav", "symphonia-wav", "mp3", "vorbis"] }}
+devx-unity-schema = {{ path = "devx-unity-schema" }}
+bevy = {{ version = "=0.20.1", features = ["wav", "symphonia-wav", "mp3", "vorbis"] }}
 serde = {{ version = "1.0", features = ["derive"] }}
 serde_json = "1.0"
 
@@ -2014,61 +2071,11 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::time::Duration;
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-struct GlbAssetEntry {
-    name: String,
-    asset_path: String,
-    source_bundle: String,
-    node_count: usize,
-    mesh_count: usize,
-    material_count: usize,
-    texture_count: usize,
-    skin_count: usize,
-    animation_count: usize,
-    triangle_count: usize,
-    animation_names: Vec<String>,
-}
+use devx_unity_schema::BevyGlbEntry as GlbAssetEntry;
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-struct MediaEntry {
-    name: String,
-    asset_path: String,
-    kind: String,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-struct UiPanelEntry {
-    name: String,
-    asset_path: String,
-    source_bundle: String,
-    reference_width: f32,
-    reference_height: f32,
-    node_count: usize,
-    graphic_count: usize,
-    text_count: usize,
-    #[serde(default)]
-    resolved_texture_count: usize,
-    #[serde(default)]
-    missing_texture_count: usize,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default, Resource)]
-struct AssetManifest {
-    project_name: String,
-    unity_version: String,
-    scenes: Vec<GlbAssetEntry>,
-    characters: Vec<GlbAssetEntry>,
-    props: Vec<GlbAssetEntry>,
-    audio: Vec<MediaEntry>,
-    fonts: Vec<MediaEntry>,
-    ui_sprites: Vec<MediaEntry>,
-    #[serde(default)]
-    ui_panels: Vec<UiPanelEntry>,
-}
+#[derive(Debug, Clone, Deserialize, Default, Resource, Deref, DerefMut)]
+#[serde(transparent)]
+pub struct AssetManifest(pub devx_unity_schema::BevyExportManifest);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ViewMode {
@@ -2932,105 +2939,7 @@ fn rebuild_stage_if_dirty(
     }
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-struct UiPanelDoc {
-    name: String,
-    reference_width: f32,
-    reference_height: f32,
-    root: UiPanelNodeDto,
-    #[serde(default)]
-    textures: Vec<UiTextureDto>,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-struct UiTextureDto {
-    key: String,
-    #[serde(default)]
-    asset_path: Option<String>,
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-struct UiPanelNodeDto {
-    name: String,
-    #[serde(default)]
-    active_in_hierarchy: bool,
-    #[serde(default)]
-    canvas_rect: [f32; 4],
-    #[serde(default)]
-    canvas_render_rect: Option<[f32; 4]>,
-    #[serde(default)]
-    canvas_rotation_z_deg: Option<f32>,
-    #[serde(default)]
-    rotation_z_deg: f32,
-    #[serde(default)]
-    flip_x: bool,
-    #[serde(default)]
-    flip_y: bool,
-    #[serde(default = "default_one")]
-    effective_alpha: f32,
-    #[serde(default)]
-    clips_children: bool,
-    #[serde(default = "default_true")]
-    show_mask_graphic: bool,
-    #[serde(default = "default_true")]
-    graphic_enabled: bool,
-    #[serde(default)]
-    is_interactive: bool,
-    #[serde(default)]
-    widget_kind: Option<String>,
-    #[serde(default)]
-    graphic: Option<UiPanelGraphicDto>,
-    #[serde(default)]
-    children: Vec<UiPanelNodeDto>,
-}
-
-fn default_one() -> f32 {
-    1.0
-}
-
-fn default_true() -> bool {
-    true
-}
-
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum UiPanelGraphicDto {
-    Image {
-        color: [f32; 4],
-        #[serde(default)]
-        texture_key: Option<String>,
-        #[serde(default)]
-        missing_texture: bool,
-        #[serde(default)]
-        image_type: String,
-        #[serde(default)]
-        border: [f32; 4],
-        #[serde(default)]
-        raw_name: Option<String>,
-    },
-    RawImage {
-        color: [f32; 4],
-        #[serde(default)]
-        texture_key: Option<String>,
-        #[serde(default)]
-        missing_texture: bool,
-        #[serde(default)]
-        raw_name: Option<String>,
-    },
-    Text {
-        text: String,
-        color: [f32; 4],
-        font_size: f32,
-        #[serde(default)]
-        alignment: String,
-        #[serde(default)]
-        rich_text: bool,
-    },
-}
+use devx_unity_schema::ui::{UiPanelDoc, UiPanelNodeDto, UiGraphic as UiPanelGraphicDto, UiImageType};
 
 fn compute_panel_fit_scale(ref_w: f32, ref_h: f32, win_size: Vec2) -> f32 {
     let avail_w = (win_size.x - 40.0).max(200.0);
@@ -3190,7 +3099,7 @@ fn spawn_ui_panel_nodes_depth_first(
                             let mut img_node = ImageNode::new(h).with_color(tint);
                             img_node.flip_x = node.flip_x;
                             img_node.flip_y = node.flip_y;
-                            if image_type == "sliced" && border.iter().any(|&b| b > 0.5) {
+                            if *image_type == UiImageType::Sliced && border.iter().any(|&b| b > 0.5) {
                                 img_node.image_mode = NodeImageMode::Sliced(TextureSlicer {
                                     border: BorderRect {
                                         min_inset: Vec2::new(border[0], border[1]),
@@ -3296,6 +3205,7 @@ fn spawn_ui_panel_nodes_depth_first(
                     font_size,
                     alignment,
                     rich_text,
+                    ..
                 } => {
                     let alpha = (color[3] * node.effective_alpha).clamp(0.0, 1.0);
                     if alpha > 0.004 && !text.is_empty() {
@@ -3305,11 +3215,11 @@ fn spawn_ui_panel_nodes_depth_first(
                             text.clone()
                         };
                         if !clean.is_empty() {
-                            let justify = match alignment.as_str() {
-                                "upper_center" | "middle_center" | "lower_center" => {
+                            let justify = match alignment.horizontal_factor() {
+                                0.5 => {
                                     Justify::Center
                                 }
-                                "upper_right" | "middle_right" | "lower_right" => Justify::Right,
+                                1.0 => Justify::Right,
                                 _ => Justify::Left,
                             };
                             frame.spawn((
@@ -4244,9 +4154,17 @@ mod tests {
 
         let total_glbs = manifest.scenes.len() + manifest.characters.len() + manifest.props.len();
         assert!(
-            total_glbs > 0 || !manifest.ui_panels.is_empty(),
-            "manifest must reference at least one exported .glb or .json UI panel"
+            total_glbs > 0 || !manifest.ui_panels.is_empty() || !manifest.runtime_scenes.is_empty(),
+            "manifest must reference a GLB, UI panel or runtime scene"
         );
+
+        for scene in &manifest.runtime_scenes {
+            let path = std::path::Path::new("assets").join(&scene.asset_path);
+            let data = std::fs::read(&path).expect("missing runtime scene");
+            let scene: devx_unity_schema::scene::Scene = serde_json::from_slice(&data)
+                .expect("invalid runtime scene");
+            scene.check().expect("invalid runtime hierarchy");
+        }
 
         for entry in manifest
             .scenes
@@ -4323,6 +4241,7 @@ mod tests {
             unity_version: "2022.3.0f1".into(),
             ui_panels: vec![BevyUiPanelEntry {
                 name: "SettingPanel".into(),
+                sources: Vec::new(),
                 asset_path: "ui_panels/setting_panel.json".into(),
                 source_bundle: "ui/settingpanel.ab".into(),
                 reference_width: 1920.0,

@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "name": "Navigation",
+  "nav_mesh": {
+    "vertices": [[0,0,0],[-1,0,0],[-2,0,0],[0,0,1],[-1,0,1],[-2,0,1],[0,0,2],[-1,0,2]],
+    "triangles": [[0,1,3],[3,4,1],[1,2,4],[2,5,4],[3,4,6],[4,7,6]]
+  },
+  "objects": [
+    {
+      "id": {"source_file":"Navigation.unity","path_id":1},
+      "name": "Parent",
+      "transform": {"position":[-1.75,0,0.5],"scale":[2,2,2],"rotation":[0,-0.70710678,0,0.70710678]}
+    },
+    {
+      "id": {"source_file":"Navigation.unity","path_id":2},
+      "parent": {"source_file":"Navigation.unity","path_id":1},
+      "name": "Walker",
+      "components": [
+        {"id":{"source_file":"Navigation.unity","path_id":3},"kind":"NavMeshAgent","fields":{"m_Speed":1}}
+      ]
+    }
+  ]
+}

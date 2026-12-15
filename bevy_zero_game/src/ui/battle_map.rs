@@ -1,8 +1,9 @@
-//! Native `BattleMinimap` + interactive `BattleMapPanel` (`M` key) with `Map_map.png`,
+//! Native `BattleMinimap` + interactive `BattleMapPanel` with shared per-map artwork,
 //! zoom/pan controls, live world markers (player, vehicles, bosses, structures, loot),
 //! `cfg.MapIconCfg.json` legend filtering, and custom tactical markers synced to the compass.
 
 use std::collections::{HashMap, HashSet};
+use std::path::Path;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::Pickable;
@@ -11,7 +12,7 @@ use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
 use bevy::ui_widgets::{Activate, Button, observe};
 
-use crate::config::{GameConfigs, LocalizationDb};
+use crate::config::{BattleMapCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root};
 use crate::net::transport::NetClientState;
 use crate::states::{AppState, InGameRoot};
 use crate::survival::SurvivalSessionState;
@@ -23,10 +24,17 @@ use crate::ui::panel_loader::{
 use crate::ui::widgets::{
     UiTextInput, UiTextInputChanged, attach_text_input_observers,
 };
-use crate::world_physics::{BuildPieceKind, EnemyKind, VehicleKind};
+use crate::war_choice::WarChoiceState;
+use crate::world_physics::{
+    BuildPieceKind, EnemyKind, TerrainColliderGrid, VehicleKind, map_world_spec,
+};
 
-/// Default half-extent in world meters covered edge-to-edge by `Map_map.png`.
-pub const DEFAULT_MAP_HALF_EXTENT: f32 = 280.0;
+#[path = "map_landmarks.rs"]
+pub(super) mod landmarks;
+pub(crate) use landmarks::LandmarkLayer;
+
+pub(super) const RADAR_VIEW_FRACTION: f32 = 260.0 / (2048.0 * 2.0);
+pub(super) const MAP_BACKDROP: Color = Color::srgb(0.095, 0.115, 0.13);
 
 /// Maximum tactical custom markers simultaneously displayed on map, minimap, and compass.
 pub const MAX_CUSTOM_MARKERS: usize = 8;
@@ -90,11 +98,29 @@ pub struct BattleMapState {
     pub coord_z_text: String,
     pub markers: Vec<CustomMapMarker>,
     next_marker_id: u32,
+    pub map_id: i32,
+    pub map_center_xz: Vec2,
     pub world_half_extent: f32,
+    pub flip_x: bool,
+    pub flip_z: bool,
+    pub(crate) artwork: Option<Handle<Image>>,
+    pub(super) landmarks: Vec<landmarks::Landmark>,
+    pub map_title: String,
 }
 
 impl Default for BattleMapState {
     fn default() -> Self {
+        Self::for_map(1)
+    }
+}
+
+impl BattleMapState {
+    pub(crate) fn landmark_uv(&self, index: usize) -> Option<Vec2> {
+        self.landmarks.get(index).map(|landmark| landmark.uv)
+    }
+
+    pub fn for_map(map_id: i32) -> Self {
+        let spec = map_world_spec(map_id);
         Self {
             open: false,
             zoom: 1.0,
@@ -104,22 +130,73 @@ impl Default for BattleMapState {
             show_vehicles: true,
             show_bosses: true,
             show_structures: true,
-            coord_x_text: "0".to_owned(),
-            coord_z_text: "0".to_owned(),
             markers: Vec::new(),
             next_marker_id: 1,
-            world_half_extent: DEFAULT_MAP_HALF_EXTENT,
+            map_id: spec.map_id,
+            map_center_xz: spec.map_center_xz,
+            world_half_extent: spec.map_half_extent,
+            flip_x: spec.map_flip_x,
+            flip_z: spec.map_flip_z,
+            artwork: None,
+            landmarks: Vec::new(),
+            map_title: spec.name_en.to_owned(),
+            coord_x_text: format!("{:.0}", spec.spawn_xz.x),
+            coord_z_text: format!("{:.0}", spec.spawn_xz.y),
         }
     }
-}
 
-impl BattleMapState {
+    fn apply_config_projection(&mut self, map: &BattleMapCfgEntry, source: Option<&MapArtSource>) {
+        let (length, size, offset) = source.and_then(|art| art.projection.as_ref())
+            .map_or((map.length, map.map_size, map.offset), |projection| (projection.length, projection.map_size, projection.offset));
+        if map.id != self.map_id || map_world_spec(map.id).is_personal_island || length <= 0.0 {
+            return;
+        }
+        let center = (length * 0.5).trunc() - offset;
+        self.map_center_xz = Vec2::new(-center, center);
+        self.world_half_extent = 0.5 * size.max(length);
+    }
+
+    /// Converts Bevy world `(x, z)` into `[0, 1]` UV coordinates on this map's texture.
+    #[inline]
+    pub fn world_to_uv(&self, world_xz: Vec2) -> Vec2 {
+        self.texture_uv(world_xz).clamp(Vec2::ZERO, Vec2::ONE)
+    }
+
+    pub fn texture_uv(&self, world_xz: Vec2) -> Vec2 {
+        let denom = (self.world_half_extent * 2.0).max(1.0);
+        let dx = (world_xz.x - self.map_center_xz.x) / denom;
+        let dz = (world_xz.y - self.map_center_xz.y) / denom;
+        let u = if self.flip_x { 0.5 - dx } else { 0.5 + dx };
+        let v = if self.flip_z { 0.5 - dz } else { 0.5 + dz };
+        Vec2::new(u, v)
+    }
+
+    pub fn radar_offset(&self, center: Vec2, point: Vec2, radius_px: f32) -> Vec2 {
+        (self.texture_uv(point) - self.texture_uv(center)) * (radius_px * 2.0 / RADAR_VIEW_FRACTION)
+    }
+
+    pub fn radar_heading(&self, center: Vec2, forward: Vec2) -> Rot2 {
+        let direction = self.radar_offset(center, center + forward, 1.0);
+        Rot2::radians(direction.x.atan2(-direction.y))
+    }
+
+    /// Converts `[0, 1]` UV coordinates on this map's satellite texture back into Bevy world `(x, z)`.
+    #[inline]
+    pub fn uv_to_world(&self, uv: Vec2) -> Vec2 {
+        let span = 2.0 * self.world_half_extent;
+        let dx = if self.flip_x { 0.5 - uv.x } else { uv.x - 0.5 };
+        let dz = if self.flip_z { 0.5 - uv.y } else { uv.y - 0.5 };
+        Vec2::new(
+            self.map_center_xz.x + dx * span,
+            self.map_center_xz.y + dz * span,
+        )
+    }
+
     /// Adds a custom tactical marker clamped inside the active map bounds and returns its ID.
     pub fn add_marker(&mut self, world_xz: Vec2, kind: MapMarkerKind) -> u32 {
-        let clamped = world_xz.clamp(
-            Vec2::splat(-self.world_half_extent),
-            Vec2::splat(self.world_half_extent),
-        );
+        let min_b = self.map_center_xz - Vec2::splat(self.world_half_extent);
+        let max_b = self.map_center_xz + Vec2::splat(self.world_half_extent);
+        let clamped = world_xz.clamp(min_b, max_b);
         if self.markers.len() >= MAX_CUSTOM_MARKERS {
             self.markers.remove(0);
         }
@@ -141,27 +218,6 @@ impl BattleMapState {
     pub fn clear_markers(&mut self) {
         self.markers.clear();
     }
-}
-
-/// Converts Bevy world `(x, z)` coordinates into normalized `[0, 1]` UV coordinates on `Map_map.png`.
-///
-/// North in Bevy arena chunks (`d-01`) corresponds to negative world Z and maps to top (`v < 0.5`).
-#[inline]
-pub fn world_to_map_uv(world_xz: Vec2, half_extent: f32) -> Vec2 {
-    let denom = (half_extent * 2.0).max(1.0);
-    Vec2::new(
-        (world_xz.x / denom + 0.5).clamp(0.02, 0.98),
-        (0.5 + world_xz.y / denom).clamp(0.02, 0.98),
-    )
-}
-
-/// Inverse of [`world_to_map_uv`] converting normalized `[0, 1]` map coordinates back into world `(x, z)`.
-#[inline]
-pub fn map_uv_to_world(uv: Vec2, half_extent: f32) -> Vec2 {
-    Vec2::new(
-        (uv.x - 0.5) * 2.0 * half_extent,
-        (uv.y - 0.5) * 2.0 * half_extent,
-    )
 }
 
 /// Returns signed normalized compass offset `[-1, 1]` (or `None` when no marker exists) plus kind
@@ -216,7 +272,7 @@ enum MapPanelAction {
 #[derive(Component)]
 struct MapInfoReadoutText;
 
-/// Prepares `BattleMapPanel.json` for clean full-screen tactical rendering with `Map_map.png`.
+/// Removes the prefab preview; the live canvas receives the selected world's image handle.
 pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState) {
     for hide_name in [
         "m_StencilMask",
@@ -255,6 +311,12 @@ pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState
     }
 
     if let Some(m_map) = find_panel_node_mut(&mut doc.root, "m_Map") {
+        if let Some(UiPanelGraphicDto::RawImage { texture_key: Some(key), .. }) = m_map.graphic.take() {
+            doc.textures.retain(|texture| texture.key != key);
+        }
+        for ch in &mut m_map.children {
+            ch.active_self = false;
+        }
         let sz = 1080.0 * state.zoom.clamp(1.0, 4.0);
         let left = (1468.0 - sz) * 0.5;
         let top = (1080.0 - sz) * 0.5;
@@ -277,7 +339,7 @@ pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState
         set_node_text(inp_z, "y", "Z:");
     }
     if let Some(you) = find_panel_node_mut(&mut doc.root, "you") {
-        set_node_text(you, "Text", "Tactical Map");
+        set_node_text(you, "Text", &state.map_title);
     }
     set_node_text(&mut doc.root, "txt_feiji", "Gunship: Active");
     set_node_text(&mut doc.root, "txt_kongtou", "Airdrop: Ready");
@@ -306,18 +368,102 @@ pub struct BattleMapPlugin;
 impl Plugin for BattleMapPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<BattleMapState>()
-            .add_systems(OnEnter(AppState::InGame), spawn_battle_map_overlay)
+            .add_systems(OnEnter(AppState::InGame), (select_battle_map, spawn_battle_map_overlay).chain())
             .add_systems(
                 Update,
                 (
                     handle_battle_map_inputs,
                     handle_battle_map_drag_and_zoom,
                     sync_battle_map_overlay,
+                    landmarks::sync_landmarks,
                 )
                     .chain()
+                    .after(crate::ui::main_lobby::BattleSettingsSet)
                     .run_if(in_state(AppState::InGame)),
             );
     }
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MapProjection {
+    length: f32,
+    map_size: f32,
+    offset: f32,
+}
+
+#[derive(serde::Deserialize)]
+struct MapArtSource {
+    pid: i32,
+    texture: String,
+    projection: Option<MapProjection>,
+    landmarks: Option<landmarks::LandmarkSource>,
+}
+
+impl MapArtSource {
+    fn image_path(&self) -> String { format!("ui/maps/{}.png", self.texture) }
+}
+
+fn installed_art(root: &Path, map: &BattleMapCfgEntry) -> Option<MapArtSource> {
+    let world = map_world_spec(map.id);
+    if world.is_personal_island || world.map_id != map.id {
+        return None;
+    }
+    let bytes = std::fs::read(root.join("ui/maps/sources.json")).ok()?;
+    let mut sources: HashMap<i32, MapArtSource> = serde_json::from_slice(&bytes).ok()?;
+    let source = sources.remove(&map.id)?;
+    if source.pid != map.small_map_pid { return None; }
+    root.join(source.image_path()).is_file().then_some(source)
+}
+
+pub(super) fn select_battle_map(
+    asset_server: Res<AssetServer>,
+    configs: Res<GameConfigs>,
+    l10n: Res<LocalizationDb>,
+    terrain_opt: Option<Res<TerrainColliderGrid>>,
+    war_choice_opt: Option<Res<WarChoiceState>>,
+    mut map_state: ResMut<BattleMapState>,
+) {
+    let active_map_id = terrain_opt
+        .as_deref()
+        .map(|t| t.map_id)
+        .or_else(|| {
+            war_choice_opt
+                .as_deref()
+                .and_then(|wc| wc.selected_battle.as_ref().map(|b| b.map_id))
+        })
+        .unwrap_or(1);
+    *map_state = BattleMapState::for_map(active_map_id);
+    if let Some(map) = configs.battle_maps.iter().find(|map| map.id == active_map_id) {
+        let root = resolve_assets_root();
+        let source = installed_art(&root, map);
+        map_state.apply_config_projection(map, source.as_ref());
+        if let Some(source) = source {
+            map_state.artwork = Some(asset_server.load(source.image_path()));
+            if let Some(data) = source.landmarks {
+                map_state.landmarks = data.load(&root, map.id, &configs.map_icons, &l10n);
+            }
+        }
+    }
+}
+
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum MapView { Radar, Tactical }
+
+#[derive(Component)]
+pub(crate) struct MissingMapArt;
+
+pub(super) fn missing_art_notice(l10n: &LocalizationDb, scale: f32) -> impl Bundle {
+    let text = match l10n.selected_lang_index {
+        -1 => "地图纹理不可用",
+        3 => "Нет текстуры карты",
+        8 => "Немає текстури карти",
+        _ => "Map texture unavailable",
+    };
+    (MissingMapArt, Pickable::IGNORE, Text::new(text), TextLayout::justify(Justify::Center),
+        TextFont { font_size: FontSize::Px((16.0 * scale).max(9.0)), ..default() },
+        TextColor(Color::WHITE), TextShadow::default(),
+        Node { position_type: PositionType::Absolute, width: percent(100), bottom: percent(10), ..default() })
 }
 
 fn spawn_battle_map_overlay(
@@ -325,9 +471,8 @@ fn spawn_battle_map_overlay(
     asset_server: Res<AssetServer>,
     l10n: Res<LocalizationDb>,
     windows: Query<&Window>,
-    mut map_state: ResMut<BattleMapState>,
+    map_state: Res<BattleMapState>,
 ) {
-    *map_state = BattleMapState::default();
     let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattleMapPanel.json") else {
         warn!("BattleMapPanel.json missing; tactical map overlay unavailable");
         return;
@@ -407,6 +552,9 @@ fn spawn_battle_map_overlay(
                         .and_then(|e| bound.node_text_child.get(&e).copied());
 
                     if let Some(vp) = map_viewport_entity {
+                        if map_state.artwork.is_none() {
+                            frame.commands().spawn((ChildOf(vp), missing_art_notice(&l10n, fit_scale)));
+                        }
                         frame.commands().entity(vp).entry::<Node>().and_modify(|mut n| {
                             n.overflow = Overflow::clip();
                         });
@@ -451,11 +599,17 @@ fn spawn_battle_map_overlay(
                         }
                     }
 
-                    // Spawn player arrow & pooled entity/marker pins directly inside `m_Map` so they
-                    // move & zoom 1:1 with `Map_map.png`.
+                    // Pins inherit the map canvas' pan and zoom.
                     let mut player_pin = None;
                     let mut pin_pool = Vec::with_capacity(48);
                     if let Some(map_e) = map_canvas_entity {
+                        frame.commands().entity(map_e).insert(MapView::Tactical);
+                        if let Some(handle) = map_state.artwork.as_ref() {
+                            frame.commands().entity(map_e).insert(ImageNode::new(handle.clone()));
+                            landmarks::spawn_layer(&mut frame.commands(), map_e, MapView::Tactical, &map_state.landmarks, &asset_server);
+                        } else {
+                            frame.commands().entity(map_e).insert(BackgroundColor(MAP_BACKDROP));
+                        }
                         frame.commands().entity(map_e).insert(Pickable::default()).observe(on_map_canvas_click);
                         let p_id = frame
                             .commands()
@@ -685,20 +839,21 @@ fn on_map_canvas_click(
     if !(0.0..=1.0).contains(&uv.x) || !(0.0..=1.0).contains(&uv.y) {
         return;
     }
-    let world_xz = map_uv_to_world(uv, map_state.world_half_extent);
+    let world_xz = map_state.uv_to_world(uv);
     let kind = map_state.selected_mark_kind;
     map_state.add_marker(world_xz, kind);
 }
 
 #[allow(clippy::too_many_arguments)]
 fn handle_battle_map_inputs(
-    keys: Res<ButtonInput<KeyCode>>,
+    actions: Res<crate::settings::GameActions>,
     mut map_state: ResMut<BattleMapState>,
     mut survival: ResMut<SurvivalSessionState>,
     mut clicks: MessageReader<BoundUiClick>,
     mut text_changes: MessageReader<UiTextInputChanged>,
     overlay_q: Query<&BattleMapOverlayRoot>,
 ) {
+    if survival.settings_blocks_input() { clicks.clear(); text_changes.clear(); return; }
     for ev in text_changes.read() {
         match ev.tag.as_str() {
             "map_coord_x" => map_state.coord_x_text = ev.value.clone(),
@@ -707,7 +862,7 @@ fn handle_battle_map_inputs(
         }
     }
 
-    if keys.just_pressed(KeyCode::KeyM) && !survival.craft_menu_open {
+    if actions.down(24) && !survival.craft_menu_open {
         map_state.open = !map_state.open;
         map_state.mark_palette_open = false;
     }
@@ -788,7 +943,6 @@ fn sync_battle_map_overlay(
     asset_server: Res<AssetServer>,
     windows: Query<&Window>,
     client: Res<NetClientState>,
-    configs: Res<GameConfigs>,
     map_state: Res<BattleMapState>,
     freighter_opt: Option<Res<crate::boss_vehicles::CoastalFreighterState>>,
     mut root_q: Query<(&BattleMapOverlayRoot, &mut Visibility, &mut Node)>,
@@ -859,7 +1013,9 @@ fn sync_battle_map_overlay(
             .map(|m| format!("\nPin #{}: {}", m.id, m.label))
             .unwrap_or_default();
         t.0 = format!(
-            "{p} | Zoom {:.1}x | Markers {}/{MAX_CUSTOM_MARKERS}\nVeh: {} ({}) | Bosses: {} ({}) | Builds: {} ({}){last_pin}",
+            "Map #{}: {} | {p} | Zoom {:.1}x | Markers {}/{MAX_CUSTOM_MARKERS}\nVeh: {} ({}) | Bosses: {} ({}) | Builds: {} ({}){last_pin}",
+            map_state.map_id,
+            map_state.map_title,
             map_state.zoom,
             map_state.markers.len(),
             client.vehicles.len(),
@@ -879,7 +1035,7 @@ fn sync_battle_map_overlay(
     if let Some(pin_e) = overlay.player_pin
         && let Some(lp) = client.local_player_state()
     {
-        let uv = world_to_map_uv(Vec2::new(lp.pos[0], lp.pos[2]), map_state.world_half_extent);
+        let uv = map_state.world_to_uv(Vec2::new(lp.pos[0], lp.pos[2]));
         if let Ok(mut n) = nodes_q.get_mut(pin_e) {
             n.left = Val::Percent(uv.x * 100.0);
             n.top = Val::Percent(uv.y * 100.0);
@@ -958,11 +1114,9 @@ fn sync_battle_map_overlay(
             ));
         }
     }
-    let _ = &configs.map_icons;
-
     for (idx, pin) in overlay.pin_pool.iter().enumerate() {
         if let Some((w_xz, icon_path, tint, size_px)) = entries.get(idx).copied() {
-            let uv = world_to_map_uv(w_xz, map_state.world_half_extent);
+            let uv = map_state.world_to_uv(w_xz);
             if let Ok(mut n) = nodes_q.get_mut(pin.root) {
                 n.display = Display::Flex;
                 n.left = Val::Percent(uv.x * 100.0);
@@ -991,20 +1145,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn world_map_uv_roundtrips_and_clamps_cleanly() {
-        let half = DEFAULT_MAP_HALF_EXTENT;
-        for sample in [
-            Vec2::new(0.0, 0.0),
-            Vec2::new(42.5, -68.0),
-            Vec2::new(-180.0, 120.0),
-        ] {
-            let uv = world_to_map_uv(sample, half);
-            let back = map_uv_to_world(uv, half);
-            assert!((back - sample).length() < 0.05, "{sample:?} -> {uv:?} -> {back:?}");
+    fn radar_arrow_and_blip_coincide_with_satellite_texels_on_every_map() {
+        for id in crate::world_physics::INSTALLED_PLAYABLE_MAP_IDS {
+            let map = BattleMapState::for_map(id);
+            let center = map_world_spec(id).spawn_xz;
+            let radius = 97.0;
+            let width = 2.0 * radius / RADAR_VIEW_FRACTION;
+            let world_radius = map.world_half_extent * RADAR_VIEW_FRACTION;
+            let image_corner = Vec2::splat(radius) - map.texture_uv(center) * width;
+            for forward in [Vec2::X, Vec2::NEG_Y, Vec2::ONE.normalize()] {
+                let landmark = center + forward * world_radius * 0.5;
+                let expected = image_corner + map.texture_uv(landmark) * width;
+                let offset = map.radar_offset(center, landmark, radius);
+                assert!(expected.distance(Vec2::splat(radius) + offset) < 0.001);
+                assert!(((map.radar_heading(center, forward) * Vec2::NEG_Y) * radius * 0.5).distance(offset) < 0.02);
+                assert!(map.radar_offset(center, center + forward * world_radius * 1.5, radius).length() > radius);
+            }
         }
-        let clipped = world_to_map_uv(Vec2::new(5000.0, -5000.0), half);
-        assert!((clipped.x - 0.98).abs() < 1e-4);
-        assert!((clipped.y - 0.02).abs() < 1e-4);
+    }
+
+    #[test]
+    fn world_map_uv_roundtrips_and_clamps_cleanly() {
+        for config in crate::config::load_small_configs_for_tests().battle_maps {
+            let mut map = BattleMapState::for_map(config.id);
+            map.apply_config_projection(&config, installed_art(&resolve_assets_root(), &config).as_ref());
+            let expected_half = [5000., 3600., 2048., 1800., 5120., 320.][(config.id - 1) as usize];
+            assert_eq!(map.world_half_extent, expected_half);
+            for uv in [Vec2::splat(0.5), Vec2::new(0.001, 0.999), Vec2::new(0.0, 1.0)] {
+                assert!(map.world_to_uv(map.uv_to_world(uv)).distance(uv) < 0.000_01);
+            }
+            assert_eq!(map.world_to_uv(map.uv_to_world(Vec2::new(1.5, -1.0))), Vec2::X);
+        }
     }
 
     #[test]
@@ -1041,7 +1212,52 @@ mod tests {
             );
         }
         let map_node = find_panel_node_dto(&doc.root, "m_Map").unwrap();
+        assert!(map_node.graphic.is_none());
+        assert!(!doc.textures.iter().any(|tex| tex.asset_path.as_deref().is_some_and(|path| path.ends_with("/Map_map.png"))));
         assert_eq!(map_node.canvas_rect[2], 1080.0);
         assert_eq!(map_node.canvas_rect[3], 1080.0);
+    }
+
+    #[test]
+    fn artwork_uses_only_the_selected_config_pid_and_installed_texture() {
+        let root = resolve_assets_root();
+        let configs = crate::config::load_small_configs_for_tests();
+        for (id, pid, stem) in [(1, 836, "map_map1"), (2, 837, "map_map2new"), (3, 290, "map_map_jd_yw"),
+            (4, 357, "map_map_hldj_zw"), (5, 839, "map_map5"), (6, 602, "")] {
+            let map = configs.battle_maps.iter().find(|map| map.id == id).unwrap();
+            assert_eq!(map.small_map_pid, pid);
+            let resolved = installed_art(&root, map);
+            if id == crate::world_physics::PERSONAL_ISLAND_MAP_ID {
+                assert!(resolved.is_none());
+            } else {
+                let source = resolved.unwrap();
+                assert_eq!(source.image_path(), format!("ui/maps/{stem}.png"));
+                assert_eq!(source.landmarks.is_some(), matches!(id, 1 | 2 | 5));
+            }
+            assert!(installed_art(&root, &BattleMapCfgEntry { small_map_pid: 838, ..map.clone() }).is_none());
+        }
+        assert!(installed_art(&root, &BattleMapCfgEntry { id: 97, small_map_pid: 836, ..default() }).is_none());
+    }
+
+    #[test]
+    fn for_map_projects_spawn_hub_cleanly_even_without_art() {
+        let assets_root = resolve_assets_root();
+        for map_id in crate::world_physics::INSTALLED_PLAYABLE_MAP_IDS {
+            let spec = map_world_spec(map_id);
+            let st = BattleMapState::for_map(map_id);
+            if let Some(path) = spec.confirm_banner_texture { assert!(assets_root.join(path).is_file(), "{path}"); }
+            let uv = st.world_to_uv(spec.spawn_xz);
+            assert!(
+                (0.10..=0.90).contains(&uv.x) && (0.10..=0.90).contains(&uv.y),
+                "map {map_id} spawn {:?} projected out of interior UV bounds: {uv:?}",
+                spec.spawn_xz
+            );
+            let roundtrip = st.uv_to_world(uv);
+            assert!(
+                (roundtrip - spec.spawn_xz).length() < 0.5,
+                "map {map_id} UV roundtrip drift: {:?} -> {uv:?} -> {roundtrip:?}",
+                spec.spawn_xz
+            );
+        }
     }
 }

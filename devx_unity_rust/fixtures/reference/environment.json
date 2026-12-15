@@ -1,0 +1,11 @@
+{
+  "height": 0.46875,
+  "metallic": 0.25,
+  "roughness": 0.25,
+  "intensity": 2.0,
+  "lightRange": 15.0,
+  "lodHeights": [0.5, 0.125],
+  "volume": 0.75,
+  "audioRange": 30.0,
+  "particleCounts": [2, 2, 0]
+}

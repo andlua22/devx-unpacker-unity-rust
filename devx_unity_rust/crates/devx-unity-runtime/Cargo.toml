@@ -1,0 +1,25 @@
+[package]
+name = "devx-unity-runtime"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[features]
+ui-presentation = [
+    "bevy/bevy_ui_render", "bevy/bevy_ui_widgets", "bevy/bevy_window", "bevy/ui_picking",
+    "bevy/keyboard", "bevy/mouse", "bevy/default_font", "bevy/png",
+]
+presentation = ["ui-presentation", "bevy/bevy_pbr", "bevy/bevy_gltf", "bevy/bevy_audio"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_asset", "async_executor", "bevy_color"] }
+devx-unity-schema = { path = "../devx-unity-schema" }
+
+[dev-dependencies]
+image.workspace = true
+devx-validation = { path = "../devx-validation" }

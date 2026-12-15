@@ -114,9 +114,19 @@ impl MonsterSpec {
             }
             EnemyKind::PortBossMech => {
                 let mut s = base.unwrap_or_else(|| Self::fallback_for(kind));
+                if let Some(cfg) = configs
+                    .port_boss_cfgs
+                    .iter()
+                    .find(|cfg| cfg.id == 2)
+                    .or_else(|| configs.port_boss_cfgs.first())
+                {
+                    s.name = cfg.name.clone();
+                    s.attack_range = cfg.attack_range.max(kind.attack_range());
+                    s.defence_range = s.defence_range.max(cfg.attack_range);
+                    s.rotate_speed = (cfg.rotation_speed.max(1) as f32).max(15.0);
+                }
                 s.run_speed = s.run_speed.clamp(4.0, 6.8);
                 s.defence_range = s.defence_range.max(kind.aggro_radius());
-                s.attack_range = kind.attack_range();
                 s
             }
             EnemyKind::BossHelicopter | EnemyKind::BossTank => Self::fallback_for(kind),
@@ -156,8 +166,8 @@ impl MonsterSpec {
     /// Evaluates the AI state machine for an enemy given target/home distances and current HP.
     pub fn evaluate_state(
         &self,
-        hp: u16,
-        max_hp: u16,
+        hp: u32,
+        max_hp: u32,
         nearest_target_dist: Option<f32>,
         dist_from_home: f32,
         should_patrol: bool,
@@ -165,7 +175,7 @@ impl MonsterSpec {
         if hp == 0 {
             return MonsterAiState::Dead;
         }
-        let hp_frac = f32::from(hp) / f32::from(max_hp.max(1));
+        let hp_frac = hp as f32 / max_hp.max(1) as f32;
         if self.escape_below_hp_frac > 0.0
             && hp_frac <= self.escape_below_hp_frac
             && nearest_target_dist.is_some()

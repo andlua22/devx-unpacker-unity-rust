@@ -1,0 +1,214 @@
+use bevy::prelude::*;
+use devx_unity_runtime::{
+    UnityComponent, UnityRuntimePlugin, UnityTime,
+    animation::{AnimationEvent, Animator},
+    scenes::{LoadMode, SceneManager, instantiate},
+};
+use devx_unity_schema::{
+    DecodedAnimationTrack, ObjectId, TrackProperty, animator::SimParamValue, scene::Scene,
+};
+use std::f32::consts::{FRAC_1_SQRT_2, FRAC_PI_2};
+
+#[derive(Default, Resource)]
+struct Events(Vec<String>);
+
+fn motion() -> Scene {
+    serde_json::from_str(include_str!(
+        "../../../fixtures/reference/movement.unity.json"
+    ))
+    .unwrap()
+}
+fn actor(scene: &Scene, delta: f32) -> (App, Entity, Entity) {
+    let mut app = App::new();
+    app.add_plugins(UnityRuntimePlugin)
+        .init_resource::<Events>()
+        .add_observer(|e: On<AnimationEvent>, mut events: ResMut<Events>| {
+            events.0.push(e.method.clone())
+        });
+    app.world_mut().resource_mut::<UnityTime>().manual_delta = Some(delta);
+    let instance = instantiate(app.world_mut(), scene, LoadMode::Single).unwrap();
+    let ids = &app.world().resource::<SceneManager>().loaded[&instance].entities;
+    let [actor, anim] = [1, 2].map(|id| ids[&ObjectId::new("Motion.unity", id)]);
+    (app, actor, anim)
+}
+fn track(property: TrackProperty, values: Vec<f32>) -> DecodedAnimationTrack {
+    DecodedAnimationTrack {
+        path_hash: 0,
+        path_name: None,
+        property,
+        times: vec![0., 1.],
+        values,
+    }
+}
+fn turn() -> DecodedAnimationTrack {
+    track(
+        TrackProperty::Rotation,
+        vec![0., 0., 0., 1., 0., -FRAC_1_SQRT_2, 0., FRAC_1_SQRT_2],
+    )
+}
+fn close(actual: Vec3, expected: Vec3) {
+    assert!(
+        actual.abs_diff_eq(expected, 1e-4),
+        "{actual:?} != {expected:?}"
+    );
+}
+#[test]
+fn turning_root_follows_the_same_path_across_loops_and_frame_sizes() {
+    let mut scene = motion();
+    scene.objects[0].transform.position = [-3., 4., 0.];
+    scene.objects[0].transform.rotation = [0., -FRAC_1_SQRT_2, 0., FRAC_1_SQRT_2];
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    let clip = ctrl.clips[0].as_mut().unwrap();
+    // A nonzero authored start must never teleport the actor.
+    clip.tracks = vec![
+        turn(),
+        track(TrackProperty::Translation, vec![10., 2., 3., 10., 2., 4.]),
+    ];
+    for (frames, delta) in [(1, 2.5), (10, 0.25), (25, 0.1)] {
+        let (mut app, root, _) = actor(&scene, delta);
+        for _ in 0..frames {
+            app.update();
+        }
+        let pose = app.world().get::<Transform>(root).unwrap();
+        // Starting along +X, travel +X, then -Z, then half a step along -X.
+        close(pose.translation, Vec3::new(3.5, 4., -1.));
+        close(
+            pose.rotation * Vec3::Z,
+            Quat::from_rotation_y(3.5 * FRAC_PI_2) * Vec3::Z,
+        );
+        assert_eq!(app.world().resource::<Events>().0, ["Step", "Step", "Step"]);
+    }
+}
+
+#[test]
+fn reversed_loops_undo_the_motion_and_paused_states_emit_nothing() {
+    let mut scene = motion();
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    ctrl.clips[0].as_mut().unwrap().tracks.push(turn());
+    let (mut app, root, anim) = actor(&scene, 1.5);
+    app.update();
+    let forward = *app.world().get::<Transform>(root).unwrap();
+    for speed in [0., -1.] {
+        app.world_mut()
+            .get_mut::<UnityComponent>(anim)
+            .unwrap()
+            .data
+            .controller
+            .as_mut()
+            .unwrap()
+            .graph
+            .state_machines[0]
+            .states[0]
+            .speed = speed;
+        app.update();
+        let pose = app.world().get::<Transform>(root).unwrap();
+        let expected = if speed == 0. {
+            forward
+        } else {
+            Transform::IDENTITY
+        };
+        close(pose.translation, expected.translation);
+        close(pose.rotation * Vec3::Z, expected.rotation * Vec3::Z);
+        assert_eq!(
+            app.world().resource::<Events>().0.len(),
+            if speed == 0. { 2 } else { 4 }
+        );
+    }
+}
+
+fn layered(mode: i32) -> Scene {
+    let mut scene = motion();
+    let component = &mut scene.objects[0].components[0];
+    component.fields["m_ApplyRootMotion"] = false.into();
+    let ctrl = component.controller.as_mut().unwrap();
+    let mut layer = ctrl.graph.layers[0].clone();
+    layer.name = "Overlay".into();
+    layer.state_machine_idx = 1;
+    layer.default_weight = 0.5;
+    layer.blending_mode = mode;
+    ctrl.graph.layers.push(layer);
+    let mut machine = ctrl.graph.state_machines[0].clone();
+    machine.states[0].leaf_clip_indices = vec![1];
+    ctrl.graph.state_machines.push(machine);
+    let mut clip = ctrl.clips[0].clone().unwrap();
+    clip.name = "Lift".into();
+    clip.events = vec![(0.125, "Lift".into())];
+    clip.tracks = vec![
+        track(TrackProperty::Translation, vec![0., 2., 0., 0., 6., 0.]),
+        turn(),
+        track(TrackProperty::Scale, vec![2., 2., 2., 4., 4., 4.]),
+    ];
+    ctrl.clips.push(Some(clip));
+    scene
+}
+#[test]
+fn override_and_additive_layers_mix_in_order_without_feedback() {
+    for mode in [0, 1] {
+        let (mut app, root, anim) = actor(&layered(mode), 0.25);
+        app.update();
+        assert_eq!(app.world().resource::<Events>().0, ["Lift", "Step"]);
+        app.update();
+        let pose = app.world().get::<Transform>(root).unwrap();
+        let (translation, scale) = if mode == 0 {
+            (Vec3::new(-0.5, 2., 0.), 2.)
+        } else {
+            (Vec3::new(-1., 1., 0.), 1.25)
+        };
+        close(pose.translation, translation);
+        close(pose.scale, Vec3::splat(scale));
+        close(
+            pose.rotation * Vec3::Z,
+            Quat::from_rotation_y(FRAC_PI_2 * 0.25) * Vec3::Z,
+        );
+        app.world_mut()
+            .get_mut::<Animator>(anim)
+            .unwrap()
+            .additional_layers[0]
+            .weight = 0.;
+        app.update();
+        let pose = app.world().get::<Transform>(root).unwrap();
+        close(pose.translation, Vec3::new(-1.5, 0., 0.));
+        close(pose.scale, Vec3::ONE);
+        close(pose.rotation * Vec3::Z, Vec3::Z);
+    }
+}
+#[test]
+fn triggers_reach_all_layers_and_a_nonlooping_target_stops_at_its_end() {
+    let mut scene = layered(0);
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    for sm in &mut ctrl.graph.state_machines {
+        let tr = &mut sm.states[0].transitions[0];
+        tr.conditions[0].mode_label = "If (true)".into();
+        tr.conditions[0].param_name = "Go".into();
+        tr.duration = 1.5;
+        sm.states[1].leaf_clip_indices = vec![0];
+    }
+    let (mut app, root, anim) = actor(&scene, 0.5);
+    app.update();
+    app.world_mut()
+        .get_mut::<Animator>(anim)
+        .unwrap()
+        .state
+        .fire_trigger("Go");
+    app.update();
+    let animator = app.world().get::<Animator>(anim).unwrap();
+    assert_eq!(animator.state.params["Go"], SimParamValue::Trigger(false));
+    assert!(animator.state.active_transition.is_some());
+    assert!(
+        animator.additional_layers[0]
+            .state
+            .active_transition
+            .is_some()
+    );
+    for _ in 0..3 {
+        app.update();
+    }
+    let animator = app.world().get::<Animator>(anim).unwrap();
+    assert_eq!(animator.state.current_state_idx, 1);
+    assert_eq!(animator.additional_layers[0].state.current_state_idx, 1);
+    assert_eq!(animator.state.state_time_secs, 1.);
+    close(
+        app.world().get::<Transform>(root).unwrap().translation,
+        -Vec3::X * 2.,
+    );
+}

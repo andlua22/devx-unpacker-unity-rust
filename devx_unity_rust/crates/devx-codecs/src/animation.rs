@@ -4,101 +4,12 @@
 
 use crate::{CodecResult};
 use devx_unity_io::{UnityValue, extract_i32_field};
-use serde::{Deserialize, Serialize};
 use unity_asset_binary::object::UnityObject;
 
-/// Transform channel driven by an animation track.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub enum TrackProperty {
-    Translation,
-    Rotation,
-    Scale,
-}
+pub use devx_unity_schema::{DecodedAnimationClip, DecodedAnimationTrack, TrackProperty};
+pub use devx_unity_schema::{UiAnimChannel, DecodedUiAnimTrack, DecodedUiAnimationClip};
 
-impl TrackProperty {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Translation => "Translation",
-            Self::Rotation => "Rotation",
-            Self::Scale => "Scale",
-        }
-    }
-}
-
-/// Decoded keyframed Transform curve track in Unity left-handed space.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DecodedAnimationTrack {
-    pub path_hash: u32,
-    pub path_name: Option<String>,
-    pub property: TrackProperty,
-    pub times: Vec<f32>,
-    /// 3 floats per key for Translation/Scale; 4 `[x, y, z, w]` floats per key for Rotation.
-    pub values: Vec<f32>,
-}
-
-/// Decoded Unity `AnimationClip` (`class_id == 74`) summary and sampled TRS tracks.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DecodedAnimationClip {
-    pub name: String,
-    pub duration_secs: f32,
-    pub sample_rate: f32,
-    pub wrap_mode: i32,
-    pub tracks: Vec<DecodedAnimationTrack>,
-    pub total_curves: usize,
-    pub streamed_curves: usize,
-    pub dense_curves: usize,
-    pub constant_curves: usize,
-    pub events: Vec<(f32, String)>,
-}
-
-/// Scalar/vector UI property driven by a keyframed uGUI `AnimationClip` track.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UiAnimChannel {
-    LocalEulerZDeg,
-    LocalScaleX,
-    LocalScaleY,
-    AnchoredPosX,
-    AnchoredPosY,
-    SizeDeltaX,
-    SizeDeltaY,
-    ColorAlpha,
-    Active,
-}
-
-/// Decoded single-channel UI property track inside a [`DecodedUiAnimationClip`].
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DecodedUiAnimTrack {
-    pub path_hash: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub path_name: Option<String>,
-    pub channel: UiAnimChannel,
-    pub times: Vec<f32>,
-    pub values: Vec<f32>,
-}
-
-/// Decoded UI `AnimationClip` (`RectTransform` / `Graphic` / `Transform` channels) for canvas playback.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct DecodedUiAnimationClip {
-    pub name: String,
-    pub duration_secs: f32,
-    pub sample_rate: f32,
-    pub wrap_mode: i32,
-    pub tracks: Vec<DecodedUiAnimTrack>,
-}
-
-/// Standard IEEE 802.3 CRC32 hash used by Unity `Animator` / `AnimationClip` hierarchy paths.
-pub fn unity_path_crc32(path: &str) -> u32 {
-    let mut crc = 0xFFFF_FFFFu32;
-    for &b in path.as_bytes() {
-        crc ^= u32::from(b);
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
-}
+pub use devx_unity_schema::unity_path_crc32;
 
 /// Decodes a Unity `AnimationClip` (`class_id == 74`) into sampled transform tracks.
 pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationClip> {
@@ -518,7 +429,7 @@ fn decode_generic_bindings(
                     let ex = sanitize_f32(slice[0].eval(t), 0.0).to_radians();
                     let ey = sanitize_f32(slice[1].eval(t), 0.0).to_radians();
                     let ez = sanitize_f32(slice[2].eval(t), 0.0).to_radians();
-                    let mut q = euler_zxy_to_quat(ex, ey, ez);
+                    let mut q = euler_xyz_extrinsic_to_quat(ex, ey, ez);
                     if dot4(prev, q) < 0.0 {
                         q = [-q[0], -q[1], -q[2], -q[3]];
                     }
@@ -631,16 +542,17 @@ fn normalize_quat(q: [f32; 4]) -> [f32; 4] {
     }
 }
 
-/// Unity applies Euler angles in Z-X-Y intrinsic order.
-fn euler_zxy_to_quat(rx: f32, ry: f32, rz: f32) -> [f32; 4] {
+/// Converts Unity `genericBindings` `attribute == 4` (`localEulerAnglesRaw` / FBX `XYZ`
+/// extrinsic `R_z * R_y * R_x`) Euler angles (radians) into a left-handed unit quaternion.
+fn euler_xyz_extrinsic_to_quat(rx: f32, ry: f32, rz: f32) -> [f32; 4] {
     let (sx, cx) = (rx * 0.5).sin_cos();
     let (sy, cy) = (ry * 0.5).sin_cos();
     let (sz, cz) = (rz * 0.5).sin_cos();
     normalize_quat([
-        cy * sx * cz + sy * cx * sz,
-        sy * cx * cz - cy * sx * sz,
-        cy * cx * sz - sy * sx * cz,
-        cy * cx * cz + sy * sx * sz,
+        sx * cy * cz - cx * sy * sz,
+        cx * sy * cz + sx * cy * sz,
+        cx * cy * sz - sx * sy * cz,
+        cx * cy * cz + sx * sy * sz,
     ])
 }
 
@@ -844,5 +756,23 @@ mod tests {
         assert_eq!(unity_path_crc32("m_LocalPosition.x"), 2537237887);
         assert_eq!(unity_path_crc32("m_LocalPosition.y"), 3762036201);
         assert_eq!(unity_path_crc32("m_IsActive"), 2086281974);
+    }
+
+    #[test]
+    fn attribute_4_raw_euler_matches_bip001_spine_fbx_xyz_extrinsic_rest_pose() {
+        let q_lh = euler_xyz_extrinsic_to_quat(
+            (-45.0083_f32).to_radians(),
+            90.0_f32.to_radians(),
+            45.0083_f32.to_radians(),
+        );
+        // Right-handed glTF conversion `[x, -y, -z, w]` must align with `Bip001 Spine` rest
+        // quaternion `[-0.5, -0.5, -0.5, 0.5]` (up to double-cover sign), NOT a 90-deg twist.
+        let q_rh = [q_lh[0], -q_lh[1], -q_lh[2], q_lh[3]];
+        let rest = [-0.5_f32, -0.5, -0.5, 0.5];
+        let dot = dot4(q_rh, rest).abs();
+        assert!(
+            dot > 0.9999,
+            "expected Spine raw Euler to match rest pose (dot={dot}, q_rh={q_rh:?})"
+        );
     }
 }

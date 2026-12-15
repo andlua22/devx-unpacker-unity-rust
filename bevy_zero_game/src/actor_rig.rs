@@ -11,6 +11,19 @@ use bevy::prelude::*;
 
 use crate::config::{AssetManifest, EquipCfgEntry, GameConfigs, GlbAssetEntry, PlayerProfileSave};
 
+/// Path to the shared 1,142-clip male & female `Bip001` animation library exported from `lite4.0.apk`.
+pub const ROLE_ANIMATION_BANK_PATH: &str = "models/role_animations.glb";
+/// Canonical root node name baked into [`ROLE_ANIMATION_BANK_PATH`] for `AnimationTargetId` matching.
+pub const ROLE_ANIMATION_ROOT_NAME: &str = "RoleAnimRoot";
+
+/// Shared resource caching the 1,142-clip `AnimationGraph` across all male and female characters.
+#[derive(Resource, Default)]
+pub struct RoleAnimationBank {
+    pub gltf: Option<Handle<Gltf>>,
+    pub shared_graph: Option<AnimationGraphHandle>,
+    pub shared_nodes: Vec<(String, AnimationNodeIndex)>,
+}
+
 /// High-level locomotion/posture/combat state driving character clip selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AnimState {
@@ -18,17 +31,28 @@ pub enum AnimState {
     Walk,
     Run,
     Jump,
+    JumpStart,
+    JumpLand,
     Attack,
     Swim,
     SwimIdle,
     UnderwaterSwim,
     CrouchIdle,
     CrouchMove,
+    CrouchSprint,
     ProneIdle,
     ProneMove,
     Aim,
     Reload,
     MeleeAttack,
+    Consumable,
+    InspectWeapon,
+    EquipWeapon,
+    DriveVehicle,
+    Parachute,
+    Glider,
+    Downed,
+    Emote,
     Dead,
 }
 
@@ -40,17 +64,28 @@ impl AnimState {
             Self::Walk => "Walk",
             Self::Run => "Run",
             Self::Jump => "Jump",
+            Self::JumpStart => "JumpStart",
+            Self::JumpLand => "JumpLand",
             Self::Attack => "Attack",
             Self::Swim => "Swim",
             Self::SwimIdle => "SwimIdle",
             Self::UnderwaterSwim => "UnderwaterSwim",
             Self::CrouchIdle => "CrouchIdle",
             Self::CrouchMove => "CrouchMove",
+            Self::CrouchSprint => "CrouchSprint",
             Self::ProneIdle => "ProneIdle",
             Self::ProneMove => "ProneMove",
             Self::Aim => "Aim",
             Self::Reload => "Reload",
             Self::MeleeAttack => "MeleeAttack",
+            Self::Consumable => "Consumable",
+            Self::InspectWeapon => "InspectWeapon",
+            Self::EquipWeapon => "EquipWeapon",
+            Self::DriveVehicle => "DriveVehicle",
+            Self::Parachute => "Parachute",
+            Self::Glider => "Glider",
+            Self::Downed => "Downed",
+            Self::Emote => "Emote",
             Self::Dead => "Dead",
         }
     }
@@ -74,6 +109,63 @@ pub struct BoundAnimationSet {
     pub last_played: Option<AnimationNodeIndex>,
 }
 
+/// Maps Unity `AnimatorController` state paths (including `cfg.ActionCfg.json` aliases) to clip names.
+pub fn resolve_animator_clip_alias(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    match trimmed {
+        "MainPanel.gexing_cike" | "gexing_cike" => "cike_free01",
+        "MainPanel.gexing_nvxuesheng" | "gexing_nvxuesheng" => "nvxuesheng_free01",
+        "MainPanel.jiang_free01" => "man_jiang_01@jiang_free01",
+        "MainPanel.qi_free01" => "woman_qi_01@qi_free01",
+        "MainPanel.shenglinvshen_free01" => "woman_shenglinvshen_02@shenglinvshen_free01",
+        "MainPanel.tianewuzhe_free01" => "tianewuzhe_idle01",
+        "MainPanel.gexingdongzuo_dance62" | "gexingdongzuo_dance62" => {
+            "MainPanel.gexingdongzuo_dance60"
+        }
+        _ => trimmed,
+    }
+}
+
+/// Finds a clip in `nodes` matching a Unity `AnimatorController` state/clip path (`MainPanel.foo`, `woman@bar`, etc.).
+pub fn find_clip_by_name_or_path(
+    raw_query: &str,
+    nodes: &[(String, AnimationNodeIndex)],
+) -> Option<(usize, AnimationNodeIndex)> {
+    if raw_query.is_empty() || nodes.is_empty() {
+        return None;
+    }
+    let resolved = resolve_animator_clip_alias(raw_query);
+    if let Some((idx, (_, node))) = nodes
+        .iter()
+        .enumerate()
+        .find(|(_, (n, _))| n.eq_ignore_ascii_case(resolved))
+    {
+        return Some((idx, *node));
+    }
+    let pref_low = resolved.to_ascii_lowercase();
+    let exact_tail = pref_low.rsplit('.').next().unwrap_or(pref_low.as_str());
+    if let Some((idx, (_, node))) = nodes
+        .iter()
+        .enumerate()
+        .find(|(_, (n, _))| {
+            n.eq_ignore_ascii_case(exact_tail)
+                || n.rsplit('@')
+                    .next()
+                    .is_some_and(|after_at| after_at.eq_ignore_ascii_case(exact_tail))
+                || n.rsplit('.')
+                    .next()
+                    .is_some_and(|after_dot| after_dot.eq_ignore_ascii_case(exact_tail))
+        })
+    {
+        return Some((idx, *node));
+    }
+    nodes
+        .iter()
+        .enumerate()
+        .find(|(_, (n, _))| n.to_ascii_lowercase().contains(exact_tail))
+        .map(|(idx, (_, node))| (idx, *node))
+}
+
 /// Matches a driver (`preferred_clip` override first, then `state` + `sex_male`) to the best clip in `nodes`.
 pub fn pick_clip_for_driver(
     driver: &CharacterAnimDriver,
@@ -83,24 +175,9 @@ pub fn pick_clip_for_driver(
         return None;
     }
     if let Some(pref) = driver.preferred_clip.as_deref()
-        && !pref.is_empty()
+        && let Some(hit) = find_clip_by_name_or_path(pref, nodes)
     {
-        let pref_low = pref.to_ascii_lowercase();
-        let exact_tail = pref_low.rsplit('.').next().unwrap_or(pref_low.as_str());
-        if let Some((idx, (_, node))) = nodes
-            .iter()
-            .enumerate()
-            .find(|(_, (n, _))| n.eq_ignore_ascii_case(exact_tail))
-        {
-            return Some((idx, *node));
-        }
-        if let Some((idx, (_, node))) = nodes
-            .iter()
-            .enumerate()
-            .find(|(_, (n, _))| n.to_ascii_lowercase().contains(exact_tail))
-        {
-            return Some((idx, *node));
-        }
+        return Some(hit);
     }
     pick_clip_for_state_for_sex(driver.state, driver.sex_male, nodes)
 }
@@ -123,13 +200,36 @@ pub fn pick_clip_for_state_for_sex(
         return None;
     }
     let patterns: &[&str] = match anim_state {
-        AnimState::UnderwaterSwim => &["shuixia_swim", "shuixia", "swim_rush", "swim"],
+        AnimState::UnderwaterSwim => &[
+            "tongyong@kongshou_shuixia_swim_front01",
+            "shuixia_swim",
+            "shuixia",
+            "swim_rush",
+            "swim",
+        ],
         AnimState::Swim => &["kongshou_swim_rush", "swim_rush", "shuixia", "swim"],
         AnimState::SwimIdle => &["kongshou_swim_idle", "swim_idle", "swim"],
-        AnimState::CrouchIdle => &["kongshou_dun_stand", "dun_stand", "dun_run_front", "jujiqiang_dun_miaozhun", "dun"],
+        AnimState::CrouchIdle => &[
+            "kongshou_dun_stand",
+            "dun_stand",
+            "dun_run_front",
+            "jujiqiang_dun_miaozhun",
+            "dun",
+        ],
         AnimState::CrouchMove => &["dun_run_front", "dao_dun_rush", "dun_run", "dun"],
-        AnimState::ProneIdle => &["kongshou_lie_idle", "jujiqiang_pa_miaozhun", "pa_walk", "pa_"],
+        AnimState::CrouchSprint => &["dun_rush_front01", "dao_dun_rush_front01", "dun_run_front"],
+        AnimState::ProneIdle => &[
+            "jujiqiang_pa_miaozhun_stand01",
+            "pa_stand01",
+            "pa_miaozhun_stand",
+            "pa_walk_front",
+        ],
         AnimState::ProneMove => &["pa_walk_front", "pa_walk", "pa_"],
+        AnimState::Downed => &[
+            "kongshou_pa_shoushang_walk01",
+            "kongshou_pa_shoushang_idle01",
+            "pa_walk_front",
+        ],
         AnimState::Aim => &[
             "wq_m4_1_zhan_miaozhun_stand",
             "wq_bq_1_zhan_miaozhun_stand",
@@ -138,18 +238,68 @@ pub fn pick_clip_for_state_for_sex(
         ],
         AnimState::Reload => &[
             "akm_hengwo_zhan_huandan",
+            "m4a1_hengwo_zhan_huandan",
             "shouqiang_zhan_huandan",
             "huandan",
             "reload",
         ],
+        AnimState::Consumable => &[
+            "kongshou_zhan_dabengdai01",
+            "kongshou_zhan_chiyao01",
+            "kongshou_zhan_heshui",
+            "kongshou_zhan_dazhen01",
+        ],
+        AnimState::InspectWeapon => &[
+            "wq_m4_1_zhan_miaozhun_jianshi01",
+            "qbz97_zhan_miaozhun_jianshi01",
+            "akm_zhan_miaozhun_jianshi01",
+            "jianshi",
+        ],
+        AnimState::EquipWeapon => &[
+            "shouqiang_zhan_nawuqi01",
+            "dao_zhan_nawuqi01",
+            "shuangshouchui_zhan_nawuqi01",
+            "nawuqi",
+        ],
+        AnimState::DriveVehicle => &[
+            "zaiju_jiashi03",
+            "zaiju_jiashi01",
+            "zuocang_jiashi01",
+            "zaiju_chengzuo01",
+        ],
+        AnimState::Parachute => &[
+            "jiangluosan_open_idle",
+            "tongyong@jiangluosan_idle",
+            "jiangluosan_idle",
+        ],
+        AnimState::Glider => &[
+            "kongshou_huaxiangyi_idle_front01",
+            "kongshou_huaxiangyi_idle_front",
+            "huaxiangyi",
+        ],
+        AnimState::Emote => &[
+            "gexingdongzuo_dance01",
+            "gexingdongzuo_bishi",
+            "dance",
+            "free01",
+        ],
         AnimState::MeleeAttack => &[
             "shuangshouchui_zhan_attack",
-            "dao_zhan_rush_front",
-            "bishou_zhan_rush_front",
+            "fu_zhan_attack",
+            "gao_zhan_attack",
+            "dao_zhan_attack",
+            "tongyong@bishou_zhan_attack",
             "kongshou_zhan_attack",
             "attack",
         ],
-        AnimState::Dead => &["siwang", "daodi", "die", "pa_walk_front", "dun_stand"],
+        AnimState::Dead => &[
+            "kongshou_lie_idle",
+            "kongshou_pa_shoushang_idle01",
+            "siwang",
+            "daodi",
+            "die",
+            "pa_walk_front",
+        ],
         AnimState::Attack => &[
             "wq_bq_1_zhan_miaozhun_attack",
             "wq_m4_1_zhan_miaozhun_attack",
@@ -162,6 +312,18 @@ pub fn pick_clip_for_state_for_sex(
             "gj",
             "hit",
             "skill",
+        ],
+        AnimState::JumpStart => &[
+            "kongshou_zhan_jump_up02",
+            "kongshou_zhan_jump_idle",
+            "jump_up",
+            "jump",
+        ],
+        AnimState::JumpLand => &[
+            "kongshou_zhan_jump_down02",
+            "kongshou_zhan_jump_idle",
+            "jump_down",
+            "jump",
         ],
         AnimState::Jump => &["kongshou_zhan_jump_idle", "jump", "tiao", "leap", "air"],
         AnimState::Run => {
@@ -676,6 +838,7 @@ pub fn select_character_part_by_equip_id<'a>(
 #[derive(Component)]
 pub struct CharacterBodyGltf {
     pub gltf: Handle<Gltf>,
+    pub anim_bank: Option<Handle<Gltf>>,
     pub label: String,
 }
 
@@ -701,8 +864,13 @@ fn spawn_character_parts(
             tint_kind,
         ));
         if label == "CharPart_Body" {
+            let bank = crate::config::resolve_assets_root()
+                .join(ROLE_ANIMATION_BANK_PATH)
+                .is_file()
+                .then(|| asset_server.load(ROLE_ANIMATION_BANK_PATH));
             part.insert(CharacterBodyGltf {
                 gltf: asset_server.load(entry.asset_path.clone()),
+                anim_bank: bank,
                 label: entry.name.clone(),
             });
         } else if label == "CharPart_Hair" && entry.skin_count == 0 {
@@ -1030,49 +1198,260 @@ pub struct CharacterBodyAnimation {
     pub bones: std::collections::HashMap<String, Entity>,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub fn anchor_battle_locomotion(
+    bodies: Query<(&ChildOf, &CharacterBodyAnimation)>,
+    actors: Query<&CharacterAnimDriver>,
+    mut bones: Query<&mut Transform, Without<CharacterPartTintKind>>,
+    mut parts: Query<(&ChildOf, &mut Transform), With<CharacterPartTintKind>>,
+) {
+    for (parent, mut transform) in &mut parts {
+        if let Ok(driver) = actors.get(parent.parent()) {
+            let height = if matches!(driver.state, AnimState::Swim | AnimState::SwimIdle | AnimState::UnderwaterSwim) {
+                crate::world_physics::SWIM_FLOAT_DEPTH
+            } else { 0.0 };
+            if transform.translation.y != height { transform.translation.y = height; }
+        }
+    }
+    for (parent, binding) in &bodies {
+        let Ok(driver) = actors.get(parent.parent()) else { continue; };
+        if matches!(
+            driver.state,
+            AnimState::Walk
+                | AnimState::Run
+                | AnimState::Aim
+                | AnimState::CrouchMove
+                | AnimState::CrouchSprint
+                | AnimState::ProneMove
+                | AnimState::Downed
+                | AnimState::Swim
+                | AnimState::SwimIdle
+                | AnimState::UnderwaterSwim
+                | AnimState::Jump
+                | AnimState::JumpStart
+                | AnimState::JumpLand
+                | AnimState::DriveVehicle
+                | AnimState::Parachute
+                | AnimState::Glider
+        ) && let Some(&root) = binding.bones.get("Bip001")
+            && let Ok(mut pose) = bones.get_mut(root)
+        {
+            pose.translation.x = 0.0;
+            pose.translation.z = 0.0;
+        }
+    }
+}
+
+fn collect_role_bank_bone_targets(
+    player_entity: Entity,
+    children: &Query<&Children>,
+    targets: &Query<(&Name, Option<&AnimationTargetId>)>,
+    commands: &mut Commands,
+    bone_targets: &mut HashMap<String, AnimationTargetId>,
+    body_bones: &mut HashMap<String, Entity>,
+) {
+    let mut stack = vec![(player_entity, true, Vec::<Name>::new())];
+    while let Some((entity, is_player_root, mut next_path)) = stack.pop() {
+        if !is_player_root
+            && targets
+                .get(entity)
+                .is_ok_and(|(name, _)| is_mounted_attachment_or_rigid_hair_name(name.as_str()))
+        {
+            continue;
+        }
+        if is_player_root {
+            next_path.push(Name::new(ROLE_ANIMATION_ROOT_NAME));
+            let root_id = AnimationTargetId::from_names(next_path.iter());
+            commands
+                .entity(entity)
+                .insert((root_id, AnimatedBy(player_entity)));
+        } else if let Ok((name, _)) = targets.get(entity) {
+            let bname = name.as_str();
+            next_path.push(name.clone());
+            let target_id = AnimationTargetId::from_names(next_path.iter());
+            commands
+                .entity(entity)
+                .insert((target_id, AnimatedBy(player_entity)));
+            if bname.starts_with("Bip001")
+                || matches!(
+                    bname,
+                    "wuqi_guadian"
+                        | "wuqi_guadian002"
+                        | "shouqiang_guadian"
+                        | "jinzhan_guadian"
+                        | "tongyong_helmet"
+                        | "tongyong_bag"
+                )
+            {
+                bone_targets.entry(bname.to_owned()).or_insert(target_id);
+                body_bones.entry(bname.to_owned()).or_insert(entity);
+            }
+        }
+        if let Ok(ch) = children.get(entity) {
+            for child in ch.iter().rev() {
+                stack.push((child, false, next_path.clone()));
+            }
+        }
+    }
+}
+
+fn find_scene_skeleton_root(
+    body_entity: Entity,
+    parents: &Query<&ChildOf>,
+    children: &Query<&Children>,
+    targets: &Query<(&Name, Option<&AnimationTargetId>)>,
+) -> Option<Entity> {
+    let mut stack = vec![body_entity];
+    while let Some(e) = stack.pop() {
+        if e != body_entity
+            && targets
+                .get(e)
+                .is_ok_and(|(n, _)| is_mounted_attachment_or_rigid_hair_name(n.as_str()))
+        {
+            continue;
+        }
+        if targets.get(e).is_ok_and(|(n, _)| n.as_str() == "Bip001") {
+            let skel_root = parents.get(e).ok()?.parent();
+            return (skel_root != body_entity).then_some(skel_root);
+        }
+        if let Ok(ch) = children.get(e) {
+            stack.extend(ch.iter());
+        }
+    }
+    None
+}
+
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn bind_native_character_animations(
     mut commands: Commands,
     parents: Query<&ChildOf>,
-    bodies: Query<(&CharacterBodyGltf, &ChildOf), Without<CharacterBodyAnimation>>,
+    bodies: Query<(Entity, &CharacterBodyGltf, &ChildOf), Without<CharacterBodyAnimation>>,
     actors: Query<&CharacterAnimDriver>,
     children: Query<&Children>,
     targets: Query<(&Name, Option<&AnimationTargetId>)>,
     gltfs: Res<Assets<Gltf>>,
     mut graphs: ResMut<Assets<AnimationGraph>>,
-    mut players: Query<(Entity, &mut AnimationPlayer), Without<AnimationGraphHandle>>,
+    mut bank_res: Option<ResMut<RoleAnimationBank>>,
+    mut local_bank: Local<RoleAnimationBank>,
+    mut players: Query<&mut AnimationPlayer, Without<AnimationGraphHandle>>,
 ) {
-    for (player_entity, mut player) in &mut players {
-        let mut cursor = player_entity;
-        let mut body = None;
-        let mut sex_male = true;
-        loop {
-            if targets
-                .get(cursor)
-                .is_ok_and(|(name, _)| is_mounted_attachment_or_rigid_hair_name(name.as_str()))
-            {
-                break;
-            }
-            if let Ok((source, parent)) = bodies.get(cursor) {
-                if let Ok(driver) = actors.get(parent.parent()) {
-                    sex_male = driver.sex_male;
-                    body = Some((cursor, source));
-                }
-                break;
-            }
-            let Ok(parent) = parents.get(cursor) else {
-                break;
-            };
-            cursor = parent.parent();
-        }
-        let Some((body_entity, source)) = body else {
+    let bank: &mut RoleAnimationBank = match bank_res.as_deref_mut() {
+        Some(r) => r,
+        None => &mut local_bank,
+    };
+
+    for (body_entity, source, body_parent) in &bodies {
+        let Ok(driver) = actors.get(body_parent.parent()) else {
             continue;
         };
-        let Some(gltf) = gltfs.get(&source.gltf) else {
+        let sex_male = driver.sex_male;
+        let Some(body_gltf) = gltfs.get(&source.gltf) else {
+            continue;
+        };
+        let bank_gltf_opt = match source.anim_bank {
+            Some(ref bank_h) => {
+                let Some(g) = gltfs.get(bank_h) else {
+                    continue;
+                };
+                if bank.gltf.is_none() {
+                    bank.gltf = Some(bank_h.clone());
+                }
+                Some(g)
+            }
+            None => None,
+        };
+
+        let Some(player_entity) =
+            find_scene_skeleton_root(body_entity, &parents, &children, &targets)
+        else {
+            continue;
+        };
+
+        if let Some(bank_gltf) = bank_gltf_opt {
+            if bank.shared_graph.is_none() && !bank_gltf.animations.is_empty() {
+                let mut graph = AnimationGraph::new();
+                let mut nodes = Vec::with_capacity(bank_gltf.animations.len());
+                let mut by_handle_id: HashMap<bevy::asset::AssetId<AnimationClip>, String> =
+                    HashMap::with_capacity(bank_gltf.named_animations.len());
+                for (name, h) in &bank_gltf.named_animations {
+                    by_handle_id.insert(h.id(), name.to_string());
+                }
+                for (idx, clip) in bank_gltf.animations.iter().enumerate() {
+                    let clip_name = by_handle_id
+                        .get(&clip.id())
+                        .cloned()
+                        .unwrap_or_else(|| format!("role_Clip{idx}"));
+                    let node_idx = graph.add_clip(clip.clone(), 1.0, graph.root);
+                    nodes.push((clip_name, node_idx));
+                }
+                bank.shared_graph = Some(AnimationGraphHandle(graphs.add(graph)));
+                bank.shared_nodes = nodes;
+            }
+            let Some(ref graph_h) = bank.shared_graph else {
+                continue;
+            };
+            if bank.shared_nodes.is_empty() {
+                continue;
+            }
+            let start_node = pick_clip_for_driver(driver, &bank.shared_nodes)
+                .map(|(_, n)| n)
+                .unwrap_or(bank.shared_nodes[0].1);
+            let mut transitions = AnimationTransitions::new();
+            if let Ok(mut existing_player) = players.get_mut(player_entity) {
+                transitions
+                    .play(&mut existing_player, start_node, Duration::ZERO)
+                    .repeat();
+                commands.entity(player_entity).insert((
+                    graph_h.clone(),
+                    transitions,
+                    BoundAnimationSet {
+                        role: BoundActorRole::Player,
+                        sex_male,
+                        nodes: bank.shared_nodes.clone(),
+                        last_played: Some(start_node),
+                    },
+                ));
+            } else {
+                let mut fresh_player = AnimationPlayer::default();
+                transitions
+                    .play(&mut fresh_player, start_node, Duration::ZERO)
+                    .repeat();
+                commands.entity(player_entity).insert((
+                    fresh_player,
+                    graph_h.clone(),
+                    transitions,
+                    BoundAnimationSet {
+                        role: BoundActorRole::Player,
+                        sex_male,
+                        nodes: bank.shared_nodes.clone(),
+                        last_played: Some(start_node),
+                    },
+                ));
+            }
+            commands.entity(body_parent.parent()).insert(UsesBakedGltfAnim);
+
+            let mut bone_targets = HashMap::new();
+            let mut body_bones = HashMap::new();
+            collect_role_bank_bone_targets(
+                player_entity,
+                &children,
+                &targets,
+                &mut commands,
+                &mut bone_targets,
+                &mut body_bones,
+            );
+            commands.entity(body_entity).insert(CharacterBodyAnimation {
+                player: player_entity,
+                targets: bone_targets,
+                bones: body_bones,
+            });
+            continue;
+        }
+
+        let Ok(mut player) = players.get_mut(player_entity) else {
             continue;
         };
         let Some(bundle) = build_gltf_animation_set_with_sex(
-            gltf,
+            body_gltf,
             &source.label,
             BoundActorRole::Player,
             sex_male,
@@ -1158,17 +1537,16 @@ pub fn retarget_native_character_parts(
                 continue;
             }
             if let Ok(mut skinned) = skinned_meshes.get_mut(entity) {
-                let mut rebound = false;
-                for joint in &mut skinned.joints {
-                    if let Ok(jname) = names.get(*joint)
+                for index in 0..skinned.joints.len() {
+                    let joint = skinned.joints[index];
+                    if let Ok(jname) = names.get(joint)
                         && let Some(&body_bone) = binding.bones.get(jname.as_str())
-                        && *joint != body_bone
+                        && joint != body_bone
                     {
-                        *joint = body_bone;
-                        rebound = true;
+                        skinned.joints[index] = body_bone;
                     }
                 }
-                if (rebound || !skinned.joints.is_empty()) && !no_cull.contains(entity) {
+                if !skinned.joints.is_empty() && !no_cull.contains(entity) {
                     commands
                         .entity(entity)
                         .insert(bevy::camera::visibility::NoFrustumCulling);
@@ -1213,8 +1591,8 @@ pub fn drive_native_character_animations(
             continue;
         };
         let playback_speed = match driver.state {
-            AnimState::Run => driver.speed_norm.max(1.05),
-            AnimState::Aim if driver.speed_norm > 0.1 => 0.78,
+            AnimState::Run | AnimState::CrouchSprint => driver.speed_norm.max(1.05),
+            AnimState::Aim if driver.speed_norm > 0.1 => 0.92,
             _ => 1.0,
         };
         if set.last_played != Some(clip)
@@ -1223,10 +1601,14 @@ pub fn drive_native_character_animations(
         {
             set.last_played = Some(clip);
             let fade_ms = match driver.state {
-                AnimState::Attack | AnimState::MeleeAttack | AnimState::Reload | AnimState::Aim => {
-                    95
-                }
-                _ => 150,
+                AnimState::Attack
+                | AnimState::MeleeAttack
+                | AnimState::Reload
+                | AnimState::Aim
+                | AnimState::EquipWeapon
+                | AnimState::JumpStart
+                | AnimState::JumpLand => 85,
+                _ => 145,
             };
             let active = transitions.play(&mut player, clip, Duration::from_millis(fade_ms));
             active.set_speed(playback_speed);
@@ -1452,12 +1834,25 @@ pub fn animate_bip001_rigs(
 
     for (actor_entity, root_gt, mut driver) in &mut actors_q {
         let rate = match driver.state {
-            AnimState::Idle | AnimState::CrouchIdle | AnimState::ProneIdle | AnimState::Aim => 1.8,
-            AnimState::Walk | AnimState::CrouchMove | AnimState::ProneMove => {
+            AnimState::Idle
+            | AnimState::CrouchIdle
+            | AnimState::ProneIdle
+            | AnimState::Aim
+            | AnimState::InspectWeapon
+            | AnimState::DriveVehicle
+            | AnimState::Parachute
+            | AnimState::Glider => 1.8,
+            AnimState::Walk | AnimState::CrouchMove | AnimState::ProneMove | AnimState::Downed => {
                 6.8 * driver.speed_norm.max(0.55)
             }
-            AnimState::Run => 10.2 * driver.speed_norm.max(0.75),
-            AnimState::Jump | AnimState::Reload => 3.5,
+            AnimState::Run | AnimState::CrouchSprint => 10.2 * driver.speed_norm.max(0.75),
+            AnimState::Jump
+            | AnimState::JumpStart
+            | AnimState::JumpLand
+            | AnimState::Reload
+            | AnimState::Consumable
+            | AnimState::EquipWeapon
+            | AnimState::Emote => 3.5,
             AnimState::Attack | AnimState::MeleeAttack => 12.0,
             AnimState::Swim | AnimState::SwimIdle | AnimState::UnderwaterSwim => {
                 4.8 * driver.speed_norm.max(0.55)
@@ -1589,7 +1984,14 @@ pub fn animate_bip001_rigs(
 fn sample_bip_angles(driver: &CharacterAnimDriver, role: BipBoneRole) -> (f32, f32) {
     let s = driver.phase.sin();
     match driver.state {
-        AnimState::Idle | AnimState::Aim | AnimState::Reload => match role {
+        AnimState::Idle
+        | AnimState::Aim
+        | AnimState::Reload
+        | AnimState::Consumable
+        | AnimState::InspectWeapon
+        | AnimState::EquipWeapon
+        | AnimState::DriveVehicle
+        | AnimState::Emote => match role {
             BipBoneRole::LUpperArm => (
                 if driver.has_weapon {
                     0.34
@@ -1613,8 +2015,8 @@ fn sample_bip_angles(driver: &CharacterAnimDriver, role: BipBoneRole) -> (f32, f
             BipBoneRole::LCalf | BipBoneRole::RCalf => (-0.06, 0.0),
             BipBoneRole::Spine1 => (-0.04 - 0.02 * s, 0.0),
         },
-        AnimState::CrouchIdle | AnimState::CrouchMove => {
-            let walk_s = if driver.state == AnimState::CrouchMove {
+        AnimState::CrouchIdle | AnimState::CrouchMove | AnimState::CrouchSprint => {
+            let walk_s = if matches!(driver.state, AnimState::CrouchMove | AnimState::CrouchSprint) {
                 0.30 * s
             } else {
                 0.0
@@ -1629,8 +2031,8 @@ fn sample_bip_angles(driver: &CharacterAnimDriver, role: BipBoneRole) -> (f32, f
                 BipBoneRole::Spine1 => (-0.28, 0.0),
             }
         }
-        AnimState::ProneIdle | AnimState::ProneMove | AnimState::Dead => {
-            let crawl_s = if driver.state == AnimState::ProneMove {
+        AnimState::ProneIdle | AnimState::ProneMove | AnimState::Downed | AnimState::Dead => {
+            let crawl_s = if matches!(driver.state, AnimState::ProneMove | AnimState::Downed) {
                 0.28 * s
             } else {
                 0.0
@@ -1706,7 +2108,11 @@ fn sample_bip_angles(driver: &CharacterAnimDriver, role: BipBoneRole) -> (f32, f
                 ),
             }
         }
-        AnimState::Jump => match role {
+        AnimState::Jump
+        | AnimState::JumpStart
+        | AnimState::JumpLand
+        | AnimState::Parachute
+        | AnimState::Glider => match role {
             BipBoneRole::LUpperArm | BipBoneRole::RUpperArm => (0.42, 0.48),
             BipBoneRole::LForearm | BipBoneRole::RForearm => (0.45, 0.0),
             BipBoneRole::LThigh => (0.36, 0.0),
@@ -1820,6 +2226,7 @@ mod tests {
             .spawn((
                 CharacterBodyGltf {
                     gltf: Handle::default(),
+                    anim_bank: None,
                     label: "body".into(),
                 },
                 Transform::IDENTITY,
@@ -1982,6 +2389,9 @@ mod tests {
             .get::<bevy::mesh::skinning::SkinnedMesh>(head_mesh)
             .unwrap();
         assert_eq!(rebound.joints, vec![body_pelvis, body_head]);
+        app.world_mut().clear_trackers();
+        app.update();
+        assert!(!app.world().entity(head_mesh).get_ref::<bevy::mesh::skinning::SkinnedMesh>().unwrap().is_changed());
         assert!(
             app.world()
                 .get::<bevy::camera::visibility::NoFrustumCulling>(head_mesh)
@@ -2036,5 +2446,82 @@ mod tests {
         assert_eq!(found.0, Some(body_head));
         assert_eq!(found.1, None);
         assert_eq!(found.2, None);
+    }
+
+    #[test]
+    fn role_animation_bank_covers_all_male_female_weapons_vehicles_and_59_emotes() {
+        let root = crate::config::resolve_assets_root();
+        let glb_path = root.join(ROLE_ANIMATION_BANK_PATH);
+        let bytes = std::fs::read(&glb_path).expect("models/role_animations.glb must exist");
+        let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+        let gltf: serde_json::Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+
+        let root_idx = gltf["scenes"][0]["nodes"][0].as_u64().unwrap() as usize;
+        assert_eq!(gltf["nodes"][root_idx]["name"].as_str(), Some(ROLE_ANIMATION_ROOT_NAME));
+
+        let dummy = AnimationNodeIndex::new(1);
+        let nodes: Vec<(String, AnimationNodeIndex)> = gltf["animations"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|a| a["name"].as_str().map(|s| (s.to_owned(), dummy)))
+            .collect();
+        assert!(
+            nodes.len() >= 1140,
+            "expected >= 1140 clips in role_animations.glb, got {}",
+            nodes.len()
+        );
+
+        let actions: DecodedOcFile<crate::config::ActionCfgEntry> = serde_json::from_str(
+            &std::fs::read_to_string(root.join("config/cfg.ActionCfg.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(actions.records.len(), 59);
+        for act in &actions.records {
+            assert!(
+                find_clip_by_name_or_path(&act.path, &nodes).is_some(),
+                "ActionCfg {} (`{}`) failed to resolve in role_animations.glb",
+                act.id,
+                act.path
+            );
+        }
+
+        for sex_male in [true, false] {
+            for state in [
+                AnimState::Idle,
+                AnimState::Walk,
+                AnimState::Run,
+                AnimState::Jump,
+                AnimState::JumpStart,
+                AnimState::JumpLand,
+                AnimState::Attack,
+                AnimState::Swim,
+                AnimState::SwimIdle,
+                AnimState::UnderwaterSwim,
+                AnimState::CrouchIdle,
+                AnimState::CrouchMove,
+                AnimState::CrouchSprint,
+                AnimState::ProneIdle,
+                AnimState::ProneMove,
+                AnimState::Aim,
+                AnimState::Reload,
+                AnimState::MeleeAttack,
+                AnimState::Consumable,
+                AnimState::InspectWeapon,
+                AnimState::EquipWeapon,
+                AnimState::DriveVehicle,
+                AnimState::Parachute,
+                AnimState::Glider,
+                AnimState::Downed,
+                AnimState::Emote,
+                AnimState::Dead,
+            ] {
+                assert!(
+                    pick_clip_for_state_for_sex(state, sex_male, &nodes).is_some(),
+                    "missing state {:?} for sex_male={sex_male}",
+                    state
+                );
+            }
+        }
     }
 }

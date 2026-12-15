@@ -1,11 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-/// Stable reference to a Unity object inside a container/file catalog.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct AssetRef {
-    pub file_index: usize,
-    pub path_id: i64,
-}
+pub use devx_unity_schema::AssetRef;
 
 /// High-level immutable descriptor passed to plugins and exporters.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

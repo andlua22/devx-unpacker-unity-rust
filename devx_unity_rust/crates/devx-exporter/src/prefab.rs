@@ -791,7 +791,7 @@ fn resolve_ctrl_clip_pptr(
 }
 
 fn build_ctrl_param_value(param: &AnimatorParamDef, ctrl_file_id: i64) -> UnityValue {
-    let (m_type, def_float, def_int, def_bool) = match param.kind_label {
+    let (m_type, def_float, def_int, def_bool) = match param.kind_label.as_str() {
         "Int" => (3, 0.0, param.default_display.trim().parse::<i64>().unwrap_or(0), 0),
         "Bool" => (
             4,
@@ -926,7 +926,7 @@ fn build_transition_class(
         .conditions
         .iter()
         .map(|cond| {
-            let mode_code = match cond.mode_label {
+            let mode_code = match cond.mode_label.as_str() {
                 "If (true)" => 1,
                 "IfNot (false)" => 2,
                 ">" => 3,
@@ -1600,7 +1600,7 @@ mod tests {
             name: "HeroController".to_owned(),
             parameters: vec![AnimatorParamDef {
                 name: "Speed".to_owned(),
-                kind_label: "Float",
+                kind_label: "Float".into(),
                 default_display: "0.0".to_owned(),
             }],
             layers: vec![AnimatorLayerDef {
@@ -1664,7 +1664,7 @@ mod tests {
                             duration: 0.15,
                             conditions: vec![AnimatorTransitionCondition {
                                 param_name: "Speed".to_owned(),
-                                mode_label: "<",
+                                mode_label: "<".into(),
                                 threshold: 0.01,
                             }],
                         }],

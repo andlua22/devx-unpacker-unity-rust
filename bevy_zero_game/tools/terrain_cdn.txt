@@ -1,0 +1,3 @@
+AndroidResAddr = http://herocdn.yxhyu.com/SC_Android_cpp/
+AndroidFileListAddr = http://herocdn.yxhyu.com/SC_Android_cpp/version/FileList.txt?v=3.33.0.26
+AndroidVersionAddr = http://version.ca3.yxhyu.com/codehero/sc_version_cpp.txt

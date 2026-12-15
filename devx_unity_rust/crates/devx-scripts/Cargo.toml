@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+devx-script-ir = { path = "../devx-script-ir" }
 devx-unity-io = { path = "../devx-unity-io" }
 il2cpp_dumper = { path = "../../vendor/il2cpp_dumper" }
 serde.workspace = true

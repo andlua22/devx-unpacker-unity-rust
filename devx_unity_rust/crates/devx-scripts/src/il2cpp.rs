@@ -666,6 +666,55 @@ fn read_i32(bytes: &[u8], off: usize) -> ScriptResult<i32> {
     Ok(read_u32(bytes, off)? as i32)
 }
 
+impl Il2CppDumpReport {
+    /// Preserve the two existing source renderers alongside navigable metadata.
+    pub fn script_ir(&self, index: usize) -> ScriptResult<devx_script_ir::Script> {
+        use devx_script_ir::{Field, Method, Script};
+        let td = self
+            .types
+            .iter()
+            .find(|t| t.type_def_index == index)
+            .ok_or_else(|| ScriptError::InvalidIl2Cpp(format!("missing type {index}")))?;
+        let methods = self.list_type_methods(index)?;
+        let pseudo = self.format_type_csharp(index, true);
+        let mut script = Script {
+            assembly: td.assembly_name.clone(),
+            name: td.full_name.clone(),
+            base: td.parent.clone(),
+            fields: td
+                .fields
+                .iter()
+                .map(|f| Field {
+                    name: f.name.clone(),
+                    ty: f.type_name.clone(),
+                    offset: f.offset,
+                    is_static: f.is_static,
+                })
+                .collect(),
+            methods: methods
+                .into_iter()
+                .map(|m| Method {
+                    index: m.method_def_index,
+                    name: m.name,
+                    signature: m.signature,
+                    rva: m.rva,
+                    body_size: m.body_size,
+                    is_abstract: m.is_abstract,
+                })
+                .collect(),
+            csharp: self.format_type_csharp(index, false)?,
+            pseudo_c: pseudo.as_ref().cloned().unwrap_or_default(),
+            links: vec![],
+            diagnostics: vec![],
+        };
+        script.index();
+        if let Err(err) = pseudo {
+            script.diagnostics.push(err.to_string());
+        }
+        Ok(script)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -12,71 +12,14 @@ use bevy::prelude::*;
 use bevy::tasks::{IoTaskPool, Task, block_on, poll_once};
 use serde::{Deserialize, Serialize};
 
+use crate::combat_consts::CombatConsts;
 use crate::states::AppState;
 
-/// Exported 3D glTF/GLB asset descriptor in `assets/manifest.json`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct GlbAssetEntry {
-    pub name: String,
-    pub asset_path: String,
-    pub source_bundle: String,
-    pub node_count: usize,
-    pub mesh_count: usize,
-    pub material_count: usize,
-    pub texture_count: usize,
-    pub skin_count: usize,
-    pub animation_count: usize,
-    pub triangle_count: usize,
-    pub animation_names: Vec<String>,
-}
+pub use devx_unity_schema::BevyGlbEntry as GlbAssetEntry;
 
-/// Exported audio/font/sprite entry in `assets/manifest.json`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct MediaEntry {
-    pub name: String,
-    pub asset_path: String,
-    pub kind: String,
-}
-
-/// Exported Unity uGUI panel summary in `assets/manifest.json`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiPanelEntry {
-    pub name: String,
-    pub asset_path: String,
-    pub source_bundle: String,
-    pub reference_width: f32,
-    pub reference_height: f32,
-    pub node_count: usize,
-    pub graphic_count: usize,
-    pub text_count: usize,
-    #[serde(default)]
-    pub resolved_texture_count: usize,
-    #[serde(default)]
-    pub missing_texture_count: usize,
-}
-
-/// Root `assets/manifest.json` resource shared across `InGame` and `DevSandbox`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default, Resource)]
-pub struct AssetManifest {
-    pub project_name: String,
-    pub unity_version: String,
-    pub scenes: Vec<GlbAssetEntry>,
-    pub characters: Vec<GlbAssetEntry>,
-    pub props: Vec<GlbAssetEntry>,
-    #[serde(default)]
-    pub build_parts: Vec<GlbAssetEntry>,
-    #[serde(default)]
-    pub world_props: Vec<GlbAssetEntry>,
-    pub audio: Vec<MediaEntry>,
-    pub fonts: Vec<MediaEntry>,
-    pub ui_sprites: Vec<MediaEntry>,
-    #[serde(default)]
-    pub ui_panels: Vec<UiPanelEntry>,
-}
+#[derive(Debug, Clone, Deserialize, Default, Resource, Deref, DerefMut)]
+#[serde(transparent)]
+pub struct AssetManifest(pub devx_unity_schema::BevyExportManifest);
 
 /// Generic wrapper matching `devx_cli decode-oc` JSON output schema.
 #[allow(dead_code)]
@@ -311,6 +254,8 @@ pub struct ZhanjuRegionCfgEntry {
 #[serde(rename_all = "camelCase")]
 pub struct BattleMapCfgEntry {
     pub id: i32,
+    #[serde(default, rename = "smallMapPID")]
+    pub small_map_pid: i32,
     pub name: String,
     pub battle_ab_name: String,
     pub mditu_scene_name: String,
@@ -341,9 +286,23 @@ pub struct MapIconCfgEntry {
     #[serde(default)]
     pub text: String,
     #[serde(default)]
+    pub languages: Vec<String>,
+    #[serde(default)]
     pub image: String,
     #[serde(default)]
     pub pos1: Vec<f32>,
+    #[serde(default)]
+    pub pos2: Vec<f32>,
+    #[serde(default)]
+    pub width: f32,
+    #[serde(default)]
+    pub height: f32,
+    #[serde(default)]
+    pub font_size: f32,
+    #[serde(default)]
+    pub font_style: i32,
+    #[serde(default)]
+    pub color: String,
     #[serde(default)]
     pub visible_scale: Vec<f32>,
 }
@@ -452,6 +411,12 @@ pub struct CloseWeaponEntry {
     #[serde(default)]
     pub crouch_attack_aim: String,
     #[serde(default)]
+    pub woman_stand_aim: String,
+    #[serde(default)]
+    pub zhan_nawuqi_aim: String,
+    #[serde(default)]
+    pub pa_nawuqi_aim: String,
+    #[serde(default)]
     pub need_click_attack: bool,
 }
 
@@ -546,6 +511,16 @@ pub struct GunCfgEntry {
     #[serde(default)]
     pub change_bullet_pa: String,
     #[serde(default)]
+    pub zhuangtian_zhan01: String,
+    #[serde(default)]
+    pub zhuangtian_pa01: String,
+    #[serde(rename = "anim_swimAim", default)]
+    pub anim_swim_aim: String,
+    #[serde(rename = "anim_swimShoot", default)]
+    pub anim_swim_shoot: String,
+    #[serde(rename = "anim_swimReload", default)]
+    pub anim_swim_reload: String,
+    #[serde(default)]
     pub use_in_water: bool,
     #[serde(rename = "ZeroPointDistance", default)]
     pub zero_point_distance: f32,
@@ -575,6 +550,28 @@ pub struct BulletCfgEntry {
     pub role_damage_factor: f32,
     #[serde(default)]
     pub through_shield: bool,
+}
+
+/// Explosive projectile rule row from `cfg.ThrowCfg.json`.
+#[allow(dead_code)]
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ThrowCfgEntry {
+    pub id: i32,
+    #[serde(default)]
+    pub damage: i32,
+    #[serde(default)]
+    pub radius: f32,
+    #[serde(default)]
+    pub speed: i32,
+    #[serde(rename = "type", default)]
+    pub throw_type: i32,
+    #[serde(default)]
+    pub boom_effect: i32,
+    #[serde(default)]
+    pub boom_sound: i32,
+    #[serde(default)]
+    pub delay_time: f32,
 }
 
 /// Bullet flight speed & trail effect row from `cfg.BulletTrailCfg.json`.
@@ -744,6 +741,8 @@ pub struct MultiLanguageNameEntry {
 #[serde(rename_all = "camelCase")]
 pub struct ItemCfgEntry {
     pub id: i32,
+    #[serde(default)]
+    pub sell_scene: i32,
     #[serde(default)]
     pub name: String,
     #[serde(default)]
@@ -915,6 +914,14 @@ pub struct HelicopterMonsterCfgEntry {
     #[serde(default)]
     pub bazooka_bullet_id: i32,
     #[serde(default)]
+    pub boom_effect_id: i32,
+    #[serde(default)]
+    pub fire_pos_x: f32,
+    #[serde(default)]
+    pub fire_pos_y: f32,
+    #[serde(default)]
+    pub fire_pos_z: f32,
+    #[serde(default)]
     pub fly_sound_cfg_id: i32,
     #[serde(default)]
     pub burn_sound_cfg_id: i32,
@@ -950,6 +957,16 @@ pub struct TankMonsterCfgEntry {
     pub bullet_id: i32,
     #[serde(default)]
     pub bazooka_bullet_id: i32,
+    #[serde(default)]
+    pub boom_effect_id: i32,
+    #[serde(default)]
+    pub boom_sound_cfg_id: i32,
+    #[serde(default)]
+    pub fire_pos_x: f32,
+    #[serde(default)]
+    pub fire_pos_y: f32,
+    #[serde(default)]
+    pub fire_pos_z: f32,
     #[serde(default)]
     pub width: i32,
     #[serde(default)]
@@ -1022,6 +1039,8 @@ pub struct BaseBossRefreshTimeCfgEntry {
 #[serde(rename_all = "camelCase")]
 pub struct CarCfgEntry {
     pub id: i32,
+    #[serde(default)]
+    pub drive_type: i32,
     #[serde(default)]
     pub max_speed: f32,
     #[serde(default)]
@@ -1675,6 +1694,16 @@ pub struct MonsterCfgEntry {
     #[serde(default)]
     pub can_boom: bool,
     #[serde(default)]
+    pub weapon_id: i32,
+    #[serde(default)]
+    pub near_weapon_id: i32,
+    #[serde(default)]
+    pub bullet_id: i32,
+    #[serde(default)]
+    pub fly_height: f32,
+    #[serde(default)]
+    pub explode_id: i32,
+    #[serde(default)]
     pub attack_sound: Vec<i32>,
     #[serde(default)]
     pub die_sound: i32,
@@ -1740,6 +1769,20 @@ pub struct PortBossMonsterEntry {
     pub attack_range: f32,
     #[serde(default)]
     pub model_path: String,
+    #[serde(default)]
+    pub next_stage_hp: i32,
+    #[serde(rename = "gunIdLaser", default)]
+    pub gun_id_laser: i32,
+    #[serde(rename = "gunIdjiqiang", default)]
+    pub gun_id_jiqiang: i32,
+    #[serde(rename = "SectorAngle", default)]
+    pub sector_angle: i32,
+    #[serde(default)]
+    pub laser_storage_time: i32,
+    #[serde(default)]
+    pub storage_time: i32,
+    #[serde(default)]
+    pub rotation_speed: i32,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -3692,24 +3735,13 @@ pub struct LocalizationDb {
 impl LocalizationDb {
     /// Looks up the localized string for `cn_key`, falling back to `en-US` (`0`) or `cn_key`.
     pub fn tr<'a>(&'a self, cn_key: &'a str) -> &'a str {
-        if self.selected_lang_index < 0 {
-            return cn_key;
-        }
-        let Some(langs) = self.by_key.get(cn_key) else {
-            return cn_key;
-        };
-        let idx = self.selected_lang_index as usize;
-        if let Some(s) = langs.get(idx)
-            && !s.is_empty()
-        {
-            return s.as_str();
-        }
-        if let Some(en) = langs.first()
-            && !en.is_empty()
-        {
-            return en.as_str();
-        }
-        cn_key
+        self.by_key.get(cn_key).and_then(|langs| self.localized_value(langs)).unwrap_or(cn_key)
+    }
+
+    pub fn localized_value<'a>(&self, langs: &'a [String]) -> Option<&'a str> {
+        let index = usize::try_from(self.selected_lang_index).ok()?;
+        langs.get(index).filter(|value| !value.is_empty())
+            .or_else(|| langs.first().filter(|value| !value.is_empty())).map(String::as_str)
     }
 
     /// Returns the currently active language entry from `MultiLanguageIndexCfg`.
@@ -3788,6 +3820,8 @@ impl Default for PlayerSessionPrefs {
 #[derive(Debug, Clone, Default, Resource)]
 pub struct GameConfigs {
     pub native_consts: HashMap<String, serde_json::Value>,
+    pub native_consts_bs: HashMap<String, serde_json::Value>,
+    pub combat_consts: CombatConsts,
     pub version: VersionInfo,
     pub res_config: ResConfigData,
     pub server_path: ServerPath,
@@ -3806,6 +3840,7 @@ pub struct GameConfigs {
     pub guns: Vec<GunCfgEntry>,
     pub bullet_cfgs: Vec<BulletCfgEntry>,
     pub bullet_trail_cfgs: Vec<BulletTrailCfgEntry>,
+    pub throw_cfgs: Vec<ThrowCfgEntry>,
     pub action_cfgs: Vec<ActionCfgEntry>,
     pub role_fashions: Vec<RoleFashionEntry>,
     pub equip_skin_cfgs: Vec<EquipSkinCfgEntry>,
@@ -4064,6 +4099,13 @@ impl GameConfigs {
         .find(|candidate| assets_root.join(candidate).is_file())
     }
 
+    pub fn resolve_inventory_icon(&self, item: &ItemCfgEntry, root: &Path, stems: &HashMap<String, String>) -> Option<String> {
+        let override_key = self.changed_item_icon(item.id);
+        let keys = [override_key, Some(item.icon.as_str())];
+        keys.into_iter().flatten().find_map(|key| ui_icon_catalog().by_key.get(&key.to_ascii_lowercase()).cloned())
+            .or_else(|| keys.into_iter().flatten().find_map(|key| self.resolve_item_icon_asset_path(key, root, Some(stems))))
+    }
+
     /// Resolves the square `RoleHeadCfg` avatar texture path (`head_1` male, `head_2` female).
     pub fn default_role_head_asset_path(&self, sex_male: bool) -> String {
         let target_id = if sex_male { 1 } else { 2 };
@@ -4257,6 +4299,7 @@ struct PreloadStateCtx<'w> {
 
 pub(crate) struct SmallConfigBundle {
     native_consts: HashMap<String, serde_json::Value>,
+    native_consts_bs: HashMap<String, serde_json::Value>,
     version: VersionInfo,
     res_config: ResConfigData,
     server_path: ServerPath,
@@ -4276,6 +4319,7 @@ pub(crate) struct SmallConfigBundle {
     guns: Vec<GunCfgEntry>,
     bullet_cfgs: Vec<BulletCfgEntry>,
     bullet_trail_cfgs: Vec<BulletTrailCfgEntry>,
+    throw_cfgs: Vec<ThrowCfgEntry>,
     action_cfgs: Vec<ActionCfgEntry>,
     role_fashions: Vec<RoleFashionEntry>,
     equip_skin_cfgs: Vec<EquipSkinCfgEntry>,
@@ -4691,6 +4735,8 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
 
     let native_consts: DecodedOcFile<HashMap<String, serde_json::Value>> =
         read_json_or_warn(cfg_dir, "cfg.Consts.json", &mut warnings);
+    let native_consts_bs: DecodedOcFile<HashMap<String, serde_json::Value>> =
+        read_json_or_warn(cfg_dir, "cfg.ConstsBs.json", &mut warnings);
 
     let version: VersionInfo = read_json_or_warn(cfg_dir, "version.txt", &mut warnings);
     let res_config = match std::fs::read_to_string(cfg_dir.join("ResConfig.txt")) {
@@ -4744,6 +4790,8 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         read_json_or_warn(cfg_dir, "cfg.BulletCfg.json", &mut warnings);
     let bullet_trail_cfgs: DecodedOcFile<BulletTrailCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.BulletTrailCfg.json", &mut warnings);
+    let throw_cfgs: DecodedOcFile<ThrowCfgEntry> =
+        read_json_or_warn(cfg_dir, "cfg.ThrowCfg.json", &mut warnings);
     let action_cfgs: DecodedOcFile<ActionCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.ActionCfg.json", &mut warnings);
     let role_fashions: DecodedOcFile<RoleFashionEntry> =
@@ -5021,6 +5069,7 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         battle_maps: battle_maps.records,
         map_icons: map_icons.records,
         native_consts: native_consts.records.into_iter().next().unwrap_or_default(),
+        native_consts_bs: native_consts_bs.records.into_iter().next().unwrap_or_default(),
         version,
         res_config,
         server_path,
@@ -5036,6 +5085,7 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         guns: guns.records,
         bullet_cfgs: bullet_cfgs.records,
         bullet_trail_cfgs: bullet_trail_cfgs.records,
+        throw_cfgs: throw_cfgs.records,
         action_cfgs: action_cfgs.records,
         role_fashions: role_fashions.records,
         equip_skin_cfgs: equip_skin_cfgs.records,
@@ -5219,8 +5269,8 @@ fn build_weapon_catalog_from_dir(
         let gun_match = guns.iter().find(|g| g.id == item_id);
         let melee_match = close_weapons.iter().find(|c| c.id == item_id);
         let base_damage = gun_match
-            .and_then(|g| g.factors.first().copied())
-            .map(|f| f.round() as i32)
+            .map(crate::gun_stats::damage_from_cfg)
+            .map(i32::from)
             .or_else(|| melee_match.map(|m| m.base_damage))
             .unwrap_or(25);
         let category_cn = gun_match
@@ -5311,7 +5361,7 @@ fn start_boot_preload(
     let assets_root = resolve_assets_root();
     let cfg_dir = assets_root.join("config");
     let manifest_props: Vec<String> = load_manifest_from_disk(&assets_root)
-        .map(|m| m.props.into_iter().map(|p| p.name).collect())
+        .map(|m| m.0.props.into_iter().map(|p| p.name).collect())
         .unwrap_or_default();
 
     let bundle = load_small_configs_from_dir(&cfg_dir);
@@ -5378,6 +5428,8 @@ pub(crate) fn apply_small_config_bundle(
     bundle: SmallConfigBundle,
 ) {
     configs.native_consts = bundle.native_consts;
+    configs.combat_consts = CombatConsts::from_values(&bundle.native_consts_bs);
+    configs.native_consts_bs = bundle.native_consts_bs;
     configs.version = bundle.version;
     configs.res_config = bundle.res_config;
     configs.server_path = bundle.server_path;
@@ -5399,6 +5451,7 @@ pub(crate) fn apply_small_config_bundle(
     configs.guns = bundle.guns;
     configs.bullet_cfgs = bundle.bullet_cfgs;
     configs.bullet_trail_cfgs = bundle.bullet_trail_cfgs;
+    configs.throw_cfgs = bundle.throw_cfgs;
     configs.action_cfgs = bundle.action_cfgs;
     configs.role_fashions = bundle.role_fashions;
     configs.equip_skin_cfgs = bundle.equip_skin_cfgs;
@@ -5547,6 +5600,14 @@ pub fn load_small_configs_for_tests() -> GameConfigs {
     let mut configs = GameConfigs::default();
     let bundle = load_small_configs_from_dir(Path::new("assets/config"));
     apply_small_config_bundle(&mut configs, None, bundle);
+    configs
+}
+
+#[cfg(test)]
+pub fn load_item_configs_for_tests() -> GameConfigs {
+    let mut configs = load_small_configs_for_tests();
+    configs.item_cfgs = build_weapon_catalog_from_dir(&resolve_assets_root().join("config"), &configs.guns, &configs.close_weapons, &[]).0;
+    assert!(!configs.item_cfgs.is_empty());
     configs
 }
 

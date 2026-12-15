@@ -136,6 +136,7 @@ pub enum ShaderViewMode {
 pub enum Il2CppViewTab {
     #[default]
     TypeSource,
+    ScriptIr,
     Disassembler,
 }
 
@@ -542,6 +543,7 @@ pub struct DevXState {
     pub selected_il2cpp_image_idx: Option<usize>,
     pub selected_il2cpp_type_idx: Option<usize>,
     pub il2cpp_view_tab: Il2CppViewTab,
+    pub script_ir: Option<(usize, Result<devx_scripts::ir::Script, String>)>,
     pub il2cpp_type_source_cache: Option<Il2CppSourceCache>,
     pub il2cpp_include_disasm: bool,
     pub il2cpp_include_pseudo_c: bool,
@@ -622,6 +624,7 @@ impl DevXState {
             selected_il2cpp_image_idx: None,
             selected_il2cpp_type_idx: None,
             il2cpp_view_tab: Il2CppViewTab::TypeSource,
+            script_ir: None,
             il2cpp_type_source_cache: None,
             il2cpp_include_disasm: false,
             il2cpp_include_pseudo_c: false,
@@ -642,6 +645,7 @@ impl DevXState {
     pub fn clear_il2cpp_caches(&mut self) {
         self.selected_il2cpp_image_idx = None;
         self.selected_il2cpp_type_idx = None;
+        self.script_ir = None;
         self.il2cpp_type_source_cache = None;
         self.il2cpp_type_methods_cache = None;
         self.il2cpp_selected_method_idx = None;
@@ -2360,6 +2364,7 @@ impl DevXState {
                     match export_res {
                         Ok(rep) => {
                             let written = rep.manifest.scenes.len()
+                                + rep.manifest.runtime_scenes.len()
                                 + rep.manifest.characters.len()
                                 + rep.manifest.props.len()
                                 + rep.manifest.audio.len()

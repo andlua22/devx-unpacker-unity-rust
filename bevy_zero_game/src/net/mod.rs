@@ -423,13 +423,14 @@ mod tests {
         for _ in 0..24 {
             app.world_mut()
                 .resource_mut::<NetClientState>()
-                .send_input([0.0, 1.0], 0.55, 0);
+                .send_input([0.0, 1.0], 0.55, 0, 0);
             app.update();
         }
 
         let client = app.world().resource::<NetClientState>();
         let rep_jeep = client.vehicles.get(&jeep_id).expect("jeep replicated");
         assert_eq!(rep_jeep.driver_id, 1, "local player must own driver seat");
+        assert!(rep_jeep.forward_speed() > 0.5, "moving jeep must replicate its velocity");
         assert!(
             rep_jeep.pos.distance(pos_before) > 2.5,
             "jeep must drive forward over UDP, moved {}",
@@ -556,6 +557,7 @@ mod tests {
                 [0.0, 0.5],
                 0.75,
                 protocol::BTN_CROUCH | protocol::BTN_AIM | protocol::BTN_HAS_GUN,
+                52001,
             );
             client.send_world_op(protocol::OP_RELOAD_WEAPON, 0, 0, 0, Vec3::ZERO);
             client.send_world_op(protocol::OP_SPEND_AMMO, 0, 0, 0, Vec3::ZERO);
@@ -685,6 +687,7 @@ mod tests {
                 move_xz: [0.0, 1.0],
                 yaw: 0.0,
                 buttons: 0,
+                held_item_id: 0,
             },
         });
         probe.send_to(&bad_for_gs, gs_addr).unwrap();
@@ -816,12 +819,39 @@ mod tests {
         let frenzy_gain = wood_after - wood_before;
         assert_eq!(frenzy_gain, 16 * 3, "Frenzy mode must yield 3x wood per swing");
 
-        frenzy_bs
-            .world
-            .apply_world_op(&f1, protocol::OP_HIT_PLAYER, u32::from(f2_id), 0, 40, Vec3::ZERO.into());
+        let victim_pos = frenzy_bs.world.players[&f2_id].pos;
+        {
+            let attacker = frenzy_bs.world.players.get_mut(&f1_id).unwrap();
+            attacker.has_gun = true;
+            attacker.held_item_id = 52211;
+        }
+        frenzy_bs.world.apply_world_op(
+            &f1,
+            protocol::OP_SPEND_AMMO,
+            52211,
+            0,
+            0,
+            victim_pos.into(),
+        );
+        let cfg_dir = crate::config::resolve_assets_root().join("config");
+        let gun_stats = crate::gun_stats::GunStatsTable::load_from_config_dir(&cfg_dir).unwrap();
+        let consts = crate::combat_consts::CombatConsts::load_from_config_dir(&cfg_dir).unwrap();
+        let expected_damage = gun_stats
+            .get(52211)
+            .unwrap()
+            .damage_at_zone(&consts, crate::combat_consts::HitZone::Torso);
+        frenzy_bs.world.apply_world_op(
+            &f1,
+            protocol::OP_HIT_PLAYER,
+            u32::from(f2_id),
+            crate::combat_consts::HitZone::Torso.wire(),
+            40,
+            (victim_pos + Vec3::Y).into(),
+        );
         assert_eq!(
-            frenzy_bs.world.players[&f2_id].hp, 60,
-            "Frenzy mode must permit PvP player damage"
+            frenzy_bs.world.players[&f2_id].hp,
+            100_u16.saturating_sub(expected_damage),
+            "Frenzy mode must permit config-driven PvP player damage"
         );
     }
 }

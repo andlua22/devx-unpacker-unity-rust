@@ -1,0 +1,55 @@
+name: Unity importer regression
+
+on:
+  push:
+    paths:
+      - 'devx_unity_rust/**'
+      - 'bevy_zero_game/**'
+      - 'scripts/test-unity-importer.sh'
+      - 'scripts/capture-unity-reference.sh'
+      - '.github/workflows/unity-importer.yml'
+  pull_request:
+    paths:
+      - 'devx_unity_rust/**'
+      - 'bevy_zero_game/**'
+      - 'scripts/test-unity-importer.sh'
+      - 'scripts/capture-unity-reference.sh'
+      - '.github/workflows/unity-importer.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-24.04
+    env:
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+      RUSTUP_TOOLCHAIN: '1.99.1'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev pkg-config libvulkan1 mesa-vulkan-drivers
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt,clippy
+      - name: Run importer and Bevy checks
+        env:
+          WGPU_BACKEND: vulkan
+        run: scripts/test-unity-importer.sh --online --render
+      - name: Save actual traces, UI masks, rendered frames and comparison reports
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: unity-importer-regression
+          path: |
+            devx_unity_rust/target/importer-regression/*/reference-actual/
+            devx_unity_rust/target/importer-regression/*/rendered/
+            devx_unity_rust/target/importer-regression/*/reports/
+            devx_unity_rust/target/importer-regression/*/showcase-regression/assets/validation.json
+          if-no-files-found: error
+          retention-days: 14

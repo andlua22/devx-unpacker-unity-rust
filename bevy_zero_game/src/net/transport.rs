@@ -8,15 +8,18 @@ use std::time::{Duration, Instant};
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
 
+use crate::combat_consts::{CombatConsts, HIT_FLAG_SPLASH, HitZone};
 use crate::config::{GameConfigs, ServerEntry};
 use crate::crafting::{
     CraftCatalog, CraftContext, CraftMode, CraftQueue, CraftRequest, ItemAmount, ItemInventory,
 };
+use crate::gun_stats::GunStatsTable;
 use crate::world_physics::{
-    BuildPieceKind, EnemyKind, LootDropKind, ReplicatedEnemy, ReplicatedLootDrop,
-    ReplicatedResourceNode, ReplicatedStructure, ResourceNodeKind, TerrainColliderGrid,
-    WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
-    generate_default_resource_nodes, step_player_kinematics, water_depth_at,
+    BuildPieceKind, EnemyKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
+    ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure, ResourceNodeKind,
+    TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
+    generate_default_resource_nodes, is_installed_playable_map, map_world_spec,
+    step_player_kinematics,
 };
 
 use super::gs::BattleModeRules;
@@ -40,7 +43,6 @@ use super::protocol::{
 
 const PLAYER_MOVE_SPEED: f32 = 5.5;
 const PLAYER_SPRINT_SPEED: f32 = 8.4;
-const ARENA_HALF_EXTENT: f32 = 560.0;
 
 const WOOD_ITEM_ID: i32 = 50001;
 const CLOTH_ITEM_ID: i32 = 50003;
@@ -52,6 +54,11 @@ const STARTER_RED_DOT_BLUEPRINT_ID: i32 = 57008;
 const STARTER_HELMET_BLUEPRINT_ID: i32 = 57048;
 const STARTER_RED_DOT_OPTIC_ID: i32 = 53601;
 const STARTER_HIDE_HELMET_ID: i32 = 54003;
+
+/// Maximum delay between `OP_SPEND_AMMO` and its delayed projectile hit packet.
+const SHOT_HIT_WINDOW_TICKS: u32 = (3.5 * TICK_HZ) as u32;
+const PLAYER_HIT_RADIUS_M: f32 = 3.0;
+const EXPLOSIVE_PLAYER_RADIUS_M: f32 = 8.5;
 
 fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
     // Retain existing local-host starter quantities + starter blueprint & gear items for Bag/Learn flows.
@@ -68,7 +75,7 @@ fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
             (STARTER_HELMET_BLUEPRINT_ID, 1),
             (STARTER_RED_DOT_OPTIC_ID, 1),
             (STARTER_HIDE_HELMET_ID, 1),
-        ],
+        ].into_iter().chain(crate::bag_mgr::STARTER_HAND_ITEMS.map(|id| (id, 1))),
     )
     .expect("starter inventory uses installed native ItemCfg IDs")
 }
@@ -101,9 +108,10 @@ pub struct ServerPlayer {
     pub pos: Vec3,
     pub wish_xz: Vec2,
     pub yaw: f32,
-    pub vertical_vel: f32,
+    pub velocity: Vec3,
     pub grounded: bool,
     pub jump_pressed: bool,
+    pub attacking: bool,
     pub ascend_held: bool,
     pub descend: bool,
     pub sprint: bool,
@@ -113,6 +121,7 @@ pub struct ServerPlayer {
     pub reloading: bool,
     pub reload_timer: f32,
     pub has_gun: bool,
+    pub held_item_id: u16,
     pub melee: bool,
     pub anim_state: u8,
     pub hp: u16,
@@ -132,11 +141,26 @@ pub struct ServerPlayer {
     pub craft_requests: HashMap<u32, (CraftRequest, i64, bool, String)>,
     newest_craft_request: Option<u32>,
     pub radiation: u16,
+    pub hunger: f32,
+    pub thirst: f32,
     pub battle_level: u8,
     pub battle_exp: u32,
     pub camera_state: u8,
     pub is_bot: bool,
     pub last_heard_tick: u32,
+    last_input_seq: Option<u32>,
+    last_swing_tick: Option<u32>,
+    pub gun_magazines: HashMap<i32, u16>,
+    pub last_shot: Option<ServerShot>,
+    pub pending_shot_hits: u16,
+}
+
+/// One server-registered firearm discharge used to validate delayed hit packets.
+#[derive(Debug, Clone, Copy)]
+pub struct ServerShot {
+    pub gun_id: i32,
+    pub tick: u32,
+    pub origin: Vec3,
 }
 
 impl ServerPlayer {
@@ -178,6 +202,35 @@ impl ServerPlayer {
             .map(|&(item_id, num)| ItemAmount { item_id, num })
             .collect();
         self.inventory.consume_atomic(&amounts).is_ok()
+    }
+
+    fn movement_animation(&self, depth: f32) -> u8 {
+        let moving = self.velocity.xz().length_squared() > 0.04;
+        if self.hp == 0 {
+            PLAYER_ANIM_DEAD
+        } else if depth > WATER_SWIM_DEPTH + 0.55 {
+            PLAYER_ANIM_UNDERWATER_SWIM
+        } else if depth > WATER_SWIM_DEPTH {
+            if moving { PLAYER_ANIM_SWIM_MOVE } else { PLAYER_ANIM_SWIM_IDLE }
+        } else if self.attacking {
+            if self.melee { PLAYER_ANIM_MELEE_ATTACK } else { PLAYER_ANIM_SHOOT }
+        } else if self.reloading {
+            PLAYER_ANIM_RELOAD
+        } else if !self.grounded {
+            PLAYER_ANIM_JUMP
+        } else if self.prone {
+            if moving { PLAYER_ANIM_PRONE_MOVE } else { PLAYER_ANIM_PRONE_IDLE }
+        } else if self.crouch {
+            if moving { PLAYER_ANIM_CROUCH_MOVE } else { PLAYER_ANIM_CROUCH_IDLE }
+        } else if self.aiming && !moving {
+            PLAYER_ANIM_AIM_IDLE
+        } else if moving && self.sprint {
+            PLAYER_ANIM_RUN
+        } else if moving {
+            PLAYER_ANIM_WALK
+        } else {
+            PLAYER_ANIM_IDLE
+        }
     }
 
     pub fn packed_flags(&self, base_flags: u8, in_vehicle: bool) -> u8 {
@@ -229,6 +282,7 @@ pub struct ServerWorld {
     pub loot_drops: Vec<ReplicatedLootDrop>,
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
     turret_cooldowns: HashMap<u32, f32>,
+    vehicle_fire_ticks: HashMap<(u16, u8), u32>,
     pub generator_fuels: HashMap<u32, f32>,
     pub generator_active: HashMap<u32, bool>,
     pub base_power_pct: u8,
@@ -244,25 +298,74 @@ pub struct ServerWorld {
     pub server_legions: Vec<(u32, String, u32)>,
     pub player_wallets: HashMap<String, (u32, u32, u32)>,
     pub monster_specs: crate::monster_controller::MonsterSpecTable,
+    hand_tools: crate::weapons::HandAttackController,
+    gun_stats: GunStatsTable,
+    vehicle_combat: crate::vehicle_combat::VehicleCombatTable,
+    combat_consts: CombatConsts,
 }
 
 impl ServerWorld {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn new(server_name: impl Into<String>) -> Self {
+        Self::new_for_map(server_name, 1)
+    }
+
+    pub fn new_for_map(server_name: impl Into<String>, map_id: i32) -> Self {
         let craft_catalog = CraftCatalog::load_default().expect(
             "native ItemCfg and DrawingCfg must be installed before starting the game server",
         );
-        let terrain = TerrainColliderGrid::load_default();
+        let terrain = TerrainColliderGrid::load_for_map(map_id);
         let nodes = generate_default_resource_nodes(&terrain);
-        let enemies = generate_default_enemies(&terrain);
+        let mut enemies = generate_default_enemies(&terrain);
         let loot_drops = generate_default_loot_drops(&terrain);
         let vehicles = crate::world_physics::generate_default_vehicles(&terrain);
         let battle_level_thresholds = load_battle_level_thresholds();
+        let close_weapons = std::fs::read(crate::config::resolve_assets_root().join("config/cfg.CloseWeaponCfg.json")).ok()
+            .and_then(|bytes| serde_json::from_slice::<crate::config::DecodedOcFile<crate::config::CloseWeaponEntry>>(&bytes).ok());
+        let cfg_dir = crate::config::resolve_assets_root().join("config");
+        let gun_stats = match GunStatsTable::load_from_config_dir(&cfg_dir) {
+            Ok(table) => {
+                eprintln!("[BS] loaded {} cfg gun stats", table.len());
+                table
+            }
+            Err(err) => {
+                eprintln!("[BS] failed to load cfg gun stats: {err}");
+                GunStatsTable::default()
+            }
+        };
+        let combat_consts = match CombatConsts::load_from_config_dir(&cfg_dir) {
+            Ok(consts) => {
+                eprintln!("[BS] loaded cfg.ConstsBs HpPlayer={}", consts.hp_player);
+                consts
+            }
+            Err(err) => {
+                eprintln!("[BS] failed to load cfg.ConstsBs: {err}");
+                CombatConsts::default()
+            }
+        };
+        let vehicle_combat = match crate::vehicle_combat::VehicleCombatTable::from_config_dir(&cfg_dir) {
+            Ok(table) => table,
+            Err(err) => {
+                eprintln!("[BS] failed to load vehicle/boss combat cfg: {err}");
+                crate::vehicle_combat::VehicleCombatTable::default()
+            }
+        };
+        for enemy in &mut enemies {
+            if let Some(boss) = vehicle_combat.boss(enemy.kind) {
+                enemy.hp = boss.max_hp;
+                enemy.max_hp = boss.max_hp;
+            }
+        }
         Self {
             server_name: server_name.into(),
             tick: 0,
             next_player_id: 1,
             players: HashMap::with_capacity(MAX_PLAYERS),
             craft_catalog,
+            hand_tools: crate::weapons::HandAttackController::from_close_weapons(close_weapons.as_ref().map_or(&[], |file| file.records.as_slice())),
+            gun_stats,
+            vehicle_combat,
+            combat_consts,
             storage_server_id: 0,
             battle_craft_mode: CraftMode::Island,
             battle_mode: 0,
@@ -280,6 +383,7 @@ impl ServerWorld {
             loot_drops,
             vehicles,
             turret_cooldowns: HashMap::new(),
+            vehicle_fire_ticks: HashMap::new(),
             generator_fuels: HashMap::new(),
             generator_active: HashMap::new(),
             base_power_pct: 0,
@@ -354,6 +458,21 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
+    pub(crate) fn place_swim_capture_player(&mut self, pid: u16) -> Option<Vec3> {
+        let boat = self.vehicles.iter().find(|vehicle| vehicle.kind.is_watercraft())?;
+        let point = [6.0, 12.0, 24.0, 48.0].into_iter().flat_map(|radius| {
+            (0..16).map(move |step| boat.pos.xz() + Vec2::from_angle(step as f32 * std::f32::consts::TAU / 16.0) * radius)
+        }).find(|point| self.terrain.water_surface_y(*point) - self.terrain.seafloor_y(point.x, point.y) > 2.5)?;
+        let position = Vec3::new(point.x, self.terrain.water_surface_y(point) - crate::world_physics::SWIM_FLOAT_DEPTH, point.y);
+        let player = self.players.get_mut(&pid)?;
+        player.pos = position;
+        player.hp = player.max_hp;
+        player.velocity = Vec3::ZERO;
+        player.grounded = false;
+        for seat in self.vehicles.iter_mut().filter(|vehicle| vehicle.driver_id == pid) { seat.driver_id = 0; }
+        Some(position)
+    }
+
     pub fn gm_heal_local_players(&mut self) {
         for p in self.players.values_mut() {
             if !p.is_bot {
@@ -375,20 +494,26 @@ impl ServerWorld {
     }
 
     pub fn gm_spawn_vehicle(&mut self, kind: crate::world_physics::VehicleKind) {
+        let fallback = Vec3::new(
+            self.terrain.spawn_xz.x,
+            self.terrain.ground_y(self.terrain.spawn_xz.x, self.terrain.spawn_xz.y),
+            self.terrain.spawn_xz.y,
+        );
         let base = self
             .players
             .values()
             .find(|p| !p.is_bot)
             .map(|p| (p.pos, p.yaw))
-            .unwrap_or((Vec3::ZERO, 0.0));
+            .unwrap_or((fallback, 0.0));
         let fwd = Vec3::new(base.1.sin(), 0.0, base.1.cos());
         let pos_xz = base.0 + fwd * 8.0;
+        let sea_y = self.terrain.sea_level_y;
         let y = if kind.is_watercraft() {
-            crate::world_physics::SEA_LEVEL_Y - 0.12
+            sea_y - 0.12
         } else {
             self.terrain
                 .ground_y(pos_xz.x, pos_xz.z)
-                .max(crate::world_physics::SEA_LEVEL_Y + 0.35)
+                .max(sea_y + 0.35)
         };
         let next_id = self
             .vehicles
@@ -402,31 +527,36 @@ impl ServerWorld {
             kind,
             pos: Vec3::new(pos_xz.x, y, pos_xz.z),
             yaw: base.1,
-            speed: 0.0,
-            vel_y: 0.0,
+            velocity: Vec3::ZERO,
             hp: kind.max_hp(),
             max_hp: kind.max_hp(),
             fuel: kind.max_fuel(),
             max_fuel: kind.max_fuel(),
             driver_id: 0,
             weapon_cooldown: 0.0,
+            attitude: default(),
         });
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     pub fn gm_spawn_monster(&mut self, kind: crate::world_physics::EnemyKind) {
+        let fallback = Vec3::new(
+            self.terrain.spawn_xz.x,
+            self.terrain.ground_y(self.terrain.spawn_xz.x, self.terrain.spawn_xz.y),
+            self.terrain.spawn_xz.y,
+        );
         let base = self
             .players
             .values()
             .find(|p| !p.is_bot)
             .map(|p| (p.pos, p.yaw))
-            .unwrap_or((Vec3::ZERO, 0.0));
+            .unwrap_or((fallback, 0.0));
         let fwd = Vec3::new(base.1.sin(), 0.0, base.1.cos());
         let pos_xz = base.0 + fwd * 14.0;
         let ground_y = self
             .terrain
             .ground_y(pos_xz.x, pos_xz.z)
-            .max(crate::world_physics::SEA_LEVEL_Y + 0.35);
+            .max(self.terrain.sea_level_y + 0.35);
         let y = if kind == EnemyKind::BossHelicopter {
             ground_y + 18.0
         } else {
@@ -439,13 +569,16 @@ impl ServerWorld {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let max_hp = match kind {
-            EnemyKind::BossTank => 1600,
-            EnemyKind::BossHelicopter => 1400,
-            EnemyKind::PortBossMech => 1100,
-            EnemyKind::PortBrute => 260,
-            EnemyKind::ZombieRunner => 120,
-        };
+        let max_hp = self.vehicle_combat.boss(kind).map_or_else(
+            || match kind {
+                EnemyKind::BossTank => 1600_u32,
+                EnemyKind::BossHelicopter => 1400_u32,
+                EnemyKind::PortBossMech => 1100_u32,
+                EnemyKind::PortBrute => 260_u32,
+                EnemyKind::ZombieRunner => 120_u32,
+            },
+            |boss| boss.max_hp,
+        );
         let spawn_pos = Vec3::new(pos_xz.x, y, pos_xz.z);
         self.enemies.push(ReplicatedEnemy {
             id: next_id,
@@ -459,9 +592,13 @@ impl ServerWorld {
             burning: false,
             crashed: false,
             rocket_salvo: false,
+            machine_gun_salvo: false,
             hp: max_hp,
             max_hp,
             attack_cooldown: 0.5,
+            bazooka_cooldown: 0.0,
+            attack_flash: 0.0,
+            bazooka_flash: 0.0,
             respawn_secs: 0.0,
         });
         self.world_rev = self.world_rev.wrapping_add(1);
@@ -582,10 +719,11 @@ impl ServerWorld {
         }
 
         let player_id = self.allocate_player_id().ok_or("server_full_100")?;
+        let hub = self.terrain.spawn_xz;
         let ring_angle = (f32::from(player_id) * 0.618_034) * std::f32::consts::TAU;
         let spawn_r = 3.0 + (f32::from(player_id % 8)) * 0.45;
-        let sx = ring_angle.cos() * spawn_r;
-        let sz = ring_angle.sin() * spawn_r;
+        let sx = hub.x + ring_angle.cos() * spawn_r;
+        let sz = hub.y + ring_angle.sin() * spawn_r;
         let sy = self.terrain.ground_y(sx, sz);
 
         let (inventory, craft_queue) =
@@ -611,9 +749,10 @@ impl ServerWorld {
                 pos: Vec3::new(sx, sy, sz),
                 wish_xz: Vec2::ZERO,
                 yaw: 0.0,
-                vertical_vel: 0.0,
+                velocity: Vec3::ZERO,
                 grounded: true,
                 jump_pressed: false,
+                attacking: false,
                 ascend_held: false,
                 descend: false,
                 sprint: false,
@@ -622,7 +761,8 @@ impl ServerWorld {
                 aiming: false,
                 reloading: false,
                 reload_timer: 0.0,
-                has_gun: true,
+                has_gun: false,
+                held_item_id: 0,
                 melee: false,
                 anim_state: PLAYER_ANIM_IDLE,
                 hp: 100,
@@ -647,11 +787,17 @@ impl ServerWorld {
                 craft_requests: HashMap::new(),
                 newest_craft_request: None,
                 radiation: 0,
+                hunger: 94., thirst: 92.,
                 battle_level: 1,
                 battle_exp: 0,
                 camera_state: 0,
                 is_bot: false,
                 last_heard_tick: self.tick,
+                last_input_seq: None,
+                last_swing_tick: None,
+                gun_magazines: HashMap::new(),
+                last_shot: None,
+                pending_shot_hits: 0,
             },
         );
         self.addr_to_id.insert(addr, player_id);
@@ -676,8 +822,129 @@ impl ServerWorld {
         );
     }
 
+    /// Switches `ServerWorld` to `map_id` (if different from the loaded map) and applies `rules`.
+    pub fn configure_battle_session(&mut self, map_id: i32, rules: BattleModeRules) {
+        let target_map = map_world_spec(map_id).map_id;
+        let mut effective_rules = rules;
+        if target_map == PERSONAL_ISLAND_MAP_ID {
+            effective_rules.pvp_enabled = false;
+            effective_rules.raid_enabled = false;
+            effective_rules.is_base_mode = true;
+            effective_rules.craft_mode = CraftMode::Island;
+            effective_rules.gather_multiplier = effective_rules.gather_multiplier.max(3);
+        }
+        self.configure_battle_rules(effective_rules);
+        if self.terrain.map_id != target_map {
+            self.terrain = TerrainColliderGrid::load_for_map(target_map);
+            self.nodes = generate_default_resource_nodes(&self.terrain);
+            self.enemies = generate_default_enemies(&self.terrain);
+            self.loot_drops = generate_default_loot_drops(&self.terrain);
+            self.vehicles = crate::world_physics::generate_default_vehicles(&self.terrain);
+            self.structures.clear();
+            self.detached_building_owners.clear();
+            self.turret_cooldowns.clear();
+            self.generator_fuels.clear();
+            self.generator_active.clear();
+            self.structure_skins.clear();
+            self.base_power_pct = 0;
+            let hub = self.terrain.spawn_xz;
+            for p in self.players.values_mut() {
+                let ring_angle = (f32::from(p.player_id) * 0.618_034) * std::f32::consts::TAU;
+                let spawn_r = 3.0 + (f32::from(p.player_id % 8)) * 0.45;
+                let sx = hub.x + ring_angle.cos() * spawn_r;
+                let sz = hub.y + ring_angle.sin() * spawn_r;
+                p.pos = Vec3::new(sx, self.terrain.ground_y(sx, sz), sz);
+                p.velocity = Vec3::ZERO;
+                p.grounded = true;
+            }
+            self.world_rev = self.world_rev.wrapping_add(1);
+        }
+    }
+
+    /// Seeds a starter Personal Island homestead veranda (2x2 foundation + ramp + workbench + furnace
+    /// + tool cupboard + fueled generator) when entering a fresh Personal Island with no saved base yet.
+    pub fn seed_personal_island_homestead(&mut self, owner_id: u16) {
+        if self.terrain.map_id != PERSONAL_ISLAND_MAP_ID || !self.structures.is_empty() {
+            return;
+        }
+        let step = crate::world_physics::BUILD_GRID_SIZE;
+        let base_x = ((self.terrain.spawn_xz.x + 14.0) / step).round() * step;
+        let base_z = ((self.terrain.spawn_xz.y + 6.0) / step).round() * step;
+        let ground_y = self
+            .terrain
+            .ground_y(base_x, base_z)
+            .max(self.terrain.sea_level_y + 0.5);
+        let found_y = ground_y - 1.25;
+        let deck_y = found_y + 2.0;
+
+        let mut push_piece = |kind: BuildPieceKind, pos: Vec3, rot_steps: u8| -> u32 {
+            let id = self.next_build_id;
+            self.next_build_id = self.next_build_id.wrapping_add(1);
+            let max_hp = kind.max_hp_for_tier(1);
+            self.structures.push(ReplicatedStructure {
+                id,
+                owner_id,
+                kind,
+                tier: 1,
+                is_open: false,
+                pos,
+                rot_steps,
+                hp: max_hp,
+                max_hp,
+            });
+            id
+        };
+
+        for ix in 0..2 {
+            for iz in 0..2 {
+                push_piece(
+                    BuildPieceKind::Foundation,
+                    Vec3::new(base_x + ix as f32 * step, found_y, base_z + iz as f32 * step),
+                    0,
+                );
+            }
+        }
+        push_piece(
+            BuildPieceKind::Ramp,
+            Vec3::new(base_x - step, ground_y, base_z),
+            1,
+        );
+        push_piece(
+            BuildPieceKind::Workbench,
+            Vec3::new(base_x + 0.4, deck_y, base_z + step - 0.6),
+            0,
+        );
+        push_piece(
+            BuildPieceKind::Furnace,
+            Vec3::new(base_x + step - 0.4, deck_y, base_z + step - 0.6),
+            0,
+        );
+        push_piece(
+            BuildPieceKind::TerritoryCabinet,
+            Vec3::new(base_x + step + 0.6, deck_y, base_z + 0.4),
+            3,
+        );
+        let gen_id = push_piece(
+            BuildPieceKind::Generator,
+            Vec3::new(base_x + 0.4, deck_y, base_z - 0.6),
+            0,
+        );
+        self.generator_fuels.insert(gen_id, 100.0);
+        self.generator_active.insert(gen_id, true);
+        self.base_power_pct = 100;
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
     /// Applies Lobby -> Battle handoff character, talent, and equipment state for `addr`.
     pub fn apply_bs_handoff(&mut self, addr: SocketAddr, dto: GsToBsHandoffDto) {
+        let dto_map = i32::from(dto.map_id);
+        if is_installed_playable_map(dto_map)
+            && self.terrain.map_id != dto_map
+            && self.players.values().filter(|p| !p.is_bot).count() <= 1
+        {
+            let rules = BattleModeRules::from_mode(i32::from(dto.game_mode), None);
+            self.configure_battle_session(dto_map, rules);
+        }
         let player_id = if let Some(&id) = self.addr_to_id.get(&addr) {
             id
         } else {
@@ -841,10 +1108,11 @@ impl ServerWorld {
             let Some(player_id) = self.allocate_player_id() else {
                 break;
             };
+            let hub = self.terrain.spawn_xz;
             let angle = (idx as f32 / MAX_PLAYERS as f32) * std::f32::consts::TAU;
             let radius = 12.0 + (idx % 6) as f32 * 9.0;
-            let bx = angle.cos() * radius;
-            let bz = angle.sin() * radius;
+            let bx = hub.x + angle.cos() * radius;
+            let bz = hub.y + angle.sin() * radius;
             let by = self.terrain.ground_y(bx, bz);
             self.players.insert(
                 player_id,
@@ -854,9 +1122,10 @@ impl ServerWorld {
                     pos: Vec3::new(bx, by, bz),
                     wish_xz: Vec2::ZERO,
                     yaw: angle,
-                    vertical_vel: 0.0,
+                    velocity: Vec3::ZERO,
                     grounded: true,
                     jump_pressed: false,
+                    attacking: false,
                     ascend_held: false,
                     descend: false,
                     sprint: false,
@@ -866,6 +1135,7 @@ impl ServerWorld {
                     reloading: false,
                     reload_timer: 0.0,
                     has_gun: true,
+                    held_item_id: [52231, 52211, 52111, 52401, 52801][idx % 5],
                     melee: false,
                     anim_state: PLAYER_ANIM_WALK,
                     hp: 100,
@@ -888,11 +1158,17 @@ impl ServerWorld {
                     craft_requests: HashMap::new(),
                     newest_craft_request: None,
                     radiation: 0,
+                    hunger: 94., thirst: 92.,
                     battle_level: 1,
                     battle_exp: 0,
                     camera_state: 0,
                     is_bot: true,
                     last_heard_tick: self.tick,
+                    last_input_seq: None,
+                    last_swing_tick: None,
+                    gun_magazines: HashMap::new(),
+                    last_shot: None,
+                    pending_shot_hits: 0,
                 },
             );
             idx += 1;
@@ -912,19 +1188,183 @@ impl ServerWorld {
         }
     }
 
-    pub fn apply_input(&mut self, addr: &SocketAddr, move_xz: [f32; 2], yaw: f32, buttons: u16) {
+    fn ammo_item_for_gun(gun_id: i32) -> i32 {
+        if gun_id == crate::weapons::HARPOON_ID {
+            53904
+        } else {
+            RIFLE_AMMO_ITEM_ID
+        }
+    }
+
+    /// Validates one firearm discharge against `cfg.GunCfg` and consumes its authoritative ammo.
+    fn begin_authoritative_shot(&mut self, pid: u16, gun_id: i32) -> bool {
+        let Some(stats) = self.gun_stats.get(gun_id).cloned() else {
+            return false;
+        };
+        let Some(shooter_pos) = self.players.get(&pid).map(|player| player.pos) else {
+            return false;
+        };
+        if self.terrain.water_depth(shooter_pos) > WATER_SWIM_DEPTH && !stats.use_in_water {
+            return false;
+        }
+        let tick = self.tick;
+        let Some(player) = self.players.get_mut(&pid) else {
+            return false;
+        };
+        if player.hp == 0
+            || !player.has_gun
+            || i32::from(player.held_item_id) != gun_id
+            || player.reloading
+        {
+            return false;
+        }
+        if let Some(shot) = player.last_shot
+            && shot.gun_id == gun_id
+            && shot.tick == tick
+            && player.pending_shot_hits > 0
+        {
+            return true;
+        }
+        if let Some(shot) = player.last_shot
+            && shot.gun_id == gun_id
+        {
+            let elapsed = tick.wrapping_sub(shot.tick) as f32 / TICK_HZ as f32;
+            let required = stats.fire_interval.min(stats.auto_fire_interval).max(0.0);
+            if elapsed + (1.0 / TICK_HZ as f32) < required {
+                return false;
+            }
+        }
+
+        let ammo_item = Self::ammo_item_for_gun(gun_id);
+        let reserve = player
+            .inventory
+            .amount(ammo_item)
+            .clamp(0, i32::from(u16::MAX)) as u16;
+        if reserve == 0 {
+            return false;
+        }
+        let current_magazine = *player
+            .gun_magazines
+            .entry(gun_id)
+            .or_insert(stats.mag_capacity.min(reserve));
+        if current_magazine == 0 {
+            return false;
+        }
+        if !player.spend(&[(ammo_item, 1)]) {
+            return false;
+        }
+        player
+            .gun_magazines
+            .insert(gun_id, current_magazine.saturating_sub(1));
+        player.last_shot = Some(ServerShot {
+            gun_id,
+            tick,
+            origin: player.pos,
+        });
+        player.pending_shot_hits = if stats.is_explosive {
+            16
+        } else {
+            u16::from(stats.pellets.max(1))
+        };
+        true
+    }
+
+    /// Resolves the cfg-mounted weapon for a player's current vehicle seat.
+    ///
+    /// `slot` mirrors the client selector: `0` = primary cannon/rocket launcher,
+    /// `1` = secondary machine gun. Returns `None` outside a vehicle or for an
+    /// unknown mount so callers fall back to the legacy infantry path.
+    fn authorize_vehicle_shot(&mut self, pid: u16, slot: u8, target: Vec3) -> Option<u16> {
+        let vehicle = self
+            .vehicles
+            .iter()
+            .find(|v| v.driver_id == pid && v.hp > 0)?;
+        let spec = self.vehicle_combat.vehicle(vehicle.kind)?;
+        let weapon = if slot == 1 {
+            spec.secondary()
+        } else {
+            spec.primary()
+        }?;
+        if vehicle.pos.distance(target) > weapon.range_m() + 6.0 {
+            return None;
+        }
+        let key = (pid, slot);
+        let tick = self.tick;
+        if let Some(&last) = self.vehicle_fire_ticks.get(&key) {
+            let elapsed = tick.wrapping_sub(last) as f32 / TICK_HZ as f32;
+            if elapsed + (1.0 / TICK_HZ as f32) < weapon.cooldown_secs() {
+                return None;
+            }
+        }
+        self.vehicle_fire_ticks.insert(key, tick);
+        Some(weapon.damage())
+    }
+
+    fn has_pending_shot(&self, pid: u16) -> bool {
+        self.players.get(&pid).is_some_and(|player| {
+            player.pending_shot_hits > 0
+                && player.last_shot.is_some_and(|shot| {
+                    self.tick.wrapping_sub(shot.tick) <= SHOT_HIT_WINDOW_TICKS
+                })
+        })
+    }
+
+    fn authoritative_player_hit_damage(
+        &self,
+        attacker_id: u16,
+        victim_id: u16,
+        param_a: u8,
+        hit_point: [f32; 3],
+    ) -> Option<u16> {
+        if attacker_id == victim_id {
+            return None;
+        }
+        let attacker = self.players.get(&attacker_id)?;
+        if attacker.pending_shot_hits == 0 {
+            return None;
+        }
+        let shot = attacker.last_shot?;
+        if self.tick.wrapping_sub(shot.tick) > SHOT_HIT_WINDOW_TICKS {
+            return None;
+        }
+        let stats = self.gun_stats.get(shot.gun_id)?;
+        let victim = self.players.get(&victim_id)?;
+        if victim.hp == 0 {
+            return None;
+        }
+        let point = Vec3::from_array(hit_point);
+        if !point.is_finite() {
+            return None;
+        }
+        if shot.origin.distance(point) > stats.range_m.max(1.0) * 1.15 + 4.0 {
+            return None;
+        }
+        if param_a & HIT_FLAG_SPLASH != 0 {
+            let distance = victim.pos.distance(point);
+            if distance > EXPLOSIVE_PLAYER_RADIUS_M {
+                return None;
+            }
+            Some(stats.player_splash_damage(distance))
+        } else {
+            if victim.pos.distance(point) > PLAYER_HIT_RADIUS_M {
+                return None;
+            }
+            Some(stats.damage_at_zone(&self.combat_consts, HitZone::from_wire(param_a)))
+        }
+    }
+
+    pub fn apply_input(&mut self, addr: &SocketAddr, move_xz: [f32; 2], yaw: f32, buttons: u16, held_item_id: u16) {
         let Some(&id) = self.addr_to_id.get(addr) else {
             return;
         };
+        let reload_secs = self
+            .gun_stats
+            .get(i32::from(held_item_id))
+            .map(|stats| stats.reload_secs);
         let Some(p) = self.players.get_mut(&id) else {
             return;
         };
-        let wish = Vec2::new(move_xz[0], move_xz[1]);
-        p.wish_xz = if wish.length_squared() > 1.0 {
-            wish.normalize()
-        } else {
-            wish
-        };
+        p.wish_xz = Vec2::from_array(move_xz).clamp(-Vec2::ONE, Vec2::ONE);
         p.yaw = yaw;
         p.sprint = (buttons & BTN_SPRINT) != 0;
         p.ascend_held = (buttons & BTN_JUMP) != 0;
@@ -932,61 +1372,108 @@ impl ServerWorld {
         p.prone = (buttons & BTN_PRONE) != 0;
         p.descend = p.crouch;
         p.aiming = (buttons & BTN_AIM) != 0;
-        if (buttons & BTN_RELOAD) != 0 {
+        if (buttons & BTN_RELOAD) != 0
+            && !p.reloading
+            && let Some(reload_secs) = reload_secs
+        {
             p.reloading = true;
-            p.reload_timer = 1.6;
+            p.reload_timer = reload_secs;
         }
-        p.has_gun = (buttons & BTN_HAS_GUN) != 0;
+        let item_id = i32::from(held_item_id);
+        let swimming = self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH;
+        let holding = (!swimming || item_id == crate::weapons::HARPOON_ID)
+            && !self.vehicles.iter().any(|vehicle| vehicle.driver_id == id)
+            && (held_item_id == crate::survival::HotbarItem::BUILD_TOOL || p.inventory.amount(item_id) > 0);
+        p.held_item_id = if holding { held_item_id } else { 0 };
+        p.has_gun = holding
+            && buttons & BTN_HAS_GUN != 0
+            && self
+                .craft_catalog
+                .item(item_id)
+                .is_some_and(|item| item.item_type == 13 && item.child_type == 13)
+            && self.gun_stats.contains(item_id);
         p.melee = (buttons & BTN_MELEE) != 0;
         if (buttons & BTN_JUMP) != 0 {
             p.jump_pressed = true;
         }
-        let depth = water_depth_at(p.pos);
-        let moving = p.wish_xz.length_squared() > 0.04;
-        p.anim_state = if p.hp == 0 {
-            PLAYER_ANIM_DEAD
-        } else if (buttons & BTN_ATTACK) != 0 {
-            if p.melee {
-                PLAYER_ANIM_MELEE_ATTACK
-            } else {
-                PLAYER_ANIM_SHOOT
-            }
-        } else if p.reloading {
-            PLAYER_ANIM_RELOAD
-        } else if depth > WATER_SWIM_DEPTH + 0.55 {
-            PLAYER_ANIM_UNDERWATER_SWIM
-        } else if depth > WATER_SWIM_DEPTH {
-            if moving {
-                PLAYER_ANIM_SWIM_MOVE
-            } else {
-                PLAYER_ANIM_SWIM_IDLE
-            }
-        } else if !p.grounded {
-            PLAYER_ANIM_JUMP
-        } else if p.prone {
-            if moving {
-                PLAYER_ANIM_PRONE_MOVE
-            } else {
-                PLAYER_ANIM_PRONE_IDLE
-            }
-        } else if p.crouch {
-            if moving {
-                PLAYER_ANIM_CROUCH_MOVE
-            } else {
-                PLAYER_ANIM_CROUCH_IDLE
-            }
-        } else if p.aiming && !moving {
-            PLAYER_ANIM_AIM_IDLE
-        } else if moving {
-            if p.sprint {
-                PLAYER_ANIM_RUN
-            } else {
-                PLAYER_ANIM_WALK
-            }
-        } else {
-            PLAYER_ANIM_IDLE
-        };
+        p.attacking = (buttons & BTN_ATTACK) != 0;
         p.last_heard_tick = self.tick;
+    }
+
+    fn resolve_melee(&mut self, addr: &SocketAddr, pid: u16, tool: u8, direction: Vec3) {
+        let Some(player) = self.players.get_mut(&pid) else { return; };
+        let Some(aim) = Dir3::new(direction).ok() else { return; };
+        if player.hp == 0 || self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH
+            || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
+            || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
+        let (reach, damage) = match tool {
+            0 => (1.65, 12),
+            1 if player.inventory.amount(51011) > 0 => (2.35, self.hand_tools.axe_damage.min(85) as u8),
+            2 if player.inventory.amount(51015) > 0 => (1.95, self.hand_tools.knife_damage.min(85) as u8),
+            _ => return,
+        };
+        player.last_swing_tick = Some(self.tick);
+        let origin = crate::world_physics::hand_origin(player.pos, player.prone, player.crouch);
+        let peers: Vec<_> = self
+            .players
+            .values()
+            .filter(|peer| {
+                peer.hp > 0
+                    && !self.vehicles.iter().any(|vehicle| {
+                        vehicle.driver_id == peer.player_id && !vehicle.kind.exposes_driver_visual()
+                    })
+            })
+            .map(|peer| {
+                if self
+                    .vehicles
+                    .iter()
+                    .any(|vehicle| vehicle.driver_id == peer.player_id)
+                {
+                    crate::world_physics::PlayerHitbox::new_seated(peer.player_id, peer.pos, peer.yaw)
+                } else {
+                    crate::world_physics::PlayerHitbox::new(
+                        peer.player_id,
+                        peer.pos,
+                        peer.yaw,
+                        peer.prone,
+                        peer.crouch,
+                        matches!(
+                            peer.anim_state,
+                            PLAYER_ANIM_SWIM_IDLE
+                                | PLAYER_ANIM_SWIM_MOVE
+                                | PLAYER_ANIM_UNDERWATER_SWIM
+                        ),
+                    )
+                }
+            })
+            .collect();
+        let ray = Ray3d::new(origin, aim);
+        let world_hit = crate::world_physics::raycast_world(
+            &self.terrain,
+            &self.structures,
+            &self.nodes,
+            &self.enemies,
+            &peers,
+            ray,
+            reach,
+            Some(pid),
+        );
+        let veh_hit = crate::world_physics::raycast_vehicles(ray, reach, &self.vehicles);
+        let Some(hit) =
+            crate::world_physics::resolve_world_or_vehicle_hit(world_hit, veh_hit, &self.vehicles)
+        else {
+            return;
+        };
+        use crate::world_physics::WorldHitTarget;
+        let (op, id) = match hit.target {
+            WorldHitTarget::ResourceNode(id) => (super::protocol::OP_HARVEST_NODE, id),
+            WorldHitTarget::Enemy(id) => (super::protocol::OP_HIT_ENEMY, id),
+            WorldHitTarget::Vehicle(id) => (super::protocol::OP_HIT_VEHICLE, id),
+            WorldHitTarget::Player(id) if self.battle_rules.pvp_enabled => (super::protocol::OP_HIT_PLAYER, id),
+            _ => return,
+        };
+        self.apply_world_op(addr, op, u32::from(id), tool, damage, hit.point.to_array());
+        self.pending_effects.push(NetEffectBroadcast { effect_id: 4, pos: hit.point.to_array(), yaw: 0.0, target_player_id: 0 });
     }
 
     /// Processes an authoritative building, harvest, combat, or crafting request from a client.
@@ -1002,10 +1489,23 @@ impl ServerWorld {
         let Some(&pid) = self.addr_to_id.get(addr) else {
             return;
         };
+        let is_vehicle_shot = matches!(
+            op,
+            super::protocol::OP_HIT_ENEMY | super::protocol::OP_HIT_VEHICLE
+        ) && self.vehicles.iter().any(|v| v.driver_id == pid && v.hp > 0);
+        let vehicle_damage = if is_vehicle_shot {
+            self.authorize_vehicle_shot(pid, param_a, Vec3::from_array(pos))
+        } else {
+            None
+        };
+        if is_vehicle_shot && vehicle_damage.is_none() {
+            return;
+        }
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
         match op {
+            super::protocol::OP_MELEE_SWING => self.resolve_melee(addr, pid, param_a, Vec3::from_array(pos)),
             super::protocol::OP_HARVEST_NODE => {
                 let node_id = target_id as u16;
                 if let Some(node) = self.nodes.iter_mut().find(|n| n.id == node_id && n.hp > 0) {
@@ -1048,14 +1548,44 @@ impl ServerWorld {
                     return;
                 }
                 let victim_id = target_id as u16;
-                let dmg = u16::from(param_b.clamp(5, 65));
+                if self
+                    .vehicles
+                    .iter()
+                    .any(|v| v.driver_id == victim_id && !v.kind.exposes_driver_visual())
+                {
+                    return;
+                }
+                if !self.has_pending_shot(pid) {
+                    let gun_id = self
+                        .players
+                        .get(&pid)
+                        .map_or(0, |player| i32::from(player.held_item_id));
+                    if !self.begin_authoritative_shot(pid, gun_id) {
+                        return;
+                    }
+                }
+                let Some(dmg) =
+                    self.authoritative_player_hit_damage(pid, victim_id, param_a, pos)
+                else {
+                    return;
+                };
+                if let Some(attacker) = self.players.get_mut(&pid) {
+                    attacker.pending_shot_hits = attacker.pending_shot_hits.saturating_sub(1);
+                }
                 if let Some(victim) = self.players.get_mut(&victim_id) {
                     victim.hp = victim.hp.saturating_sub(dmg);
                     if victim.hp == 0 {
+                        for v in &mut self.vehicles {
+                            if v.driver_id == victim_id {
+                                v.driver_id = 0;
+                            }
+                        }
                         victim.hp = victim.max_hp;
+                        victim.velocity = Vec3::ZERO;
+                        let hub = self.terrain.spawn_xz;
                         let angle = (f32::from(victim_id) * 1.1) % std::f32::consts::TAU;
-                        let rx = angle.cos() * 28.0;
-                        let rz = angle.sin() * 28.0;
+                        let rx = hub.x + angle.cos() * 28.0;
+                        let rz = hub.y + angle.sin() * 28.0;
                         victim.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
                         if let Some(attacker) = self.players.get_mut(&pid) {
                             attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
@@ -1066,16 +1596,89 @@ impl ServerWorld {
                     self.world_rev = self.world_rev.wrapping_add(1);
                 }
             }
+            super::protocol::OP_HIT_VEHICLE => {
+                let veh_id = target_id as u16;
+                let dmg = vehicle_damage.unwrap_or_else(|| u16::from(param_b.clamp(4, 180)));
+                let mut blast_victim: Option<(u16, Vec3)> = None;
+                if let Some(v) = self
+                    .vehicles
+                    .iter_mut()
+                    .find(|v| v.id == veh_id && v.hp > 0)
+                {
+                    v.hp = v.hp.saturating_sub(dmg);
+                    if v.hp == 0 {
+                        let prev_driver = std::mem::replace(&mut v.driver_id, 0);
+                        v.velocity = Vec3::ZERO;
+                        let v_pos = v.pos;
+                        self.pending_effects.push(NetEffectBroadcast {
+                            effect_id: 39,
+                            pos: [v_pos.x, v_pos.y + 0.8, v_pos.z],
+                            yaw: 0.0,
+                            target_player_id: pid,
+                        });
+                        self.pending_sounds.push(NetSoundBroadcast {
+                            sound_id: 274,
+                            pos: [v_pos.x, v_pos.y, v_pos.z],
+                            target_player_id: pid,
+                            stop: false,
+                        });
+                        if prev_driver != 0 {
+                            blast_victim = Some((prev_driver, v_pos));
+                        }
+                    }
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+                if let Some((driver_id, v_pos)) = blast_victim
+                    && let Some(driver) = self.players.get_mut(&driver_id)
+                {
+                    driver.hp = driver.hp.saturating_sub(65);
+                    if driver.hp == 0 {
+                        driver.hp = driver.max_hp;
+                        let hub = self.terrain.spawn_xz;
+                        let angle = (f32::from(driver_id) * 1.1) % std::f32::consts::TAU;
+                        let rx = hub.x + angle.cos() * 28.0;
+                        let rz = hub.y + angle.sin() * 28.0;
+                        driver.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+                    } else {
+                        driver.pos = v_pos + Vec3::new(2.4, 0.6, 0.0);
+                    }
+                }
+            }
+            super::protocol::OP_RESET_VEHICLE => {
+                let p_pos = p.pos;
+                let req_id = target_id as u16;
+                if let Some(v) = self.vehicles.iter_mut().find(|v| {
+                    (v.id == req_id || (req_id == 0 && v.driver_id == 0))
+                        && v.pos.distance_squared(p_pos) <= 12.0 * 12.0
+                }) {
+                    v.attitude = default();
+                    v.velocity = Vec3::ZERO;
+                    if v.kind.is_watercraft() {
+                        v.pos.y = self.terrain.water_surface_y(v.pos.xz()) - 0.12;
+                    } else {
+                        v.pos.y = crate::world_physics::sample_surface_height(
+                            &self.terrain,
+                            &self.structures,
+                            v.pos.x,
+                            v.pos.z,
+                            v.pos.y + 3.0,
+                        );
+                    }
+                    self.world_rev = self.world_rev.wrapping_add(1);
+                }
+            }
             super::protocol::OP_PLACE_BUILD => {
+                if p.hp == 0 || p.prone || !p.grounded || self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid) { return; }
                 let kind = BuildPieceKind::from_u8(param_a);
                 let cost = kind.wood_cost();
                 if p.wood() < cost {
                     return;
                 }
+                let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
                 let p_pos = Vec3::new(
-                    pos[0].clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT),
+                    pos[0].clamp(min_b.x, max_b.x),
                     pos[1],
-                    pos[2].clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT),
+                    pos[2].clamp(min_b.y, max_b.y),
                 );
                 // Prevent duplicate overlapping placements at the exact same grid socket.
                 let duplicate = self
@@ -1200,12 +1803,14 @@ impl ServerWorld {
                 }
             }
             super::protocol::OP_SPEND_AMMO => {
-                p.spend(&[(RIFLE_AMMO_ITEM_ID, 1)]);
+                if !self.begin_authoritative_shot(pid, target_id as i32) {
+                    return;
+                }
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
             super::protocol::OP_HIT_ENEMY => {
                 let enemy_id = target_id as u16;
-                let dmg = u16::from(param_b.clamp(5, 85));
+                let dmg = vehicle_damage.unwrap_or_else(|| u16::from(param_b.clamp(5, 85)));
                 if let Some((killed_kind, drop_pos)) = self.damage_enemy(enemy_id, dmg) {
                     if let Some(attacker) = self.players.get_mut(&pid) {
                         let mult = if killed_kind.is_world_boss() { 4 } else { 1 };
@@ -1273,17 +1878,17 @@ impl ServerWorld {
                 let p_pos = p.pos;
                 if let Some(v) = self.vehicles.iter_mut().find(|v| v.driver_id == pid) {
                     v.driver_id = 0;
-                    v.speed *= 0.25;
                     let side = Quat::from_rotation_y(v.yaw) * Vec3::X;
                     let raw_exit = v.pos + side * 2.8;
-                    let exit_y = self
-                        .terrain
-                        .ground_y(raw_exit.x, raw_exit.z)
-                        .max(crate::world_physics::SEA_LEVEL_Y + 0.35);
+                    let floor = crate::world_physics::sample_surface_height(
+                        &self.terrain, &self.structures, raw_exit.x, raw_exit.z, raw_exit.y + 0.4,
+                    ).max(self.terrain.sea_level_y - 2.6);
                     if let Some(driver) = self.players.get_mut(&pid) {
-                        driver.pos = Vec3::new(raw_exit.x, exit_y, raw_exit.z);
-                        driver.vertical_vel = 0.0;
-                        driver.grounded = true;
+                        driver.pos = raw_exit.with_y(raw_exit.y.max(floor));
+                        driver.velocity = v.velocity;
+                        driver.grounded = driver.pos.y <= floor + 0.015 && driver.velocity.y <= 0.0;
+                        driver.jump_pressed = false;
+                        driver.wish_xz = Vec2::ZERO;
                     }
                     self.world_rev = self.world_rev.wrapping_add(1);
                 } else {
@@ -1315,12 +1920,14 @@ impl ServerWorld {
                         });
                     if let Some(vi) = pick_idx {
                         self.vehicles[vi].driver_id = pid;
-                        let seat_pos = self.vehicles[vi].pos + self.vehicles[vi].kind.seat_offset();
+                        let (seat_pos, _) = self.vehicles[vi].driver_seat_world_pose();
                         let seat_yaw = self.vehicles[vi].yaw;
                         if let Some(driver) = self.players.get_mut(&pid) {
                             driver.pos = seat_pos;
                             driver.yaw = seat_yaw;
-                            driver.vertical_vel = 0.0;
+                            driver.velocity = Vec3::ZERO;
+                            driver.wish_xz = Vec2::ZERO;
+                            driver.jump_pressed = false;
                             driver.grounded = true;
                         }
                         self.world_rev = self.world_rev.wrapping_add(1);
@@ -1456,8 +2063,12 @@ impl ServerWorld {
                 }
             }
             super::protocol::OP_RELOAD_WEAPON => {
+                let reload_secs = self
+                    .gun_stats
+                    .get(i32::from(p.held_item_id))
+                    .map_or(1.6, |stats| stats.reload_secs);
                 p.reloading = true;
-                p.reload_timer = 1.6;
+                p.reload_timer = reload_secs;
                 p.anim_state = PLAYER_ANIM_RELOAD;
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
@@ -1465,10 +2076,11 @@ impl ServerWorld {
                 let kind = BuildPieceKind::from_u8(param_a);
                 let cost = kind.wood_cost();
                 if p.wood() >= cost {
+                    let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
                     let p_pos = Vec3::new(
-                        pos[0].clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT),
+                        pos[0].clamp(min_b.x, max_b.x),
                         pos[1],
-                        pos[2].clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT),
+                        pos[2].clamp(min_b.y, max_b.y),
                     );
                     if !self
                         .structures
@@ -1606,6 +2218,12 @@ impl ServerWorld {
                                 p.hp = p.hp.saturating_add(heal).min(p.max_hp);
                                 self.world_rev = self.world_rev.wrapping_add(1);
                             }
+                        } else if let Some((food, water)) = self.craft_catalog.item(item_id).and_then(crate::settings::nutrition) {
+                            if (food > 0. && p.hunger < 100. || water > 0. && p.thirst < 100.) && p.spend(&[(item_id, 1)]) {
+                                p.hunger = (p.hunger + food).min(100.);
+                                p.thirst = (p.thirst + water).min(100.);
+                                self.world_rev = self.world_rev.wrapping_add(1);
+                            }
                         } else if self.craft_catalog.drawing(item_id).is_some() {
                             if !p.craft_context.learned_drawings.contains(&item_id)
                                 && p.inventory.amount(item_id) >= 1
@@ -1670,7 +2288,7 @@ impl ServerWorld {
             .enemies
             .iter_mut()
             .find(|e| e.id == enemy_id && e.hp > 0)?;
-        enemy.hp = enemy.hp.saturating_sub(dmg);
+        enemy.hp = enemy.hp.saturating_sub(u32::from(dmg));
         if enemy.kind.is_world_boss() {
             let max_hp = enemy.max_hp.max(1);
             enemy.smoke = enemy.hp <= (max_hp * 2) / 5;
@@ -1680,6 +2298,9 @@ impl ServerWorld {
             enemy.is_moving = false;
             enemy.is_attacking = false;
             enemy.rocket_salvo = false;
+            enemy.machine_gun_salvo = false;
+            enemy.attack_flash = 0.0;
+            enemy.bazooka_flash = 0.0;
             enemy.crashed = enemy.kind.damaged_glb_stem().is_some();
             enemy.respawn_secs = if enemy.kind.is_world_boss() {
                 90.0
@@ -1701,13 +2322,16 @@ impl ServerWorld {
             .collect();
         let mut player_damage: Vec<(u16, u16)> = Vec::new();
 
+        let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
+        let sea_y = self.terrain.sea_level_y;
+        let combat_catalog = self.vehicle_combat.clone();
         for enemy in &mut self.enemies {
             if enemy.hp == 0 {
                 if enemy.crashed && enemy.kind.is_airborne() {
                     let floor_y = self
                         .terrain
                         .ground_y(enemy.pos.x, enemy.pos.z)
-                        .max(crate::world_physics::SEA_LEVEL_Y);
+                        .max(sea_y);
                     enemy.pos.y = (enemy.pos.y - 12.0 * dt).max(floor_y);
                 }
                 if enemy.respawn_secs > 0.0 {
@@ -1719,16 +2343,24 @@ impl ServerWorld {
                         enemy.burning = false;
                         enemy.crashed = false;
                         enemy.rocket_salvo = false;
+                        enemy.machine_gun_salvo = false;
+                        enemy.attack_cooldown = 0.0;
+                        enemy.bazooka_cooldown = 0.0;
+                        enemy.attack_flash = 0.0;
+                        enemy.bazooka_flash = 0.0;
                         self.world_rev = self.world_rev.wrapping_add(1);
                     }
                 }
                 continue;
             }
             enemy.attack_cooldown = (enemy.attack_cooldown - dt).max(0.0);
-            enemy.is_attacking = enemy.attack_cooldown > 1.05;
-            if !enemy.is_attacking {
-                enemy.rocket_salvo = false;
-            }
+            enemy.bazooka_cooldown = (enemy.bazooka_cooldown - dt).max(0.0);
+            enemy.attack_flash = (enemy.attack_flash - dt).max(0.0);
+            enemy.bazooka_flash = (enemy.bazooka_flash - dt).max(0.0);
+            enemy.machine_gun_salvo =
+                enemy.attack_flash > 0.0 && enemy.kind.is_world_boss();
+            enemy.rocket_salvo = enemy.bazooka_flash > 0.0;
+            enemy.is_attacking = enemy.machine_gun_salvo || enemy.rocket_salvo;
 
             let max_hp = enemy.max_hp.max(1);
             if enemy.kind.is_world_boss() {
@@ -1749,6 +2381,7 @@ impl ServerWorld {
             }
 
             let spec = self.monster_specs.spec(enemy.kind);
+            let boss_spec = combat_catalog.boss(enemy.kind);
             let aggro_r = spec.defence_range;
             let nearest = human_targets
                 .iter()
@@ -1775,7 +2408,9 @@ impl ServerWorld {
                 if to_p.length_squared() > 1e-4 {
                     enemy.yaw = to_p.x.atan2(to_p.y);
                 }
-                let atk_r = spec.attack_range;
+                let atk_r = boss_spec.map_or(spec.attack_range, |boss| {
+                    boss.attack_range().max(spec.attack_range)
+                });
                 if enemy.kind == EnemyKind::BossHelicopter {
                     let stand_r = 26.0;
                     let orbit_ang = t * 0.55;
@@ -1785,37 +2420,53 @@ impl ServerWorld {
                     let dir = to_t.normalize_or_zero();
                     let spd = spec.run_speed;
                     enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.x, max_b.x);
                     enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.y, max_b.y);
                     enemy.pos.y = self
                         .terrain
                         .ground_y(enemy.pos.x, enemy.pos.z)
-                        .max(crate::world_physics::SEA_LEVEL_Y)
+                        .max(sea_y)
                         + 24.0;
                     enemy.is_moving = true;
                 } else if dist > atk_r * 0.82 && spec.can_move {
                     let dir = to_p.normalize_or_zero();
                     let spd = spec.run_speed;
                     enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.x, max_b.x);
                     enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.y, max_b.y);
                     enemy.pos.y = self.terrain.ground_y(enemy.pos.x, enemy.pos.z);
                     enemy.is_moving = true;
                 } else {
                     enemy.is_moving = false;
                 }
-                if dist <= atk_r && enemy.attack_cooldown <= 0.0 {
-                    enemy.attack_cooldown = spec.attack_cooldown_secs;
-                    enemy.is_attacking = true;
-                    enemy.rocket_salvo = enemy.kind.is_world_boss() && self.tick.is_multiple_of(3);
-                    let dmg = if enemy.rocket_salvo {
-                        enemy.kind.attack_damage().saturating_add(8)
-                    } else {
-                        enemy.kind.attack_damage()
-                    };
-                    player_damage.push((pid, dmg));
+                if dist <= atk_r {
+                    if let Some(boss) = boss_spec {
+                        // `SystemTankController`/`SystemHelicopterMgr` keep the MG
+                        // and bazooka mounts on separate native cooldowns. Firing
+                        // them from one timer made the MG stop for the whole rocket
+                        // reload (and vice versa); drive both independently.
+                        if enemy.attack_cooldown <= 0.0 && boss.machine_gun.is_some() {
+                            enemy.attack_cooldown = boss.machine_gun_cooldown().max(0.03);
+                            enemy.attack_flash = 0.30;
+                            enemy.machine_gun_salvo = true;
+                            enemy.is_attacking = true;
+                            player_damage.push((pid, boss.machine_gun_damage().max(1)));
+                        }
+                        if enemy.bazooka_cooldown <= 0.0 && boss.bazooka.is_some() {
+                            enemy.bazooka_cooldown = boss.bazooka_cooldown().max(0.05);
+                            enemy.bazooka_flash = 0.30;
+                            enemy.rocket_salvo = true;
+                            enemy.is_attacking = true;
+                            player_damage.push((pid, boss.bazooka_damage().max(1)));
+                        }
+                    } else if enemy.attack_cooldown <= 0.0 {
+                        enemy.is_attacking = true;
+                        enemy.attack_flash = 0.30;
+                        enemy.attack_cooldown = spec.attack_cooldown_secs;
+                        player_damage.push((pid, enemy.kind.attack_damage()));
+                    }
                 }
             } else if matches!(ai_state, MonsterAiState::Escape | MonsterAiState::ReturnHome)
                 && spec.can_move
@@ -1838,13 +2489,13 @@ impl ServerWorld {
                         spec.walk_speed.max(spec.run_speed * 0.65)
                     };
                     enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.x, max_b.x);
                     enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.y, max_b.y);
                     enemy.pos.y = if enemy.kind.is_airborne() {
                         self.terrain
                             .ground_y(enemy.pos.x, enemy.pos.z)
-                            .max(crate::world_physics::SEA_LEVEL_Y)
+                            .max(sea_y)
                             + 24.0
                     } else {
                         self.terrain.ground_y(enemy.pos.x, enemy.pos.z)
@@ -1867,13 +2518,13 @@ impl ServerWorld {
                     let dir = to_t / dist_t;
                     let spd = spec.walk_speed.max(enemy.kind.move_speed() * spd_mult);
                     enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.x, max_b.x);
                     enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(-ARENA_HALF_EXTENT, ARENA_HALF_EXTENT);
+                        .clamp(min_b.y, max_b.y);
                     enemy.pos.y = if enemy.kind.is_airborne() {
                         self.terrain
                             .ground_y(enemy.pos.x, enemy.pos.z)
-                            .max(crate::world_physics::SEA_LEVEL_Y)
+                            .max(sea_y)
                             + 24.0
                     } else {
                         self.terrain.ground_y(enemy.pos.x, enemy.pos.z)
@@ -1886,14 +2537,20 @@ impl ServerWorld {
             }
         }
 
+        let hub = self.terrain.spawn_xz;
         for (pid, dmg) in player_damage {
             if let Some(p) = self.players.get_mut(&pid) {
                 p.hp = p.hp.saturating_sub(dmg);
                 if p.hp == 0 {
+                    for v in &mut self.vehicles {
+                        if v.driver_id == pid {
+                            v.driver_id = 0;
+                        }
+                    }
                     p.hp = 100;
                     let ang = f32::from(pid) * 1.1;
-                    let rx = ang.cos() * 14.0;
-                    let rz = ang.sin() * 14.0;
+                    let rx = hub.x + ang.cos() * 14.0;
+                    let rz = hub.y + ang.sin() * 14.0;
                     p.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
                 }
                 self.world_rev = self.world_rev.wrapping_add(1);
@@ -2071,8 +2728,8 @@ impl ServerWorld {
                 dt,
             );
             let v_pos = v.pos;
-            let v_speed = v.speed.abs();
-            let seat_pos = v.pos + v.kind.seat_offset();
+            let v_speed = v.forward_speed().abs();
+            let (seat_pos, _) = v.driver_seat_world_pose();
             let seat_yaw = v.yaw;
             let v_driver = v.driver_id;
             self.vehicles[vi] = v;
@@ -2082,7 +2739,7 @@ impl ServerWorld {
             {
                 p.pos = seat_pos;
                 p.yaw = seat_yaw;
-                p.vertical_vel = 0.0;
+                p.velocity = Vec3::ZERO;
                 p.grounded = true;
                 p.anim_state = 0;
             }
@@ -2096,7 +2753,8 @@ impl ServerWorld {
                     .map(|e| e.id);
                 if let Some(eid) = hit_id {
                     self.vehicles[vi].weapon_cooldown = 0.45;
-                    self.vehicles[vi].speed *= 0.65;
+                    self.vehicles[vi].velocity.x *= 0.65;
+                    self.vehicles[vi].velocity.z *= 0.65;
                     if let Some((killed_kind, drop_pos)) = self.damage_enemy(eid, 42) {
                         let dk = if killed_kind.is_world_boss() {
                             LootDropKind::SeniorCrate
@@ -2109,6 +2767,42 @@ impl ServerWorld {
                 }
             }
         }
+        // Vehicle-vs-vehicle horizontal circle pushout & momentum exchange.
+        for i in 0..self.vehicles.len() {
+            for j in (i + 1)..self.vehicles.len() {
+                if self.vehicles[i].hp == 0 || self.vehicles[j].hp == 0 {
+                    continue;
+                }
+                let dy = (self.vehicles[i].pos.y - self.vehicles[j].pos.y).abs();
+                if dy > 2.6 {
+                    continue;
+                }
+                let ri = self.vehicles[i].kind.half_extents().x.max(1.1);
+                let rj = self.vehicles[j].kind.half_extents().x.max(1.1);
+                let r_sum = ri + rj;
+                let diff = self.vehicles[i].pos.xz() - self.vehicles[j].pos.xz();
+                let d2 = diff.length_squared();
+                if d2 > 1e-5 && d2 < r_sum * r_sum {
+                    let d = d2.sqrt();
+                    let n = diff / d;
+                    let pen = (r_sum - d) * 0.5;
+                    self.vehicles[i].pos.x += n.x * pen;
+                    self.vehicles[i].pos.z += n.y * pen;
+                    self.vehicles[j].pos.x -= n.x * pen;
+                    self.vehicles[j].pos.z -= n.y * pen;
+                    let rel_v =
+                        (self.vehicles[i].velocity.xz() - self.vehicles[j].velocity.xz()).dot(n);
+                    if rel_v < 0.0 {
+                        let impulse = n * (rel_v * 0.72);
+                        self.vehicles[i].velocity.x -= impulse.x;
+                        self.vehicles[i].velocity.z -= impulse.y;
+                        self.vehicles[j].velocity.x += impulse.x;
+                        self.vehicles[j].velocity.z += impulse.y;
+                    }
+                }
+            }
+        }
+
         for (dk, dpos, driver_id) in killed_drops {
             self.spawn_loot_drop(dk, dpos);
             if let Some(p) = self.players.get_mut(&driver_id) {
@@ -2286,6 +2980,10 @@ impl ServerWorld {
     pub fn step_and_build_snapshots(&mut self, dt: f32) -> Vec<(SocketAddr, PacketKind)> {
         self.tick = self.tick.wrapping_add(1);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
+            if player.hp > 0 {
+                player.hunger = (player.hunger - dt * 0.04).max(0.);
+                player.thirst = (player.thirst - dt * 0.06).max(0.);
+            }
             match player.craft_queue.advance(
                 &self.craft_catalog,
                 &mut player.inventory,
@@ -2335,14 +3033,24 @@ impl ServerWorld {
                 player.reload_timer = (player.reload_timer - dt).max(0.0);
                 if player.reload_timer <= 0.0 {
                     player.reloading = false;
+                    let gun_id = i32::from(player.held_item_id);
+                    if let Some(stats) = self.gun_stats.get(gun_id) {
+                        let reserve = player
+                            .inventory
+                            .amount(Self::ammo_item_for_gun(gun_id))
+                            .clamp(0, i32::from(u16::MAX)) as u16;
+                        player
+                            .gun_magazines
+                            .insert(gun_id, stats.mag_capacity.min(reserve));
+                    }
                 }
             }
             if player.is_bot {
                 let orbit_speed = 0.25 + ((player.player_id % 5) as f32) * 0.05;
                 let phase = f32::from(player.player_id) * 0.37 + t * orbit_speed;
                 let radius = 12.0 + (player.player_id % 6) as f32 * 9.0;
-                let nx = phase.cos() * radius;
-                let nz = phase.sin() * radius;
+                let nx = self.terrain.spawn_xz.x + phase.cos() * radius;
+                let nz = self.terrain.spawn_xz.y + phase.sin() * radius;
                 let ny = self.terrain.ground_y(nx, nz);
                 let next_pos = Vec3::new(nx, ny, nz);
                 let delta = Vec2::new(next_pos.x - player.pos.x, next_pos.z - player.pos.z);
@@ -2381,7 +3089,8 @@ impl ServerWorld {
                 } else {
                     PLAYER_MOVE_SPEED
                 };
-                let speed = base_speed * posture_mult;
+                let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH - 0.15;
+                let speed = if swimming { if player.sprint { 3.5 } else { 2.4 } } else { base_speed * posture_mult };
                 let jump = std::mem::take(&mut player.jump_pressed);
                 step_player_kinematics(
                     &self.terrain,
@@ -2389,12 +3098,14 @@ impl ServerWorld {
                     &self.nodes,
                     &mut player.pos,
                     player.wish_xz,
-                    &mut player.vertical_vel,
+                    &mut player.velocity,
                     &mut player.grounded,
-                    jump,
+                    jump || (swimming && player.ascend_held),
+                    player.descend,
                     speed,
                     dt,
                 );
+                player.anim_state = player.movement_animation(self.terrain.water_depth(player.pos));
             }
         }
 
@@ -2474,6 +3185,7 @@ impl ServerWorld {
                 pos: [viewer.pos.x, viewer.pos.y, viewer.pos.z],
                 yaw: viewer.yaw,
                 anim_state: viewer.anim_state,
+                held_item_id: viewer.held_item_id,
                 flags: viewer.packed_flags(
                     NetPlayerState::FLAG_LOCAL_PLAYER,
                     driving_ids.contains(&viewer.player_id),
@@ -2493,6 +3205,7 @@ impl ServerWorld {
                         pos: [peer.pos.x, peer.pos.y, peer.pos.z],
                         yaw: peer.yaw,
                         anim_state: peer.anim_state,
+                        held_item_id: peer.held_item_id,
                         flags: peer.packed_flags(
                             if peer.is_bot {
                                 NetPlayerState::FLAG_BOT
@@ -2583,14 +3296,17 @@ impl ServerWorld {
                         if e.rocket_salvo {
                             flags |= NetEnemyDto::FLAG_ROCKET_SALVO;
                         }
+                        if e.machine_gun_salvo {
+                            flags |= NetEnemyDto::FLAG_MACHINE_GUN;
+                        }
                         NetEnemyDto {
                             id: e.id,
                             kind: e.kind as u8,
                             flags,
                             pos: [e.pos.x, e.pos.y, e.pos.z],
                             yaw: e.yaw,
-                            hp: e.hp,
-                            max_hp: e.max_hp,
+                            hp: NetEnemyDto::encode_hp(e.hp),
+                            max_hp: NetEnemyDto::encode_hp(e.max_hp),
                         }
                     })
                     .collect();
@@ -2626,7 +3342,9 @@ impl ServerWorld {
                         fuel_pct: v.fuel_pct(),
                         driver_id: v.driver_id,
                         pos: [v.pos.x, v.pos.y, v.pos.z],
-                        yaw: v.yaw,
+                        heading: super::protocol::NetVehicleDto::encode_heading(v.yaw),
+                        attitude: v.attitude.pack(),
+                        velocity_half_mps: v.velocity.to_array().map(|component| (component * 2.0).round() as i8),
                         hp: v.hp,
                     })
                     .collect();
@@ -2697,6 +3415,8 @@ impl ServerWorld {
                         server_tick: self.tick,
                         status: NetBattleStatusSync {
                             radiation: viewer.radiation,
+                            hunger: viewer.hunger.round() as u8,
+                            thirst: viewer.thirst.round() as u8,
                             battle_level: viewer.battle_level,
                             battle_exp: viewer.battle_exp,
                         },
@@ -2729,6 +3449,14 @@ pub struct NetServerHandle {
 
 impl NetServerHandle {
     pub fn bind(bind_addr: &str, server_name: impl Into<String>) -> Result<Self, String> {
+        Self::bind_for_map(bind_addr, server_name, 1)
+    }
+
+    pub fn bind_for_map(
+        bind_addr: &str,
+        server_name: impl Into<String>,
+        map_id: i32,
+    ) -> Result<Self, String> {
         let socket = UdpSocket::bind(bind_addr)
             .map_err(|e| format!("failed to bind UDP server on `{bind_addr}`: {e}"))?;
         socket
@@ -2740,7 +3468,7 @@ impl NetServerHandle {
         Ok(Self {
             socket,
             local_addr,
-            world: ServerWorld::new(server_name),
+            world: ServerWorld::new_for_map(server_name, map_id),
             seq: 0,
         })
     }
@@ -2798,9 +3526,14 @@ impl NetServerHandle {
                     move_xz,
                     yaw,
                     buttons,
+                    held_item_id,
                     ..
                 } => {
-                    self.world.apply_input(&src, move_xz, yaw, buttons);
+                    if let Some(player) = self.world.addr_to_id.get(&src).and_then(|id| self.world.players.get_mut(id))
+                        && accept_sequence(&mut player.last_input_seq, env.seq)
+                    {
+                        self.world.apply_input(&src, move_xz, yaw, buttons, held_item_id);
+                    }
                 }
                 PacketKind::WorldOp {
                     op,
@@ -2877,6 +3610,12 @@ pub enum ClientLinkPhase {
     Failed(String),
 }
 
+pub(crate) fn accept_sequence(previous: &mut Option<u32>, next: u32) -> bool {
+    if previous.is_some_and(|last| !super::inventory::revision_is_newer(next, last)) { return false; }
+    *previous = Some(next);
+    true
+}
+
 /// Client-side non-blocking UDP networking & snapshot interpolation state.
 #[derive(Resource)]
 pub struct NetClientState {
@@ -2886,6 +3625,7 @@ pub struct NetClientState {
     pub server_name: String,
     pub local_player_id: Option<u16>,
     pub server_tick: u32,
+    pub pose_tick: Option<u32>,
     pub total_online: u8,
     pub visible_peers: HashMap<u16, NetPlayerState>,
     pub rtt_ms: f32,
@@ -2913,6 +3653,7 @@ pub struct NetClientState {
     pub enemies: HashMap<u16, ReplicatedEnemy>,
     pub loot_drops: HashMap<u16, ReplicatedLootDrop>,
     pub vehicles: HashMap<u16, crate::world_physics::ReplicatedVehicle>,
+    pub world_sync_seq: Option<u32>,
     pub base_power_pct: u8,
     pub chat_messages: Vec<(u8, u16, String, String)>,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
@@ -2937,6 +3678,7 @@ impl Default for NetClientState {
             server_name: String::new(),
             local_player_id: None,
             server_tick: 0,
+            pose_tick: None,
             total_online: 0,
             visible_peers: HashMap::new(),
             rtt_ms: 0.0,
@@ -2964,6 +3706,7 @@ impl Default for NetClientState {
             enemies: HashMap::new(),
             loot_drops: HashMap::new(),
             vehicles: HashMap::new(),
+            world_sync_seq: None,
             base_power_pct: 0,
             chat_messages: Vec::new(),
             last_lobby_response: None,
@@ -3001,6 +3744,7 @@ impl NetClientState {
         self.phase = ClientLinkPhase::Connecting;
         self.local_player_id = None;
         self.server_tick = 0;
+        self.pose_tick = None;
         self.total_online = 0;
         self.visible_peers.clear();
         self.structures.clear();
@@ -3008,6 +3752,7 @@ impl NetClientState {
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
+        self.world_sync_seq = None;
         self.base_power_pct = 0;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
@@ -3047,6 +3792,7 @@ impl NetClientState {
         self.socket = None;
         self.target_addr = None;
         self.phase = ClientLinkPhase::Disconnected;
+        self.pose_tick = None;
         self.local_player_id = None;
         self.visible_peers.clear();
         self.structures.clear();
@@ -3054,6 +3800,7 @@ impl NetClientState {
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
+        self.world_sync_seq = None;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
         self.incoming_effects.clear();
@@ -3216,9 +3963,15 @@ impl NetClientState {
             && std::env::var_os("BEVY_EXTERNAL_BS").is_none()
             && !loopback_udp_port_in_use(handoff.bs_port)
         {
-            let mut server = NetServerHandle::bind("127.0.0.1:0", &bs_name)?;
+            let mut server = NetServerHandle::bind_for_map(
+                "127.0.0.1:0",
+                &bs_name,
+                i32::from(handoff.map_id),
+            )?;
             server.world.storage_server_id = handoff.bs_id;
-            server.world.configure_battle_rules(rules);
+            server
+                .world
+                .configure_battle_session(i32::from(handoff.map_id), rules);
             server.world.set_monster_specs(configs);
             let addr = server.local_addr();
             commands.insert_resource(server);
@@ -3254,7 +4007,7 @@ impl NetClientState {
         Ok(())
     }
 
-    pub fn send_input(&mut self, move_xz: [f32; 2], yaw: f32, buttons: u16) {
+    pub fn send_input(&mut self, move_xz: [f32; 2], yaw: f32, buttons: u16, held_item_id: u16) {
         if self.phase != ClientLinkPhase::Connected {
             return;
         }
@@ -3264,6 +4017,7 @@ impl NetClientState {
             move_xz,
             yaw,
             buttons,
+            held_item_id,
         });
     }
 
@@ -3360,7 +4114,9 @@ impl NetClientState {
                     online_count,
                 } => {
                     self.rtt_ms = now_ms.saturating_sub(client_time_ms) as f32;
-                    self.server_tick = server_tick;
+                    if super::inventory::revision_is_newer(server_tick, self.server_tick) {
+                        self.server_tick = server_tick;
+                    }
                     self.total_online = online_count;
                 }
                 PacketKind::WorldSnapshot {
@@ -3368,7 +4124,10 @@ impl NetClientState {
                     total_online,
                     peers,
                 } => {
-                    self.server_tick = server_tick;
+                    if !accept_sequence(&mut self.pose_tick, server_tick) { continue; }
+                    if super::inventory::revision_is_newer(server_tick, self.server_tick) {
+                        self.server_tick = server_tick;
+                    }
                     self.total_online = total_online;
                     self.visible_peers.clear();
                     for peer in peers {
@@ -3391,6 +4150,9 @@ impl NetClientState {
                     drops,
                     vehicles,
                 } => {
+                    if self.world_sync_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
+                        continue;
+                    }
                     if world_rev != self.world_rev
                         && !super::inventory::revision_is_newer(world_rev, self.world_rev)
                     {
@@ -3453,9 +4215,13 @@ impl NetClientState {
                                 burning: (dto.flags & NetEnemyDto::FLAG_BURNING) != 0,
                                 crashed: (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0,
                                 rocket_salvo: (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0,
-                                hp: dto.hp,
-                                max_hp: dto.max_hp,
+                                machine_gun_salvo: (dto.flags & NetEnemyDto::FLAG_MACHINE_GUN) != 0,
+                                hp: NetEnemyDto::decode_hp(dto.hp),
+                                max_hp: NetEnemyDto::decode_hp(dto.max_hp),
                                 attack_cooldown: 0.0,
+                                bazooka_cooldown: 0.0,
+                                attack_flash: 0.0,
+                                bazooka_flash: 0.0,
                                 respawn_secs: 0.0,
                             },
                         );
@@ -3478,6 +4244,7 @@ impl NetClientState {
                         );
                     }
                     self.vehicles.clear();
+                    self.world_sync_seq = Some(env.seq);
                     for dto in vehicles {
                         let kind = crate::world_physics::VehicleKind::from_u8(dto.kind);
                         let max_fuel = kind.max_fuel();
@@ -3487,9 +4254,9 @@ impl NetClientState {
                                 id: dto.id,
                                 kind,
                                 pos: Vec3::from_array(dto.pos),
-                                yaw: dto.yaw,
-                                speed: 0.0,
-                                vel_y: 0.0,
+                                yaw: dto.yaw(),
+                                attitude: crate::world_physics::VehicleAttitude::unpack(dto.attitude),
+                                velocity: Vec3::from_array(dto.velocity_half_mps.map(|component| f32::from(component) * 0.5)),
                                 hp: dto.hp,
                                 max_hp: kind.max_hp(),
                                 fuel: f32::from(dto.fuel_pct) * max_fuel / 100.0,
@@ -3640,20 +4407,46 @@ fn loopback_udp_port_in_use(port: u16) -> bool {
 
 /// Standalone headless BattleServer runner configured for a specific `cfg.ZhanJuCfg.json` mode.
 pub fn run_headless_bs(bind_addr: &str, mode_id: i32, configs: &GameConfigs) {
+    let default_map = if mode_id == 9 {
+        PERSONAL_ISLAND_MAP_ID
+    } else {
+        1
+    };
+    run_headless_bs_for_map(bind_addr, mode_id, default_map, configs);
+}
+
+/// Standalone headless BattleServer runner configured for an explicit `(mode_id, map_id)` pair.
+pub fn run_headless_bs_for_map(
+    bind_addr: &str,
+    mode_id: i32,
+    map_id: i32,
+    configs: &GameConfigs,
+) {
+    let spec = map_world_spec(map_id);
     let rules = BattleModeRules::from_mode(mode_id, Some(configs));
-    let mut server = match NetServerHandle::bind(
+    let mut server = match NetServerHandle::bind_for_map(
         bind_addr,
-        format!("BattleServer {} ({})", mode_id, super::gs::short_mode_label(mode_id as u8)),
+        format!(
+            "BattleServer {} ({} - {})",
+            mode_id,
+            super::gs::short_mode_label(mode_id as u8),
+            spec.name_en
+        ),
+        spec.map_id,
     ) {
         Ok(s) => {
             eprintln!(
-                "[BS] BattleServer listening on {} [{}]",
+                "[BS] BattleServer listening on {} [map={} ({}) | {}]",
                 s.local_addr(),
+                spec.map_id,
+                spec.name_en,
                 rules.hud_summary()
             );
             info!(
-                "Headless BattleServer listening on {} [{}]",
+                "Headless BattleServer listening on {} [map={} ({}) | {}]",
                 s.local_addr(),
+                spec.map_id,
+                spec.name_en,
                 rules.hud_summary()
             );
             s
@@ -3664,7 +4457,7 @@ pub fn run_headless_bs(bind_addr: &str, mode_id: i32, configs: &GameConfigs) {
             return;
         }
     };
-    server.world.configure_battle_rules(rules);
+    server.world.configure_battle_session(spec.map_id, rules);
     server.world.set_monster_specs(configs);
 
     App::new()
@@ -3751,6 +4544,186 @@ mod tests {
             .accept_or_reject_client(address, "Account_A".to_owned())
             .unwrap();
         (world, address, player_id)
+    }
+
+    #[test]
+    fn reordered_input_and_pose_revisions_reject_duplicates_across_wrap() {
+        let mut input = None;
+        let mut pose = None;
+        for sequence in [&mut input, &mut pose] {
+            for tick in [u32::MAX-1, u32::MAX, 1] { assert!(accept_sequence(sequence, tick)); }
+            for stale in [0, 1, u32::MAX] { assert!(!accept_sequence(sequence, stale)); }
+            assert_eq!(*sequence, Some(1));
+        }
+        assert!(accept_sequence(&mut input, 72));
+        assert!(accept_sequence(&mut pose, 2));
+    }
+
+    #[test]
+    fn unarmed_swing_checks_reach_obstructions_cooldown_and_seat() {
+        let (mut world, address, pid) = world_with_player();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        world.vehicles.clear();
+        world.enemies.clear();
+        let feet = Vec3::Y * 20.0;
+        world.players.get_mut(&pid).unwrap().pos = feet;
+        let max_hp = ResourceNodeKind::PineTree.max_hp();
+        world.nodes = vec![ReplicatedResourceNode { id: 9, kind: ResourceNodeKind::PineTree, pos: feet + Vec3::Z * 6.0,
+            yaw: 0.0, hp: max_hp, max_hp, respawn_secs: 0.0 }];
+        let swing = |world: &mut ServerWorld| world.apply_world_op(&address, super::super::protocol::OP_MELEE_SWING, 999, 0, 255, Vec3::Z.to_array());
+        swing(&mut world);
+        assert_eq!(world.nodes[0].hp, max_hp);
+        world.tick += 16;
+        world.nodes[0].pos.z = 1.6;
+        world.structures.push(ReplicatedStructure { id: 4, owner_id: pid, kind: BuildPieceKind::Wall, tier: 1,
+            pos: feet + Vec3::Z * 0.5, rot_steps: 0, hp: 100, max_hp: 100, is_open: false });
+        swing(&mut world);
+        assert_eq!(world.nodes[0].hp, max_hp);
+        world.tick += 16;
+        world.structures.clear();
+        swing(&mut world);
+        let after = world.nodes[0].hp;
+        assert!(after < max_hp && after > 0);
+        swing(&mut world);
+        assert_eq!(world.nodes[0].hp, after);
+        world.tick += 16;
+        world.vehicles = crate::world_physics::generate_default_vehicles(&world.terrain);
+        world.vehicles[0].driver_id = pid;
+        swing(&mut world);
+        assert_eq!(world.nodes[0].hp, after);
+    }
+
+    #[test]
+    fn firearm_hits_use_cfg_damage_ammo_and_fire_interval() {
+        let (mut world, address, pid) = world_with_player();
+        let victim_address = "127.0.0.1:31043".parse().unwrap();
+        let victim_id = world
+            .accept_or_reject_client(victim_address, "Account_B".to_owned())
+            .unwrap();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        world.vehicles.clear();
+        world.enemies.clear();
+
+        let attacker_pos = Vec3::new(0.0, 20.0, 0.0);
+        let victim_pos = Vec3::new(0.0, 20.0, 5.0);
+        {
+            let attacker = world.players.get_mut(&pid).unwrap();
+            attacker.pos = attacker_pos;
+            attacker.has_gun = true;
+            attacker.held_item_id = 52211;
+        }
+        {
+            let victim = world.players.get_mut(&victim_id).unwrap();
+            victim.pos = victim_pos;
+            victim.hp = 1000;
+            victim.max_hp = 1000;
+        }
+
+        let consts = world.combat_consts.clone();
+        let stats = world.gun_stats.get(52211).unwrap().clone();
+        let expected = stats.damage_at_zone(&consts, crate::combat_consts::HitZone::Torso);
+        let hit = (victim_pos + Vec3::Y).to_array();
+        let apply_hit = |world: &mut ServerWorld| {
+            world.apply_world_op(
+                &address,
+                super::super::protocol::OP_HIT_PLAYER,
+                u32::from(victim_id),
+                crate::combat_consts::HitZone::Torso.wire(),
+                5,
+                hit,
+            );
+        };
+
+        apply_hit(&mut world);
+        assert_eq!(
+            world.players[&victim_id].hp,
+            1000_u16.saturating_sub(expected),
+            "server must ignore the client damage byte and use GunCfg/ConstsBs"
+        );
+        assert_eq!(world.players[&pid].gun_magazines[&52211], 29);
+        assert_eq!(world.players[&pid].ammo(), 59);
+
+        // Same-tick spam cannot fire a second round or deal another hit.
+        let hp_after_first = world.players[&victim_id].hp;
+        apply_hit(&mut world);
+        assert_eq!(world.players[&victim_id].hp, hp_after_first);
+        assert_eq!(world.players[&pid].ammo(), 59);
+
+        world.tick = world.tick.wrapping_add(4);
+        apply_hit(&mut world);
+        assert_eq!(
+            world.players[&victim_id].hp,
+            hp_after_first.saturating_sub(expected)
+        );
+        assert_eq!(world.players[&pid].gun_magazines[&52211], 28);
+        assert_eq!(world.players[&pid].ammo(), 58);
+
+        world.apply_world_op(
+            &address,
+            super::super::protocol::OP_RELOAD_WEAPON,
+            0,
+            0,
+            0,
+            attacker_pos.to_array(),
+        );
+        assert!((world.players[&pid].reload_timer - stats.reload_secs).abs() < 1e-4);
+        world.step_and_build_snapshots(stats.reload_secs + 0.1);
+        assert!(!world.players[&pid].reloading);
+        assert_eq!(world.players[&pid].gun_magazines[&52211], 30);
+    }
+
+    #[test]
+    fn steering_and_throttle_remain_independent_on_server_and_prediction() {
+        use crate::vehicle_monitor::LocalVehiclePrediction;
+        use crate::world_physics::{VehicleDriveInput, VehicleKind};
+        let (mut world, address, player_id) = world_with_player();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        world.enemies.clear();
+        let car = world.vehicles.iter_mut().find(|car| car.kind == VehicleKind::OffroadJeep).unwrap();
+        car.pos = Vec3::Y * world.terrain.seafloor_y(0.0, 0.0);
+        car.driver_id = player_id;
+        car.yaw = 0.0;
+        let mut snapshot = car.clone();
+        let mut prediction = LocalVehiclePrediction::default();
+        prediction.input = VehicleDriveInput { throttle: 1.0, steer: 1.0, ..default() };
+        world.apply_input(&address, [1.0, 1.0], 0.0, 0, 0);
+        assert_eq!(world.players[&player_id].wish_xz, Vec2::ONE);
+        for frame in 0..360 {
+            if frame % 2 == 0 {
+                world.step_vehicles(1.0 / 30.0);
+            }
+            let server = world.vehicles.iter().find(|vehicle| vehicle.id == snapshot.id).unwrap();
+            if frame % 6 == 0 {
+                snapshot = server.clone();
+                snapshot.yaw = snapshot.yaw.rem_euclid(std::f32::consts::TAU);
+            }
+            prediction.step_prediction(snapshot.id, Some(&snapshot), frame / 6, &world.terrain, &[], 1.0 / 60.0);
+            let predicted = prediction.vehicle.as_ref().unwrap();
+            assert!(predicted.forward_xz().dot(server.forward_xz()) > 0.99);
+            assert!(predicted.pos.distance(server.pos) < 1.0);
+        }
+    }
+
+    #[test]
+    fn leaving_an_airborne_vehicle_preserves_height_and_velocity() {
+        let (mut world, address, player_id) = world_with_player();
+        let car = &mut world.vehicles[0];
+        car.driver_id = player_id;
+        car.pos.y += 30.0;
+        car.velocity = Vec3::new(1.5, -4.0, 7.0);
+        let height = car.pos.y;
+        let velocity = car.velocity;
+        world.apply_world_op(&address, super::super::protocol::OP_ENTER_EXIT_VEHICLE, 0, 0, 0, [0.0; 3]);
+        let player = &world.players[&player_id];
+        assert_eq!(player.pos.y, height);
+        assert_eq!(player.velocity, velocity);
+        assert!(!player.grounded);
+        world.step_and_build_snapshots(1.0 / 30.0);
+        let falling = &world.players[&player_id];
+        assert!(falling.pos.y < height && falling.anim_state == PLAYER_ANIM_JUMP);
     }
 
     #[test]
@@ -4110,5 +5083,47 @@ mod tests {
         world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, 2, 10, [0.0; 3]);
         assert_eq!(world.players[&player_id].inventory.amount(WOOD_ITEM_ID), 110);
         assert_eq!(world.loot_drops.len(), drops_before + 1);
+    }
+
+    #[test]
+    fn configure_battle_session_switches_maps_and_seeds_personal_island_homestead() {
+        let (mut world, address, player_id) = world_with_player();
+        for map_id in [5, 3, PERSONAL_ISLAND_MAP_ID] {
+            let rules = BattleModeRules::from_mode(if map_id == 6 { 9 } else { 1 }, None);
+            world.configure_battle_session(map_id, rules);
+            assert_eq!(world.terrain.map_id, map_id);
+            let p_pos = world.players[&player_id].pos;
+            assert!(
+                Vec2::new(p_pos.x, p_pos.z).distance(world.terrain.spawn_xz) < 12.0,
+                "player must relocate to map {map_id} spawn_xz {:?}, got {p_pos:?}",
+                world.terrain.spawn_xz
+            );
+            assert!(p_pos.y > world.terrain.sea_level_y + 1.0);
+        }
+
+        // Personal Island enforces peaceful SafeBase rules and seeds a powered starter homestead.
+        assert!(!world.battle_rules.pvp_enabled);
+        assert!(!world.battle_rules.raid_enabled);
+        assert!(world.battle_rules.is_base_mode);
+        world.seed_personal_island_homestead(player_id);
+        assert!(world.structures.len() >= 8);
+        assert_eq!(world.base_power_pct, 100);
+
+        // Placing a new structure at Personal Island coordinates (> 3300m) must NOT clamp to 560m!
+        let before_count = world.structures.len();
+        let hub = world.terrain.spawn_xz;
+        let gy = world.terrain.ground_y(hub.x - 8.4, hub.y - 8.4);
+        world.apply_world_op(
+            &address,
+            crate::net::protocol::OP_PLACE_BUILD,
+            0,
+            BuildPieceKind::Foundation as u8,
+            0,
+            [hub.x - 8.4, gy - 1.25, hub.y - 8.4],
+        );
+        assert_eq!(world.structures.len(), before_count + 1);
+        let placed = world.structures.last().unwrap();
+        assert!((placed.pos.x - (hub.x - 8.4)).abs() < 0.5);
+        assert!((placed.pos.z - (hub.y - 8.4)).abs() < 0.5);
     }
 }

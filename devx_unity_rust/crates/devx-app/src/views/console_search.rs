@@ -632,6 +632,7 @@ fn show_scripts_tab(ui: &mut egui::Ui, state: &mut DevXState) {
                     Il2CppViewTab::TypeSource,
                     "Type Source",
                 );
+                ui.selectable_value(&mut state.il2cpp_view_tab, Il2CppViewTab::ScriptIr, "Script IR");
                 ui.selectable_value(
                     &mut state.il2cpp_view_tab,
                     Il2CppViewTab::Disassembler,
@@ -647,6 +648,7 @@ fn show_scripts_tab(ui: &mut egui::Ui, state: &mut DevXState) {
                 Il2CppViewTab::TypeSource => {
                     show_il2cpp_type_source_pane(&mut cols[2], state, rec);
                 }
+                Il2CppViewTab::ScriptIr => show_script_ir(&mut cols[2], state, rec),
                 Il2CppViewTab::Disassembler => {
                     show_il2cpp_disassembler_pane(&mut cols[2], state, rec);
                 }
@@ -994,6 +996,117 @@ fn show_il2cpp_disassembler_pane(
                     );
                 });
         }
+    }
+}
+
+fn show_script_ir(ui: &mut egui::Ui, state: &mut DevXState, rec: &Il2CppDumpReport) {
+    use devx_scripts::ir::Symbol;
+    let Some(idx) = state.selected_il2cpp_type_idx else {
+        ui.weak("Select a type to inspect its fields and methods.");
+        return;
+    };
+    if state
+        .script_ir
+        .as_ref()
+        .is_none_or(|(cached, _)| *cached != idx)
+    {
+        state.script_ir = Some((idx, rec.script_ir(idx).map_err(|e| e.to_string())));
+    }
+    let Some((_, result)) = &state.script_ir else {
+        return;
+    };
+    let ir = match result {
+        Ok(ir) => ir,
+        Err(e) => {
+            ui.weak(e);
+            return;
+        }
+    };
+    let mut save = None;
+    let mut selected_asset = None;
+    let mut selected_method = None;
+    ui.horizontal_wrapped(|ui| {
+        for (label, view, ext) in [("IR JSON", "ir", "json"), ("Rust scaffold", "rust", "rs")] {
+            if ui.small_button(label).clicked() {
+                save = ir.render(view).ok().map(|text| (label, ext, text));
+            }
+        }
+    });
+    ScrollArea::vertical().id_salt("ir_symbols").show(ui, |ui| {
+        for diagnostic in &ir.diagnostics {
+            ui.weak(diagnostic);
+        }
+        for (i, f) in ir.fields.iter().enumerate() {
+            ui.collapsing(format!("{} {} @ {}", f.ty, f.name, f.offset), |ui| {
+                for link in ir.neighbors(&Symbol::Field(i)) {
+                    if let Symbol::Method(id) = link.from
+                        && let Some(m) = ir.methods.iter().find(|m| m.index == id)
+                        && ui.link(&m.signature).clicked()
+                    {
+                        selected_method = Some((m.rva, m.index));
+                    }
+                }
+            });
+        }
+        for m in &ir.methods {
+            if ui.link(&m.signature).clicked() {
+                selected_method = Some((m.rva, m.index));
+            }
+        }
+        if let (Some(scripts), Some(graph), Some(catalog)) =
+            (&state.scripts, &state.graph, &state.catalog)
+        {
+            for script in scripts.mono_scripts.iter().filter(|s| {
+                s.full_name() == ir.name
+                    && s.assembly_name.trim_end_matches(".dll")
+                        == ir.assembly.trim_end_matches(".dll")
+            }) {
+                let key = AssetRef {
+                    file_index: script.file_index,
+                    path_id: script.path_id,
+                };
+                for edge in graph.reverse.get(&key).into_iter().flatten() {
+                    if ui.link(format!("Component {:?}", edge.from)).clicked() {
+                        selected_asset = Some(edge.from);
+                    }
+                    for field in graph.forward.get(&edge.from).into_iter().flatten() {
+                        if let Some(entry) = catalog.entry(field.to)
+                            && ui
+                                .link(format!("{} → {}", field.field_path, entry.summary.name))
+                                .clicked()
+                        {
+                            selected_asset = Some(field.to);
+                        }
+                    }
+                }
+            }
+        }
+        ui.collapsing("Unity API mappings", |ui| {
+            for (unity, rust) in devx_scripts::ir::API {
+                ui.monospace(format!("{unity} → {rust}"));
+            }
+        });
+    });
+    if let Some(asset) = selected_asset {
+        state.select_asset(asset, true, Some(ui.ctx()));
+    }
+    if let Some((rva, method)) = selected_method {
+        if rva != 0 && rec.arch_has_native_code {
+            state.il2cpp_view_tab = Il2CppViewTab::Disassembler;
+            state.disassemble_il2cpp_rva(rec, rva, Some(idx), Some(method));
+        } else {
+            state.il2cpp_view_tab = Il2CppViewTab::TypeSource;
+        }
+    }
+    if let Some((label, ext, text)) = save {
+        save_text_with_dialog(
+            state,
+            &format!("TypeDef_{idx}.{ext}"),
+            label,
+            ext,
+            &text,
+            label,
+        );
     }
 }
 

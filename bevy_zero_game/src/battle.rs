@@ -10,8 +10,8 @@ use crate::net::transport::{ClientLinkPhase, NetClientState, NetServerHandle};
 use crate::states::{AppState, InGameRoot};
 use crate::terrain_material::{NativeTerrainMaterial, NativeTerrainReadiness, NativeTerrainReadinessSet};
 use crate::ui::panel_loader::load_ui_panel_doc;
-use crate::war_choice::{DEFAULT_BATTLE_MAP_ID, WarChoiceState};
-use crate::world_physics::TerrainColliderGrid;
+use crate::war_choice::WarChoiceState;
+use crate::world_physics::{TerrainColliderGrid, is_installed_playable_map};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BattleLoadPhase {
@@ -65,13 +65,20 @@ fn begin_battle_loading(
     server: Option<ResMut<NetServerHandle>>,
 ) {
     *load = BattleLoadState::default();
-    if selection.selected_battle.as_ref().is_some_and(|battle| battle.map_id != DEFAULT_BATTLE_MAP_ID) {
+    if selection
+        .selected_battle
+        .as_ref()
+        .is_some_and(|battle| !is_installed_playable_map(battle.map_id))
+    {
         load.phase = BattleLoadPhase::Failed;
         load.error = Some("The selected map resources have not been installed.".to_owned());
         return;
     }
-    if let Some(mut server) = server && let Some(battle) = &selection.selected_battle {
-        server.world.configure_battle_rules(
+    if let Some(mut server) = server
+        && let Some(battle) = &selection.selected_battle
+    {
+        server.world.configure_battle_session(
+            battle.map_id,
             crate::net::gs::BattleModeRules::from_mode(i32::from(battle.game_mode), Some(&configs)),
         );
     }
@@ -122,13 +129,10 @@ fn is_avatar_ready(avatar: Entity, asset_server: &AssetServer, queries: &BattleR
     }
     let all_parts_spawned = parts.iter().all(|part| {
         queries.world_roots.get(part).is_ok_and(|root| {
-            asset_server.is_loaded_with_dependencies(root.0.id())
-                && queries.children.get(part).is_ok_and(|ch| !ch.is_empty())
+            asset_server.is_loaded_with_dependencies(root.0.id()) && has_avatar_mesh(part, queries)
         })
     });
-    all_parts_spawned
-        && has_avatar_mesh(avatar, queries)
-        && parts.iter().any(|p| queries.bound_bodies.contains(p))
+    all_parts_spawned && parts.iter().any(|p| queries.bound_bodies.contains(p))
 }
 
 fn has_native_terrain_mesh(entity: Entity, queries: &BattleReadiness) -> bool {

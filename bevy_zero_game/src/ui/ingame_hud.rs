@@ -20,7 +20,7 @@ use crate::builder_manager::{
     BuildManager, BuilderManagerState, BuilderOpKind, perform_builder_operation,
 };
 use crate::config::{
-    DrawingCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root, resolve_ui_icon_path,
+    DrawingCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root,
 };
 use crate::crafting::{CraftCatalog, CraftContext};
 use crate::effect_mgr::EffectMgr;
@@ -30,7 +30,7 @@ use crate::net::protocol::{
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
 use crate::survival::{BagBuildTab, HotbarItem, SurvivalSessionState};
-use crate::ui::battle_map::{BattleMapState, active_compass_marker_bearing, world_to_map_uv};
+use crate::ui::battle_map::{BattleMapState, active_compass_marker_bearing};
 use crate::ui::panel_loader::{
     AspectFitIcon, BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelDoc, UiPanelGraphicDto,
     UiPanelNodeDto, UiRetainedOptions, apply_panel_default_view_rules, compute_panel_canvas_metrics,
@@ -45,6 +45,8 @@ use crate::world_physics::{BuildPieceKind, EnemyKind, VehicleKind};
 mod native_bag;
 #[path = "native_crafting.rs"]
 mod native_crafting;
+#[path = "radar.rs"]
+mod radar;
 use native_crafting::{
     spawn_crafting_panel, update_crafting_panel, update_crafting_quantity_input,
 };
@@ -77,7 +79,7 @@ struct MinimapBlip(usize);
 struct MinimapPlayerArrow;
 
 #[derive(Component)]
-struct MinimapMapImage;
+struct MinimapViewport;
 
 #[derive(Component)]
 struct ScopeReticleOverlay;
@@ -197,7 +199,7 @@ impl Plugin for InGameHudPlugin {
                     .after(crate::battle::BattleLoadingSet::Readiness)
                     .run_if(in_state(AppState::LoadingScene)),
             )
-            .add_systems(OnEnter(AppState::InGame), spawn_ingame_hud)
+            .add_systems(OnEnter(AppState::InGame), spawn_ingame_hud.after(super::battle_map::select_battle_map))
             .add_systems(
                 Update,
                 (
@@ -206,12 +208,14 @@ impl Plugin for InGameHudPlugin {
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
                     sync_battle_live_hud_visibility,
+                    radar::update_background,
                     update_battle_minimap_blips,
                     update_crafting_quantity_input,
                     update_crafting_panel,
                     native_bag::update_bag_panel,
                 )
                     .chain()
+                    .after(crate::ui::main_lobby::BattleSettingsSet)
                     .run_if(in_state(AppState::InGame)),
             );
     }
@@ -398,6 +402,10 @@ fn set_node_text(node: &mut UiPanelNodeDto, target: &str, value: &str) {
 /// virtual joysticks/buttons (`m_TouchPad`, `yaogan`, `Shoot`, `m_swimPanel`, etc.), damage flashes,
 /// inactive status banners, and initializes hotbar slots `m_Item1..m_Item7` + vitals sliders.
 pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
+    if let Some(gear) = find_panel_node_mut(&mut doc.root, "btn_setting") {
+        gear.is_interactive = true;
+        gear.widget_kind = Some("Button".into());
+    }
     for hide_name in [
         "BlackBase",
         "m_TouchPad",
@@ -520,6 +528,11 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         *color = [0.28, 0.78, 0.98, 0.95];
     }
 
+    if let Some(map) = find_panel_node_mut(&mut doc.root, "m_map") {
+        hide_all_named(map, "m_StencilMask");
+        if let Some(view) = find_panel_node_mut(map, "ditu") { view.children.clear(); }
+    }
+
     // Remove duplicate shortcut badge node inside `m_buildBaseBtns` (`pc`) and keep crisp text labels.
     if let Some(btns) = find_panel_node_mut(&mut doc.root, "m_buildBaseBtns") {
         hide_all_named(btns, "pc");
@@ -580,49 +593,17 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         *color = [0.92, 0.24, 0.22, 0.95];
     }
 
-    // Bind authentic starter tool icons into slots 1-3 (`m_Item1..m_Item3`) and keep slots 4-7
-    // clean empty player quick-slots populated dynamically from `BagMgr::quick_use_slots`.
-    let hotbar_specs = [
-        ("m_Item1", Some("ui/qbz97.png"), "1", true),
-        ("m_Item2", Some("ui/tiechui.png"), "2", true),
-        ("m_Item3", Some("ui/tb_junyongbishou_da_1.png"), "3", true),
-        ("m_Item4", None, "", false),
-        ("m_Item5", None, "", false),
-        ("m_Item6", None, "", false),
-        ("m_Item7", None, "", false),
-    ];
-    for (slot_name, tex_path_opt, label, show_icon) in hotbar_specs {
-        let key = format!("hotbar_{slot_name}");
-        if let Some(tex_path) = tex_path_opt {
-            doc.textures.push(crate::ui::panel_loader::UiTextureDto {
-                key: key.clone(),
-                asset_path: Some(tex_path.to_owned()),
-                ..default()
-            });
-        }
-        if let Some(item_node) = find_panel_node_mut(&mut doc.root, slot_name) {
-            if let Some(icon) = find_panel_node_mut(item_node, "m_icon") {
-                icon.active_self = show_icon;
-                if let Some(UiPanelGraphicDto::Image {
-                    ref mut texture_key,
-                    ref mut color,
-                    ..
-                }) = icon.graphic
-                {
-                    *texture_key = tex_path_opt.map(|_| key);
-                    *color = if show_icon {
-                        [1.0, 1.0, 1.0, 1.0]
-                    } else {
-                        [1.0, 1.0, 1.0, 0.0]
-                    };
+    for index in 1..=7 {
+        if let Some(slot) = find_panel_node_mut(&mut doc.root, &format!("m_Item{index}")) {
+            if let Some(icon) = find_panel_node_mut(slot, "m_icon") {
+                icon.active_self = true;
+                if let Some(UiPanelGraphicDto::Image { texture_key, color, .. }) = &mut icon.graphic {
+                    *texture_key = None;
+                    *color = [0.0; 4];
                 }
             }
-            if let Some(txt) = find_panel_node_mut(item_node, "txt_num") {
-                txt.active_self = true;
-                if let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = txt.graphic {
-                    *text = label.to_owned();
-                }
-            }
+            if let Some(label) = find_panel_node_mut(slot, "txt_num")
+                && let Some(UiPanelGraphicDto::Text { text, .. }) = &mut label.graphic { text.clear(); }
         }
     }
 
@@ -661,6 +642,7 @@ fn spawn_ingame_hud(
     asset_server: Res<AssetServer>,
     configs: Res<GameConfigs>,
     l10n: Res<LocalizationDb>,
+    map: Res<BattleMapState>,
     client: Res<NetClientState>,
     windows: Query<&Window>,
     mut survival: ResMut<SurvivalSessionState>,
@@ -693,7 +675,7 @@ fn spawn_ingame_hud(
         .values()
         .filter_map(|item| {
             configs
-                .resolve_item_icon_asset_path(&item.icon, &assets_root, Some(&stem_index))
+                .resolve_inventory_icon(item, &assets_root, &stem_index)
                 .map(|path| (item.id, path))
         })
         .collect();
@@ -787,8 +769,6 @@ fn spawn_ingame_hud(
                             &opts,
                         );
 
-                        // Clip compass (`m_kedu/Image`) and attach `Map_map.png` + blips + click button
-                        // inside the native `m_map/GameObject/ditu` radar viewport!
                         if let Some(kedu) = bound.first("m_kedu")
                             && let Some(k_img) = bound.by_canvas_path("m_root/m_kedu/Image")
                         {
@@ -799,26 +779,20 @@ fn spawn_ingame_hud(
                         }
 
                         if let Some(ditu_e) = bound.first("ditu") {
-                            let radar_sz = 260.0 * metrics.scale;
-                            let map_tex = asset_server.load("ui/affine_2026_11_17/Map_map.png");
+                            frame.commands().entity(ditu_e).insert((MinimapViewport, BackgroundColor(super::battle_map::MAP_BACKDROP)));
                             frame.commands().entity(ditu_e).entry::<Node>().and_modify(|mut n| {
                                 n.overflow = Overflow::clip();
                             });
-                            // Scrollable Map_map.png inside `ditu`
-                            frame.commands().spawn((
-                                ChildOf(ditu_e),
-                                MinimapMapImage,
-                                Pickable::IGNORE,
-                                ImageNode::new(map_tex),
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: Val::Px(0.0),
-                                    top: Val::Px(0.0),
-                                    width: Val::Px(radar_sz * 2.4),
-                                    height: Val::Px(radar_sz * 2.4),
-                                    ..default()
-                                },
-                            ));
+                            if let Some(art) = map.artwork.as_ref() {
+                                frame.commands().spawn((ChildOf(ditu_e), super::battle_map::MapView::Radar,
+                                    radar::RadarBackground, Pickable::IGNORE, ImageNode::new(art.clone()),
+                                    Visibility::Hidden, Node { position_type: PositionType::Absolute, ..default() }));
+                                super::battle_map::landmarks::spawn_layer(&mut frame.commands(), ditu_e,
+                                    super::battle_map::MapView::Radar, &map.landmarks, &asset_server);
+                            } else {
+                                frame.commands().spawn((ChildOf(ditu_e), super::battle_map::MapView::Radar,
+                                    super::battle_map::missing_art_notice(&l10n, metrics.scale)));
+                            }
                             // Pooled blips (Enemies, Bosses, Vehicles, Structures, Loot, Custom Markers)
                             for i in 0..24 {
                                 frame.commands().spawn((
@@ -849,8 +823,9 @@ fn spawn_ingame_hud(
                                 ),
                                 Node {
                                     position_type: PositionType::Absolute,
-                                    left: Val::Px(radar_sz * 0.5 - 8.0),
-                                    top: Val::Px(radar_sz * 0.5 - 8.0),
+                                    left: percent(50),
+                                    top: percent(50),
+                                    margin: UiRect::all(px(-8)),
                                     width: Val::Px(16.0),
                                     height: Val::Px(16.0),
                                     ..default()
@@ -894,8 +869,6 @@ fn spawn_ingame_hud(
                             },
                         });
                         let lens_mat_handle = lens_mat.clone();
-                        let ret_h = metrics.frame_size.y * 0.72;
-                        let ret_w = ret_h * (54.0 / 172.0);
                         frame
                             .spawn((
                                 ScopeReticleOverlay,
@@ -918,10 +891,9 @@ fn spawn_ingame_hud(
                                 scope.spawn((
                                     ScopeReticleImage,
                                     Pickable::IGNORE,
-                                    ImageNode::new(asset_server.load("ui/scopes/sibei_720.png")),
+                                    ImageNode::default(),
                                     Node {
-                                        width: Val::Px(ret_w),
-                                        height: Val::Px(ret_h),
+                                        display: Display::None,
                                         ..default()
                                     },
                                 ));
@@ -940,7 +912,7 @@ fn spawn_ingame_hud(
                                     badge.spawn((
                                         ScopeRangeText,
                                         Pickable::IGNORE,
-                                        Text::new("4x OPTIC | ---m | [V] Exit Scope"),
+                                        Text::new("4x OPTIC | ---m | [MMB] Exit Scope"),
                                         TextFont {
                                             font: font_source.clone(),
                                             font_size: FontSize::Px(13.0),
@@ -1037,7 +1009,7 @@ fn spawn_ingame_hud(
                                 .and_then(|e| bound.node_text_child.get(&e).copied());
                             item_icons[i] = bound.by_canvas_path(&format!("{slot_p}/m_s/m_icon"));
                             if let Some(ic_e) = item_icons[i] {
-                                frame.commands().entity(ic_e).insert(AspectFitIcon::default());
+                                frame.commands().entity(ic_e).insert((AspectFitIcon::default(), ImageNode::default(), Visibility::Hidden));
                             }
                         }
                         let crosshair_root = bound.by_canvas_path("m_root/m_mobileWatch/m_zhunxing");
@@ -1138,7 +1110,7 @@ fn spawn_ingame_hud(
                     pill.spawn((
                         CrosshairPromptText,
                         Pickable::IGNORE,
-                        Text::new("LMB: Fire/Gather | [4-0/T/G] Build | [M] Map | [Tab] Craft"),
+                        Text::new("Default: LMB Fire/Gather | Q Build | M Map | Tab Bag | ` Craft"),
                         TextFont {
                             font: font_source.clone(),
                             font_size: FontSize::Px(12.5),
@@ -1363,7 +1335,6 @@ struct HudActionCtx<'w> {
     builder: Option<ResMut<'w, BuilderManagerState>>,
     map_state: Option<ResMut<'w, BattleMapState>>,
     next_state: ResMut<'w, NextState<AppState>>,
-    msg_box: Option<ResMut<'w, crate::ui::alert_box::MessageBoxState>>,
     configs: Res<'w, GameConfigs>,
     craft_catalog: Res<'w, CraftUiCatalog>,
     audio: Option<ResMut<'w, AudioManager>>,
@@ -1380,6 +1351,7 @@ fn handle_native_battle_panel_clicks(
     mut skin_cursor: Local<usize>,
     mut ctx: HudActionCtx,
 ) {
+    if ctx.survival.settings_blocks_input() { clicks.clear(); return; }
     let Ok(holder) = holder_q.single() else {
         return;
     };
@@ -1410,13 +1382,6 @@ fn handle_native_battle_panel_clicks(
                 } else {
                     ctx.survival.craft_menu_open = true;
                     ctx.survival.bag_build_tab = BagBuildTab::Craft;
-                }
-            }
-            "btn_setting" => {
-                if let Some(ref mut mb) = ctx.msg_box {
-                    mb.show_yes_no("Battle Menu", "Return to Main Lobby?", "leave_battle");
-                } else {
-                    ctx.next_state.set_if_different(AppState::MainLobby);
                 }
             }
             "btn_kaijing" => {
@@ -1471,8 +1436,7 @@ fn handle_native_battle_panel_clicks(
             "btn_window" => ctx.survival.enter_build_mode(BuildPieceKind::Door),
             "btn_stair" => ctx.survival.enter_build_mode(BuildPieceKind::Ramp),
             "btn_null" => {
-                ctx.survival.custom_build_override = Some(BuildPieceKind::Turret);
-                ctx.survival.build_mode = true;
+                ctx.survival.enter_build_mode(BuildPieceKind::Turret);
             }
             "btn_opUp" => {
                 if let Some(sid) = ctx.survival.aimed_structure_id {
@@ -1593,6 +1557,7 @@ fn on_ingame_hud_action(
     actions: Query<&InGameHudAction>,
     mut ctx: HudActionCtx,
 ) {
+    if ctx.survival.settings_blocks_input() { return; }
     let Ok(&act) = actions.get(activate.entity) else {
         return;
     };
@@ -1617,18 +1582,10 @@ fn on_ingame_hud_action(
             ctx.next_state.set_if_different(AppState::MainLobby);
         }
         InGameHudAction::SelectTurretBuild => {
-            ctx.survival.custom_build_override = match ctx.survival.custom_build_override {
-                Some(BuildPieceKind::Turret) => Some(BuildPieceKind::ElectricTurret),
-                Some(BuildPieceKind::ElectricTurret) => None,
-                _ => Some(BuildPieceKind::Turret),
-            };
+            ctx.survival.cycle_build_pair(BuildPieceKind::Turret, BuildPieceKind::ElectricTurret);
         }
         InGameHudAction::SelectGeneratorBuild => {
-            ctx.survival.custom_build_override = match ctx.survival.custom_build_override {
-                Some(BuildPieceKind::Generator) => Some(BuildPieceKind::Battery),
-                Some(BuildPieceKind::Battery) => None,
-                _ => Some(BuildPieceKind::Generator),
-            };
+            ctx.survival.cycle_build_pair(BuildPieceKind::Generator, BuildPieceKind::Battery);
         }
         InGameHudAction::SaveBaseNow => {
             if let Some(ref srv) = ctx.server_opt {
@@ -1777,7 +1734,7 @@ fn on_ingame_hud_action(
                     ctx.survival.status_banner_secs = 3.5;
                 }
                 Some(BagUseOutcome::Consumed { item_id }) => {
-                    ctx.client.send_bag_action(item_id, 2, 1);
+                    ctx.client.send_bag_action(item_id, 1, 1);
                     ctx.survival.status_banner = "Consumed survival supply".to_owned();
                     ctx.survival.status_banner_secs = 3.0;
                 }
@@ -1787,10 +1744,10 @@ fn on_ingame_hud_action(
                         format!("Equipped optic ({})", bag.active_scope_label());
                     ctx.survival.status_banner_secs = 3.0;
                 }
-                Some(BagUseOutcome::EquippedGun { .. }) => {
-                    ctx.survival.custom_build_override = None;
-                    ctx.survival.active_slot = 0;
-                    ctx.survival.status_banner = "Weapon readied in slot [1]".to_owned();
+                Some(BagUseOutcome::EquippedGun { item_id, slot }) => {
+                    ctx.survival.exit_build_mode();
+                    ctx.survival.active_slot = slot;
+                    ctx.survival.status_banner = format!("Weapon {item_id} readied in slot [{}]", slot + 1);
                     ctx.survival.status_banner_secs = 3.0;
                 }
                 None => {
@@ -1909,9 +1866,9 @@ fn on_ingame_hud_action(
             ctx.survival.status_banner_secs = 3.0;
         }
         InGameHudAction::SelectBuildPiece(kind) => {
-            ctx.survival.custom_build_override = Some(kind);
+            ctx.survival.enter_build_mode(kind);
             if let Some(ref mut b) = ctx.builder {
-                b.build_bar_expanded = true;
+                b.build_bar_expanded = ctx.survival.build_mode;
             }
         }
     }
@@ -1960,7 +1917,6 @@ pub fn prepare_craft_request(
 
 #[derive(SystemParam)]
 struct HudSurvivalStateCtx<'w> {
-    time: Res<'w, Time>,
     asset_server: Res<'w, AssetServer>,
     configs: Option<Res<'w, GameConfigs>>,
     client: Res<'w, NetClientState>,
@@ -1981,7 +1937,7 @@ struct ScopeAndBuildQueries<'w, 's> {
     scope_overlay_q: Query<
         'w,
         's,
-        (&'static mut Node, &'static mut Visibility),
+        (&'static mut Node, &'static mut Visibility, &'static ComputedNode),
         (
             With<ScopeReticleOverlay>,
             Without<ScopeReticleImage>,
@@ -1995,7 +1951,7 @@ struct ScopeAndBuildQueries<'w, 's> {
     scope_img_q: Query<
         'w,
         's,
-        (&'static mut ImageNode, &'static mut Node),
+        (&'static mut ImageNode, &'static mut Node, &'static mut UiTransform),
         (
             With<ScopeReticleImage>,
             Without<ScopeReticleOverlay>,
@@ -2122,7 +2078,9 @@ fn update_ingame_survival_widgets(
     >,
 ) {
     if let Ok(mut text) = prompt_q.single_mut() {
-        **text = hud.survival.hovered_prompt.clone();
+        **text = if let Some((name, hp, max_hp)) = hud.survival.aimed_health {
+            format!("{name}   {hp}/{max_hp} HP\n{}", hud.survival.hovered_prompt)
+        } else { hud.survival.hovered_prompt.clone() };
     }
     let h_scale = holder_q.single().map_or(1.0, |h| h.frame_scale);
     let show_scope_early = local_ctrl_q
@@ -2136,14 +2094,15 @@ fn update_ingame_survival_widgets(
             .and_then(|g| g.current_preset())
             .is_some();
     if let Ok(mut pill) = hint_pill_q.single_mut() {
-        let show_build_ui = hud.survival.build_mode || hud.survival.custom_build_override.is_some();
+        let show_build_ui = hud.survival.build_mode;
         pill.bottom = if show_build_ui {
             Val::Px(312.0 * h_scale)
         } else {
             Val::Px(132.0)
         };
         let show = !show_scope_early
-            && (hud.survival.driving_vehicle_id != 0 || show_build_ui);
+            && !hud.survival.craft_menu_open && !hud.survival.map_open
+            && (hud.survival.aimed_health.is_some() || hud.survival.driving_vehicle_id != 0 || show_build_ui);
         pill.display = if show { Display::Flex } else { Display::None };
     }
     if let Ok(mut craft_node) = craft_q.single_mut() {
@@ -2252,7 +2211,7 @@ fn update_ingame_survival_widgets(
     {
         t.0 = format!("{hh:02}:{mm:02}");
     }
-    let is_day = (6..19).contains(&hh);
+    let is_day = !crate::day_night::is_night(hrs);
     if let Some(d) = h.day_icon {
         BoundUiPanel::set_entity_active(d, is_day, &mut all_vis, &mut all_nodes);
     }
@@ -2323,7 +2282,7 @@ fn update_ingame_survival_widgets(
             if let Some(fe) = h.boss_hp_fill
                 && let Ok(mut n) = all_nodes.get_mut(fe)
             {
-                let frac = (f32::from(boss.hp) / f32::from(boss.max_hp.max(1))).clamp(0.0, 1.0);
+                let frac = (boss.hp as f32 / boss.max_hp.max(1) as f32).clamp(0.0, 1.0);
                 n.width = Val::Px(322.7 * s * frac);
             }
             if let Some(ic_e) = h.boss_head_icon
@@ -2384,7 +2343,7 @@ fn update_ingame_survival_widgets(
 
     // 7. Bottom quickbar (7 player slots) XOR exclusive build bar (`btn_changeButton` / `KeyV`)
     let show_build_bar = !show_scope_early
-        && (hud.survival.build_mode || hud.survival.custom_build_override.is_some());
+        && hud.survival.build_mode;
     if let Ok(mut sb_node) = scope_build_q.sub_bar_q.single_mut() {
         sb_node.display = if show_build_bar {
             Display::Flex
@@ -2466,7 +2425,6 @@ fn update_ingame_survival_widgets(
     if let Some(c_light) = h.change_btn_light {
         BoundUiPanel::set_entity_active(c_light, show_build_bar, &mut all_vis, &mut all_nodes);
     }
-    let any_custom = hud.survival.custom_build_override.is_some();
     let active_gun = hud.gun_opt.as_deref().and_then(|g| g.current_preset().map(|p| (g, p)));
     if let Some(info_e) = h.item1_gun_info {
         BoundUiPanel::set_entity_active(info_e, active_gun.is_some(), &mut all_vis, &mut all_nodes);
@@ -2483,42 +2441,13 @@ fn update_ingame_survival_widgets(
         t.0 = format!("{}%", hud.bag.fill_ratio_pct());
     }
     for i in 0..7 {
-        let sel = !any_custom && !show_build_bar && hud.survival.active_slot == i;
+        let sel = !show_build_bar && hud.survival.active_slot == i;
         if let Some(hl) = h.item_highlights[i] {
             BoundUiPanel::set_entity_active(hl, sel, &mut all_vis, &mut all_nodes);
         }
         let slotted = hud.bag.quick_use_slots.get(i).and_then(Option::as_ref);
         if let Some(ic_e) = h.item_icons[i] {
-            let icon_path_opt: Option<String> = if i == 0 && slotted.is_none() {
-                active_gun
-                    .and_then(|(_, preset)| hud.craft_ui.icons.get(&preset.id).cloned())
-                    .or_else(|| Some("ui/qbz97.png".to_owned()))
-            } else if i == 1 && slotted.is_none() {
-                Some("ui/tiechui.png".to_owned())
-            } else if i == 2 && slotted.is_none() {
-                Some("ui/tb_junyongbishou_da_1.png".to_owned())
-            } else if let Some(slot_it) = slotted {
-                hud.craft_ui
-                    .icons
-                    .get(&slot_it.item_id)
-                    .cloned()
-                    .or_else(|| {
-                        hud.configs
-                            .as_deref()
-                            .and_then(|cfgs| cfgs.changed_item_icon(slot_it.item_id))
-                            .and_then(resolve_ui_icon_path)
-                    })
-                    .or_else(|| {
-                        hud.configs.as_deref().and_then(|cfgs| {
-                            cfgs.item_cfgs
-                                .iter()
-                                .find(|c| c.id == slot_it.item_id)
-                                .and_then(|c| resolve_ui_icon_path(&c.icon))
-                        })
-                    })
-            } else {
-                None
-            };
+            let icon_path_opt = slotted.and_then(|item| hud.craft_ui.icons.get(&item.item_id).cloned());
             if let Some(path) = icon_path_opt {
                 if let Ok(mut vis) = all_vis.get_mut(ic_e) {
                     *vis = Visibility::Inherited;
@@ -2534,27 +2463,13 @@ fn update_ingame_survival_widgets(
         if let Some(nt) = h.item_nums[i]
             && let Ok(mut t) = all_texts.get_mut(nt)
         {
-            t.0 = if let Some(slot_it) = slotted {
-                if i == 0 {
-                    active_gun.map_or_else(
-                        || format!("x{}", slot_it.num),
-                        |(gun, _)| format!("{}/{}", gun.cur_mag, hud.client.ammo),
-                    )
-                } else if slot_it.num > 1 {
-                    format!("x{}", slot_it.num)
-                } else {
-                    format!("[{}]", i + 1)
+            t.0 = match slotted {
+                Some(item) if sel && active_gun.is_some_and(|(_, preset)| preset.id == item.item_id) => {
+                    format!("{}/{}", active_gun.unwrap().0.cur_mag, crate::weapons::reserve_ammo(&hud.client, Some(item.item_id)))
                 }
-            } else {
-                match i {
-                    0 => active_gun.map_or_else(
-                        || format!("[1] {}", hud.client.ammo),
-                        |(gun, _)| format!("{}/{}", gun.cur_mag, hud.client.ammo),
-                    ),
-                    1 => "[2]".to_owned(),
-                    2 => "[3]".to_owned(),
-                    _ => String::new(),
-                }
+                Some(item) if item.num > 1 => format!("x{}", item.num),
+                Some(_) => format!("[{}]", i + 1),
+                None => String::new(),
             };
         }
     }
@@ -2572,14 +2487,15 @@ fn update_ingame_survival_widgets(
         })
         .unwrap_or((false, 0.0, false, false));
     let recoil = hud.gun_opt.as_deref().map_or(0.0, |g| g.recoil_step as f32);
-    let show_scope = aiming
+    let optic = crate::optics::Optic::equipped(hud.survival.active_item(), hud.bag.equipped_optic_id);
+    let show_scope = optic.is_some() && aiming
         && scope_toggled
         && ads_blend > 0.55
         && !hud.survival.craft_menu_open
         && !hud.survival.map_open
         && active_gun.is_some();
 
-    if let Ok((mut sn, mut sv)) = scope_build_q.scope_overlay_q.single_mut() {
+    if let Ok((mut sn, mut sv, computed)) = scope_build_q.scope_overlay_q.single_mut() {
         sn.display = if show_scope {
             Display::Flex
         } else {
@@ -2590,33 +2506,21 @@ fn update_ingame_survival_widgets(
         } else {
             Visibility::Hidden
         };
-        if show_scope {
-            let optic_mode = match hud.bag.equipped_optic_id {
-                Some(53603) => 4.0,
-                Some(53606) => 3.0,
-                Some(53602) => 2.0,
-                Some(53601) => 1.0,
-                _ => 2.0,
-            };
+        if let Some(optic) = optic.filter(|_| show_scope) {
+            let aspect = if computed.size().y > 0.0 { computed.size().x / computed.size().y } else { h.frame_aspect };
+            let aperture = 0.36 * aspect.min(1.0);
             if let Some(mut mat) = hud.scope_lens_mats.get_mut(&h.scope_lens_mat) {
-                mat.uniforms.params = Vec4::new(
-                    h.frame_aspect,
-                    0.36,
-                    optic_mode,
-                    hud.time.elapsed_secs(),
-                );
-                mat.uniforms.tint = Vec4::new(0.08, 0.14, 0.18, 0.97);
+                mat.uniforms.params = Vec4::new(aspect, aperture, optic.shader_mode(), 0.0);
             }
-            let (reticle_path, aspect_w_over_h, frac_h) = match hud.bag.equipped_optic_id {
-                Some(53603) => ("ui/scopes/babei_720.png", 94.0_f32 / 201.0_f32, 0.76_f32),
-                _ => ("ui/scopes/sibei_720.png", 54.0_f32 / 172.0_f32, 0.72_f32),
-            };
-            let ret_h = 1080.0 * s * frac_h;
-            let ret_w = ret_h * aspect_w_over_h;
-            if let Ok((mut simg, mut snode)) = scope_build_q.scope_img_q.single_mut() {
-                simg.image = hud.asset_server.load(reticle_path);
-                snode.width = Val::Px(ret_w);
-                snode.height = Val::Px(ret_h);
+            if let Ok((mut image, mut node, mut transform)) = scope_build_q.scope_img_q.single_mut() {
+                if let Some((path, width, height, aim_y)) = optic.sprite() {
+                    node.display = Display::Flex;
+                    image.image = hud.asset_server.load(path);
+                    node.width = Val::Auto;
+                    node.aspect_ratio = Some(width / height);
+                    node.height = Val::Percent(if optic == crate::optics::Optic::Vss { aperture * 200.0 } else { height / 720.0 * 100.0 * aspect.min(1.0) });
+                    transform.translation = Val2::percent(0.0, (0.5 - aim_y / height) * 100.0);
+                } else { node.display = Display::None; }
             }
             if let Ok(mut rt) = scope_build_q.scope_range_q.single_mut() {
                 let dist_str = if let Some((cam_tf, _)) = cam_q.iter().next()
@@ -2643,8 +2547,8 @@ fn update_ingame_survival_widgets(
                     "---m".to_owned()
                 };
                 rt.0 = format!(
-                    "{} | Range {dist_str} | [Scroll] Zoom | [V] Exit Scope",
-                    hud.bag.active_scope_label()
+                    "{} | Range {dist_str} | [Scroll] Zoom | [MMB] Exit Scope",
+                    optic.label()
                 );
             }
         }
@@ -2700,7 +2604,7 @@ fn sync_battle_live_hud_visibility(
         (With<CrosshairHintPill>, Without<BattleLiveHudLayer>),
     >,
 ) {
-    let show_live = !survival.craft_menu_open && !survival.map_open;
+    let show_live = !survival.craft_menu_open && !survival.map_open && !survival.settings_open;
     for (mut vis, mut node) in &mut live_layers {
         *vis = if show_live {
             Visibility::Inherited
@@ -2713,7 +2617,7 @@ fn sync_battle_live_hud_visibility(
             Display::None
         };
     }
-    let hide_hint = survival.craft_menu_open
+    let hide_hint = survival.settings_open || survival.craft_menu_open
         || survival.map_open
         || cam_q.iter().any(|cam| cam.smoke_override);
     for (mut vis, mut node) in &mut hint_q {
@@ -2729,67 +2633,34 @@ fn sync_battle_live_hud_visibility(
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn update_battle_minimap_blips(
     client: Res<NetClientState>,
-    holder_q: Query<&NativeBattlePanelHolder>,
+    viewport: Query<&ComputedNode, With<MinimapViewport>>,
     map_opt: Option<Res<BattleMapState>>,
     freighter_opt: Option<Res<crate::boss_vehicles::CoastalFreighterState>>,
-    mut map_img_q: Query<
-        &mut Node,
-        (
-            With<MinimapMapImage>,
-            Without<MinimapBlip>,
-            Without<MinimapPlayerArrow>,
-        ),
-    >,
-    mut arrow_q: Query<
-        &mut UiTransform,
-        (
-            With<MinimapPlayerArrow>,
-            Without<MinimapBlip>,
-            Without<MinimapMapImage>,
-        ),
-    >,
-    mut blip_q: Query<
-        (&MinimapBlip, &mut Node, &mut BackgroundColor),
-        (Without<MinimapMapImage>, Without<MinimapPlayerArrow>),
-    >,
+    avatar: Query<&Transform, With<crate::ingame::LocalArenaAvatar>>,
+    mut arrow_q: Query<&mut UiTransform, With<MinimapPlayerArrow>>,
+    mut blip_q: Query<(&MinimapBlip, &mut Node, &mut BackgroundColor)>,
 ) {
     let Some(local) = client.local_player_state() else {
         return;
     };
-    let s = holder_q.single().map(|h| h.frame_scale).unwrap_or(1.0);
-    let radar_px = 260.0 * s;
-    let half_px = radar_px * 0.5;
-    let half_extent = map_opt
-        .as_deref()
-        .map_or(crate::ui::battle_map::DEFAULT_MAP_HALF_EXTENT, |m| {
-            m.world_half_extent
-        });
-    let origin = Vec2::new(local.pos[0], local.pos[2]);
+    let Ok(view) = viewport.single() else { return; };
+    let half = view.size() * (view.inverse_scale_factor() * 0.5);
+    if half.min_element() <= 0.0 { return; }
+    let Some(map) = map_opt.as_deref() else { return; };
+    let (origin, forward) = avatar.single().map_or_else(
+        |_| (Vec2::new(local.pos[0], local.pos[2]), Vec2::new(local.yaw.sin(), local.yaw.cos())),
+        |pose| (pose.translation.xz(), (pose.rotation * Vec3::Z).xz()));
 
-    // Pan underlying Map_map.png so the player stays centered inside `ditu` (`260x260 * s`).
-    if let Ok(mut img_node) = map_img_q.single_mut() {
-        let map_w = radar_px * 2.4;
-        let uv = world_to_map_uv(origin, half_extent);
-        img_node.width = Val::Px(map_w);
-        img_node.height = Val::Px(map_w);
-        img_node.left = Val::Px(half_px - uv.x * map_w);
-        img_node.top = Val::Px(half_px - uv.y * map_w);
-    }
     if let Ok(mut arrow_tf) = arrow_q.single_mut() {
-        arrow_tf.rotation = Rot2::radians(-local.yaw);
+        arrow_tf.rotation = map.radar_heading(origin, forward);
     }
 
-    let range_m = 110.0;
-    let scale = (half_px - 6.0) / range_m;
-    let mut blips: Vec<(f32, f32, f32, Color)> = Vec::with_capacity(24);
+    let mut blips = Vec::new();
     let mut push_world = |w_xz: Vec2, sz: f32, col: Color| {
-        if blips.len() >= 24 {
-            return;
+        let offset = map.radar_offset(origin, w_xz, 1.0) * half;
+        if (offset.abs() + sz * 0.5).cmple(half).all() {
+            blips.push((offset, sz, col));
         }
-        let rel = w_xz - origin;
-        let rx = (rel.x * scale).clamp(-half_px + 4.0, half_px - 4.0);
-        let dy = (rel.y * scale).clamp(-half_px + 4.0, half_px - 4.0);
-        blips.push((half_px + rx - sz * 0.5, half_px + dy - sz * 0.5, sz, col));
     };
 
     if let Some(map_state) = map_opt.as_deref() {
@@ -2797,7 +2668,10 @@ fn update_battle_minimap_blips(
             push_world(m.world_xz, 8.0, m.kind.tint());
         }
     }
-    for e in client.enemies.values() {
+    for peer in client.visible_peers.values().filter(|peer| peer.player_id != local.player_id) {
+        push_world(Vec2::new(peer.pos[0], peer.pos[2]), 5.0, Color::srgb(0.95, 0.52, 0.73));
+    }
+    for e in client.enemies.values().filter(|enemy| map.show_bosses || !enemy.kind.is_world_boss()) {
         if e.hp == 0 {
             continue;
         }
@@ -2809,7 +2683,7 @@ fn update_battle_minimap_blips(
         };
         push_world(Vec2::new(e.pos.x, e.pos.z), sz, col);
     }
-    for v in client.vehicles.values() {
+    for v in client.vehicles.values().filter(|vehicle| map.show_vehicles && vehicle.driver_id != local.player_id) {
         let col = match v.kind {
             VehicleKind::CustomShopTank => Color::srgb(1.0, 0.72, 0.24),
             VehicleKind::HuracanSportsCar => Color::srgb(1.0, 0.38, 0.42),
@@ -2828,7 +2702,7 @@ fn update_battle_minimap_blips(
     for d in client.loot_drops.values() {
         push_world(Vec2::new(d.pos.x, d.pos.z), 5.5, Color::srgb(0.28, 0.90, 0.95));
     }
-    for st in client.structures.values() {
+    for st in client.structures.values().filter(|_| map.show_structures) {
         let col = match st.kind {
             BuildPieceKind::Turret => Color::srgb(0.35, 0.88, 0.55),
             BuildPieceKind::ElectricTurret => Color::srgb(0.25, 0.85, 1.0),
@@ -2838,8 +2712,10 @@ fn update_battle_minimap_blips(
         push_world(Vec2::new(st.pos.x, st.pos.z), 4.5, col);
     }
 
+    blips.sort_by(|left, right| left.0.length_squared().total_cmp(&right.0.length_squared()).then(left.0.x.total_cmp(&right.0.x)));
     for (tag, mut node, mut bg) in &mut blip_q {
-        if let Some(&(bx, by, sz, col)) = blips.get(tag.0) {
+        if let Some(&(offset, sz, col)) = blips.get(tag.0) {
+            let Vec2 { x: bx, y: by } = offset + half - sz * 0.5;
             node.display = Display::Flex;
             node.left = Val::Px(bx);
             node.top = Val::Px(by);
@@ -3083,13 +2959,8 @@ mod crafting_tests {
         }
         let item1 = find_panel_node_dto(&doc.root, "m_Item1").unwrap();
         let icon1 = find_panel_node_dto(item1, "m_icon").unwrap();
-        assert!(matches!(
-            &icon1.graphic,
-            Some(UiPanelGraphicDto::Image {
-                texture_key: Some(k),
-                ..
-            }) if k == "hotbar_m_Item1"
-        ));
+        assert!(icon1.active_self);
+        assert!(matches!(&icon1.graphic, Some(UiPanelGraphicDto::Image { texture_key: None, color, .. }) if color[3] == 0.0));
         let assets = resolve_assets_root();
         for tex in &doc.textures {
             if let Some(p) = tex.asset_path.as_deref() {
@@ -3102,7 +2973,9 @@ mod crafting_tests {
     fn battle_panel_seven_quick_slots_and_build_mode_toggle_are_exclusive() {
         let mut s = SurvivalSessionState::default();
         assert!(!s.build_mode);
-        assert_eq!(s.active_item(), HotbarItem::Rifle);
+        assert_eq!(s.active_item(), HotbarItem::Empty);
+        s.quick_slot_items[0] = Some(52001);
+        assert_eq!(s.active_item(), HotbarItem::Firearm(52001));
         // Slots 4..=7 default to empty player quick-slots, never build pieces.
         s.active_slot = 3;
         assert_eq!(s.active_item(), HotbarItem::Empty);
@@ -3117,5 +2990,33 @@ mod crafting_tests {
         s.toggle_build_mode();
         assert!(!s.build_mode);
         assert_eq!(s.active_item(), HotbarItem::QuickItem(55101));
+    }
+
+    #[test]
+    fn water_holsters_tools_keeps_slot_and_clears_build_ghost() {
+        let mut session = SurvivalSessionState::default();
+        session.quick_slot_items[..3].copy_from_slice(&[Some(52221), Some(crate::weapons::HARPOON_ID), Some(51015)]);
+        session.enter_build_mode(BuildPieceKind::Wall);
+        session.ghost_valid = true;
+        session.ghost_pos = Vec3::ONE;
+        session.in_water = true;
+        session.exit_build_mode();
+        session.cycle_build_pair(BuildPieceKind::Generator, BuildPieceKind::Battery);
+        assert!(!session.build_mode && !session.ghost_valid && session.ghost_pos == Vec3::ZERO);
+        assert_eq!(session.active_item(), HotbarItem::Empty);
+        session.active_slot = 1;
+        assert_eq!(session.active_item().held_id(), crate::weapons::HARPOON_ID as u16);
+        session.active_slot = 2;
+        assert_eq!(session.active_item(), HotbarItem::Empty);
+        session.in_water = false;
+        assert_eq!(session.active_item(), HotbarItem::Knife);
+        assert_eq!(session.quick_slot_items[0], Some(52221));
+        session.map_open = true;
+        session.toggle_build_mode();
+        assert!(!session.build_mode);
+        session.map_open = false;
+        session.driving_vehicle_id = 7;
+        session.toggle_build_mode();
+        assert!(!session.build_mode && session.active_item() == HotbarItem::Empty);
     }
 }

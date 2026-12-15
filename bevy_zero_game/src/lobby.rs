@@ -14,8 +14,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, T
 use crate::actor_rig::{
     BoundAnimationSet, CharacterAnimDriver, CharacterBodyAnimation, CharacterBodyGltf,
     UsesBakedGltfAnim, apply_character_skin_and_hair_tints,
-    bind_native_character_animations, bind_rigid_character_hair, find_hand_socket_entity,
-    pick_clip_for_state_for_sex, retarget_native_character_parts,
+    bind_native_character_animations, bind_rigid_character_hair, find_clip_by_name_or_path,
+    find_hand_socket_entity, pick_clip_for_state_for_sex, retarget_native_character_parts,
     spawn_modular_character_from_profile_with_preview, weapon_hand_socket_transform,
 };
 use crate::audio_mgr::AudioManager;
@@ -591,10 +591,14 @@ fn activate_lobby_hero_when_ready(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn sync_lobby_native_animation(
+    time: Res<Time>,
+    keys: Res<ButtonInput<KeyCode>>,
     configs: Res<GameConfigs>,
     profile: Res<PlayerProfileSave>,
-    role_mgr_opt: Option<Res<crate::role_mgr::RoleMgr>>,
+    mut role_mgr_opt: Option<ResMut<crate::role_mgr::RoleMgr>>,
+    mut lobby_dance_cursor: Local<usize>,
     heroes: Query<&CharacterAnimDriver, With<LobbyHeroRoot>>,
     bodies: Query<(&ChildOf, &CharacterBodyAnimation)>,
     mut players: Query<(
@@ -603,6 +607,18 @@ fn sync_lobby_native_animation(
         &BoundAnimationSet,
     )>,
 ) {
+    if keys.just_pressed(KeyCode::KeyY)
+        && !configs.action_cfgs.is_empty()
+        && let Some(ref mut rm) = role_mgr_opt
+    {
+        let idx = *lobby_dance_cursor % configs.action_cfgs.len();
+        *lobby_dance_cursor = lobby_dance_cursor.wrapping_add(1);
+        rm.active_emote_id = Some(configs.action_cfgs[idx].id);
+    }
+
+    let elapsed = time.elapsed_secs();
+    let play_showcase_free = (elapsed % 14.0) > 10.2;
+
     for (parent, binding) in &bodies {
         let Ok(driver) = heroes.get(parent.parent()) else {
             continue;
@@ -618,48 +634,53 @@ fn sync_lobby_native_animation(
                     .action_cfgs
                     .iter()
                     .find(|a| a.id == act_id)
-                    .and_then(|act| {
-                        let tail = act.path.rsplit('.').next().unwrap_or("");
-                        if !tail.is_empty() {
-                            set.nodes.iter().find(|(n, _)| {
-                                n.rsplit('.').next().is_some_and(|s| s.eq_ignore_ascii_case(tail))
-                                    || n.to_ascii_lowercase().contains(&tail.to_ascii_lowercase())
-                            })
-                        } else {
-                            None
-                        }
-                    })
-                    .or_else(|| {
-                        set.nodes.iter().find(|(n, _)| {
-                            let low = n.to_ascii_lowercase();
-                            low.contains("gexing")
-                                || low.contains("dance")
-                                || low.contains("idle02")
-                        })
-                    })
-                    .map(|(_, c)| *c)
+                    .and_then(|act| find_clip_by_name_or_path(&act.path, &set.nodes))
+                    .map(|(_, c)| c)
             });
-        let requested = if driver.has_weapon {
+        let weapon_aim_clip = if driver.has_weapon {
             lobby_owned_item_id(&profile)
                 .and_then(|id| configs.guns.iter().find(|gun| gun.id == id))
                 .map(|gun| gun.main_panel_aim.as_str())
                 .filter(|aim| !aim.is_empty())
+                .and_then(|aim| find_clip_by_name_or_path(aim, &set.nodes))
+                .map(|(_, c)| c)
         } else {
             None
         };
+        let sex_showcase_clip = {
+            let preset_idx = usize::try_from(profile.role_preset_id.max(0)).unwrap_or(0);
+            let candidate = if driver.sex_male {
+                if play_showcase_free {
+                    if preset_idx.is_multiple_of(2) {
+                        "nan1_free01"
+                    } else {
+                        "nan2_free01"
+                    }
+                } else if preset_idx.is_multiple_of(2) {
+                    "nan1_idle01"
+                } else {
+                    "nan2_idle01"
+                }
+            } else if play_showcase_free {
+                match preset_idx % 4 {
+                    0 => "nvjing_free01",
+                    1 => "minjienv_free01",
+                    2 => "nvxuesheng_free01",
+                    _ => "nvpu_free01",
+                }
+            } else {
+                match preset_idx % 4 {
+                    0 => "nvjing_idle01",
+                    1 => "minjienv_idle01",
+                    2 => "nvxuesheng_idle01",
+                    _ => "kongshou_zhan_idle01",
+                }
+            };
+            find_clip_by_name_or_path(candidate, &set.nodes).map(|(_, c)| c)
+        };
         let clip = emote_clip
-            .or_else(|| {
-                requested.and_then(|requested| {
-                    set.nodes
-                        .iter()
-                        .find(|(name, _)| {
-                            name.rsplit('.')
-                                .next()
-                                .is_some_and(|name| name.eq_ignore_ascii_case(requested))
-                        })
-                        .map(|(_, clip)| *clip)
-                })
-            })
+            .or(weapon_aim_clip)
+            .or(sex_showcase_clip)
             .or_else(|| {
                 pick_clip_for_state_for_sex(driver.state, driver.sex_male, &set.nodes)
                     .map(|(_, clip)| clip)

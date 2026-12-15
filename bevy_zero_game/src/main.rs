@@ -10,19 +10,26 @@ mod battle_sc_mgr;
 mod boss_vehicles;
 mod builder_manager;
 mod chat_mgr;
+mod combat_consts;
 mod config;
 mod crafting;
+mod day_night;
+mod graphics;
 mod effect_mgr;
 mod game_shaders;
+mod gun_stats;
 mod hero_skin;
 mod ingame;
 mod large_scene;
 mod lobby;
 mod monster_controller;
 mod net;
+mod optics;
 mod player_controller;
 mod res_mgr;
 mod role_mgr;
+mod scene_objects;
+mod settings;
 mod states;
 mod store_mgr;
 mod survival;
@@ -30,6 +37,7 @@ mod terrain_material;
 mod third_person_camera;
 mod ui;
 mod vehicle_monitor;
+mod vehicle_combat;
 mod war_choice;
 mod weapons;
 mod world_physics;
@@ -58,6 +66,12 @@ use crate::ui::GameUiPlugin;
 #[derive(Resource)]
 pub(crate) struct SmokeCaptureConfig {
     out_dir: PathBuf,
+    requested_map: Option<u8>,
+    map_search_rev: Option<u32>,
+    water_only: bool,
+    terrain_overview: bool,
+    map_art_probe: Option<u8>,
+    settings_probe: Option<u8>,
     capture_all_tabs: bool,
     captured_splash: bool,
     captured_login: bool,
@@ -95,10 +109,14 @@ pub(crate) struct SmokeCaptureConfig {
     captured_ingame: bool,
     started_heli_closeup: bool,
     captured_heli_closeup: bool,
+    started_cars_closeup: bool,
+    captured_cars_closeup: bool,
     started_tank_closeup: bool,
     captured_tank_closeup: bool,
     started_boat_closeup: bool,
     captured_boat_closeup: bool,
+    started_monument_closeup: bool,
+    captured_monument_closeup: bool,
     started_combat_peers: bool,
     captured_combat_peers: bool,
     started_ads_aiming: bool,
@@ -120,10 +138,14 @@ pub(crate) struct SmokeCaptureConfig {
     captured_bag_panel: bool,
     started_bag_equip: bool,
     captured_bag_equip: bool,
+    swim_capture: SwimCapture,
     initial_bandages: i32,
     render_ready_frames: u32,
     wait_frames: u32,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum SwimCapture { NotStarted, Surface, Stroke(Vec2), Done }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -154,10 +176,19 @@ fn main() {
             .and_then(|i| args.get(i + 1))
             .and_then(|s| s.parse::<i32>().ok())
             .unwrap_or(1);
+        let map_id = args
+            .iter()
+            .position(|a| a == "--map")
+            .and_then(|i| args.get(i + 1))
+            .and_then(|s| s.parse::<i32>().ok());
         let bundle = crate::config::load_small_configs_from_dir(&resolve_assets_root().join("config"));
         let mut cfgs = GameConfigs::default();
         crate::config::apply_small_config_bundle(&mut cfgs, None, bundle);
-        run_headless_bs(bind_addr, mode_id, &cfgs);
+        if let Some(mid) = map_id {
+            crate::net::transport::run_headless_bs_for_map(bind_addr, mode_id, mid, &cfgs);
+        } else {
+            run_headless_bs(bind_addr, mode_id, &cfgs);
+        }
         return;
     }
     if let Some(pos) = args.iter().position(|a| a == "--headless-server") {
@@ -415,10 +446,11 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
             .init_asset_loader::<bevy::audio::AudioLoader>();
     }
     app
+    .add_plugins((devx_unity_runtime::UnityRuntimePlugin, devx_unity_runtime::presentation::PresentationPlugin))
     .insert_resource(manifest)
     .insert_resource(GlobalAmbientLight {
-        color: Color::srgb(0.88, 0.92, 1.0),
-        brightness: 550.0,
+        color: Color::srgb(0.80, 0.88, 1.0),
+        brightness: 210.0,
         ..default()
     })
     .add_plugins((
@@ -431,6 +463,9 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
         GameUiPlugin,
         LobbyPlugin,
         InGamePlugin,
+        day_night::DayNightPlugin,
+        graphics::GraphicsPlugin,
+        settings::SettingsPlugin,
         boss_vehicles::BossVehiclesPlugin,
     ))
     .add_plugins((
@@ -444,6 +479,7 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
         bag_mgr::BagMgrPlugin,
         battle_sc_mgr::BattleScMgrPlugin,
         large_scene::LargeScenePlugin,
+        scene_objects::SceneObjectsPlugin,
         builder_manager::BuilderManagerPlugin,
         terrain_material::TerrainMaterialPlugin,
         game_shaders::GameShadersPlugin,
@@ -456,12 +492,21 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
 
     if let Some(dir) = smoke_dir {
         let _ = std::fs::create_dir_all(&dir);
-        app.insert_resource(crate::ui::launcher::SplashCaptureHold(true))
+        app.insert_resource(bevy::winit::WinitSettings::continuous())
+            .insert_resource(crate::ui::launcher::SplashCaptureHold(true))
             .insert_resource(crate::ui::loading_panel::BattleLoadingCaptureHold(
                 std::env::var("SMOKE_ALL").is_ok_and(|v| v == "1"),
             ))
             .insert_resource(SmokeCaptureConfig {
                 out_dir: dir,
+                requested_map: std::env::var("BEVY_SMOKE_MAP_ID").ok().map(|value| {
+                    value.parse::<u8>().expect("BEVY_SMOKE_MAP_ID must be a numeric map id")
+                }),
+                map_search_rev: None,
+                water_only: std::env::var("BEVY_SMOKE_WATER_ONLY").is_ok_and(|value| value == "1"),
+                terrain_overview: std::env::var_os("BEVY_SMOKE_TERRAIN_OVERVIEW").is_some(),
+                map_art_probe: std::env::var_os("BEVY_SMOKE_MAP_ART").map(|_| 0),
+                settings_probe: std::env::var_os("BEVY_SMOKE_SETTINGS").map(|_| 0),
                 capture_all_tabs: std::env::var("SMOKE_ALL").is_ok_and(|v| v == "1"),
                 captured_splash: false,
                 captured_login: false,
@@ -499,10 +544,14 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
                 captured_ingame: false,
                 started_heli_closeup: false,
                 captured_heli_closeup: false,
+                started_cars_closeup: false,
+                captured_cars_closeup: false,
                 started_tank_closeup: false,
                 captured_tank_closeup: false,
                 started_boat_closeup: false,
                 captured_boat_closeup: false,
+                started_monument_closeup: false,
+                captured_monument_closeup: false,
                 started_combat_peers: false,
                 captured_combat_peers: false,
                 started_ads_aiming: false,
@@ -524,18 +573,52 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
                 captured_bag_panel: false,
                 started_bag_equip: false,
                 captured_bag_equip: false,
+                swim_capture: SwimCapture::NotStarted,
                 initial_bandages: 0,
                 render_ready_frames: 0,
                 wait_frames: 0,
             })
-            .add_systems(Update, smoke_capture_driver);
+            .init_resource::<smoke_pose::PoseProof>()
+            .add_systems(Update, smoke_capture_driver)
+            .add_systems(Last, smoke_pose::sample_local_pose.run_if(in_state(AppState::InGame)));
+        if app.world().resource::<SmokeCaptureConfig>().terrain_overview {
+            smoke_terrain::install(&mut app);
+            app.add_systems(Update, smoke_terrain::capture.after(smoke_capture_driver).run_if(in_state(AppState::InGame)));
+        }
     }
 
-    app.run();
+    if app.run().is_error() { std::process::exit(1); }
+}
+
+mod smoke_pose;
+mod smoke_terrain;
+
+impl SmokeCaptureConfig {
+    fn select_server(&mut self, client: &mut crate::net::gs::Client2Gs) -> Result<Option<u32>, String> {
+        let Some(map) = self.requested_map else {
+            return Ok(client.default_bs_for_deploy().map(|server| server.bs_id));
+        };
+        if let Some(server) = client.bs_directory_page.iter().find(|server| server.map_id == map) {
+            return Ok(Some(server.bs_id));
+        }
+        if let Some(rev) = self.map_search_rev {
+            return if rev == client.bs_directory_rev { Ok(None) } else { Err(format!("Requested smoke map {map} not in server directory")) };
+        }
+        let tag = crate::world_physics::map_world_spec(i32::from(map)).short_tag;
+        self.map_search_rev = Some(client.bs_directory_rev);
+        client.request_bs_directory(0, 0, 0, false, 1, &format!("[{tag}]"));
+        Ok(None)
+    }
 }
 
 #[derive(SystemParam)]
-struct SmokeDriverCtx<'w> {
+struct SmokeDriverCtx<'w, 's> {
+    map_views: Query<'w, 's, (&'static crate::ui::battle_map::MapView, Option<&'static ImageNode>, &'static InheritedVisibility)>,
+    map_landmarks: Query<'w, 's, (&'static crate::ui::battle_map::LandmarkLayer, &'static Children, &'static InheritedVisibility)>,
+    missing_art: Query<'w, 's, &'static crate::ui::battle_map::MissingMapArt>,
+    native_buttons: Query<'w, 's, (Entity, &'static crate::ui::panel_loader::BoundNodeButtonMeta, &'static InheritedVisibility)>,
+    pose: Res<'w, smoke_pose::PoseProof>,
+    keys: ResMut<'w, ButtonInput<KeyCode>>,
     configs: Res<'w, GameConfigs>,
     prefs: ResMut<'w, PlayerSessionPrefs>,
     l10n: Res<'w, LocalizationDb>,
@@ -548,6 +631,7 @@ struct SmokeDriverCtx<'w> {
     native_terrain: Res<'w, crate::terrain_material::NativeTerrainReadiness>,
     login_ui: Option<ResMut<'w, crate::ui::login::LoginUiState>>,
     lobby_ui: Option<ResMut<'w, crate::ui::main_lobby::MainLobbyUiState>>,
+    war_choice: ResMut<'w, crate::war_choice::WarChoiceState>,
     battle_map: Option<ResMut<'w, crate::ui::battle_map::BattleMapState>>,
     server_opt: Option<ResMut<'w, crate::net::transport::NetServerHandle>>,
     gun_opt: Option<Res<'w, crate::weapons::ActiveGunController>>,
@@ -607,6 +691,12 @@ fn smoke_capture_driver(
 ) {
     if state.is_changed() {
         info!("Smoke capture entered state {:?}", state.get());
+        if *state.get() == AppState::InGame && let Some(requested) = cfg.requested_map
+            && ctx.terrain_opt.as_deref().map(|terrain| terrain.map_id) != Some(i32::from(requested))
+        {
+            error!(requested, actual = ?ctx.terrain_opt.as_deref().map(|terrain| terrain.map_id), "Smoke deployed to the wrong map");
+            exit.write(AppExit::error());
+        }
         cfg.wait_frames = 0;
         cfg.render_ready_frames = 0;
         return;
@@ -619,6 +709,13 @@ fn smoke_capture_driver(
         .iter()
         .all(|(s, _)| asset_server.is_loaded_with_dependencies(s.0.id()));
     cfg.wait_frames += 1;
+    if *state.get() == AppState::InGame && cfg.wait_frames > 360
+        && ((!cfg.captured_ingame && cfg.seeded_ingame_sample) || cfg.captured_bag_equip || (cfg.water_only && cfg.captured_ingame))
+    {
+        error!(stage = ?cfg.swim_capture, pose = ?ctx.pose.checked, "Smoke did not observe the expected live character pose");
+        exit.write(AppExit::error());
+        return;
+    }
     let expected_terrain = scenes
         .iter()
         .filter(|(_, name)| name.is_some_and(|name| name.as_str().starts_with("TerrainChunk_")))
@@ -651,6 +748,93 @@ fn smoke_capture_driver(
             ctx.native_terrain.pending_count,
             cfg.render_ready_frames
         );
+    }
+    if *state.get() == AppState::InGame && cfg.terrain_overview { return; }
+    if *state.get() == AppState::InGame && let Some(stage) = cfg.map_art_probe {
+        use crate::ui::battle_map::MapView;
+        let Some(map) = ctx.battle_map.as_deref_mut() else { return; };
+        if cfg.wait_frames > 420 {
+            error!(stage, map = map.map_id, "Map artwork probe timed out");
+            exit.write(AppExit::error());
+            return;
+        }
+        let labels_ready = |target| match map.map_id {
+            1 | 2 | 5 => ctx.map_landmarks.iter().any(|(layer, marks, visible)| layer.0 == target && !marks.is_empty() && visible.get()),
+            _ => ctx.map_landmarks.is_empty(),
+        };
+        let ready = |target: MapView| labels_ready(target) && ctx.map_views.iter().any(|(view, image, visible)| {
+            *view == target && visible.get() && match (&map.artwork, image) {
+                (Some(handle), Some(image)) => image.image == *handle && asset_server.is_loaded_with_dependencies(handle.id())
+                    && (target == MapView::Tactical || image.rect.is_some()),
+                (None, None) => map.map_id == crate::world_physics::PERSONAL_ISLAND_MAP_ID && ctx.missing_art.iter().count() == 2,
+                _ => false,
+            }
+        });
+        let name = match stage {
+            0 if cfg.render_ready_frames > 12 && ready(MapView::Radar) => "battle-radar.png",
+            1 if cfg.wait_frames > 12 => {
+                map.open = true;
+                ctx.survival.map_open = true;
+                cfg.map_art_probe = Some(2); cfg.wait_frames = 0; return;
+            }
+            2 if cfg.wait_frames > 12 && ready(MapView::Tactical) => "battle-map.png",
+            3 if cfg.wait_frames > 12 => {
+                if let Some(uv) = map.landmark_uv(0) {
+                    map.zoom = 2.5;
+                    map.pan_offset = (Vec2::splat(0.5) - uv) * (1080.0 * map.zoom);
+                    cfg.map_art_probe = Some(4);
+                } else {
+                    cfg.map_art_probe = Some(5);
+                }
+                cfg.wait_frames = 0; return;
+            }
+            4 if cfg.wait_frames > 12 && ready(MapView::Tactical) => "battle-map-zoom.png",
+            5 if cfg.wait_frames > 12 => {
+                info!(map = map.map_id, texture = ?map.artwork.as_ref().and_then(|handle| handle.path()), "Verified both live map views");
+                map.zoom = 1.0; map.pan_offset = Vec2::ZERO;
+                map.open = false; ctx.survival.map_open = false; cfg.wait_frames = 0;
+                cfg.map_art_probe = None;
+                if cfg.settings_probe.is_none() { exit.write(AppExit::Success); }
+                return;
+            }
+            _ => return,
+        };
+        commands.spawn(Screenshot::primary_window()).observe(save_to_disk(cfg.out_dir.join(name)));
+        cfg.map_art_probe = Some(stage + 1); cfg.wait_frames = 0; return;
+    }
+    if *state.get() == AppState::InGame && let Some(stage) = cfg.settings_probe {
+        if cfg.wait_frames > 400 { error!(stage, "Battle settings probe timed out"); exit.write(AppExit::error()); return; }
+        let mut click = |panel: &str, name: &str| {
+            let Some((entity, _, _)) = ctx.native_buttons.iter().find(|(_, button, visible)| visible.get() && button.panel_name == panel && button.node_name == name) else { return false; };
+            clicks.write(crate::ui::panel_loader::BoundUiClick { panel_name: panel.into(), node_name: name.into(), entity });
+            true
+        };
+        let done = match stage {
+            0 if cfg.render_ready_frames >= 12 => {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(cfg.out_dir.join("battle-terrain.png")));
+                true
+            }
+            1 if cfg.wait_frames > 10 => click("BattlePanel", "btn_setting"),
+            2 if ctx.survival.settings_open && cfg.wait_frames > 8 => click("SettingPanel", "btn_sensitivity"),
+            3 if ctx.lobby_ui.as_ref().is_some_and(|ui| ui.settings_subtab == 9) && cfg.wait_frames > 8 => click("SettingPanel", "m_highLevel"),
+            4 if crate::settings::setting_value(&ctx.profile, "m_sensitivity_horizontal") == 0.8 && cfg.wait_frames > 12 => {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(cfg.out_dir.join("battle-settings.png")));
+                true
+            }
+            5 if cfg.wait_frames > 10 => click("SettingPanel", "btn_back"),
+            6 if !ctx.survival.settings_open => true,
+            7 if cfg.wait_frames > 8 && !ctx.survival.settings_blocks_input() && ctx.client.local_player_state().is_some() => {
+                info!(map = ?cfg.requested_map, "Verified in-battle native settings change and return to live match");
+                exit.write(AppExit::Success); false
+            }
+            _ => false,
+        };
+        if done { cfg.settings_probe = Some(stage+1); cfg.wait_frames = 0; }
+        return;
+    }
+    if *state.get() == AppState::InGame && (cfg.captured_bag_equip || (cfg.water_only && cfg.captured_ingame)) {
+        capture_swimmer(&mut commands, &mut cfg, &mut ctx, &mut cam_q, all_scenes_loaded, &mut exit);
+        return;
     }
     match state.get() {
         AppState::LauncherSplash if !cfg.captured_splash && all_loaded && cfg.wait_frames >= 80 => {
@@ -1214,9 +1398,14 @@ fn smoke_capture_driver(
                 && !cfg.started_war_choice_confirm
                 && cfg.wait_frames >= 12 =>
         {
-            if let Some((entity, label)) =
-                buttons.iter().find(|(_, label)| label.0.starts_with("bs_"))
-            {
+            let bs_id = match cfg.select_server(&mut ctx.client_gs) {
+                Ok(Some(id)) => id,
+                Ok(None) => return,
+                Err(reason) => { error!("{reason}"); exit.write(AppExit::error()); return; }
+            };
+            let row = format!("bs_{bs_id}");
+            let chosen_btn = buttons.iter().find(|(_, label)| label.0 == row);
+            if let Some((entity, label)) = chosen_btn {
                 clicks.write(crate::ui::panel_loader::BoundUiClick {
                     panel_name: "WarChoicePanel".into(),
                     node_name: label.0.clone(),
@@ -1263,8 +1452,8 @@ fn smoke_capture_driver(
                     node_name: "btn_confirm".into(),
                     entity,
                 });
-            } else if let Some(bs_id) = ctx.client_gs.bs_directory_page.first().map(|b| b.bs_id) {
-                ctx.client_gs.request_bs_handoff(bs_id, &ctx.profile);
+            } else if let Ok(Some(id)) = cfg.select_server(&mut ctx.client_gs) {
+                ctx.client_gs.request_bs_handoff(id, &ctx.profile);
             }
         }
         AppState::MainLobby
@@ -1274,10 +1463,14 @@ fn smoke_capture_driver(
                 && ctx.client_gs.bs_directory_rev > 0
                 && cfg.wait_frames >= 20 =>
         {
-            cfg.started_ingame_connect = true;
-            cfg.wait_frames = 0;
-            if let Some(bs_id) = ctx.client_gs.default_bs_for_deploy().map(|b| b.bs_id) {
-                ctx.client_gs.request_bs_handoff(bs_id, &ctx.profile);
+            match cfg.select_server(&mut ctx.client_gs) {
+                Ok(Some(id)) => {
+                    cfg.started_ingame_connect = true;
+                    cfg.wait_frames = 0;
+                    ctx.client_gs.request_bs_handoff(id, &ctx.profile);
+                }
+                Ok(None) => (),
+                Err(reason) => { error!("{reason}"); exit.write(AppExit::error()); }
             }
         }
         AppState::MainLobby
@@ -1291,6 +1484,12 @@ fn smoke_capture_driver(
                 ctx.configs.version.str_v.as_str()
             };
             if let Some(ticket) = ctx.client_gs.take_pending_bs_handoff() {
+                ctx.war_choice.selected_battle = Some(crate::war_choice::BattleSelection {
+                    server_id: ticket.bs_id,
+                    region_id: i32::from(ticket.region_id),
+                    game_mode: ticket.game_mode,
+                    map_id: i32::from(ticket.map_id),
+                });
                 let _ = ctx.client.connect_to_bs_handoff(
                     &mut commands,
                     &ticket,
@@ -1318,34 +1517,36 @@ fn smoke_capture_driver(
         AppState::InGame if !cfg.seeded_ingame_sample && cfg.wait_frames >= 40 => {
             cfg.seeded_ingame_sample = true;
             if let Some(terrain) = ctx.terrain_opt.as_deref() {
-                let gy = terrain.ground_y(0.0, -4.2);
+                let hub = terrain.spawn_xz;
+                let gy = terrain.ground_y(hub.x, hub.y - 4.2);
                 ctx.client.send_world_op(
                     crate::net::protocol::OP_PLACE_BUILD,
                     0,
                     crate::world_physics::BuildPieceKind::Foundation as u8,
                     0,
-                    Vec3::new(0.0, gy - 1.25, -4.2),
+                    Vec3::new(hub.x, gy - 1.25, hub.y - 4.2),
                 );
-                let gx = terrain.ground_y(-4.2, -5.5);
+                let gx = terrain.ground_y(hub.x - 4.2, hub.y - 5.5);
                 ctx.client.send_world_op(
                     crate::net::protocol::OP_PLACE_BUILD,
                     0,
                     crate::world_physics::BuildPieceKind::Generator as u8,
                     0,
-                    Vec3::new(-4.2, gx, -5.5),
+                    Vec3::new(hub.x - 4.2, gx, hub.y - 5.5),
                 );
                 ctx.client.send_world_op(
                     crate::net::protocol::OP_PLACE_BUILD,
                     0,
                     crate::world_physics::BuildPieceKind::ElectricTurret as u8,
                     0,
-                    Vec3::new(0.0, gy + 0.75, -4.2),
+                    Vec3::new(hub.x, gy + 0.75, hub.y - 4.2),
                 );
             }
         }
         AppState::InGame
             if !cfg.captured_ingame
                 && cfg.seeded_ingame_sample
+                && ctx.pose.checked[0]
                 && cfg.render_ready_frames >= 60 =>
         {
             cfg.captured_ingame = true;
@@ -1361,14 +1562,19 @@ fn smoke_capture_driver(
         {
             if let Some((_, heli_tf)) = named_tf_q
                 .iter()
-                .find(|(n, _)| n.as_str().starts_with("Vehicle_npc_wuzhuangzhishengji_1_"))
+                .find(|(n, _)| n.as_str().starts_with("Vehicle_plane_wuzhuangzsj_01_"))
+                .or_else(|| {
+                    named_tf_q
+                        .iter()
+                        .find(|(n, _)| n.as_str().starts_with("Vehicle_plane_"))
+                })
                 && let Ok(mut rig) = cam_q.single_mut()
             {
                 rig.smoke_override = true;
-                rig.focus = heli_tf.translation + Vec3::new(0.0, 2.0, 0.0);
+                rig.focus = heli_tf.translation + Vec3::new(0.0, 1.8, 0.0);
                 rig.yaw = 0.72;
                 rig.pitch = 0.24;
-                rig.radius = 16.5;
+                rig.radius = 14.5;
                 cfg.started_heli_closeup = true;
                 cfg.wait_frames = 0;
             }
@@ -1386,28 +1592,62 @@ fn smoke_capture_driver(
                 .observe(save_to_disk(cfg.out_dir.join("04b_heli_closeup.png")));
         }
         AppState::InGame
-            if cfg.captured_heli_closeup && !cfg.started_tank_closeup && cfg.wait_frames >= 12 =>
+            if cfg.captured_heli_closeup && !cfg.started_cars_closeup && cfg.wait_frames >= 12 =>
         {
-            if let Some((_, tank_tf)) = named_tf_q
+            if let Some((_, car_tf)) = named_tf_q
                 .iter()
-                .find(|(n, _)| n.as_str().starts_with("Vehicle_npc_boss_1_4"))
+                .find(|(n, _)| n.as_str().starts_with("Vehicle_car_huracanpaoche_"))
                 .or_else(|| {
                     named_tf_q
                         .iter()
-                        .find(|(n, _)| n.as_str().starts_with("Vehicle_npc_boss_1_"))
-                })
-                .or_else(|| {
-                    named_tf_q
-                        .iter()
-                        .find(|(n, _)| n.as_str().starts_with("Vehicle_car_huracanpaoche_02_"))
+                        .find(|(n, _)| n.as_str().starts_with("Vehicle_hanma_"))
                 })
                 && let Ok(mut rig) = cam_q.single_mut()
             {
                 rig.smoke_override = true;
-                rig.focus = tank_tf.translation + Vec3::new(0.0, 1.5, 0.0);
-                rig.yaw = 0.65;
-                rig.pitch = 0.25;
-                rig.radius = 12.5;
+                rig.focus = car_tf.translation + Vec3::new(-0.5, 0.9, -0.5);
+                rig.yaw = 0.78;
+                rig.pitch = 0.20;
+                rig.radius = 10.5;
+                cfg.started_cars_closeup = true;
+                cfg.wait_frames = 0;
+            }
+        }
+        AppState::InGame
+            if cfg.started_cars_closeup
+                && !cfg.captured_cars_closeup
+                && all_scenes_loaded
+                && cfg.wait_frames >= 12 =>
+        {
+            cfg.captured_cars_closeup = true;
+            cfg.wait_frames = 0;
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(cfg.out_dir.join("04c_cars_closeup.png")));
+        }
+        AppState::InGame
+            if cfg.captured_cars_closeup && !cfg.started_tank_closeup && cfg.wait_frames >= 12 =>
+        {
+            if let Some((_, tank_tf)) = named_tf_q
+                .iter()
+                .find(|(n, _)| n.as_str().starts_with("Vehicle_car_legaotk_01_"))
+                .or_else(|| {
+                    named_tf_q
+                        .iter()
+                        .find(|(n, _)| n.as_str().starts_with("Vehicle_car_kuanglongtk_01_"))
+                })
+                .or_else(|| {
+                    named_tf_q
+                        .iter()
+                        .find(|(n, _)| n.as_str().starts_with("Vehicle_car_"))
+                })
+                && let Ok(mut rig) = cam_q.single_mut()
+            {
+                rig.smoke_override = true;
+                rig.focus = tank_tf.translation + Vec3::new(3.5, 1.6, 0.5);
+                rig.yaw = 0.68;
+                rig.pitch = 0.24;
+                rig.radius = 13.5;
                 cfg.started_tank_closeup = true;
                 cfg.wait_frames = 0;
             }
@@ -1448,8 +1688,16 @@ fn smoke_capture_driver(
                     rig.pitch = 0.28;
                     rig.radius = 13.5;
                 } else {
+                    let hub = ctx
+                        .terrain_opt
+                        .as_deref()
+                        .map_or(Vec2::ZERO, |t| t.spawn_xz);
+                    let hy = ctx
+                        .terrain_opt
+                        .as_deref()
+                        .map_or(32.0, |t| t.ground_y(hub.x, hub.y) + 18.0);
                     rig.smoke_override = true;
-                    rig.focus = Vec3::new(0.0, 32.0, 0.0);
+                    rig.focus = Vec3::new(hub.x, hy, hub.y);
                     rig.yaw = 0.75;
                     rig.pitch = 0.44;
                     rig.radius = 160.0;
@@ -1472,6 +1720,52 @@ fn smoke_capture_driver(
         }
         AppState::InGame
             if cfg.captured_boat_closeup
+                && !cfg.started_monument_closeup
+                && cfg.wait_frames >= 12 =>
+        {
+            if let Ok(mut rig) = cam_q.single_mut() {
+                let (focus, yaw, pitch, radius) = match ctx.terrain_opt.as_deref() {
+                    Some(t) if t.map_id == 5 => {
+                        let p = Vec2::new(-1310.0, 915.0);
+                        (Vec3::new(p.x, t.sea_level_y + 14.0, p.y), 0.62, 0.34, 135.0)
+                    }
+                    Some(t) if t.map_id == 3 => {
+                        let p = Vec2::new(-1445.0, 1345.0);
+                        (Vec3::new(p.x, t.sea_level_y + 10.0, p.y), 1.48, 0.28, 105.0)
+                    }
+                    Some(t) if t.map_id == 6 => {
+                        let p = Vec2::new(3268.0, 943.0);
+                        (Vec3::new(p.x, t.ground_y(p.x, p.y) + 3.8, p.y), -1.15, 0.24, 24.0)
+                    }
+                    Some(t) => {
+                        let p = Vec2::new(-465.0, 22.0);
+                        (Vec3::new(p.x, t.ground_y(p.x, p.y) + 9.0, p.y), 0.55, 0.32, 110.0)
+                    }
+                    None => (Vec3::new(0.0, 24.0, 0.0), 0.55, 0.32, 110.0),
+                };
+                rig.smoke_override = true;
+                rig.focus = focus;
+                rig.yaw = yaw;
+                rig.pitch = pitch;
+                rig.radius = radius;
+                cfg.started_monument_closeup = true;
+                cfg.wait_frames = 0;
+            }
+        }
+        AppState::InGame
+            if cfg.started_monument_closeup
+                && !cfg.captured_monument_closeup
+                && all_scenes_loaded
+                && cfg.wait_frames >= 24 =>
+        {
+            cfg.captured_monument_closeup = true;
+            cfg.wait_frames = 0;
+            commands
+                .spawn(Screenshot::primary_window())
+                .observe(save_to_disk(cfg.out_dir.join("04e2_monument_city.png")));
+        }
+        AppState::InGame
+            if cfg.captured_monument_closeup
                 && !cfg.started_combat_peers
                 && cfg.wait_frames >= 12 =>
         {
@@ -1563,7 +1857,7 @@ fn smoke_capture_driver(
             }
             ctx.survival.map_open = false;
             ctx.survival.craft_menu_open = false;
-            ctx.survival.custom_build_override = None;
+            ctx.survival.exit_build_mode();
             ctx.survival.active_slot = 0;
             ctx.survival.hit_marker_secs = 0.9;
             for mut pc in &mut pc_q {
@@ -1712,8 +2006,12 @@ fn smoke_capture_driver(
             ctx.survival.map_open = true;
             if let Some(ref mut map_state) = ctx.battle_map {
                 map_state.open = true;
+                let hub = ctx
+                    .terrain_opt
+                    .as_deref()
+                    .map_or(Vec2::ZERO, |t| t.spawn_xz);
                 map_state.add_marker(
-                    Vec2::new(35.0, -25.0),
+                    hub + Vec2::new(35.0, -25.0),
                     crate::ui::battle_map::MapMarkerKind::Attack,
                 );
             }
@@ -1869,7 +2167,49 @@ fn smoke_capture_driver(
                 .spawn(Screenshot::primary_window())
                 .observe(save_to_disk(cfg.out_dir.join("05e_bag_equipment.png")));
         }
-        _ if cfg.captured_bag_equip && cfg.wait_frames >= 20 => {
+        _ => {}
+    }
+}
+
+fn capture_swimmer(commands: &mut Commands, cfg: &mut SmokeCaptureConfig, ctx: &mut SmokeDriverCtx,
+    cameras: &mut Query<&mut crate::ingame::ArenaFollowCamera>, all_scenes_loaded: bool, exit: &mut MessageWriter<AppExit>) {
+    match cfg.swim_capture {
+        SwimCapture::NotStarted if cfg.wait_frames >= 12 => {
+            let Some(position) = ctx.client.local_player_id.and_then(|pid| ctx.server_opt.as_deref_mut()?.world.place_swim_capture_player(pid)) else {
+                error!("Smoke could not find deep water near a boat on the requested map"); exit.write(AppExit::error()); return;
+            };
+            ctx.survival.craft_menu_open = false;
+            ctx.survival.exit_build_mode();
+            ctx.survival.active_slot = 0;
+            for mut camera in cameras.iter_mut() {
+                camera.smoke_override = false;
+                camera.user_zoom_offset = -1.7;
+                camera.pitch = 0.15;
+            }
+            info!(?position, "Smoke placed swimmer in deep water; awaiting replicated swim posture");
+            cfg.swim_capture = SwimCapture::Surface;
+            cfg.wait_frames = 0;
+        }
+        SwimCapture::Surface if ctx.pose.checked[1] && cfg.wait_frames >= 35 && all_scenes_loaded
+            && ctx.survival.in_water && !ctx.survival.underwater && ctx.survival.active_item() == crate::survival::HotbarItem::Empty => {
+            info!(depth = ctx.survival.water_depth, "Smoke confirmed surface posture and holstered hands");
+            commands.spawn(Screenshot::primary_window()).observe(save_to_disk(cfg.out_dir.join("06_swim_surface.png")));
+            let Some(player) = ctx.client.local_player_state() else { return; };
+            cfg.swim_capture = SwimCapture::Stroke(Vec2::new(player.pos[0], player.pos[2]));
+            cfg.wait_frames = 0;
+        }
+        SwimCapture::Stroke(start) => {
+            ctx.keys.press(KeyCode::KeyW);
+            if cfg.wait_frames >= 25 && ctx.pose.checked[2] && ctx.survival.in_water && !ctx.survival.underwater
+                && ctx.client.local_player_state().is_some_and(|p| Vec2::new(p.pos[0], p.pos[2]).distance(start) > 1.0)
+            {
+                commands.spawn(Screenshot::primary_window()).observe(save_to_disk(cfg.out_dir.join("06b_swim_stroke.png")));
+                cfg.swim_capture = SwimCapture::Done;
+                cfg.wait_frames = 0;
+            }
+        }
+        SwimCapture::Done if cfg.wait_frames >= 20 => {
+            ctx.keys.release(KeyCode::KeyW);
             exit.write(AppExit::Success);
         }
         _ => {}

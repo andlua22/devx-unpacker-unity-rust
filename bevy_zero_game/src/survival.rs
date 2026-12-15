@@ -10,8 +10,8 @@ use crate::world_physics::BuildPieceKind;
 /// Action/item bound to each `[1..7]` quick-slot or dedicated build mode in `BattlePanel`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotbarItem {
-    Rifle,
-    Hatchet,
+    Firearm(i32),
+    Hammer,
     Knife,
     Build(BuildPieceKind),
     QuickItem(i32),
@@ -19,11 +19,26 @@ pub enum HotbarItem {
 }
 
 impl HotbarItem {
-    pub const BUILD_CATEGORY_PIECES: [[BuildPieceKind; 2]; 4] = [
-        [BuildPieceKind::Foundation, BuildPieceKind::TriangleFoundation],
-        [BuildPieceKind::Wall, BuildPieceKind::DoorFrame],
-        [BuildPieceKind::Roof, BuildPieceKind::TriangleRoof],
-        [BuildPieceKind::Door, BuildPieceKind::Ramp],
+    pub const BUILD_TOOL: u16 = u16::MAX;
+
+    pub fn held_id(self) -> u16 {
+        match self {
+            Self::Firearm(id) => u16::try_from(id).unwrap_or_default(),
+            Self::Hammer => 51011,
+            Self::Knife => 51015,
+            Self::Build(_) => Self::BUILD_TOOL,
+            _ => 0,
+        }
+    }
+
+    pub const BUILD_CATEGORY_PIECES: [&[BuildPieceKind]; 7] = [
+        &[BuildPieceKind::Foundation, BuildPieceKind::TriangleFoundation],
+        &[BuildPieceKind::Wall, BuildPieceKind::HalfWall],
+        &[BuildPieceKind::DoorFrame, BuildPieceKind::Door, BuildPieceKind::DoubleDoor, BuildPieceKind::WindowWall],
+        &[BuildPieceKind::Ramp, BuildPieceKind::LStairs],
+        &[BuildPieceKind::Roof, BuildPieceKind::TriangleRoof, BuildPieceKind::SlopedRoof],
+        &[BuildPieceKind::Fence, BuildPieceKind::Turret, BuildPieceKind::ElectricTurret],
+        &[BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::Generator, BuildPieceKind::Battery],
     ];
 
     #[allow(dead_code)]
@@ -42,8 +57,8 @@ impl HotbarItem {
     #[allow(dead_code)]
     pub fn label(self) -> &'static str {
         match self {
-            Self::Rifle => "Rifle",
-            Self::Hatchet => "Axe",
+            Self::Firearm(_) => "Firearm",
+            Self::Hammer => "Hammer",
             Self::Knife => "Knife",
             Self::Build(kind) => kind.label(),
             Self::QuickItem(_) => "Quick Supply",
@@ -70,7 +85,8 @@ pub struct SurvivalSessionState {
     pub active_build_piece: BuildPieceKind,
     pub active_build_cat: usize,
     pub quick_slot_items: [Option<i32>; 7],
-    pub custom_build_override: Option<BuildPieceKind>,
+    pub firearm_ids: std::collections::HashSet<i32>,
+    pub build_posture_blocked: bool,
     pub build_rot_steps: u8,
     pub craft_menu_open: bool,
     pub bag_build_tab: BagBuildTab,
@@ -82,6 +98,7 @@ pub struct SurvivalSessionState {
     pub craft_secondary_tab: i32,
     pub craft_selected_queue: Option<usize>,
     pub hovered_prompt: String,
+    pub aimed_health: Option<(&'static str, u32, u32)>,
     pub active_chunk: String,
     pub attack_cooldown: f32,
     pub hit_marker_secs: f32,
@@ -92,7 +109,7 @@ pub struct SurvivalSessionState {
     pub aimed_structure_id: Option<u32>,
     pub aimed_loot_drop_id: Option<u16>,
     pub aimed_vehicle_id: Option<u16>,
-    pub equipped_prop_override: Option<usize>,
+    pub near_vehicle_id: Option<u16>,
     pub driving_vehicle_id: u16,
     pub active_vehicle_kind: Option<crate::world_physics::VehicleKind>,
     pub active_vehicle_speed: f32,
@@ -107,6 +124,12 @@ pub struct SurvivalSessionState {
     pub hunger: f32,
     pub thirst: f32,
     pub map_open: bool,
+    pub settings_open: bool,
+    pub settings_input_guard: bool,
+    pub auto_forward: bool,
+    pub auto_gather: bool,
+    pub gather_target: Option<crate::world_physics::ResourceNodeKind>,
+    pub supply_cooldown: f32,
     pub game_time_hours: f32,
     pub status_banner: String,
     pub status_banner_secs: f32,
@@ -121,16 +144,9 @@ impl Default for SurvivalSessionState {
             build_mode: false,
             active_build_piece: BuildPieceKind::Foundation,
             active_build_cat: 0,
-            quick_slot_items: [
-                Some(52001),
-                Some(51011),
-                Some(51015),
-                None,
-                None,
-                None,
-                None,
-            ],
-            custom_build_override: None,
+            quick_slot_items: [None; 7],
+            firearm_ids: std::collections::HashSet::new(),
+            build_posture_blocked: false,
             build_rot_steps: 0,
             craft_menu_open: false,
             bag_build_tab: BagBuildTab::Craft,
@@ -145,6 +161,7 @@ impl Default for SurvivalSessionState {
                 "LMB: Fire/Gather | [1-7] Slots | [V] Build Mode | [F] Board/Use | [M] Map | [Tab] Craft"
                     .to_owned(),
             active_chunk: "A-57".to_owned(),
+            aimed_health: None,
             attack_cooldown: 0.0,
             hit_marker_secs: 0.0,
             ghost_valid: false,
@@ -154,7 +171,7 @@ impl Default for SurvivalSessionState {
             aimed_structure_id: None,
             aimed_loot_drop_id: None,
             aimed_vehicle_id: None,
-            equipped_prop_override: None,
+            near_vehicle_id: None,
             driving_vehicle_id: 0,
             active_vehicle_kind: None,
             active_vehicle_speed: 0.0,
@@ -169,7 +186,13 @@ impl Default for SurvivalSessionState {
             hunger: 94.0,
             thirst: 92.0,
             map_open: false,
-            game_time_hours: 12.5,
+            settings_open: false,
+            settings_input_guard: false,
+            auto_forward: false,
+            auto_gather: false,
+            gather_target: None,
+            supply_cooldown: 0.,
+            game_time_hours: 7.0,
             status_banner: String::new(),
             status_banner_secs: 0.0,
         }
@@ -177,6 +200,10 @@ impl Default for SurvivalSessionState {
 }
 
 impl SurvivalSessionState {
+    pub fn settings_blocks_input(&self) -> bool {
+        self.settings_open || self.settings_input_guard
+    }
+
     pub fn craft_context(&self) -> CraftContext {
         CraftContext {
             mode: self.craft_mode,
@@ -190,42 +217,60 @@ impl SurvivalSessionState {
 
 impl SurvivalSessionState {
     pub fn enter_build_mode(&mut self, piece: BuildPieceKind) {
+        if self.build_posture_blocked || self.settings_blocks_input() || self.craft_menu_open || self.map_open || self.in_water || self.driving_vehicle_id != 0 { return; }
+        if !self.build_mode || self.active_build_piece != piece {
+            self.ghost_valid = false;
+            self.ghost_pos = Vec3::ZERO;
+        }
         self.build_mode = true;
         self.active_build_piece = piece;
-        self.custom_build_override = None;
+        self.active_build_cat = HotbarItem::BUILD_CATEGORY_PIECES.iter().position(|category| category.contains(&piece)).unwrap_or(0);
     }
 
     pub fn exit_build_mode(&mut self) {
         self.build_mode = false;
-        self.custom_build_override = None;
+        self.ghost_valid = false;
+        self.ghost_pos = Vec3::ZERO;
+    }
+
+    pub fn cycle_build_pair(&mut self, first: BuildPieceKind, second: BuildPieceKind) {
+        match (self.build_mode, self.active_build_piece) {
+            (true, selected) if selected == second => self.exit_build_mode(),
+            (true, selected) if selected == first => self.enter_build_mode(second),
+            _ => self.enter_build_mode(first),
+        }
     }
 
     pub fn toggle_build_mode(&mut self) {
-        if self.build_mode || self.custom_build_override.is_some() {
+        if self.build_mode {
             self.exit_build_mode();
         } else {
-            self.build_mode = true;
+            self.enter_build_mode(self.active_build_piece);
         }
     }
 
     pub fn active_item(&self) -> HotbarItem {
-        if let Some(kind) = self.custom_build_override {
-            HotbarItem::Build(kind)
-        } else if self.build_mode {
+        if self.driving_vehicle_id != 0 { return HotbarItem::Empty; }
+        if self.in_water {
+            return match self.quick_slot_items.get(self.active_slot).copied().flatten() {
+                Some(crate::weapons::HARPOON_ID) => HotbarItem::Firearm(crate::weapons::HARPOON_ID),
+                _ => HotbarItem::Empty,
+            };
+        }
+        if self.build_mode {
             HotbarItem::Build(self.active_build_piece)
         } else {
             let slot = self.active_slot.min(6);
             match self.quick_slot_items[slot] {
-                Some(id) if (52000..53000).contains(&id) => HotbarItem::Rifle,
-                Some(51011) => HotbarItem::Hatchet,
+                Some(id)
+                    if self.firearm_ids.contains(&id) || crate::weapons::supported_gun(id) =>
+                {
+                    HotbarItem::Firearm(id)
+                }
+                Some(51011) => HotbarItem::Hammer,
                 Some(51015) => HotbarItem::Knife,
                 Some(id) => HotbarItem::QuickItem(id),
-                None => match slot {
-                    0 => HotbarItem::Rifle,
-                    1 => HotbarItem::Hatchet,
-                    2 => HotbarItem::Knife,
-                    _ => HotbarItem::Empty,
-                },
+                None => HotbarItem::Empty,
             }
         }
     }

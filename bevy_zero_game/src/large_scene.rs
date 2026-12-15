@@ -5,10 +5,10 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 
-use crate::config::{AssetManifest, GameConfigs, SceneCellEntry};
+use crate::config::{AssetManifest, GameConfigs, SceneCellEntry, resolve_assets_root};
 use crate::ingame::LocalArenaAvatar;
 use crate::states::{AppState, InGameRoot};
-use crate::world_physics::TerrainColliderGrid;
+use crate::world_physics::{PERSONAL_ISLAND_MAP_ID, TerrainColliderGrid, map_world_spec};
 
 /// Marker attached to a spawned chunk root managed by [`LargeSceneManager`].
 #[derive(Component)]
@@ -96,6 +96,7 @@ pub struct LargeSceneManager {
     pub last_check_pos: Vec2,
     pub current_cell_scene: Option<String>,
     cell_index_synced: bool,
+    synced_map_id: i32,
 }
 
 impl Default for LargeSceneManager {
@@ -113,6 +114,7 @@ impl Default for LargeSceneManager {
             last_check_pos: Vec2::new(f32::MAX, f32::MAX),
             current_cell_scene: None,
             cell_index_synced: false,
+            synced_map_id: 0,
         }
     }
 }
@@ -173,7 +175,49 @@ impl LargeSceneManager {
         self.b_init_finish = false;
         self.last_check_pos = Vec2::new(f32::MAX, f32::MAX);
         self.current_cell_scene = None;
+        self.cell_index_synced = false;
+        self.synced_map_id = 0;
     }
+}
+
+#[derive(serde::Deserialize)]
+struct RawSceneCellFile {
+    #[serde(default)]
+    cells: Vec<SceneCellEntry>,
+}
+
+fn load_scene_cells_for_map(map_id: i32, configs: &GameConfigs) -> SceneCellList {
+    if map_id == PERSONAL_ISLAND_MAP_ID {
+        let mut entries = Vec::with_capacity(36);
+        for gx in 31..=36 {
+            for gz in 7..=12 {
+                entries.push(SceneCellEntry {
+                    x_pos: (gx * 100) as f32,
+                    z_pos: (gz * 100) as f32,
+                    small_scene_list: vec!["ISLAND".to_owned()],
+                });
+            }
+        }
+        return SceneCellList::from_entries(&entries);
+    }
+    if map_id == 1 && !configs.scene_cells.is_empty() {
+        return SceneCellList::from_entries(&configs.scene_cells);
+    }
+    let spec = map_world_spec(map_id);
+    let path = resolve_assets_root().join(spec.scene_cell_file);
+    if let Ok(raw) = std::fs::read_to_string(path)
+        && let Ok(mut parsed) = serde_json::from_str::<RawSceneCellFile>(&raw)
+        && !parsed.cells.is_empty()
+    {
+        // Unity `scenecell_jidi` and `scenecell_map5` store LH `+X`; glTF RH terrain uses `x_rh = -x_lh`.
+        if matches!(map_id, 2..=5) {
+            for cell in &mut parsed.cells {
+                cell.x_pos = if matches!(map_id, 2 | 4) { -cell.x_pos } else { -cell.x_pos - 100.0 };
+            }
+        }
+        return SceneCellList::from_entries(&parsed.cells);
+    }
+    SceneCellList::from_entries(&configs.scene_cells)
 }
 
 /// Registers `LargeSceneManager` and cell streaming systems.
@@ -224,17 +268,18 @@ pub fn check_scene_to_active_system(
     chunk_q: Query<(Entity, &StreamedChunkEntity)>,
     mut mgr: ResMut<LargeSceneManager>,
 ) {
-    if !mgr.cell_index_synced && !configs.scene_cells.is_empty() {
-        mgr.cell_list = SceneCellList::from_entries(&configs.scene_cells);
-        mgr.cell_index_synced = true;
-    }
     let Some(terrain) = terrain_opt else {
         return;
     };
+    if !mgr.cell_index_synced || mgr.synced_map_id != terrain.map_id {
+        mgr.cell_list = load_scene_cells_for_map(terrain.map_id, &configs);
+        mgr.cell_index_synced = true;
+        mgr.synced_map_id = terrain.map_id;
+    }
     let center = avatar_q
         .single()
         .map(|tf| Vec2::new(tf.translation.x, tf.translation.z))
-        .unwrap_or(Vec2::ZERO);
+        .unwrap_or(terrain.spawn_xz);
 
     if let Some(cell_scene) = mgr.cell_list.scene_name_at(center).map(ToOwned::to_owned) {
         mgr.current_cell_scene = Some(cell_scene);
@@ -395,6 +440,20 @@ mod tests {
     #[derive(Deserialize)]
     struct TestSceneCellFile {
         cells: Vec<SceneCellEntry>,
+    }
+
+    #[test]
+    fn dawn_and_firepower_stream_the_same_native_chunk_used_for_ground_collision() {
+        for (map_id, center, expected) in [
+            (2, Vec2::new(-2304.0, 6400.0), "I-093"),
+            (4, Vec2::new(-1792.0, 1280.0), "M-016"),
+        ] {
+            assert!(crate::world_physics::is_installed_playable_map(map_id));
+            let cells = load_scene_cells_for_map(map_id, &GameConfigs::default());
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            assert_eq!(cells.scene_name_at(center), Some(expected));
+            assert_eq!(grid.chunk_name_at(center.x, center.y), Some(expected));
+        }
     }
 
     #[test]

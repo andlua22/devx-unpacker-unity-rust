@@ -262,6 +262,12 @@ pub struct VThirdPersonCamera {
 }
 
 impl VThirdPersonCamera {
+    pub fn follow_car_heading(&mut self, forward: Vec3, dt: f32) {
+        let target = (-forward.x).atan2(-forward.z);
+        let delta = target - self.yaw;
+        self.yaw += delta.sin().atan2(delta.cos()) * (1.0 - (-5.0 * dt).exp());
+    }
+
     /// Scales mouse-look radians/pixel proportionally with optical zoom FOV (`Scope` 4x/8x sensitivity).
     pub fn fov_scaled_look_sensitivity(base_sens: f32, fov_deg: f32) -> f32 {
         base_sens * (fov_deg / 60.0).clamp(0.18, 1.05)
@@ -429,6 +435,9 @@ impl VThirdPersonCamera {
             let ray_dir = ray_vec / ray_len;
 
             if let Some(terrain) = terrain_opt {
+                if let Some((distance, _, _)) = terrain.raycast(origin, ray_dir, best_dist) {
+                    best_dist = best_dist.min((distance - 0.15).max(0.12));
+                }
                 let steps = 8;
                 for i in 1..=steps {
                     let frac = i as f32 / steps as f32;
@@ -443,15 +452,14 @@ impl VThirdPersonCamera {
             }
 
             for s in structures {
-                let half = s.kind.local_half_extents();
-                let s_min = s.pos + Vec3::new(-half.x, 0.0, -half.z);
-                let s_max = s.pos + Vec3::new(half.x, half.y * 2.0, half.z);
+                if s.hp == 0 || (s.is_open && matches!(s.kind, crate::world_physics::BuildPieceKind::Door | crate::world_physics::BuildPieceKind::DoubleDoor)) { continue; }
+                let (s_min, s_max) = s.world_aabb();
                 if let Some(hit_d) = ray_aabb_intersect(origin, ray_dir, s_min, s_max, best_dist) {
-                    best_dist = best_dist.min((hit_d * 0.90).max(min_dist));
+                    best_dist = best_dist.min((hit_d - 0.15).max(0.12));
                 }
             }
         }
-        best_dist.max(min_dist)
+        best_dist
     }
 }
 
@@ -491,6 +499,19 @@ fn ray_aabb_intersect(
 mod tests {
     use super::*;
     use crate::world_physics::BuildPieceKind;
+
+    #[test]
+    fn car_camera_tracks_behind_the_nose_across_the_yaw_seam() {
+        let mut rig = VThirdPersonCamera::new(Vec3::ZERO, 3.0, 0.25, 4.8);
+        let nose = Quat::from_rotation_y(0.15) * Vec3::Z;
+        rig.follow_car_heading(nose, 1.0 / 60.0);
+        assert!(rig.yaw > 3.0 && rig.yaw < 3.1);
+        for _ in 0..60 {
+            rig.follow_car_heading(nose, 1.0 / 60.0);
+        }
+        let rear = Vec3::new(rig.yaw.sin(), 0.0, rig.yaw.cos());
+        assert!(rear.dot(nose) < -0.999);
+    }
 
     #[test]
     fn sprint_has_zero_xz_camera_drift_and_state_blends_smoothly() {

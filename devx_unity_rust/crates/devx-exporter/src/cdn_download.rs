@@ -608,11 +608,15 @@ fn parse_filelist_json(raw: &str) -> ExportResult<Vec<ResFileEntry>> {
 /// Fetches a URL using pure-Rust HTTP/1.1 (`TcpStream`) with redirect handling and `curl` fallback
 /// only if redirected to `https://`.
 pub fn http_get_bytes(url: &str) -> ExportResult<Vec<u8>> {
+    fetch_bytes(url, 60)
+}
+
+fn fetch_bytes(url: &str, timeout_secs: u64) -> ExportResult<Vec<u8>> {
     let mut current = url.to_owned();
     for _hop in 0..5 {
         if current.starts_with("https://") {
             let output = std::process::Command::new("curl")
-                .args(["-fsSL", "--max-time", "60", &current])
+                .args(["-fsSL", "--connect-timeout", "60", "--max-time", &timeout_secs.to_string(), &current])
                 .output()
                 .map_err(|e| ExportError::Pack(format!("curl fallback failed: {e}")))?;
             if !output.status.success() {
@@ -981,7 +985,8 @@ where
                         continue;
                     }
 
-                    match http_get_bytes(&item.url) {
+                    let timeout_secs = (60 + item.entry.size.div_ceil(128 * 1024)).min(30 * 60);
+                    match fetch_bytes(&item.url, timeout_secs) {
                         Ok(bytes) => {
                             if !is_valid_downloaded_payload(&bytes, &item.entry) {
                                 let got_md5 = md5_hex(&bytes);

@@ -10,332 +10,16 @@ use bevy::text::{FontSize, FontSource, Justify};
 use bevy::ui::widget::NodeImageMode;
 use bevy::ui::{Pressed, ScrollPosition, UiTransform};
 use bevy::ui_widgets::{Activate, Button, observe};
-use serde::Deserialize;
 
 use crate::config::{AssetManifest, GameConfigs, LocalizationDb, resolve_assets_root};
 use crate::ui::widgets::{UiFilledBar, UiScrollArea, UiSelectableColors};
 
-/// Root document schema written by `devx_cli export-bevy` into `assets/ui_panels/*.json`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiPanelDoc {
-    pub name: String,
-    pub reference_width: f32,
-    pub reference_height: f32,
-    #[serde(default)]
-    pub scale_mode: String,
-    #[serde(default = "default_half")]
-    pub match_width_or_height: f32,
-    pub root: UiPanelNodeDto,
-    #[serde(default)]
-    pub textures: Vec<UiTextureDto>,
-    #[serde(default)]
-    pub script_bindings: Vec<UiScriptBindingDto>,
-    #[serde(default)]
-    pub animations: Vec<UiAnimationClipDto>,
-}
-
-/// Texture lookup entry attached to a [`UiPanelDoc`].
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiTextureDto {
-    pub key: String,
-    #[serde(default)]
-    pub asset_path: Option<String>,
-    #[serde(default)]
-    pub width: u32,
-    #[serde(default)]
-    pub height: u32,
-}
-
-/// Serialized Unity object identity. Paths and names can repeat within a panel.
-#[derive(Debug, Clone, Copy, Deserialize, Default, PartialEq, Eq, Hash)]
-pub struct UiAssetRefDto {
-    pub file_index: usize,
-    pub path_id: i64,
-}
-
-/// Extracted Unity `MonoBehaviour` (`GameObjectData` / controller) field-to-node binding.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiScriptBindingDto {
-    #[serde(default)]
-    pub script_name: String,
-    #[serde(default)]
-    pub field_name: String,
-    #[serde(default)]
-    pub slot_index: Option<usize>,
-    #[serde(default)]
-    pub target_name: String,
-    #[serde(default)]
-    pub target_go_ref: Option<UiAssetRefDto>,
-    #[serde(default)]
-    pub owner_go_ref: Option<UiAssetRefDto>,
-    #[serde(default)]
-    pub owner_component_ref: Option<UiAssetRefDto>,
-    #[serde(default)]
-    pub owner_path: Option<String>,
-    #[serde(default)]
-    pub target_path: Option<String>,
-}
-
-/// Scalar UI animation channel decoded from a Unity `AnimationClip` (`class_id == 74`).
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UiAnimChannelDto {
-    LocalEulerZDeg,
-    LocalScaleX,
-    LocalScaleY,
-    AnchoredPosX,
-    AnchoredPosY,
-    SizeDeltaX,
-    SizeDeltaY,
-    ColorAlpha,
-    Active,
-}
-
-/// Single keyframed UI property track inside a [`UiAnimationClipDto`].
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize)]
-pub struct UiAnimTrackDto {
-    pub path_hash: u32,
-    #[serde(default)]
-    pub path_name: Option<String>,
-    pub channel: UiAnimChannelDto,
-    #[serde(default)]
-    pub times: Vec<f32>,
-    #[serde(default)]
-    pub values: Vec<f32>,
-}
-
-/// Decoded UI `AnimationClip` bundled alongside a panel prefab.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiAnimationClipDto {
-    pub name: String,
-    #[serde(default)]
-    pub duration_secs: f32,
-    #[serde(default)]
-    pub sample_rate: f32,
-    #[serde(default)]
-    pub wrap_mode: i32,
-    #[serde(default)]
-    pub tracks: Vec<UiAnimTrackDto>,
-}
-
-/// Interactive widget properties extracted from `Selectable`/`Slider`/`Toggle`/`ScrollRect`/`InputField`.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiWidgetPropsDto {
-    #[serde(default)]
-    pub colors: Option<[[f32; 4]; 4]>,
-    #[serde(default)]
-    pub target_graphic_ref: Option<UiAssetRefDto>,
-    #[serde(default)]
-    pub slider_range: Option<[f32; 3]>,
-    #[serde(default)]
-    pub slider_fill_ref: Option<UiAssetRefDto>,
-    #[serde(default)]
-    pub slider_handle_ref: Option<UiAssetRefDto>,
-    #[serde(default)]
-    pub slider_direction: Option<u8>,
-    #[serde(default)]
-    pub slider_whole_numbers: bool,
-    #[serde(default)]
-    pub is_on: Option<bool>,
-    #[serde(default)]
-    pub scroll_hv: Option<[bool; 2]>,
-    #[serde(default)]
-    pub scroll_cell_size: Option<[f32; 2]>,
-    #[serde(default)]
-    pub scroll_rows: Option<i32>,
-    #[serde(default)]
-    pub scroll_cols: Option<i32>,
-    #[serde(default)]
-    pub char_limit: Option<i32>,
-    #[serde(default)]
-    pub is_password: bool,
-}
-
-/// Unity uGUI `HorizontalLayoutGroup` / `VerticalLayoutGroup` / `GridLayoutGroup` metadata.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiLayoutGroupDto {
-    #[serde(default)]
-    pub kind: String,
-    #[serde(default)]
-    pub padding: [f32; 4],
-    #[serde(default)]
-    pub spacing: [f32; 2],
-    #[serde(default)]
-    pub child_alignment: i32,
-    #[serde(default)]
-    pub child_control_width: bool,
-    #[serde(default)]
-    pub child_control_height: bool,
-    #[serde(default)]
-    pub child_force_expand_width: bool,
-    #[serde(default)]
-    pub child_force_expand_height: bool,
-    #[serde(default)]
-    pub child_scale_width: bool,
-    #[serde(default)]
-    pub child_scale_height: bool,
-    #[serde(default)]
-    pub reverse_arrangement: bool,
-    #[serde(default)]
-    pub cell_size: [f32; 2],
-    #[serde(default)]
-    pub start_corner: i32,
-    #[serde(default)]
-    pub start_axis: i32,
-    #[serde(default)]
-    pub constraint: i32,
-    #[serde(default)]
-    pub constraint_count: i32,
-}
-
-/// Unity uGUI `ContentSizeFitter` fit modes (`0 = Unconstrained, 1 = MinSize, 2 = PreferredSize`).
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiContentSizeFitterDto {
-    #[serde(default)]
-    pub horizontal_fit: i32,
-    #[serde(default)]
-    pub vertical_fit: i32,
-}
-
-/// Single UI node extracted from a Unity `RectTransform` hierarchy.
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize, Default)]
-pub struct UiPanelNodeDto {
-    pub name: String,
-    #[serde(default)]
-    pub go_ref: Option<UiAssetRefDto>,
-    #[serde(default = "default_true")]
-    pub active_self: bool,
-    #[serde(default)]
-    pub active_in_hierarchy: bool,
-    #[serde(default)]
-    pub anchored_position: [f32; 2],
-    #[serde(default)]
-    pub anchor_min: Option<[f32; 2]>,
-    #[serde(default)]
-    pub anchor_max: Option<[f32; 2]>,
-    #[serde(default)]
-    pub pivot: Option<[f32; 2]>,
-    #[serde(default)]
-    pub size_delta: Option<[f32; 2]>,
-    #[serde(default = "default_vec3_one")]
-    pub scale: [f32; 3],
-    #[serde(default)]
-    pub canvas_rect: [f32; 4],
-    #[serde(default)]
-    pub local_rect: [f32; 4],
-    #[serde(default)]
-    pub rotation_z_deg: f32,
-    /// World-space top-down rotation, including parent RectTransforms (new DevX exports).
-    #[serde(default)]
-    pub canvas_rotation_z_deg: Option<f32>,
-    /// Unrotated artwork box centered on the transformed rectangle's center.
-    #[serde(default)]
-    pub canvas_render_rect: Option<[f32; 4]>,
-    #[serde(default)]
-    pub canvas_parent_basis: Option<[[f32; 2]; 2]>,
-    #[serde(default)]
-    pub flip_x: bool,
-    #[serde(default)]
-    pub flip_y: bool,
-    #[serde(default = "default_one")]
-    pub effective_alpha: f32,
-    #[serde(default)]
-    pub clips_children: bool,
-    #[serde(default = "default_true")]
-    pub show_mask_graphic: bool,
-    #[serde(default = "default_true")]
-    pub graphic_enabled: bool,
-    #[serde(default)]
-    pub is_interactive: bool,
-    #[serde(default)]
-    pub widget_kind: Option<String>,
-    #[serde(default)]
-    pub widget_props: Option<UiWidgetPropsDto>,
-    #[serde(default)]
-    pub layout_group: Option<UiLayoutGroupDto>,
-    #[serde(default)]
-    pub content_size_fitter: Option<UiContentSizeFitterDto>,
-    #[serde(default)]
-    pub graphic: Option<UiPanelGraphicDto>,
-    #[serde(default)]
-    pub children: Vec<UiPanelNodeDto>,
-}
-
-fn default_one() -> f32 {
-    1.0
-}
-
-fn default_half() -> f32 {
-    0.5
-}
-
-fn default_vec3_one() -> [f32; 3] {
-    [1.0, 1.0, 1.0]
-}
-
-fn default_true() -> bool {
-    true
-}
-
-/// Drawable component attached to a [`UiPanelNodeDto`].
-#[allow(dead_code)]
-#[derive(Debug, Clone, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum UiPanelGraphicDto {
-    Image {
-        color: [f32; 4],
-        #[serde(default)]
-        texture_key: Option<String>,
-        #[serde(default)]
-        missing_texture: bool,
-        #[serde(default)]
-        image_type: String,
-        #[serde(default)]
-        preserve_aspect: bool,
-        #[serde(default = "default_one")]
-        fill_amount: f32,
-        #[serde(default)]
-        fill_method: Option<u8>,
-        #[serde(default)]
-        fill_origin: Option<u8>,
-        #[serde(default)]
-        border: [f32; 4],
-        #[serde(default)]
-        raw_name: Option<String>,
-    },
-    RawImage {
-        color: [f32; 4],
-        #[serde(default)]
-        texture_key: Option<String>,
-        #[serde(default)]
-        missing_texture: bool,
-        #[serde(default)]
-        raw_name: Option<String>,
-    },
-    Text {
-        text: String,
-        color: [f32; 4],
-        font_size: f32,
-        #[serde(default)]
-        alignment: String,
-        #[serde(default)]
-        rich_text: bool,
-        #[serde(default)]
-        best_fit: bool,
-        #[serde(default)]
-        outline_color: Option<[f32; 4]>,
-    },
-}
+pub use devx_unity_schema::{AssetRef as UiAssetRefDto, UiAnimChannel as UiAnimChannelDto};
+pub use devx_unity_schema::ui::{UiPanelDoc, UiPanelNodeDto, UiGraphic as UiPanelGraphicDto,
+    UiTextureAssetMeta as UiTextureDto, UiImageType, UiLayoutGroupKind, UiScaleMode};
+#[cfg(test)]
+use devx_unity_schema::ui::UiWidgetPropsDto;
+pub type UiScriptBindingDto = devx_unity_schema::ui::UiScriptBindingDto<Option<UiAssetRefDto>>;
 
 /// Color palette driven uniformly by [`style_palette_buttons`] from `Hovered` / `Pressed`.
 #[derive(Component, Debug, Clone, Copy)]
@@ -382,193 +66,7 @@ pub(crate) struct UiRetainedCanvasNode {
     artwork_child: bool,
 }
 
-/// Unity CanvasScaler result: physical viewport and its corresponding logical canvas dimensions.
-#[derive(Debug, Clone, Copy)]
-pub struct UiPanelCanvasMetrics {
-    pub scale: f32,
-    pub canvas_size: Vec2,
-    pub frame_size: Vec2,
-}
-
-pub fn compute_panel_canvas_metrics(
-    doc: &UiPanelDoc,
-    viewport: Vec2,
-    fullscreen: bool,
-) -> UiPanelCanvasMetrics {
-    let reference = Vec2::new(
-        doc.reference_width.max(64.0),
-        doc.reference_height.max(64.0),
-    );
-    if fullscreen && doc.scale_mode == "scale_with_screen_size" {
-        let viewport = viewport.max(Vec2::ONE);
-        let ratios = viewport / reference;
-        let matched = doc.match_width_or_height.clamp(0.0, 1.0);
-        let scale = (ratios.x.ln() * (1.0 - matched) + ratios.y.ln() * matched).exp();
-        UiPanelCanvasMetrics {
-            scale,
-            canvas_size: viewport / scale,
-            frame_size: viewport,
-        }
-    } else {
-        let scale = compute_panel_fit_scale(reference.x, reference.y, viewport, fullscreen);
-        UiPanelCanvasMetrics {
-            scale,
-            canvas_size: reference,
-            frame_size: reference * scale,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CanvasAffine {
-    origin: Vec2,
-    x: Vec2,
-    y: Vec2,
-}
-
-impl CanvasAffine {
-    fn point(self, point: Vec2) -> Vec2 {
-        self.origin + self.x * point.x + self.y * point.y
-    }
-}
-
-/// Reflows exported rectangles from their solved baseline, retaining layout-group and template edits.
-/// Only the parent-size contribution of native anchors changes; affine artwork stays in bind geometry.
-pub fn reflow_panel_doc(source: &UiPanelDoc, canvas_size: Vec2) -> UiPanelDoc {
-    let mut doc = source.clone();
-    let reference = Vec2::new(source.reference_width, source.reference_height);
-    let identity = CanvasAffine {
-        origin: Vec2::ZERO,
-        x: Vec2::X,
-        y: Vec2::Y,
-    };
-    reflow_canvas_node(
-        &source.root,
-        &mut doc.root,
-        reference,
-        canvas_size,
-        identity,
-        identity,
-        reference.y,
-        canvas_size.y,
-    );
-    doc.reference_width = canvas_size.x;
-    doc.reference_height = canvas_size.y;
-    doc
-}
-
-#[allow(clippy::too_many_arguments)]
-fn reflow_canvas_node(
-    source: &UiPanelNodeDto,
-    target: &mut UiPanelNodeDto,
-    source_parent_size: Vec2,
-    target_parent_size: Vec2,
-    source_parent: CanvasAffine,
-    target_parent: CanvasAffine,
-    source_canvas_h: f32,
-    target_canvas_h: f32,
-) {
-    let Some((anchor_min, anchor_max, pivot)) = source
-        .anchor_min
-        .zip(source.anchor_max)
-        .zip(source.pivot)
-        .map(|((min, max), pivot)| (min, max, pivot))
-    else {
-        return;
-    };
-    let (sin, cos) = (-source.rotation_z_deg).to_radians().sin_cos();
-    let local_x = Vec2::new(cos, sin) * source.scale[0];
-    let local_y = Vec2::new(-sin, cos) * source.scale[1];
-    let source_x = source_parent.x * local_x.x + source_parent.y * local_x.y;
-    let source_y = source_parent.x * local_y.x + source_parent.y * local_y.y;
-    let parent_basis = Mat2::from_cols(source_parent.x, source_parent.y);
-    if source_x.length_squared() < 1e-10
-        || source_y.length_squared() < 1e-10
-        || parent_basis.determinant().abs() < 1e-10
-    {
-        return;
-    }
-    let art = source.canvas_render_rect.unwrap_or(source.canvas_rect);
-    let source_size = Vec2::new(art[2] / source_x.length(), art[3] / source_y.length());
-    let pivot = Vec2::from_array(pivot);
-    let center = Vec2::new(
-        art[0] + art[2] * 0.5,
-        source_canvas_h - art[1] - art[3] * 0.5,
-    );
-    let local_center = parent_basis.inverse() * (center - source_parent.origin);
-    let source_pivot = local_center
-        - local_x * (source_size.x * (0.5 - pivot.x))
-        - local_y * (source_size.y * (0.5 - pivot.y));
-    let source_origin = source_pivot - source_size * pivot;
-    let delta = target_parent_size - source_parent_size;
-    let anchor_min = Vec2::from_array(anchor_min);
-    let anchor_max = Vec2::from_array(anchor_max);
-    let target_size = (source_size + (anchor_max - anchor_min) * delta).max(Vec2::ZERO);
-    let target_origin = source_origin + anchor_min * delta;
-    let target_x = target_parent.x * local_x.x + target_parent.y * local_x.y;
-    let target_y = target_parent.x * local_y.x + target_parent.y * local_y.y;
-    let target_pivot = target_parent.point(target_origin + target_size * pivot);
-    let source_map = CanvasAffine {
-        origin: source_parent.point(source_pivot)
-            - source_x * (source_size.x * pivot.x)
-            - source_y * (source_size.y * pivot.y),
-        x: source_x,
-        y: source_y,
-    };
-    let target_map = CanvasAffine {
-        origin: target_pivot
-            - target_x * (target_size.x * pivot.x)
-            - target_y * (target_size.y * pivot.y),
-        x: target_x,
-        y: target_y,
-    };
-    let corners = [
-        Vec2::ZERO,
-        Vec2::new(target_size.x, 0.0),
-        Vec2::new(0.0, target_size.y),
-        target_size,
-    ]
-    .map(|point| target_map.point(point));
-    let minimum = corners
-        .into_iter()
-        .fold(Vec2::splat(f32::INFINITY), Vec2::min);
-    let maximum = corners
-        .into_iter()
-        .fold(Vec2::splat(f32::NEG_INFINITY), Vec2::max);
-    target.canvas_rect = [
-        minimum.x,
-        target_canvas_h - maximum.y,
-        maximum.x - minimum.x,
-        maximum.y - minimum.y,
-    ];
-    let center = target_map.point(target_size * 0.5);
-    let render_size = Vec2::new(
-        target_size.x * target_x.length(),
-        target_size.y * target_y.length(),
-    );
-    target.canvas_render_rect = Some([
-        center.x - render_size.x * 0.5,
-        target_canvas_h - center.y - render_size.y * 0.5,
-        render_size.x,
-        render_size.y,
-    ]);
-    target.canvas_parent_basis = Some([
-        [target_parent.x.x, -target_parent.x.y],
-        [target_parent.y.x, -target_parent.y.y],
-    ]);
-    for (source_child, target_child) in source.children.iter().zip(&mut target.children) {
-        reflow_canvas_node(
-            source_child,
-            target_child,
-            source_size,
-            target_size,
-            source_map,
-            target_map,
-            source_canvas_h,
-            target_canvas_h,
-        );
-    }
-}
+pub use devx_unity_runtime::ui::{compute_panel_canvas_metrics, reflow_panel_doc};
 
 /// Spawns a retained [`UiPanelFrame`] stage using the document's native CanvasScaler when configured.
 /// mounts `doc` inside it, returning `(stage_entity, BoundUiPanel)`.
@@ -999,6 +497,25 @@ pub fn apply_panel_default_view_rules(
                 opts.hidden_nodes.insert(sibling.to_owned());
             }
         }
+        "BattleCarPanel" => {
+            for sibling in [
+                "m_carPanel",
+                "m_NearCar",
+                "m_moto2",
+                "m_moto3",
+                "m_bike",
+                "m_craft",
+                "m_tankInfo",
+                "m_shipInfo",
+                "m_helicopterController",
+                "m_craftController",
+                "m_bikeController",
+                "m_carWeapon",
+                "m_carButtons",
+            ] {
+                opts.hidden_nodes.insert(sibling.to_owned());
+            }
+        }
         "BattlePanel" => {
             for overlay in [
                 "m_waterEffect",
@@ -1276,19 +793,7 @@ pub fn style_palette_buttons(
     }
 }
 
-/// Computes uniform aspect-fit scale factor for [`UiPanelFrame`] inside the game window.
-pub fn compute_panel_fit_scale(ref_w: f32, ref_h: f32, win_size: Vec2, fullscreen: bool) -> f32 {
-    if fullscreen {
-        return (win_size.x / ref_w.max(1.0))
-            .min(win_size.y / ref_h.max(1.0))
-            .clamp(0.25, 2.5);
-    }
-    let avail_w = (win_size.x - 40.0).max(200.0);
-    let avail_h = (win_size.y - 170.0).max(160.0);
-    (avail_w / ref_w.max(1.0))
-        .min(avail_h / ref_h.max(1.0))
-        .clamp(0.1, 2.5)
-}
+pub use devx_unity_runtime::ui::compute_panel_fit_scale;
 
 struct SpawnedAnimMeta {
     rest_anchored: [f32; 2],
@@ -1669,7 +1174,7 @@ fn reflow_layout_group_recursive(
     let Some(ref lg) = node.layout_group else {
         return;
     };
-    if lg.kind != "horizontal" && lg.kind != "vertical" {
+    if lg.kind != UiLayoutGroupKind::Horizontal && lg.kind != UiLayoutGroupKind::Vertical {
         return;
     }
 
@@ -1690,7 +1195,7 @@ fn reflow_layout_group_recursive(
             any_hidden = true;
             continue;
         }
-        if lg.kind == "horizontal"
+        if lg.kind == UiLayoutGroupKind::Horizontal
             && lg.child_control_width
             && horiz_preferred
             && let Some(UiPanelGraphicDto::Text {
@@ -1722,7 +1227,7 @@ fn reflow_layout_group_recursive(
     }
 
     let [pad_l, pad_t, pad_r, pad_b] = lg.padding;
-    if lg.kind == "horizontal" {
+    if lg.kind == UiLayoutGroupKind::Horizontal {
         let total_w: f32 = visible
             .iter()
             .map(|&i| node.children[i].canvas_rect[2].max(0.0))
@@ -1809,7 +1314,7 @@ pub fn spawn_retained_panel_into(
     reflow_panel_layout_groups(&mut source_doc, l10n, opts);
     let mut spawn_doc = source_doc.clone();
     let mut spawn_opts = opts.clone();
-    let native_canvas = opts.fullscreen && doc.scale_mode == "scale_with_screen_size";
+    let native_canvas = opts.fullscreen && doc.scale_mode == UiScaleMode::ScaleWithScreenSize;
     let metrics = opts
         .viewport_size
         .map(|viewport| compute_panel_canvas_metrics(&source_doc, viewport, opts.fullscreen));
@@ -2038,14 +1543,9 @@ fn bind_panel_scripts(bound: &mut BoundUiPanel, doc: &UiPanelDoc) {
     }
 
     for binding in &doc.script_bindings {
-        let target = if let Some(go_ref) = binding.target_go_ref {
-            // A skipped inactive target stays unbound; a same-named active sibling is different.
-            bound.by_go_ref.get(&go_ref).copied()
-        } else if let Some(ref path) = binding.target_path {
-            bound.by_path.get(path).copied()
-        } else {
-            bound.first(&binding.target_name)
-        };
+        let target = devx_unity_runtime::ui::resolve_binding(
+            binding, &bound.by_go_ref, &bound.by_path, |name| bound.first(name),
+        );
         if let Some(controller) = binding.owner_component_ref {
             write_slot(
                 bound.controller_slots.entry(controller).or_default(),
@@ -2266,7 +1766,7 @@ fn spawn_retained_node_recursive(
     }) = node.graphic.as_ref()
         && (*preserve_aspect
             || (ctx.injected_tex.contains(key)
-                && (image_type.is_empty() || image_type.eq_ignore_ascii_case("simple"))))
+                && *image_type == UiImageType::Simple))
         && has_sized_rect
         && let Some(&[tw, th]) = ctx.tex_dims.get(key)
         && th > 0
@@ -2290,16 +1790,16 @@ fn spawn_retained_node_recursive(
 
     let (text_justify_v, text_align_h) = match node.graphic.as_ref() {
         Some(UiPanelGraphicDto::Text { alignment, .. }) => {
-            let v = if alignment.starts_with("upper") {
+            let v = if alignment.vertical_factor() == 0.0 {
                 JustifyContent::FlexStart
-            } else if alignment.starts_with("lower") {
+            } else if alignment.vertical_factor() == 1.0 {
                 JustifyContent::FlexEnd
             } else {
                 JustifyContent::Center
             };
-            let h = if alignment.ends_with("left") {
+            let h = if alignment.horizontal_factor() == 0.0 {
                 AlignItems::FlexStart
-            } else if alignment.ends_with("right") {
+            } else if alignment.horizontal_factor() == 1.0 {
                 AlignItems::FlexEnd
             } else {
                 AlignItems::Center
@@ -2460,7 +1960,7 @@ fn spawn_retained_node_recursive(
                             let mut img = ImageNode::new(h).with_color(base_tint);
                             img.flip_x = node.flip_x;
                             img.flip_y = node.flip_y;
-                            if image_type == "sliced" && border.iter().any(|&b| b > 0.5) {
+                            if *image_type == UiImageType::Sliced && border.iter().any(|&b| b > 0.5) {
                                 // Mirror Unity `Image.GetAdjustedBorders` so narrow bars never invert 9-slice caps.
                                 let bx_sum = (border[0] + border[2]).max(1e-3);
                                 let by_sum = (border[1] + border[3]).max(1e-3);
@@ -2477,7 +1977,7 @@ fn spawn_retained_node_recursive(
                                         ..default()
                                     });
                                 }
-                            } else if image_type == "tiled" {
+                            } else if *image_type == UiImageType::Tiled {
                                 img.image_mode = NodeImageMode::Tiled {
                                     tile_x: true,
                                     tile_y: true,
@@ -2511,7 +2011,7 @@ fn spawn_retained_node_recursive(
                         } else if !is_large_white_mask {
                             entity_cmd.insert(BackgroundColor(base_tint));
                         }
-                        if image_type == "filled" {
+                        if *image_type == UiImageType::Filled {
                             entity_cmd.insert(UiFilledBar {
                                 frac: fill_amount.clamp(0.0, 1.0),
                                 horizontal: orig_w >= orig_h,
@@ -2552,6 +2052,7 @@ fn spawn_retained_node_recursive(
                     rich_text,
                     best_fit,
                     outline_color,
+                    ..
                 } => {
                     let alpha = (color[3] * node.effective_alpha).clamp(0.0, 1.0);
                     if alpha > 0.004 {
@@ -2562,9 +2063,9 @@ fn spawn_retained_node_recursive(
                             ctx.l10n,
                             ctx.opts,
                         );
-                        let justify = match alignment.as_str() {
-                            "upper_center" | "middle_center" | "lower_center" => Justify::Center,
-                            "upper_right" | "middle_right" | "lower_right" => Justify::Right,
+                        let justify = match alignment.horizontal_factor() {
+                            0.5 => Justify::Center,
+                            1.0 => Justify::Right,
                             _ => Justify::Left,
                         };
                         let raw_px = if *best_fit {
@@ -2783,7 +2284,9 @@ fn on_retained_button_activate(
     metas: Query<&BoundNodeButtonMeta>,
     mut preview_state: ResMut<UiPreviewInteractionState>,
     mut click_out: MessageWriter<BoundUiClick>,
+    capture: Option<Res<crate::SmokeCaptureConfig>>,
 ) {
+    if capture.is_some() { return; }
     let Ok(meta) = metas.get(activate.entity) else {
         return;
     };
@@ -3130,7 +2633,7 @@ mod tests {
     #[test]
     fn real_main_panel_canvas_scaler_preserves_header_anchors_across_aspects() {
         let source = load_ui_panel_doc("ui_panels/MainPanel.json").unwrap();
-        assert_eq!(source.scale_mode, "scale_with_screen_size");
+        assert_eq!(source.scale_mode, UiScaleMode::ScaleWithScreenSize);
         assert_eq!(source.match_width_or_height, 0.5);
         for viewport in [
             Vec2::new(1920.0, 1080.0),
@@ -3458,7 +2961,7 @@ mod tests {
         };
         fn activate_fixture(node: &mut UiPanelNodeDto) {
             node.active_self = true;
-            node.scale = default_vec3_one();
+            node.scale = [1.0; 3];
             for child in &mut node.children {
                 activate_fixture(child);
             }

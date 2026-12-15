@@ -123,6 +123,16 @@ fn make_item_grant(
     }
 }
 
+fn grant_items(ctx: &mut GmCmdCtx<'_>, grants: &[RewardItemGrant]) {
+    for grant in grants {
+        if crate::store_mgr::StoreMgr::is_depot_item(grant.item_id, ctx.configs) {
+            apply_grants_to_profile(ctx.profile, std::slice::from_ref(grant), ctx.configs);
+        } else if ctx.configs.item_cfgs.iter().any(|item| item.id == grant.item_id) {
+            ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem { item_id: grant.item_id, num: grant.count.min(i32::MAX as u64) as i32 });
+        }
+    }
+}
+
 fn parse_vehicle_kind(arg: &str) -> Option<VehicleKind> {
     match arg.trim().to_ascii_lowercase().as_str() {
         "heli" | "helicopter" | "zhishengji" | "fly" | "2" => Some(VehicleKind::GunshipHeli),
@@ -188,11 +198,7 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                 .clamp(1, 9999);
             let grants = vec![make_item_grant(ctx.configs, ctx.l10n, item_id, count)];
             let item_label = grants[0].name.clone();
-            apply_grants_to_profile(ctx.profile, &grants);
-            ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem {
-                item_id,
-                num: count.min(i32::MAX as u64) as i32,
-            });
+            grant_items(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards(format!("GM Grant: {item_label}"), grants);
             }
@@ -211,15 +217,11 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             for id in start..=hi {
                 if ctx.configs.item_cfgs.iter().any(|it| it.id == id) {
                     grants.push(make_item_grant(ctx.configs, ctx.l10n, id, count));
-                    ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem {
-                        item_id: id,
-                        num: count as i32,
-                    });
                 }
             }
             let n = grants.len();
             if !grants.is_empty() {
-                apply_grants_to_profile(ctx.profile, &grants);
+                grant_items(ctx, &grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards(format!("GM Range {start}..={hi}"), grants);
                 }
@@ -260,7 +262,7 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             .into_iter()
             .flatten()
             .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants);
+            apply_grants_to_profile(ctx.profile, &grants, ctx.configs);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM All Currencies", grants);
             }
@@ -277,15 +279,9 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             ];
             let grants = mats
                 .iter()
-                .map(|&(id, qty)| {
-                    ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem {
-                        item_id: id,
-                        num: qty as i32,
-                    });
-                    make_item_grant(ctx.configs, ctx.l10n, id, qty)
-                })
+                .map(|&(id, qty)| make_item_grant(ctx.configs, ctx.l10n, id, qty))
                 .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants);
+            grant_items(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM Crafting Materials", grants);
             }
@@ -295,12 +291,9 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             let ids = [52001, 52002, 52003, 52004, 52005, 52006, 52901];
             let grants = ids
                 .iter()
-                .map(|&id| {
-                    ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem { item_id: id, num: 1 });
-                    make_item_grant(ctx.configs, ctx.l10n, id, 1)
-                })
+                .map(|&id| make_item_grant(ctx.configs, ctx.l10n, id, 1))
                 .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants);
+            grant_items(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM All Weapons", grants);
             }
@@ -318,12 +311,9 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             }
             let grants = ids
                 .iter()
-                .map(|&id| {
-                    ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem { item_id: id, num: 1 });
-                    make_item_grant(ctx.configs, ctx.l10n, id, 1)
-                })
+                .map(|&id| make_item_grant(ctx.configs, ctx.l10n, id, 1))
                 .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants);
+            grant_items(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM All Equipment", grants);
             }
@@ -333,15 +323,9 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             let bullets = [(53501, 300u64), (53502, 300), (53503, 180), (53511, 20), (54001, 250)];
             let grants = bullets
                 .iter()
-                .map(|&(id, qty)| {
-                    ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem {
-                        item_id: id,
-                        num: qty as i32,
-                    });
-                    make_item_grant(ctx.configs, ctx.l10n, id, qty)
-                })
+                .map(|&(id, qty)| make_item_grant(ctx.configs, ctx.l10n, id, qty))
                 .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants);
+            grant_items(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM Full Ammo Pack", grants);
             }
@@ -351,15 +335,9 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             let parts = [(50051, 5u64), (50038, 10), (50013, 20)];
             let grants = parts
                 .iter()
-                .map(|&(id, qty)| {
-                    ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem {
-                        item_id: id,
-                        num: qty as i32,
-                    });
-                    make_item_grant(ctx.configs, ctx.l10n, id, qty)
-                })
+                .map(|&(id, qty)| make_item_grant(ctx.configs, ctx.l10n, id, qty))
                 .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants);
+            grant_items(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM Vehicle Parts & Medicals", grants);
             }
@@ -433,7 +411,7 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                         .unwrap_or_else(|| make_item_grant(ctx.configs, ctx.l10n, 50010, 100)),
                 ];
             }
-            apply_grants_to_profile(ctx.profile, &grants);
+            apply_grants_to_profile(ctx.profile, &grants, ctx.configs);
             let n = grants.len();
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards(format!("GM Drop #{drop_id}"), grants);
@@ -467,7 +445,9 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
 fn handle_gm_hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
     mut gm: ResMut<GmPanelState>,
+    session: Option<Res<crate::survival::SurvivalSessionState>>,
 ) {
+    if session.is_some_and(|session| session.settings_blocks_input()) { return; }
     if keys.just_pressed(KeyCode::F9) {
         gm.toggle_open();
     } else if gm.open && keys.just_pressed(KeyCode::Escape) {
@@ -523,7 +503,7 @@ fn apply_gm_world_commands_system(
         if gm.infinite_ammo
             && let Some(ref mut g) = gun
         {
-            let cap = g.current_preset().map_or(30, |p| p.mag_capacity);
+            let cap = g.current_preset().map_or(30, |p| p.stats.mag_capacity);
             if g.cur_mag < cap {
                 g.cur_mag = cap;
             }
@@ -958,7 +938,7 @@ impl Plugin for GmPanelPlugin {
         app.init_resource::<GmPanelState>().add_systems(
             Update,
             (
-                handle_gm_hotkeys,
+                handle_gm_hotkeys.after(crate::ui::main_lobby::BattleSettingsSet),
                 handle_gm_text_inputs,
                 apply_gm_world_commands_system,
                 sync_gm_panel_overlay,
@@ -977,7 +957,7 @@ mod tests {
         let gm_default = GmPanelState::default();
         assert!(!gm_default.open, "GMPanel must be closed by default");
 
-        let configs = crate::config::load_small_configs_for_tests();
+        let configs = crate::config::load_item_configs_for_tests();
         let l10n = LocalizationDb::default();
         let mut profile = PlayerProfileSave::default();
         let start_gold = profile.gold;
@@ -1001,11 +981,11 @@ mod tests {
 
         let out_item = execute_gm_command("additem 52001 2", &mut ctx);
         assert!(out_item.contains("52001"));
-        assert!(ctx
-            .profile
-            .lobby_store_items
-            .iter()
-            .any(|s| s.item_id == 52001 && s.count >= 2));
+        assert!(!ctx.profile.lobby_store_items.iter().any(|item| item.item_id == 52001));
+        assert!(ctx.gm.pending_world_cmds.contains(&GmWorldCmd::GrantBagItem { item_id: 52001, num: 2 }));
+        execute_gm_command("additem 57557 1", &mut ctx);
+        assert!(ctx.profile.lobby_store_items.iter().any(|item| item.item_id == 57557 && item.count == 1));
+        assert!(!ctx.gm.pending_world_cmds.contains(&GmWorldCmd::GrantBagItem { item_id: 57557, num: 1 }));
 
         let out_god = execute_gm_command("god", &mut ctx);
         assert!(out_god.contains("true"));

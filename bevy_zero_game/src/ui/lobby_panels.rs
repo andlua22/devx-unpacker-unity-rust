@@ -270,7 +270,8 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
     ] {
         bindings.bind_all(bound, avatar_node, LobbyAction::OpenNativePanel(Panel::RoleInfo));
     }
-    bindings.bind_root_slot(bound, 112, LobbyAction::OpenStoreVehicles);
+    // `btn_cheku` (`行动基地` / Personal Island) deploys straight to the player's Personal Island (`map_id = 6`).
+    bindings.bind_root_slot(bound, 112, LobbyAction::EnterPersonalIsland);
     bindings.bind_root_slot(bound, 130, LobbyAction::ShowLobbyHelp);
     bindings.bind_root_slot(bound, 68, LobbyAction::OpenWarChoice(0));
     bindings.bind_root_slot(bound, 81, LobbyAction::OpenWarChoice(0));
@@ -492,32 +493,7 @@ const BASIC_CHOICES: [(usize, &str, f32); 15] = [
     (38, "OptionsKaijingMode", 1.0),
 ];
 
-pub(super) fn setting_value(profile: &PlayerProfileSave, key: &str) -> f32 {
-    match key {
-        "music_vol" => profile.music_volume,
-        "sfx_vol" => profile.sfx_volume,
-        "FrameRateQuality" => f32::from(profile.fps_tier),
-        "QualityLevel" => profile
-            .native_settings
-            .get(key)
-            .copied()
-            .unwrap_or(f32::from(profile.quality_tier)),
-        _ => profile
-            .native_settings
-            .get(key)
-            .copied()
-            .unwrap_or(match key {
-                "ShadowQuality" | "RenderQuality" => 3.0,
-                "LeftShootMode" | "OptionsKaijingMode" => 2.0,
-                "micValume" | "speakerVlume" => 1.0,
-                "AutoFood" | "AutoMedicine" | "AutoDrink" | "SensitivityLevel" => 1.0,
-                "m_hp_slider" | "m_food_slider" | "m_water_slider" => 0.5,
-                k if k.starts_with("Gather_scp_") => 1.0,
-                k if SENSITIVITY_SLIDER_KEYS.contains(&k) => 0.5,
-                _ => 0.0,
-            }),
-    }
-}
+pub(super) use crate::settings::setting_value;
 
 pub(super) fn set_native_setting(profile: &mut PlayerProfileSave, key: &str, value: f32) {
     match key {
@@ -566,6 +542,8 @@ pub(super) fn set_native_setting(profile: &mut PlayerProfileSave, key: &str, val
             for (_, key, _) in GRAPHICS_CHOICES {
                 profile.native_settings.remove(key);
             }
+            profile.native_settings.remove("SkyQuality");
+            profile.native_settings.remove("WaterQuality");
             let defaults = PlayerProfileSave::default();
             profile.fps_tier = defaults.fps_tier;
             profile.quality_tier = defaults.quality_tier;
@@ -575,7 +553,7 @@ pub(super) fn set_native_setting(profile: &mut PlayerProfileSave, key: &str, val
             profile.native_settings.insert("QualityLevel".into(), 4.0);
         }
         "QualityLevel" => {
-            profile.quality_tier = value.clamp(0.0, 2.0) as u8;
+            if value != 4.0 { profile.quality_tier = if value < 0.0 { PlayerProfileSave::default().quality_tier } else { value.min(2.0) as u8 }; }
             profile.native_settings.insert(key.into(), value);
         }
         "GyroMode" => {
@@ -591,7 +569,16 @@ pub(super) fn set_native_setting(profile: &mut PlayerProfileSave, key: &str, val
             profile.native_settings.insert(key.into(), value);
         }
         _ => {
-            if ["ShadowQuality", "RenderQuality", "ResolutionKey"].contains(&key) {
+            if [
+                "ShadowQuality",
+                "RenderQuality",
+                "SkyQuality",
+                "WaterQuality",
+                "ResolutionKey",
+                "CameraSMAAKey",
+            ]
+            .contains(&key)
+            {
                 profile.native_settings.insert("QualityLevel".into(), 4.0);
             }
             profile.native_settings.insert(key.into(), value);
@@ -822,6 +809,78 @@ fn prepare_gather_settings_doc(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
     }
 }
 
+fn shift_node_y_recursive(node: &mut UiPanelNodeDto, dy: f32) {
+    node.canvas_rect[1] += dy;
+    if let Some(ref mut rr) = node.canvas_render_rect {
+        rr[1] += dy;
+    }
+    for ch in &mut node.children {
+        shift_node_y_recursive(ch, dy);
+    }
+}
+
+fn prepare_graphics_settings_doc(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
+    let Some(m_pic) = find_panel_node_mut(&mut doc.root, "m_pic") else {
+        return;
+    };
+    let Some(content) = find_panel_node_mut(m_pic, "content") else {
+        return;
+    };
+    if content.children.iter().any(|c| c.name == "sky_quality_row") {
+        return;
+    }
+    let Some(template_idx) = content.children.iter().position(|c| c.name == "zhenshu") else {
+        return;
+    };
+    let template = content.children[template_idx].clone();
+    let row_step = 140.3_f32;
+    let (sky_title, water_title, tiers): (&str, &str, [&str; 4]) = match l10n.selected_lang_index {
+        -1 => ("天空品质", "水面品质", ["低", "中", "高", "超高"]),
+        3 => ("Качество неба", "Качество воды", ["Низкое", "Среднее", "Высокое", "Ультра"]),
+        8 => ("Якість неба", "Якість води", ["Низька", "Середня", "Висока", "Ультра"]),
+        _ => ("Sky Quality", "Water Quality", ["Low", "Medium", "High", "Ultra"]),
+    };
+
+    let build_row = |row_name: &str, title: &str, prefix: &str, dy_from_template: f32| {
+        let mut row = template.clone();
+        clear_cloned_go_refs_recursive(&mut row);
+        row.name = row_name.to_owned();
+        row.anchored_position[1] -= dy_from_template;
+        row.local_rect[1] += dy_from_template;
+        shift_node_y_recursive(&mut row, dy_from_template);
+        set_node_text(&mut row, "Text", title);
+        if let Some(group) = find_panel_node_mut(&mut row, "GameObject") {
+            for (idx, btn) in group.children.iter_mut().enumerate().take(4) {
+                btn.name = format!("{prefix}_{}", idx + 1);
+                btn.is_interactive = true;
+                btn.widget_kind = Some("Button".to_owned());
+                set_node_text(btn, "Text (4)", tiers[idx]);
+            }
+        }
+        row
+    };
+
+    let sky_row = build_row("sky_quality_row", sky_title, "ckb_sky", 0.0);
+    let water_row = build_row("water_quality_row", water_title, "ckb_water", row_step);
+
+    let shift_total = row_step * 2.0;
+    for ch in content.children.iter_mut().skip(template_idx) {
+        ch.anchored_position[1] -= shift_total;
+        ch.local_rect[1] += shift_total;
+        shift_node_y_recursive(ch, shift_total);
+    }
+    if let Some(ref mut sd) = content.size_delta {
+        sd[1] += shift_total;
+    }
+    content.local_rect[3] += shift_total;
+    content.canvas_rect[3] += shift_total;
+    if let Some(ref mut rr) = content.canvas_render_rect {
+        rr[3] += shift_total;
+    }
+    content.children.insert(template_idx, sky_row);
+    content.children.insert(template_idx + 1, water_row);
+}
+
 pub(super) fn spawn_native_settings(
     root: &mut ChildSpawnerCommands,
     ui_state: &MainLobbyUiState,
@@ -832,6 +891,7 @@ pub(super) fn spawn_native_settings(
     let Ok(mut doc) = load_ui_panel_doc("ui_panels/SettingPanel.json") else {
         return;
     };
+    prepare_graphics_settings_doc(&mut doc, &ctx.l10n);
     prepare_gather_settings_doc(&mut doc, &ctx.l10n);
     apply_settings_fallback_translations(&mut doc.root, &ctx.l10n);
     let page = if SETTING_PAGES
@@ -1078,6 +1138,22 @@ pub(super) fn spawn_native_settings(
         &GRAPHICS_CHOICES,
         &mut bindings,
     );
+    for (prefix, key) in [("ckb_sky", "SkyQuality"), ("ckb_water", "WaterQuality")] {
+        for tier in 1..=4_u8 {
+            let btn_name = format!("{prefix}_{tier}");
+            if let Some(entity) = bound.first(&btn_name) {
+                let val = f32::from(tier);
+                bindings.bind(&bound, entity, LobbyAction::SetNativeSetting(key, val));
+                choices.push(NativeSettingChoice {
+                    key,
+                    value: val,
+                    on: child_entity(&bound, entity, "Background/1/Checkmark")
+                        .or_else(|| child_entity(&bound, entity, "On")),
+                    off: child_entity(&bound, entity, "Off"),
+                });
+            }
+        }
+    }
     choices.extend(bind_setting_choices(
         &bound,
         &doc,
@@ -1277,6 +1353,7 @@ pub(super) fn set_doc_node_icon_in_node(
             asset_path: Some(asset_path.to_owned()),
             width: 0,
             height: 0,
+            ..Default::default()
         });
     }
     if let Some(child) = find_panel_node_mut(node, target) {
@@ -1298,7 +1375,7 @@ pub(super) fn set_doc_node_icon_in_node(
                     color: [1.0, 1.0, 1.0, 1.0],
                     texture_key: Some(asset_path.to_owned()),
                     missing_texture: false,
-                    image_type: String::new(),
+                    image_type: Default::default(),
                     preserve_aspect: true,
                     fill_amount: 1.0,
                     fill_method: None,
@@ -1697,6 +1774,29 @@ mod tests {
     }
 
     #[test]
+    fn graphics_settings_doc_injects_sky_and_water_quality_tiers() {
+        let mut doc = load_ui_panel_doc("ui_panels/SettingPanel.json").unwrap();
+        let l10n = LocalizationDb {
+            selected_lang_index: 8,
+            ..default()
+        };
+        prepare_graphics_settings_doc(&mut doc, &l10n);
+        let sky = find_panel_node_dto(&doc.root, "sky_quality_row").expect("sky_quality_row");
+        let water = find_panel_node_dto(&doc.root, "water_quality_row").expect("water_quality_row");
+        assert!(find_panel_node_dto(sky, "ckb_sky_4").is_some());
+        assert!(find_panel_node_dto(water, "ckb_water_4").is_some());
+
+        let mut profile = PlayerProfileSave::default();
+        set_native_setting(&mut profile, "SkyQuality", 4.0);
+        set_native_setting(&mut profile, "WaterQuality", 2.0);
+        assert_eq!(setting_value(&profile, "QualityLevel"), 4.0);
+        assert_eq!(setting_value(&profile, "SkyQuality"), 4.0);
+        assert_eq!(setting_value(&profile, "WaterQuality"), 2.0);
+        set_native_setting(&mut profile, "ResetGraphics", 0.0);
+        assert_eq!(setting_value(&profile, "SkyQuality"), 1.0 + f32::from(profile.quality_tier));
+    }
+
+    #[test]
     fn achievement_and_mail_docs_clear_placeholders_and_double_tabs() {
         let mut ach_doc = load_ui_panel_doc("ui_panels/AchievementPanel.json").unwrap();
         let profile = PlayerProfileSave {
@@ -1854,7 +1954,7 @@ mod tests {
         }
         assert!(matches!(
             bindings.action(&click(slot_entities[&112])),
-            Some(LobbyAction::OpenStoreVehicles)
+            Some(LobbyAction::EnterPersonalIsland)
         ));
         assert!(matches!(
             bindings.action(&click(slot_entities[&130])),

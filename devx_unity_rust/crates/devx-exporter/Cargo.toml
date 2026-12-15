@@ -8,6 +8,9 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+devx-unity-schema = { path = "../devx-unity-schema" }
+devx-validation = { path = "../devx-validation" }
+devx-script-ir = { path = "../devx-script-ir" }
 devx-codecs = { path = "../devx-codecs" }
 devx-core = { path = "../devx-core" }
 devx-plugin-api = { path = "../devx-plugin-api" }
@@ -28,3 +31,8 @@ unity-asset-binary.workspace = true
 unity-asset-core.workspace = true
 unity-asset-yaml.workspace = true
 zip.workspace = true
+
+[dev-dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_asset"] }
+devx-unity-runtime = { path = "../devx-unity-runtime" }
+tempfile = "3"

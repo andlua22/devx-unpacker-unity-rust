@@ -7,12 +7,170 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::config::{AssetManifest, resolve_assets_root};
+use crate::scene_objects::MapSceneObjectsDb;
+pub mod scene_collision;
+use scene_collision::SceneCollider;
+mod vehicle_contact;
+use vehicle_contact::{
+    Handling, deflect_along_obstacle, parking_site, slide_at_edge, wheel_support,
+};
+
+pub const INSTALLED_PLAYABLE_MAP_IDS: [i32; 6] = [1, 2, 3, 4, 5, 6];
+
+/// Map ID for the player's private Personal Island (`scenes/island.glb`).
+pub const PERSONAL_ISLAND_MAP_ID: i32 = 6;
+
+/// Whether the local world resources needed to play this map are installed.
+#[inline]
+pub fn is_installed_playable_map(map_id: i32) -> bool {
+    if !INSTALLED_PLAYABLE_MAP_IDS.contains(&map_id) { return false; }
+    if !matches!(map_id, 2 | 4) { return true; }
+    static NATIVE_TERRAIN: OnceLock<[bool; 2]> = OnceLock::new();
+    NATIVE_TERRAIN.get_or_init(|| {
+        let root = resolve_assets_root();
+        let manifest = std::fs::read(root.join("manifest.json")).ok()
+            .and_then(|raw| serde_json::from_slice::<AssetManifest>(&raw).ok());
+        [(2, "i", 196), (4, "m", 36)].map(|(id, prefix, count)| {
+            root.join(format!("sceneinfo/map{id}_objects.bin")).is_file()
+                && manifest.as_ref().is_some_and(|manifest| (1..=count).all(|index| {
+                    let name = format!("{prefix}-{index:03}");
+                    let bundle = format!("scene/{name}.ab/");
+                    manifest.scenes.iter().any(|entry| entry.name == name && entry.texture_count > 0
+                        && entry.source_bundle.starts_with(&bundle) && root.join(&entry.asset_path).is_file())
+                }))
+        })
+    })[usize::from(map_id == 4)]
+}
+
+/// Static world layout, sea level, spawn hub, and satellite map UV projection for each playable map.
+#[derive(Debug, Clone, Copy)]
+pub struct MapWorldSpec {
+    pub map_id: i32,
+    pub name_en: &'static str,
+    pub name_ua: &'static str,
+    pub name_ru: &'static str,
+    pub name_cn: &'static str,
+    pub short_tag: &'static str,
+    pub sea_level_y: f32,
+    pub spawn_xz: Vec2,
+    pub freighter_center_xz: Vec2,
+    pub freighter_orbit_radius: f32,
+    pub map_center_xz: Vec2,
+    pub map_half_extent: f32,
+    pub map_flip_x: bool,
+    pub map_flip_z: bool,
+    pub confirm_banner_texture: Option<&'static str>,
+    pub scene_cell_file: &'static str,
+    pub is_personal_island: bool,
+}
+
+/// Resolves authoritative world metadata for `map_id` (falling back to Map 1 if unknown).
+pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
+    match map_id {
+        2 | 4 => {
+            let dawn = map_id == 2;
+            let extent = if dawn { 3584.0 } else { 1536.0 };
+            MapWorldSpec {
+                map_id, name_en: if dawn { "Land of Dawn" } else { "Firepower Showdown" },
+                name_ua: if dawn { "Земля світанку" } else { "Вогняне протистояння" },
+                name_ru: if dawn { "Земля рассвета" } else { "Огневое противостояние" },
+                name_cn: if dawn { "黎明之地" } else { "火力对决" },
+                short_tag: if dawn { "Dawn" } else { "Firepower" },
+                sea_level_y: if dawn { 10.0 } else { 0.0 },
+                spawn_xz: if dawn { Vec2::new(-5530., 3190.) } else { Vec2::new(-1590., 1150.) },
+                freighter_center_xz: if dawn { Vec2::new(-5400., 2860.) } else { Vec2::new(-1630., 1030.) },
+                freighter_orbit_radius: 100., map_center_xz: Vec2::new(-extent, extent), map_half_extent: extent,
+                map_flip_x: true, map_flip_z: true, confirm_banner_texture: None,
+                scene_cell_file: if dawn { "config/scenecell_map3.json" } else { "config/scenecell_mapmoba.json" },
+                is_personal_island: false,
+            }
+        }
+        5 => MapWorldSpec {
+            map_id: 5,
+            name_en: "Dawn Archipelago",
+            name_ua: "Архіпелаг Світанку",
+            name_ru: "Архипелаг Рассвета",
+            name_cn: "曙光群岛",
+            short_tag: "Archipelago",
+            // Exact ocean plane Y=30.0m from official `Mditu_Island.ab` (`zhanju03_sea_01..05`).
+            sea_level_y: 30.0,
+            spawn_xz: Vec2::new(-1460.0, 1080.0),
+            freighter_center_xz: Vec2::new(-1020.0, 880.0),
+            freighter_orbit_radius: 220.0,
+            map_center_xz: Vec2::ZERO,
+            map_half_extent: 5120.0,
+            map_flip_x: true,
+            map_flip_z: true,
+            confirm_banner_texture: Some("ui/WarChoiceConfirmPanel_map5.png"),
+            scene_cell_file: "config/scenecell_map5.json",
+            is_personal_island: false,
+        },
+        3 => MapWorldSpec {
+            map_id: 3,
+            name_en: "Action Base",
+            name_ua: "Оперативна База",
+            name_ru: "Оперативная База",
+            name_cn: "行动基地",
+            short_tag: "Action Base",
+            // Exact ocean plane Y=10.0m from official `mditu_jidi.ab` (`newterrainsea`).
+            sea_level_y: 10.0,
+            spawn_xz: Vec2::new(-1240.0, 1220.0),
+            freighter_center_xz: Vec2::new(-1080.0, 740.0),
+            freighter_orbit_radius: 220.0,
+            map_center_xz: Vec2::new(-2048.0, 2048.0),
+            map_half_extent: 2048.0,
+            map_flip_x: true,
+            map_flip_z: true,
+            confirm_banner_texture: Some("ui/WarChoiceConfirmPanel_jidi.png"),
+            scene_cell_file: "config/scenecell_jidi.json",
+            is_personal_island: false,
+        },
+        6 => MapWorldSpec {
+            map_id: 6,
+            name_en: "Personal Island",
+            name_ua: "Особистий острів",
+            name_ru: "Личный остров",
+            name_cn: "个人岛屿",
+            short_tag: "Personal Island",
+            sea_level_y: 2.05,
+            spawn_xz: Vec2::new(3305.0, 910.0),
+            freighter_center_xz: Vec2::new(3383.0, 1013.0),
+            freighter_orbit_radius: 345.0,
+            map_center_xz: Vec2::new(3383.0, 1013.0),
+            map_half_extent: 320.0,
+            map_flip_x: true,
+            map_flip_z: true,
+            confirm_banner_texture: None,
+            scene_cell_file: "config/scenecell_newbie.json",
+            is_personal_island: true,
+        },
+        _ => MapWorldSpec {
+            map_id: 1,
+            name_en: "Civilization Mainland",
+            name_ua: "Материк Цивілізації",
+            name_ru: "Материк Цивилизации",
+            name_cn: "文明大陆",
+            short_tag: "Mainland",
+            sea_level_y: SEA_LEVEL_Y,
+            spawn_xz: Vec2::ZERO,
+            freighter_center_xz: Vec2::ZERO,
+            freighter_orbit_radius: 420.0,
+            map_center_xz: Vec2::ZERO,
+            map_half_extent: 5000.0,
+            map_flip_x: true,
+            map_flip_z: true,
+            confirm_banner_texture: Some("ui/WarChoiceConfirmPanel_1.png"),
+            scene_cell_file: "config/scenecell.json",
+            is_personal_island: false,
+        },
+    }
+}
 
 /// Size of one horizontal spatial cell in the baked terrain lookup grid (meters).
 pub const TERRAIN_CELL_SIZE: f32 = 8.0;
@@ -23,17 +181,57 @@ pub const BUILD_GRID_SIZE: f32 = 4.2;
 /// Vertical height of one building story (`qiangbi_lv1` wall height = 4.0m).
 pub const BUILD_STORY_HEIGHT: f32 = 4.0;
 
-/// Water/ocean surface plane filling coastal shoreline coves (`a-57` `8.0m`, `d-01` `5.25m`,
-/// `b-50` `1.78m`) while keeping spawn highlands (`>= 16.6m`) and roads (`>= 18.5m`) dry.
-pub const SEA_LEVEL_Y: f32 = 8.65;
+/// Water/ocean surface plane matching official `mditu.ab` (`water` / `water_neilushui` at `10.0m`,
+/// adjusted to `9.85m` to keep spawn coves dry while submerging coastal reefs & harbors).
+pub const SEA_LEVEL_Y: f32 = 9.85;
 
 /// Submersion depth above which player switches from wading into swimming/diving.
 pub const WATER_SWIM_DEPTH: f32 = 1.05;
+pub const SWIM_FLOAT_DEPTH: f32 = WATER_SWIM_DEPTH + 0.12;
 
 /// Depth in meters below [`SEA_LEVEL_Y`] at `pos` (`0.0` when above water).
 #[inline]
 pub fn water_depth_at(pos: Vec3) -> f32 {
     (SEA_LEVEL_Y - pos.y).max(0.0)
+}
+
+pub fn hand_origin(feet: Vec3, prone: bool, crouch: bool) -> Vec3 {
+    feet + Vec3::Y * if prone { 0.38 } else if crouch { 0.9 } else { 1.25 }
+}
+
+pub struct PlayerHitbox {
+    pub id: u16,
+    center: Vec3,
+    inverse_yaw: Quat,
+    half: Vec3,
+    horizontal: bool,
+}
+
+impl PlayerHitbox {
+    pub fn new(id: u16, feet: Vec3, yaw: f32, prone: bool, crouch: bool, swim: bool) -> Self {
+        let (half, height) = if swim { (Vec3::new(0.42, 0.38, 0.85), SWIM_FLOAT_DEPTH - 0.16) }
+            else if prone { (Vec3::new(0.4, 0.27, 0.88), 0.27) }
+            else if crouch { (Vec3::new(0.42, 0.6, 0.42), 0.6) }
+            else { (Vec3::new(0.42, 0.875, 0.42), 0.875) };
+        Self { id, center: feet + Vec3::Y * height, inverse_yaw: Quat::from_rotation_y(-yaw), half, horizontal: swim || prone }
+    }
+
+    /// Seated character hitbox anchored at the vehicle's `seat_0` cushion (`Bip001` at `y = 0.0`,
+    /// thighs `-0.14m` to head top `+0.78m`).
+    pub fn new_seated(id: u16, seat_pos: Vec3, yaw: f32) -> Self {
+        Self {
+            id,
+            center: seat_pos + Vec3::Y * 0.32,
+            inverse_yaw: Quat::from_rotation_y(-yaw),
+            half: Vec3::new(0.38, 0.46, 0.38),
+            horizontal: false,
+        }
+    }
+
+    pub fn body_fraction(&self, point: Vec3) -> f32 {
+        let local = self.inverse_yaw * (point - self.center);
+        0.5 + 0.5 * if self.horizontal { local.z / self.half.z } else { local.y / self.half.y }
+    }
 }
 
 /// Enumerates Phase 3 & Phase 4 APK building/defense piece families (`cfg.BuildPart.json`).
@@ -315,9 +513,9 @@ impl ResourceNodeKind {
 
     pub fn glb_asset_path(self) -> &'static str {
         match self {
-            Self::PineTree => "models/tree_tongyongshu_02.glb",
-            Self::PalmTree => "models/tree_yezishu_01.glb",
-            Self::OreBoulder => "models/stone_shamo_08_lod0.glb",
+            Self::PineTree => "world_prefabs/tree_tongyongshu_02.glb",
+            Self::PalmTree => "world_prefabs/tree_yezishu_01.glb",
+            Self::OreBoulder => "world_prefabs/stone_shamo_08_lod0.glb",
             Self::SupplyCrate => "models/building_chaoshinew_muxiangzi.glb",
         }
     }
@@ -493,9 +691,20 @@ pub struct ReplicatedEnemy {
     pub burning: bool,
     pub crashed: bool,
     pub rocket_salvo: bool,
-    pub hp: u16,
-    pub max_hp: u16,
+    /// Boss machine-gun mount fired this cycle (replicated independently from
+    /// `rocket_salvo` so MG tracers keep their native cadence).
+    pub machine_gun_salvo: bool,
+    pub hp: u32,
+    pub max_hp: u32,
     pub attack_cooldown: f32,
+    /// Independent bazooka/laser mount cooldown from `cfg.GunCfg`/`cfg.ThrowCfg`.
+    pub bazooka_cooldown: f32,
+    /// Short server-only "weapon just fired" window replicated through `is_attacking`.
+    /// Boss MG cooldowns (80–140 ms) are shorter than the old 1.05 s heuristic, so without
+    /// this flash flag clients never saw boss machine-gun tracers.
+    pub attack_flash: f32,
+    /// Independent bazooka/laser "just fired" window.
+    pub bazooka_flash: f32,
     pub respawn_secs: f32,
 }
 
@@ -583,22 +792,70 @@ pub struct ChunkWorldBounds {
 
 /// Deterministic baked triangle terrain grid built directly from exported `assets/scenes/*.glb`
 /// meshes so `--headless-server` and graphical clients share exact terrain elevation.
-#[derive(Debug, Clone, Resource, Default)]
+#[derive(Debug, Clone, Resource)]
 pub struct TerrainColliderGrid {
     triangles: Arc<Vec<TerrainTri>>,
+    water_triangles: Arc<Vec<TerrainTri>>,
     cells: Arc<HashMap<(i32, i32), Vec<usize>>>,
+    static_colliders: Arc<Vec<SceneCollider>>,
+    static_cells: Arc<HashMap<(i32, i32), Vec<usize>>>,
+    pub map_id: i32,
+    pub sea_level_y: f32,
+    pub spawn_xz: Vec2,
     pub chunk_bounds: Vec<ChunkWorldBounds>,
     pub min_xz: Vec2,
     pub max_xz: Vec2,
 }
 
+impl Default for TerrainColliderGrid {
+    fn default() -> Self {
+        Self {
+            triangles: Arc::new(Vec::new()),
+            water_triangles: default(),
+            cells: Arc::new(HashMap::new()),
+            static_colliders: Arc::new(Vec::new()),
+            static_cells: Arc::new(HashMap::new()),
+            map_id: 1,
+            sea_level_y: SEA_LEVEL_Y,
+            spawn_xz: Vec2::ZERO,
+            chunk_bounds: Vec::new(),
+            min_xz: Vec2::ZERO,
+            max_xz: Vec2::ZERO,
+        }
+    }
+}
+
 impl TerrainColliderGrid {
-    /// Parses (or loads from binary disk cache) all island terrain chunk GLBs in `manifest.scenes`.
+    /// Depth in meters below this map's sea level at `pos` (`0.0` when above water).
+    #[inline]
+    pub fn water_depth(&self, pos: Vec3) -> f32 {
+        (self.water_surface_y(pos.xz()) - pos.y).max(0.0)
+    }
+
+    pub fn water_surface_y(&self, point: Vec2) -> f32 {
+        self.water_triangles.iter().filter(|tri| point.x >= tri.min_x && point.x <= tri.max_x && point.y >= tri.min_z && point.y <= tri.max_z)
+            .filter_map(|tri| sample_triangle_xz_height(tri.a, tri.b, tri.c, point.x, point.y))
+            .fold(self.sea_level_y, f32::max)
+    }
+
+    /// Parses (or loads from binary disk cache) all Map 1 terrain chunk GLBs in `manifest.scenes`.
+    #[allow(dead_code)]
     pub fn load_from_manifest(assets_root: &Path, manifest: &AssetManifest) -> Self {
+        Self::load_from_manifest_for_map(1, assets_root, manifest)
+    }
+
+    /// Parses (or loads from per-map binary disk cache) all terrain chunk GLBs belonging to `map_id`.
+    pub fn load_from_manifest_for_map(
+        map_id: i32,
+        assets_root: &Path,
+        manifest: &AssetManifest,
+    ) -> Self {
+        let spec = map_world_spec(map_id);
+        let resolved_id = spec.map_id;
         let terrain_scenes: Vec<(&str, &str, u64)> = manifest
             .scenes
             .iter()
-            .filter(|s| is_terrain_chunk_name(&s.name))
+            .filter(|s| is_terrain_chunk_for_map(resolved_id, &s.name))
             .map(|s| {
                 let len = std::fs::metadata(assets_root.join(&s.asset_path))
                     .map(|m| m.len())
@@ -606,22 +863,49 @@ impl TerrainColliderGrid {
                 (s.name.as_str(), s.asset_path.as_str(), len)
             })
             .collect();
-        let fingerprint = compute_terrain_cache_fingerprint(&terrain_scenes);
-        let cache_path = assets_root.join("scenes/terrain_collider_v1.bin");
-        if let Some(cached) = try_load_terrain_cache(&cache_path, fingerprint) {
+        let fingerprint = compute_terrain_cache_fingerprint(&terrain_scenes)
+            ^ (resolved_id as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let cache_name = if resolved_id == 1 {
+            "scenes/terrain_collider_v1.bin".to_owned()
+        } else {
+            format!("scenes/terrain_collider_map{resolved_id}_v3.bin")
+        };
+        let cache_path = assets_root.join(cache_name);
+        if let Some(mut cached) = try_load_terrain_cache(&cache_path, fingerprint) {
+            cached.map_id = resolved_id;
+            cached.sea_level_y = spec.sea_level_y;
+            cached.spawn_xz = spec.spawn_xz;
+            cached.attach_static_scene_colliders(assets_root);
             return cached;
         }
 
-        let mut grid = Self::default();
+        let mut grid = Self {
+            map_id: resolved_id,
+            sea_level_y: spec.sea_level_y,
+            spawn_xz: spec.spawn_xz,
+            ..Self::default()
+        };
+        let skip_flat_deep_ocean = matches!(resolved_id, 3 | 5);
         let mut tris = Vec::new();
         for (name, asset_path, _) in &terrain_scenes {
             let full_path = assets_root.join(asset_path);
             let Ok(bytes) = std::fs::read(&full_path) else {
                 continue;
             };
-            if let Ok((chunk_tris, min_xz, max_xz)) = parse_glb_world_triangles(&bytes)
+            if let Ok((chunk_tris, min_xz, max_xz)) = parse_chunk_surfaces(&bytes, Arc::make_mut(&mut grid.water_triangles))
                 && !chunk_tris.is_empty()
             {
+                if skip_flat_deep_ocean {
+                    let mut min_y = f32::MAX;
+                    let mut max_y = f32::MIN;
+                    for t in &chunk_tris {
+                        min_y = min_y.min(t.a.y.min(t.b.y).min(t.c.y));
+                        max_y = max_y.max(t.a.y.max(t.b.y).max(t.c.y));
+                    }
+                    if max_y <= spec.sea_level_y - 0.75 && (max_y - min_y) < 0.45 {
+                        continue;
+                    }
+                }
                 grid.chunk_bounds.push(ChunkWorldBounds {
                     name: name.to_ascii_uppercase(),
                     asset_path: (*asset_path).to_owned(),
@@ -633,7 +917,91 @@ impl TerrainColliderGrid {
         }
         grid.finalize_from_tris(tris);
         let _ = save_terrain_cache(&cache_path, fingerprint, &grid);
+        grid.attach_static_scene_colliders(assets_root);
         grid
+    }
+
+    /// Indexes static solid buildings, walkable piers/bridges/platforms, and cliff boulders from
+    /// `assets/sceneinfo/map{map_id}_objects.bin` into `TERRAIN_CELL_SIZE` spatial buckets.
+    fn attach_static_scene_colliders(&mut self, assets_root: &Path) {
+        let db = MapSceneObjectsDb::load_for_map(self.map_id);
+        if db.instances.is_empty() {
+            return;
+        }
+        let boxes = db.build_static_colliders(assets_root);
+        self.set_static_colliders(boxes);
+    }
+
+    pub fn set_static_colliders(&mut self, boxes: Vec<SceneCollider>) {
+        let mut scells: HashMap<(i32, i32), Vec<usize>> = HashMap::with_capacity(boxes.len());
+        for (idx, b) in boxes.iter().enumerate() {
+            let x0 = (b.world_min.x / TERRAIN_CELL_SIZE).floor() as i32;
+            let x1 = (b.world_max.x / TERRAIN_CELL_SIZE).floor() as i32;
+            let z0 = (b.world_min.z / TERRAIN_CELL_SIZE).floor() as i32;
+            let z1 = (b.world_max.z / TERRAIN_CELL_SIZE).floor() as i32;
+            for gx in x0..=x1 {
+                for gz in z0..=z1 {
+                    scells.entry((gx, gz)).or_default().push(idx);
+                }
+            }
+        }
+        self.static_colliders = Arc::new(boxes);
+        self.static_cells = Arc::new(scells);
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn static_collider_count(&self) -> usize {
+        self.static_colliders.len()
+    }
+
+    /// Samples the highest walkable static monument deck/pier/bridge/roof beneath `(x, z)`
+    /// up to `max_step_y` so players & ground vehicles walk onto docks and platforms seamlessly.
+    pub fn sample_static_deck_y(&self, x: f32, z: f32, max_step_y: f32) -> Option<f32> {
+        let gx = (x / TERRAIN_CELL_SIZE).floor() as i32;
+        let gz = (z / TERRAIN_CELL_SIZE).floor() as i32;
+        let indices = self.static_cells.get(&(gx, gz))?;
+        let mut best: Option<f32> = None;
+        for &idx in indices {
+            let b = &self.static_colliders[idx];
+            if let Some(top_y) = b.top_walkable_y(x, z, max_step_y)
+                && best.is_none_or(|by| top_y > by)
+            {
+                best = Some(top_y);
+            }
+        }
+        best
+    }
+
+    /// Pushes a horizontal circle `(px, pz, radius)` out of nearby solid monument walls & boulders.
+    pub fn resolve_static_circle_xz(
+        &self,
+        px: &mut f32,
+        pz: &mut f32,
+        radius: f32,
+        min_y: f32,
+        max_y: f32,
+    ) -> bool {
+        if self.static_colliders.is_empty() {
+            return false;
+        }
+        let cell = |pos: f32| (pos / TERRAIN_CELL_SIZE).floor() as i32;
+        let mut tested = Vec::new();
+        let mut hit_any = false;
+        for gx in cell(*px - radius)..=cell(*px + radius) {
+            for gz in cell(*pz - radius)..=cell(*pz + radius) {
+                let Some(indices) = self.static_cells.get(&(gx, gz)) else {
+                    continue;
+                };
+                for &idx in indices {
+                    if tested.contains(&idx) { continue; }
+                    tested.push(idx);
+                    if self.static_colliders[idx].push_out_circle_xz(px, pz, radius, min_y, max_y) {
+                        hit_any = true;
+                    }
+                }
+            }
+        }
+        hit_any
     }
 
     fn finalize_from_tris(&mut self, tris: Vec<TerrainTri>) {
@@ -668,31 +1036,57 @@ impl TerrainColliderGrid {
 
     /// Returns `(min_xz, max_xz)` clamping bounds for entities on this terrain.
     pub fn playable_bounds_xz(&self, margin: f32) -> (Vec2, Vec2) {
+        let map = map_world_spec(self.map_id);
+        let min = map.map_center_xz - Vec2::splat(map.map_half_extent);
+        let max = map.map_center_xz + Vec2::splat(map.map_half_extent);
         if self.chunk_bounds.is_empty() {
-            (Vec2::splat(-560.0), Vec2::splat(560.0))
+            (min, max)
         } else {
             (
-                self.min_xz - Vec2::splat(margin),
-                self.max_xz + Vec2::splat(margin),
+                min.min(self.min_xz - Vec2::splat(margin)),
+                max.max(self.max_xz + Vec2::splat(margin)),
             )
         }
     }
 
-    /// Loads default terrain collider once via `OnceLock`, [`resolve_assets_root`], and `manifest.json`.
+    /// Loads default Map 1 terrain collider once via in-memory cache, [`resolve_assets_root`], and `manifest.json`.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn load_default() -> Self {
-        static DEFAULT_GRID: OnceLock<TerrainColliderGrid> = OnceLock::new();
-        DEFAULT_GRID
-            .get_or_init(|| {
-                let root = resolve_assets_root();
-                let Ok(raw) = std::fs::read_to_string(root.join("manifest.json")) else {
-                    return Self::default();
-                };
-                let Ok(manifest) = serde_json::from_str::<AssetManifest>(&raw) else {
-                    return Self::default();
-                };
-                Self::load_from_manifest(&root, &manifest)
-            })
-            .clone()
+        Self::load_for_map(1)
+    }
+
+    /// Loads (and memoizes in memory per `map_id`) the baked terrain collider for any installed playable map.
+    pub fn load_for_map(map_id: i32) -> Self {
+        static MAP_GRIDS: OnceLock<Mutex<HashMap<i32, TerrainColliderGrid>>> = OnceLock::new();
+        let resolved_id = map_world_spec(map_id).map_id;
+        let cache = MAP_GRIDS.get_or_init(|| Mutex::new(HashMap::new()));
+        if let Ok(guard) = cache.lock()
+            && let Some(existing) = guard.get(&resolved_id)
+        {
+            return existing.clone();
+        }
+        let built = {
+            let root = resolve_assets_root();
+            match std::fs::read_to_string(root.join("manifest.json"))
+                .ok()
+                .and_then(|raw| serde_json::from_str::<AssetManifest>(&raw).ok())
+            {
+                Some(manifest) => Self::load_from_manifest_for_map(resolved_id, &root, &manifest),
+                None => {
+                    let spec = map_world_spec(resolved_id);
+                    Self {
+                        map_id: resolved_id,
+                        sea_level_y: spec.sea_level_y,
+                        spawn_xz: spec.spawn_xz,
+                        ..Self::default()
+                    }
+                }
+            }
+        };
+        if let Ok(mut guard) = cache.lock() {
+            guard.insert(resolved_id, built.clone());
+        }
+        built
     }
 
     pub fn triangle_count(&self) -> usize {
@@ -718,10 +1112,15 @@ impl TerrainColliderGrid {
 
     /// Samples the highest walkable terrain height `(y, normal)` directly beneath `(x, z)`.
     pub fn sample_height_and_normal(&self, x: f32, z: f32) -> Option<(f32, Vec3)> {
+        self.sample_layer(x, z, f32::INFINITY)
+    }
+
+    fn sample_layer(&self, x: f32, z: f32, ceiling: f32) -> Option<(f32, Vec3)> {
         let gx = (x / TERRAIN_CELL_SIZE).floor() as i32;
         let gz = (z / TERRAIN_CELL_SIZE).floor() as i32;
         let list = self.cells.get(&(gx, gz))?;
         let mut best: Option<(f32, Vec3)> = None;
+        let mut above: Option<(f32, Vec3)> = None;
         for &idx in list {
             let tri = &self.triangles[idx];
             if tri.normal.y.abs() < 0.08
@@ -738,27 +1137,29 @@ impl TerrainColliderGrid {
                 } else {
                     tri.normal
                 };
-                if best.is_none_or(|(best_y, _)| y > best_y) {
+                if y > ceiling {
+                    if above.is_none_or(|(above_y, _)| y < above_y) { above = Some((y, up_n)); }
+                } else if best.is_none_or(|(best_y, _)| y > best_y) {
                     best = Some((y, up_n));
                 }
             }
         }
-        best
+        best.or(above)
     }
 
     /// Samples un-clamped bathymetric seafloor/terrain elevation at `(x, z)`.
     pub fn seafloor_y(&self, x: f32, z: f32) -> f32 {
         self.sample_height_and_normal(x, z)
             .map(|(y, _)| y)
-            .unwrap_or(SEA_LEVEL_Y - 3.0)
+            .unwrap_or(self.sea_level_y - 3.0)
     }
 
     /// Samples walkable/wadeable floor elevation cleanly (descending up to 2.6m into coastal
     /// shallows while falling back below sea level beyond loaded island chunks).
     pub fn ground_y(&self, x: f32, z: f32) -> f32 {
         self.sample_height_and_normal(x, z)
-            .map(|(y, _)| y.max(SEA_LEVEL_Y - 2.6))
-            .unwrap_or(SEA_LEVEL_Y - 2.6)
+            .map(|(y, _)| y.max(self.sea_level_y - 2.6))
+            .unwrap_or(self.sea_level_y - 2.6)
     }
 
     /// Returns the loaded chunk name covering `(x, z)` if any.
@@ -785,6 +1186,21 @@ impl TerrainColliderGrid {
             let gz = (p.z / TERRAIN_CELL_SIZE).floor() as i32;
             for dx in -1..=1 {
                 for dz in -1..=1 {
+                    if let Some(sindices) = self.static_cells.get(&(gx + dx, gz + dz)) {
+                        for &sidx in sindices {
+                            let tag = usize::MAX - sidx;
+                            if tested.contains(&tag) {
+                                continue;
+                            }
+                            tested.push(tag);
+                            let sc = &self.static_colliders[sidx];
+                            if let Some((t, normal)) = sc.raycast(origin, dir_n, max_dist)
+                                && best.is_none_or(|(bt, _, _)| t < bt)
+                            {
+                                best = Some((t, origin + dir_n * t, normal));
+                            }
+                        }
+                    }
                     let Some(indices) = self.cells.get(&(gx + dx, gz + dz)) else {
                         continue;
                     };
@@ -839,18 +1255,22 @@ pub struct WorldRayHit {
     pub target: WorldHitTarget,
 }
 
-/// Deterministic walkable height under `(x, z)` considering terrain + nearby walkable structures.
-pub fn sample_surface_height(
+pub fn sample_surface_height<'a>(
     terrain: &TerrainColliderGrid,
-    structures: &[ReplicatedStructure],
+    structures: impl IntoIterator<Item = &'a ReplicatedStructure>,
     x: f32,
     z: f32,
-    current_feet_y: f32,
+    max_deck_y: f32,
 ) -> f32 {
-    let mut best_y = terrain.ground_y(x, z);
+    let mut best_y = terrain.sample_layer(x, z, max_deck_y).map_or(terrain.sea_level_y - 3.0, |(height, _)| height);
+    if let Some(static_deck_y) = terrain.sample_static_deck_y(x, z, max_deck_y)
+        && static_deck_y > best_y
+    {
+        best_y = static_deck_y;
+    }
     for st in structures {
         if let Some(top_y) = st.top_walkable_y(x, z)
-            && top_y <= current_feet_y + 2.2
+            && top_y <= max_deck_y
             && top_y > best_y
         {
             best_y = top_y;
@@ -867,24 +1287,29 @@ pub fn step_player_kinematics(
     nodes: &[ReplicatedResourceNode],
     pos: &mut Vec3,
     wish_xz: Vec2,
-    vertical_vel: &mut f32,
+    velocity: &mut Vec3,
     grounded: &mut bool,
     jump_pressed: bool,
+    dive: bool,
     move_speed: f32,
     dt: f32,
 ) {
     let radius = 0.42;
-    let clamped_wish = if wish_xz.length_squared() > 1.0 {
-        wish_xz.normalize()
-    } else {
-        wish_xz
-    };
+    if dt <= 0.0 {
+        return;
+    }
+    let start = *pos;
+    let swimming = terrain.water_depth(start) > WATER_SWIM_DEPTH - 0.15;
+    let target = wish_xz.clamp_length_max(1.0) * if swimming { move_speed.min(3.5) } else { move_speed };
+    let acceleration = if *grounded || swimming { 42.0 } else if target != Vec2::ZERO { 6.0 } else { 0.0 };
+    let movement = velocity.xz().move_towards(target, acceleration * dt);
     let (min_b, max_b) = terrain.playable_bounds_xz(240.0);
-    pos.x = (pos.x + clamped_wish.x * move_speed * dt).clamp(min_b.x, max_b.x);
-    pos.z = (pos.z + clamped_wish.y * move_speed * dt).clamp(min_b.y, max_b.y);
+    pos.x = (pos.x + movement.x * dt).clamp(min_b.x, max_b.x);
+    pos.z = (pos.z + movement.y * dt).clamp(min_b.y, max_b.y);
 
     // Resolve horizontal wall / closed-door / workbench AABBs near the player's torso band.
     let feet_y = pos.y;
+    terrain.resolve_static_circle_xz(&mut pos.x, &mut pos.z, radius, feet_y + 0.35, feet_y + 1.68);
     for st in structures {
         let blocks = match st.kind {
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !st.is_open,
@@ -916,7 +1341,7 @@ pub fn step_player_kinematics(
     }
 
     for node in nodes {
-        if node.hp == 0 {
+        if node.hp == 0 || pos.y + 1.68 <= node.pos.y || pos.y >= node.pos.y + node.kind.collider_height() {
             continue;
         }
         let r_sum = radius + node.kind.collider_radius();
@@ -931,30 +1356,42 @@ pub fn step_player_kinematics(
         }
     }
 
-    if jump_pressed && *grounded {
-        *vertical_vel = 6.8;
-        *grounded = false;
+    let walk_distance = movement.length() * dt;
+    let step_up = if *grounded { 0.4 + walk_distance } else { 0.02 };
+    let floor_at = |x, z| {
+        sample_surface_height(terrain, structures, x, z, start.y + step_up)
+    };
+    let mut floor_y = floor_at(pos.x, pos.z);
+    if floor_y > start.y + step_up && floor_at(start.x, start.z) < floor_y {
+        pos.x = start.x;
+        pos.z = start.z;
+        floor_y = floor_at(pos.x, pos.z);
+    }
+    let actual_motion = ((pos.xz() - start.xz()) / dt).clamp_length_max(movement.length());
+    velocity.x = actual_motion.x;
+    velocity.z = actual_motion.y;
+
+    let jumping = jump_pressed && *grounded && !swimming;
+    if jumping {
+        velocity.y = 6.8;
     }
 
-    *vertical_vel = (*vertical_vel - 18.0 * dt).max(-32.0);
+    let initial_vy = velocity.y;
+    velocity.y = (velocity.y - 18.0 * dt).max(-32.0);
     // Coastal buoyancy: submerging past WATER_SWIM_DEPTH dampens fall and lets Space swim upward.
-    if pos.y < SEA_LEVEL_Y - WATER_SWIM_DEPTH + 0.15 {
-        *vertical_vel *= (1.0 - 6.0 * dt).max(0.0);
-        if jump_pressed {
-            *vertical_vel = 4.2;
-        } else if pos.y < SEA_LEVEL_Y - WATER_SWIM_DEPTH {
-            *vertical_vel += ((SEA_LEVEL_Y - WATER_SWIM_DEPTH) - pos.y) * 9.0 * dt;
-        }
+    if swimming {
+        let surface = terrain.water_surface_y(pos.xz()) - SWIM_FLOAT_DEPTH;
+        let float_speed = ((surface - pos.y) * 4.5).clamp(-2.5, if jump_pressed { 4.0 } else { 1.8 });
+        let target_vy = if dive { -2.8 } else { float_speed };
+        velocity.y = initial_vy + (target_vy - initial_vy) * (1.0 - (-8.0 * dt).exp());
     }
-    pos.y += *vertical_vel * dt;
+    pos.y += (initial_vy + velocity.y) * 0.5 * dt;
 
-    let floor_y = sample_surface_height(terrain, structures, pos.x, pos.z, pos.y);
-    if pos.y <= floor_y + 0.02 {
+    let step_down = *grounded && !jumping && start.y - floor_y <= (0.65 * walk_distance).min(0.18);
+    *grounded = pos.y <= floor_y || (step_down && velocity.y <= 0.0);
+    if *grounded {
         pos.y = floor_y;
-        *vertical_vel = 0.0;
-        *grounded = true;
-    } else if pos.y > floor_y + 0.35 {
-        *grounded = false;
+        velocity.y = 0.0;
     }
 }
 
@@ -965,7 +1402,7 @@ pub fn raycast_world(
     structures: &[ReplicatedStructure],
     nodes: &[ReplicatedResourceNode],
     enemies: &[ReplicatedEnemy],
-    players: &[(u16, Vec3)],
+    players: &[PlayerHitbox],
     ray: Ray3d,
     max_dist: f32,
     ignore_player: Option<u16>,
@@ -1043,13 +1480,11 @@ pub fn raycast_world(
         }
     }
 
-    for &(pid, p_pos) in players {
-        if ignore_player == Some(pid) {
+    for player in players {
+        if ignore_player == Some(player.id) {
             continue;
         }
-        let bmin = p_pos + Vec3::new(-0.42, 0.0, -0.42);
-        let bmax = p_pos + Vec3::new(0.42, 1.75, 0.42);
-        if let Some((t, normal)) = ray_aabb_intersect(origin, dir_n, bmin, bmax)
+        if let Some((t, normal)) = ray_aabb_intersect(player.inverse_yaw * (origin - player.center), player.inverse_yaw * dir_n, -player.half, player.half)
             && t > 0.05
             && t <= max_dist
             && best.is_none_or(|b| t < b.dist)
@@ -1057,8 +1492,8 @@ pub fn raycast_world(
             best = Some(WorldRayHit {
                 dist: t,
                 point: origin + dir_n * t,
-                normal,
-                target: WorldHitTarget::Player(pid),
+                normal: player.inverse_yaw.inverse() * normal,
+                target: WorldHitTarget::Player(player.id),
             });
         }
     }
@@ -1222,7 +1657,9 @@ fn snap_relative_to_structure(
 pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<ReplicatedResourceNode> {
     let mut nodes = Vec::new();
     let mut next_id = 1_u16;
-    // Place deterministic rings around spawn + clear central meadow for base building.
+    let hub = terrain.spawn_xz;
+    let sea_y = terrain.sea_level_y;
+    // Place deterministic rings around the active map's spawn hub + clear central meadow for base building.
     for ring in 1..=9 {
         let count = 6 + ring * 3;
         let base_r = 22.0 + (ring as f32) * 24.0;
@@ -1230,19 +1667,49 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
             let theta = (i as f32 / count as f32) * std::f32::consts::TAU + (ring as f32) * 0.41;
             let jitter = ((ring * 31 + i * 17) % 13) as f32 - 6.0;
             let r = base_r + jitter;
-            let x = theta.cos() * r;
-            let z = theta.sin() * r;
+            let x = hub.x + theta.cos() * r;
+            let z = hub.y + theta.sin() * r;
             let Some((y, n)) = terrain.sample_height_and_normal(x, z) else {
                 continue;
             };
-            if y < SEA_LEVEL_Y + 0.4 || n.y < 0.72 {
+            if y < sea_y + 0.4 || n.y < 0.72 {
                 continue;
             }
-            let kind = match (ring + i) % 7 {
-                0 | 3 => ResourceNodeKind::PineTree,
-                1 | 4 => ResourceNodeKind::PalmTree,
-                2 | 5 => ResourceNodeKind::OreBoulder,
-                _ => ResourceNodeKind::SupplyCrate,
+            let kind = match terrain.map_id {
+                6 => match (ring + i) % 8 {
+                    0 | 3 | 6 => ResourceNodeKind::PalmTree,
+                    1 | 4 => ResourceNodeKind::PineTree,
+                    2 | 5 => ResourceNodeKind::OreBoulder,
+                    _ => ResourceNodeKind::SupplyCrate,
+                },
+                3 => match (ring + i) % 8 {
+                    0 | 3 => ResourceNodeKind::PineTree,
+                    1 | 4 => ResourceNodeKind::OreBoulder,
+                    2 | 5 => ResourceNodeKind::SupplyCrate,
+                    _ => ResourceNodeKind::PalmTree,
+                },
+                5 => {
+                    if y < sea_y + 6.0 {
+                        match (ring + i) % 5 {
+                            0..=2 => ResourceNodeKind::PalmTree,
+                            3 => ResourceNodeKind::OreBoulder,
+                            _ => ResourceNodeKind::SupplyCrate,
+                        }
+                    } else {
+                        match (ring + i) % 7 {
+                            0 | 3 => ResourceNodeKind::PineTree,
+                            1 | 4 => ResourceNodeKind::PalmTree,
+                            2 | 5 => ResourceNodeKind::OreBoulder,
+                            _ => ResourceNodeKind::SupplyCrate,
+                        }
+                    }
+                }
+                _ => match (ring + i) % 7 {
+                    0 | 3 => ResourceNodeKind::PineTree,
+                    1 | 4 => ResourceNodeKind::PalmTree,
+                    2 | 5 => ResourceNodeKind::OreBoulder,
+                    _ => ResourceNodeKind::SupplyCrate,
+                },
             };
             nodes.push(ReplicatedResourceNode {
                 id: next_id,
@@ -1257,42 +1724,48 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
         }
     }
     if terrain.chunk_bounds.len() > 20 {
-        for (ix, gx) in (-2400..=4000).step_by(280).enumerate() {
-            for (iz, gz) in (-2400..=2400).step_by(280).enumerate() {
-                let jx = (((ix * 73 + iz * 37) % 140) as f32) - 70.0;
-                let jz = (((ix * 41 + iz * 89) % 140) as f32) - 70.0;
-                let x = gx as f32 + jx;
-                let z = gz as f32 + jz;
-                if x * x + z * z < 265.0 * 265.0 {
-                    continue;
-                }
-                let Some((y, n)) = terrain.sample_height_and_normal(x, z) else {
-                    continue;
-                };
-                if y <= SEA_LEVEL_Y + 0.6 || n.y < 0.76 {
-                    continue;
-                }
-                let kind = if y < SEA_LEVEL_Y + 8.0 {
-                    ResourceNodeKind::PalmTree
-                } else {
-                    match (ix + iz) % 7 {
-                        0 | 3 => ResourceNodeKind::PineTree,
-                        1 | 4 => ResourceNodeKind::PalmTree,
-                        2 | 5 => ResourceNodeKind::OreBoulder,
-                        _ => ResourceNodeKind::SupplyCrate,
+        let min_x = (terrain.min_xz.x.floor() as i32).max(-4800);
+        let max_x = (terrain.max_xz.x.ceil() as i32).min(4800);
+        let min_z = (terrain.min_xz.y.floor() as i32).max(-4800);
+        let max_z = (terrain.max_xz.y.ceil() as i32).min(4800);
+        if min_x < max_x && min_z < max_z {
+            for (ix, gx) in (min_x..=max_x).step_by(280).enumerate() {
+                for (iz, gz) in (min_z..=max_z).step_by(280).enumerate() {
+                    let jx = (((ix * 73 + iz * 37) % 140) as f32) - 70.0;
+                    let jz = (((ix * 41 + iz * 89) % 140) as f32) - 70.0;
+                    let x = gx as f32 + jx;
+                    let z = gz as f32 + jz;
+                    if Vec2::new(x, z).distance_squared(hub) < 265.0 * 265.0 {
+                        continue;
                     }
-                };
-                let yaw = ((ix * 19 + iz * 53) % 360) as f32 * 0.01745;
-                nodes.push(ReplicatedResourceNode {
-                    id: next_id,
-                    kind,
-                    pos: Vec3::new(x, y, z),
-                    yaw,
-                    hp: kind.max_hp(),
-                    max_hp: kind.max_hp(),
-                    respawn_secs: 0.0,
-                });
-                next_id = next_id.saturating_add(1);
+                    let Some((y, n)) = terrain.sample_height_and_normal(x, z) else {
+                        continue;
+                    };
+                    if y <= sea_y + 0.6 || n.y < 0.76 {
+                        continue;
+                    }
+                    let kind = if y < sea_y + 8.0 {
+                        ResourceNodeKind::PalmTree
+                    } else {
+                        match (ix + iz) % 7 {
+                            0 | 3 => ResourceNodeKind::PineTree,
+                            1 | 4 => ResourceNodeKind::PalmTree,
+                            2 | 5 => ResourceNodeKind::OreBoulder,
+                            _ => ResourceNodeKind::SupplyCrate,
+                        }
+                    };
+                    let yaw = ((ix * 19 + iz * 53) % 360) as f32 * 0.01745;
+                    nodes.push(ReplicatedResourceNode {
+                        id: next_id,
+                        kind,
+                        pos: Vec3::new(x, y, z),
+                        yaw,
+                        hp: kind.max_hp(),
+                        max_hp: kind.max_hp(),
+                        respawn_secs: 0.0,
+                    });
+                    next_id = next_id.saturating_add(1);
+                }
             }
         }
     }
@@ -1303,6 +1776,50 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
 pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<ReplicatedEnemy> {
     let mut enemies = Vec::new();
     let mut next_id = 1_u16;
+    let hub = terrain.spawn_xz;
+    let sea_y = terrain.sea_level_y;
+
+    // Personal Island (`map_id == 6`) is the player's peaceful private sanctuary: keep the home meadow
+    // free of raiding bosses and place only 4 distant training targets on the far northern rocky ridge.
+    if terrain.map_id == PERSONAL_ISLAND_MAP_ID {
+        for (i, &(x, z, kind)) in [
+            (3290.0_f32, 1135.0_f32, EnemyKind::ZombieRunner),
+            (3340.0, 1145.0, EnemyKind::ZombieRunner),
+            (3395.0, 1140.0, EnemyKind::PortBrute),
+            (3445.0, 1125.0, EnemyKind::ZombieRunner),
+        ]
+        .iter()
+        .enumerate()
+        {
+            let y = terrain.ground_y(x, z);
+            if y < sea_y + 0.4 {
+                continue;
+            }
+            let pos = Vec3::new(x, y, z);
+            enemies.push(ReplicatedEnemy {
+                id: (i + 1) as u16,
+                kind,
+                pos,
+                home_pos: pos,
+                yaw: std::f32::consts::PI,
+                is_moving: false,
+                is_attacking: false,
+                smoke: false,
+                burning: false,
+                crashed: false,
+                rocket_salvo: false,
+                machine_gun_salvo: false,
+                hp: u32::from(kind.max_hp()),
+                max_hp: u32::from(kind.max_hp()),
+                attack_cooldown: 0.0,
+                bazooka_cooldown: 0.0,
+                attack_flash: 0.0,
+                bazooka_flash: 0.0,
+                respawn_secs: 0.0,
+            });
+        }
+        return enemies;
+    }
 
     // 14 zombie runners & brute guards circling outer camp + road ridges (beyond initial spawn buffer).
     let rings: &[(f32, usize, EnemyKind)] = &[
@@ -1313,10 +1830,10 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
     for &(radius, count, kind) in rings {
         for i in 0..count {
             let theta = (i as f32 / count as f32) * std::f32::consts::TAU + radius * 0.11;
-            let x = theta.cos() * radius;
-            let z = theta.sin() * radius;
+            let x = hub.x + theta.cos() * radius;
+            let z = hub.y + theta.sin() * radius;
             let y = terrain.ground_y(x, z);
-            if y < SEA_LEVEL_Y + 0.4 {
+            if y < sea_y + 0.4 {
                 continue;
             }
             let pos = Vec3::new(x, y, z);
@@ -1332,9 +1849,13 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
                 burning: false,
                 crashed: false,
                 rocket_salvo: false,
-                hp: kind.max_hp(),
-                max_hp: kind.max_hp(),
+                machine_gun_salvo: false,
+                hp: u32::from(kind.max_hp()),
+                max_hp: u32::from(kind.max_hp()),
                 attack_cooldown: 0.0,
+                bazooka_cooldown: 0.0,
+                attack_flash: 0.0,
+                bazooka_flash: 0.0,
                 respawn_secs: 0.0,
             });
             next_id = next_id.saturating_add(1);
@@ -1342,9 +1863,9 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
     }
 
     // Centerpiece Port Boss Mech overlooking the harbor road ridge.
-    let boss_x = 34.0;
-    let boss_z = -36.0;
-    let boss_y = terrain.ground_y(boss_x, boss_z);
+    let boss_x = hub.x + 34.0;
+    let boss_z = hub.y - 36.0;
+    let boss_y = terrain.ground_y(boss_x, boss_z).max(sea_y + 0.35);
     let boss_pos = Vec3::new(boss_x, boss_y, boss_z);
     enemies.push(ReplicatedEnemy {
         id: next_id,
@@ -1358,17 +1879,21 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
         burning: false,
         crashed: false,
         rocket_salvo: false,
-        hp: EnemyKind::PortBossMech.max_hp(),
-        max_hp: EnemyKind::PortBossMech.max_hp(),
+        machine_gun_salvo: false,
+        hp: u32::from(EnemyKind::PortBossMech.max_hp()),
+        max_hp: u32::from(EnemyKind::PortBossMech.max_hp()),
         attack_cooldown: 0.0,
+        bazooka_cooldown: 0.0,
+        attack_flash: 0.0,
+        bazooka_flash: 0.0,
         respawn_secs: 0.0,
     });
     next_id = next_id.saturating_add(1);
 
     // Airborne Armed Helicopter World Boss (`SystemHelicopterMgr` / `npc_wuzhuangzhishengji_1`).
-    let heli_x = 68.0;
-    let heli_z = -58.0;
-    let heli_y = terrain.ground_y(heli_x, heli_z).max(SEA_LEVEL_Y) + 26.0;
+    let heli_x = hub.x + 68.0;
+    let heli_z = hub.y - 58.0;
+    let heli_y = terrain.ground_y(heli_x, heli_z).max(sea_y) + 26.0;
     let heli_pos = Vec3::new(heli_x, heli_y, heli_z);
     enemies.push(ReplicatedEnemy {
         id: next_id,
@@ -1382,17 +1907,21 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
         burning: false,
         crashed: false,
         rocket_salvo: false,
-        hp: EnemyKind::BossHelicopter.max_hp(),
-        max_hp: EnemyKind::BossHelicopter.max_hp(),
+        machine_gun_salvo: false,
+        hp: u32::from(EnemyKind::BossHelicopter.max_hp()),
+        max_hp: u32::from(EnemyKind::BossHelicopter.max_hp()),
         attack_cooldown: 0.0,
+        bazooka_cooldown: 0.0,
+        attack_flash: 0.0,
+        bazooka_flash: 0.0,
         respawn_secs: 0.0,
     });
     next_id = next_id.saturating_add(1);
 
     // Patrol Armed Tank World Boss (`SystemTankMgr` / `npc_boss_1`).
-    let tank_x = -56.0;
-    let tank_z = 38.0;
-    let tank_y = terrain.ground_y(tank_x, tank_z).max(SEA_LEVEL_Y + 0.35);
+    let tank_x = hub.x - 56.0;
+    let tank_z = hub.y + 38.0;
+    let tank_y = terrain.ground_y(tank_x, tank_z).max(sea_y + 0.35);
     let tank_pos = Vec3::new(tank_x, tank_y, tank_z);
     enemies.push(ReplicatedEnemy {
         id: next_id,
@@ -1406,9 +1935,13 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
         burning: false,
         crashed: false,
         rocket_salvo: false,
-        hp: EnemyKind::BossTank.max_hp(),
-        max_hp: EnemyKind::BossTank.max_hp(),
+        machine_gun_salvo: false,
+        hp: u32::from(EnemyKind::BossTank.max_hp()),
+        max_hp: u32::from(EnemyKind::BossTank.max_hp()),
         attack_cooldown: 0.0,
+        bazooka_cooldown: 0.0,
+        attack_flash: 0.0,
+        bazooka_flash: 0.0,
         respawn_secs: 0.0,
     });
     enemies
@@ -1517,7 +2050,7 @@ impl VehicleKind {
             Self::CustomShopTank => 86013,
             Self::GunshipHeli => 86214,
             Self::Speedboat => 86101,
-            Self::WoodenBoat => 86103,
+            Self::WoodenBoat => 86100,
             Self::HuracanSportsCar => 86045,
         }
     }
@@ -1545,32 +2078,6 @@ impl VehicleKind {
         match self {
             Self::GunshipHeli => Some(86214),
             _ => None,
-        }
-    }
-
-    pub fn max_speed(self) -> f32 {
-        match self {
-            Self::OffroadJeep => 21.0,
-            Self::ArmoredTank => 13.5,
-            Self::GunshipHeli => 25.0,
-            Self::CustomShopTank => 16.5,
-            Self::Speedboat => 24.0,
-            Self::WoodenBoat => 19.0,
-            Self::CargoTruck => 18.0,
-            Self::HuracanSportsCar => 31.5,
-        }
-    }
-
-    pub fn turn_rate(self) -> f32 {
-        match self {
-            Self::OffroadJeep => 2.1,
-            Self::ArmoredTank => 1.35,
-            Self::GunshipHeli => 1.85,
-            Self::CustomShopTank => 1.45,
-            Self::Speedboat => 2.1,
-            Self::WoodenBoat => 1.75,
-            Self::CargoTruck => 1.65,
-            Self::HuracanSportsCar => 2.45,
         }
     }
 
@@ -1603,6 +2110,24 @@ impl VehicleKind {
         matches!(self, Self::ArmoredTank | Self::CustomShopTank)
     }
 
+    /// Whether the seated driver is visibly exposed through an open deck, open frame, or glass cockpit
+    /// (true for boats, cars, trucks, and helicopters; false only for enclosed steel tanks).
+    pub fn exposes_driver_visual(self) -> bool {
+        !self.is_tank()
+    }
+
+    /// Authentic driving clip name from `cfg.{Ship,Car,Plane}Cfg.json` & `role_animations.glb`.
+    pub fn driver_anim_clip(self) -> &'static str {
+        match self {
+            Self::HuracanSportsCar => "zaiju_fenghuolunpaoche_jiashi",
+            Self::GunshipHeli => "zuocang_jiashi01",
+            Self::Speedboat | Self::WoodenBoat | Self::OffroadJeep | Self::CargoTruck => {
+                "zaiju_jiashi01"
+            }
+            Self::ArmoredTank | Self::CustomShopTank => "zaiju_jiashi03",
+        }
+    }
+
     pub fn half_extents(self) -> Vec3 {
         match self {
             Self::OffroadJeep => Vec3::new(1.3, 1.0, 2.3),
@@ -1616,17 +2141,71 @@ impl VehicleKind {
         }
     }
 
-    pub fn seat_offset(self) -> Vec3 {
+    /// Solid hull half-extents for bullet/melee raycasting (open-deck watercraft keep a low hull
+    /// box below the gunwales so open air above the deck never blocks shots).
+    pub fn hull_raycast_half_extents(self) -> Vec3 {
         match self {
-            Self::OffroadJeep => Vec3::new(0.0, 1.1, 0.0),
-            Self::ArmoredTank => Vec3::new(0.0, 1.45, 0.0),
-            Self::GunshipHeli => Vec3::new(0.0, 0.9, 0.4),
-            Self::CustomShopTank => Vec3::new(0.0, 1.65, 0.0),
-            Self::Speedboat => Vec3::new(0.0, 0.85, 0.0),
-            Self::WoodenBoat => Vec3::new(0.0, 1.05, 0.0),
-            Self::CargoTruck => Vec3::new(0.0, 1.35, 0.0),
-            Self::HuracanSportsCar => Vec3::new(0.0, 0.72, -0.05),
+            Self::Speedboat => Vec3::new(1.15, 0.44, 3.15),
+            Self::WoodenBoat => Vec3::new(1.25, 0.52, 3.65),
+            _ => self.half_extents(),
         }
+    }
+
+    /// Exact local driver seat offset from `model_origin()` extracted from each vehicle's GLB
+    /// `seat_0` / `seats_0` / `seat1` attach node scaled by [`Self::visual_scale`].
+    pub fn seat_offset(self) -> Vec3 {
+        let s = self.visual_scale();
+        match self {
+            Self::OffroadJeep => Vec3::new(0.7138, 0.9075, 0.3632) * s,
+            Self::ArmoredTank => Vec3::new(0.585, 1.0, 0.247) * s,
+            Self::GunshipHeli => Vec3::new(0.0, 0.98, 1.80) * s,
+            Self::CustomShopTank => Vec3::new(0.585, 1.0, 0.247) * s,
+            Self::Speedboat => Vec3::new(-0.468, 0.672, 0.588) * s,
+            Self::WoodenBoat => Vec3::new(-0.315, 0.907, 0.240) * s,
+            Self::CargoTruck => Vec3::new(0.80, 2.00, 3.65) * s,
+            Self::HuracanSportsCar => Vec3::new(0.39, 0.44, 0.03) * s,
+        }
+    }
+}
+
+pub fn ground_vehicle_rotation<'a>(
+    terrain: &TerrainColliderGrid,
+    structures: impl Iterator<Item = &'a ReplicatedStructure> + Clone,
+    vehicle: &ReplicatedVehicle,
+) -> Quat {
+    let pos = vehicle.pos;
+    let yaw = Quat::from_rotation_y(vehicle.yaw);
+    let travel = vehicle.kind.suspension_travel();
+    let support = wheel_support(vehicle.kind, pos.xz(), vehicle.forward_xz().xz(), pos.y + travel, |point, ceiling| {
+        sample_surface_height(terrain, structures.clone(), point.x, point.y, ceiling)
+    });
+    let contact = (1.0 - (pos.y - support.height).max(0.0) / travel).clamp(0.0, 1.0);
+    if contact == 0.0 {
+        return vehicle.rotation();
+    }
+    let pitch = -support.grade.atan() * contact;
+    let roll = support.bank.atan() * contact;
+    yaw * Quat::from_euler(EulerRot::YXZ, 0.0, pitch, roll) * vehicle.attitude.tilt()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct VehicleAttitude {
+    pub pitch: f32,
+    pub roll: f32,
+    pub roll_rate: f32,
+}
+
+impl VehicleAttitude {
+    fn tilt(self) -> Quat { Quat::from_euler(EulerRot::XYZ, self.pitch, 0.0, self.roll) }
+
+    pub fn pack(self) -> [i8; 3] {
+        let scale = 127.0 / std::f32::consts::PI;
+        [(self.pitch * scale).round() as i8, (self.roll * scale).round() as i8, (self.roll_rate * 16.0).round() as i8]
+    }
+
+    pub fn unpack(bytes: [i8; 3]) -> Self {
+        let scale = std::f32::consts::PI / 127.0;
+        Self { pitch: f32::from(bytes[0]) * scale, roll: f32::from(bytes[1]) * scale, roll_rate: f32::from(bytes[2]) / 16.0 }
     }
 }
 
@@ -1637,8 +2216,8 @@ pub struct ReplicatedVehicle {
     pub kind: VehicleKind,
     pub pos: Vec3,
     pub yaw: f32,
-    pub speed: f32,
-    pub vel_y: f32,
+    pub attitude: VehicleAttitude,
+    pub velocity: Vec3,
     pub hp: u16,
     pub max_hp: u16,
     pub fuel: f32,
@@ -1648,6 +2227,31 @@ pub struct ReplicatedVehicle {
 }
 
 impl ReplicatedVehicle {
+    pub fn rotation(&self) -> Quat { Quat::from_rotation_y(self.yaw) * self.attitude.tilt() }
+
+    pub fn model_origin(&self) -> Vec3 {
+        if self.kind.has_real_wheels() {
+            let rot = self.rotation();
+            let up = rot * Vec3::Y;
+            let inv_t = ((0.5 - up.y) / 0.5).clamp(0.0, 1.0);
+            let pivot_h = self.kind.wheel_radius()
+                + (self.kind.half_extents().y - self.kind.wheel_radius()) * inv_t;
+            self.pos + (Vec3::Y - up) * pivot_h
+        } else {
+            self.pos
+        }
+    }
+
+    /// World-space `(seat_pos, seat_rot)` of the primary driver seat (`seat_0`).
+    pub fn driver_seat_world_pose(&self) -> (Vec3, Quat) {
+        let rot = self.rotation();
+        (self.model_origin() + rot * self.kind.seat_offset(), rot)
+    }
+
+    pub fn forward_speed(&self) -> f32 {
+        self.velocity.dot(self.forward_xz())
+    }
+
     pub fn forward_xz(&self) -> Vec3 {
         Vec3::new(self.yaw.sin(), 0.0, self.yaw.cos()).normalize_or(Vec3::Z)
     }
@@ -1661,10 +2265,12 @@ impl ReplicatedVehicle {
     }
 }
 
-/// Deterministic Phase 5 island land/air vehicles placed on clear roads and plateaus.
-/// Boats are intentionally excluded from dry inland default spawns.
+/// Deterministic Phase 5 island land/air vehicles placed on clear roads and plateaus around `terrain.spawn_xz`
+/// (plus deep-water harbor boats on archipelago/coastal maps `3`, `5`, and `6`).
 pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<ReplicatedVehicle> {
-    let placements: &[(f32, f32, f32, VehicleKind)] = &[
+    let hub = terrain.spawn_xz;
+    let sea_y = terrain.sea_level_y;
+    let land_offsets: &[(f32, f32, f32, VehicleKind)] = &[
         (-13.5, -10.5, 0.55, VehicleKind::OffroadJeep),
         (22.0, -21.0, -0.65, VehicleKind::ArmoredTank),
         (-14.0, 22.0, 0.72, VehicleKind::GunshipHeli),
@@ -1672,27 +2278,64 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
         (4.5, -15.5, 0.35, VehicleKind::CargoTruck),
         (-6.5, -13.0, 0.45, VehicleKind::HuracanSportsCar),
     ];
-    let mut vehicles = Vec::with_capacity(placements.len());
-    for (idx, &(x, z, yaw, kind)) in placements.iter().enumerate() {
-        let y = if kind.is_watercraft() {
-            SEA_LEVEL_Y - 0.12
-        } else {
-            terrain.ground_y(x, z).max(SEA_LEVEL_Y + 0.35)
-        };
+    let mut vehicles = Vec::with_capacity(land_offsets.len() + 2);
+    for (idx, &(dx, dz, yaw, kind)) in land_offsets.iter().enumerate() {
+        let x = hub.x + dx;
+        let z = hub.y + dz;
+        let pos = if terrain.triangle_count() == 0 {
+            Vec3::new(x, sea_y + 0.35, z)
+        } else if let Some(pos) = parking_site(terrain, kind, Vec2::new(x, z), yaw, &vehicles) { pos } else { continue };
         vehicles.push(ReplicatedVehicle {
             id: (idx + 1) as u16,
             kind,
-            pos: Vec3::new(x, y, z),
+            pos,
             yaw,
-            speed: 0.0,
-            vel_y: 0.0,
+            velocity: Vec3::ZERO,
             hp: kind.max_hp(),
             max_hp: kind.max_hp(),
             fuel: kind.max_fuel(),
             max_fuel: kind.max_fuel(),
             driver_id: 0,
+            attitude: default(),
             weapon_cooldown: 0.0,
         });
+    }
+    // On coastal harbor & archipelago maps (3, 5, 6), moor Speedboat & Coastal Boat strictly in verified deep water.
+    let water_moorings: &[(f32, f32, f32, VehicleKind)] = match terrain.map_id {
+        2 => &[(-5240., 2560., 0.2, VehicleKind::Speedboat), (-5260., 2560., 0.4, VehicleKind::WoodenBoat)],
+        4 => &[(-1630., 1030., 0.2, VehicleKind::Speedboat), (-1650., 1030., 0.4, VehicleKind::WoodenBoat)],
+        5 => &[
+            (-1250.0, 940.0, 1.2, VehicleKind::Speedboat),
+            (-1220.0, 970.0, -0.8, VehicleKind::WoodenBoat),
+        ],
+        3 => &[
+            (-1490.0, 1395.0, 0.4, VehicleKind::Speedboat),
+            (-1470.0, 1365.0, 0.2, VehicleKind::WoodenBoat),
+        ],
+        6 => &[
+            (3360.0, 770.0, 3.1, VehicleKind::Speedboat),
+            (3390.0, 1220.0, 0.0, VehicleKind::WoodenBoat),
+        ],
+        _ => &[],
+    };
+    for &(wx, wz, yaw, kind) in water_moorings {
+        if !terrain.chunk_bounds.is_empty() && terrain.seafloor_y(wx, wz) < sea_y - 0.8 {
+            let next_id = (vehicles.len() + 1) as u16;
+            vehicles.push(ReplicatedVehicle {
+                id: next_id,
+                kind,
+                pos: Vec3::new(wx, sea_y - 0.12, wz),
+                yaw,
+                velocity: Vec3::ZERO,
+                hp: kind.max_hp(),
+                max_hp: kind.max_hp(),
+                fuel: kind.max_fuel(),
+                max_fuel: kind.max_fuel(),
+                driver_id: 0,
+                attitude: default(),
+                weapon_cooldown: 0.0,
+            });
+        }
     }
     vehicles
 }
@@ -1707,6 +2350,22 @@ pub struct VehicleDriveInput {
     pub boost: bool,
 }
 
+/// Surface/obstacle contact category emitted by [`step_vehicle_kinematics_with_impact`] when a
+/// moving vehicle collides with world geometry or slams down from air.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VehicleImpactKind {
+    WallOrObstacle,
+    Shoreline,
+    HardLandingGround,
+    HardLandingWater,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct VehicleImpactEvent {
+    pub kind: VehicleImpactKind,
+    pub impact_speed: f32,
+}
+
 /// Pure-Bevy kinematics for ground vehicles, tanks, boats, and helicopters, with terrain safety bounds.
 pub fn step_vehicle_kinematics(
     terrain: &TerrainColliderGrid,
@@ -1715,15 +2374,42 @@ pub fn step_vehicle_kinematics(
     input: VehicleDriveInput,
     dt: f32,
 ) {
+    let _ = step_vehicle_kinematics_with_impact(terrain, structures, vehicle, input, dt);
+}
+
+/// Steps vehicle kinematics and returns the strongest collision impulse (`>= 1.6 m/s`) encountered
+/// during the tick for authentic crash/scrape/splash audio.
+pub fn step_vehicle_kinematics_with_impact(
+    terrain: &TerrainColliderGrid,
+    structures: &[ReplicatedStructure],
+    vehicle: &mut ReplicatedVehicle,
+    input: VehicleDriveInput,
+    dt: f32,
+) -> Option<VehicleImpactEvent> {
+    let mut best_impact: Option<VehicleImpactEvent> = None;
+    let mut record_impact = |kind: VehicleImpactKind, speed: f32| {
+        if speed >= 1.6
+            && best_impact.is_none_or(|prev| speed > prev.impact_speed)
+        {
+            best_impact = Some(VehicleImpactEvent {
+                kind,
+                impact_speed: speed,
+            });
+        }
+    };
     let throttle_input = input.throttle;
     let steer_input = input.steer;
     let ascend = input.ascend;
     let descend = input.descend;
     let boost = input.boost;
-    let dt = dt.clamp(0.001, 0.1);
+    if dt <= 0.0 {
+        return None;
+    }
+    let dt = dt.min(0.1);
     vehicle.weapon_cooldown = (vehicle.weapon_cooldown - dt).max(0.0);
 
-    let has_driver = vehicle.driver_id != 0;
+    let upright = !vehicle.kind.has_real_wheels() || vehicle.attitude.roll.cos() > 0.0;
+    let has_driver = vehicle.driver_id != 0 && upright;
     let has_fuel = vehicle.fuel > 0.1;
     let throttle = if has_driver && has_fuel {
         throttle_input.clamp(-1.0, 1.0)
@@ -1741,67 +2427,216 @@ pub fn step_vehicle_kinematics(
     } else {
         1.0
     };
-    let target_speed = throttle * vehicle.kind.max_speed() * boost_mult;
-    let accel = if vehicle.kind.is_watercraft() {
-        if throttle.abs() > 0.05 { 14.0 } else { 5.5 }
-    } else if vehicle.kind == VehicleKind::HuracanSportsCar {
-        if throttle * vehicle.speed < -0.5 {
-            28.0
-        } else if throttle.abs() > 0.05 {
-            22.0
+    let land = !vehicle.kind.is_aircraft() && !vehicle.kind.is_watercraft();
+    let speed = vehicle.forward_speed();
+    // Tuning comes from the decompiled `cfg.{Car,Ship,Plane,Vehicle}Cfg` rows (CarController /
+    // ShipControll / TankVehicle / HelicopterController inputs) instead of hand-picked constants.
+    let handling = Handling::for_kind(vehicle.kind);
+    let opposing_motion = land
+        && !vehicle.kind.is_tank()
+        && ((throttle < -0.05 && speed > 0.45) || (throttle > 0.05 && speed < -0.45));
+    let target_speed = if opposing_motion {
+        // CarController.GearBox + Engine: opposing pedal applies full brakeTorque down to zero
+        // before shifting between forward and reverse gears.
+        0.0
+    } else if throttle >= 0.0 {
+        throttle * if boost_mult > 1.0 { handling.boost } else { handling.forward }
+    } else {
+        throttle * handling.reverse
+    };
+    let accel = if throttle.abs() > 0.05 {
+        if opposing_motion || throttle * speed < -0.35 {
+            handling.brake
         } else {
-            11.0
+            handling.acceleration * if boost_mult > 1.0 { 1.25 } else { 1.0 }
         }
-    } else if throttle.abs() > 0.05 {
-        18.0
+    } else if land {
+        3.2
+    } else if vehicle.kind.is_watercraft() {
+        4.8
     } else {
-        9.5
+        8.5
     };
-    let delta_v = (target_speed - vehicle.speed).clamp(-accel * dt, accel * dt);
-    vehicle.speed += delta_v;
 
-    let steer_factor = if vehicle.kind.is_aircraft()
-        || vehicle.kind.is_tank()
-        || vehicle.kind.is_watercraft()
-    {
-        1.0
-    } else {
-        let dir_sign = if vehicle.speed < -0.5 { -1.0 } else { 1.0 };
-        let base_steer = (vehicle.speed.abs() / 4.0).clamp(0.35, 1.0) * dir_sign;
-        if vehicle.kind == VehicleKind::HuracanSportsCar {
-            let spd_ratio = (vehicle.speed.abs() / vehicle.kind.max_speed()).clamp(0.0, 1.0);
-            base_steer * (1.0 - spd_ratio * 0.33)
+    let start_y = vehicle.pos.y;
+    let surface_at = |pos: Vec3, step_up: f32| {
+        sample_surface_height(terrain, structures, pos.x, pos.z, start_y + step_up)
+    };
+    let droop_slack = (vehicle.kind.suspension_travel() * 0.45).clamp(0.05, 0.10);
+    let start_floor = land.then(|| surface_at(vehicle.pos, vehicle.kind.wheel_radius().max(0.45)));
+    let supported = start_floor.is_some_and(|floor| vehicle.pos.y <= floor + droop_slack);
+    if supported || !land {
+        let previous_forward = vehicle.forward_xz();
+        let support = land.then(|| {
+            wheel_support(
+                vehicle.kind,
+                vehicle.pos.xz(),
+                previous_forward.xz(),
+                start_y + (vehicle.kind.wheel_radius() + vehicle.kind.suspension_travel()).max(0.65),
+                |point, ceiling| sample_surface_height(terrain, structures, point.x, point.y, ceiling),
+            )
+        });
+        let mut rolling_speed = speed;
+        if let Some(sup) = support
+            && (has_driver || speed.abs() > 0.1)
+            && sup.grade.abs() < 1.35
+        {
+            rolling_speed -= 9.81 * sup.grade / (1.0 + sup.grade * sup.grade) * dt;
+        }
+        let mut driven_speed =
+            rolling_speed + (target_speed - rolling_speed).clamp(-accel * dt, accel * dt);
+        if opposing_motion && driven_speed * speed < 0.0 {
+            driven_speed = 0.0;
+        }
+        let yaw_rate = if land && !vehicle.kind.is_tank() {
+            // CarController: front-wheel angle blends from `steerAngle` to `highspeedSteerAngle`
+            // as speed approaches `highspeedSteerAtSpeed`; lateral tire friction caps cornering Gs
+            // (`~0.85..0.95g` scaled by vehicle mass) so heavy vehicles understeer/drift cleanly
+            // instead of snapping or flipping.
+            let blend = (driven_speed.abs() / handling.fast_at.max(0.1)).clamp(0.0, 1.0);
+            let angle = steer * (handling.steer + (handling.fast_steer - handling.steer) * blend);
+            let max_lat_accel = if vehicle.kind == VehicleKind::HuracanSportsCar {
+                9.6
+            } else if handling.mass_kg >= 10_000.0 {
+                7.2
+            } else {
+                8.6
+            };
+            let limit = max_lat_accel / driven_speed.abs().max(1.0);
+            (driven_speed * angle.tan() / vehicle.kind.wheelbase().max(0.5)).clamp(-limit, limit)
+        } else if vehicle.kind.is_watercraft() {
+            // ShipControll: heavy hull displacement scales rudder turn rate smoothly.
+            let mass_factor = (1600.0 / handling.mass_kg.max(1000.0)).clamp(0.65, 1.05);
+            steer * handling.steer * 1.85 * mass_factor * (driven_speed / 4.2).clamp(-1.0, 1.0)
+        } else if vehicle.kind.is_tank() {
+            // 40-ton TankVehicle tracks pivot deliberately with heavy hull inertia.
+            steer * handling.steer * 1.85
         } else {
-            base_steer
+            // HelicopterController yaws with tail-rotor torque.
+            steer * handling.steer * 2.4
+        };
+        vehicle.yaw -= yaw_rate * dt;
+        let forward = vehicle.forward_xz();
+        // CarController.SteerHelper: align wheel velocity vector toward the steered heading while
+        // preserving natural mass momentum and lateral tire slip on hard high-speed corners.
+        let steer_align = if land {
+            let helper = if handling.mass_kg >= 10_000.0 { 0.55 } else { 0.68 };
+            Quat::from_rotation_y(-yaw_rate * dt * helper) * vehicle.velocity.with_y(0.0)
+        } else {
+            vehicle.velocity.with_y(0.0)
+        };
+        let aligned_long = steer_align.dot(forward);
+        let rolling = steer_align + forward * (driven_speed - aligned_long);
+        let lateral_slip = rolling - forward * rolling.dot(forward);
+        let grip = if land {
+            if vehicle.kind.is_tank() {
+                20.0
+            } else if handling.mass_kg >= 10_000.0 {
+                11.5
+            } else {
+                13.5
+            }
+        } else if vehicle.kind.is_watercraft() {
+            2.4
+        } else {
+            1.2
+        };
+        let mut horizontal = rolling - lateral_slip * (1.0 - (-grip * dt).exp());
+        if !upright { horizontal *= (-4.0 * dt).exp(); }
+        let longitudinal_accel = (driven_speed - speed) / dt;
+        let lateral_accel = yaw_rate * speed;
+        if vehicle.kind.is_aircraft() {
+            let blend = 1.0 - (-3.8 * dt).exp();
+            let airborne = ascend || start_y > surface_at(vehicle.pos, 1.8).max(terrain.water_surface_y(vehicle.pos.xz()) + 0.25) + 0.35;
+            let (pitch, roll) = if airborne { (throttle * 0.18, steer * 0.19) } else { (0.0, 0.0) };
+            vehicle.attitude.pitch += (pitch - vehicle.attitude.pitch) * blend;
+            vehicle.attitude.roll += (roll - vehicle.attitude.roll) * blend;
+            if !airborne { horizontal *= (-10.0 * dt).exp(); }
+        } else if vehicle.kind.is_watercraft() {
+            let blend = 1.0 - (-3.4 * dt).exp();
+            let target_pitch = (-longitudinal_accel * 0.0055).clamp(-0.09, 0.09);
+            let target_roll = (-lateral_accel * 0.014).clamp(-0.15, 0.15);
+            vehicle.attitude.pitch += (target_pitch - vehicle.attitude.pitch) * blend;
+            vehicle.attitude.roll += (target_roll - vehicle.attitude.roll) * blend;
+        } else {
+            let attitude = &mut vehicle.attitude;
+            if upright {
+                // CarController.AntiRollBars + low `CarCfg.comY` (`0.36m`) + real `CarCfg.mass`:
+                // suspension leans realistically (`~3..7 deg`) into corners with heavy shock damping
+                // and strong anti-roll restoring bars, never flipping on flat ground from A/D steering.
+                let track = vehicle.kind.track_half_width().max(0.75);
+                let mass_tons = (handling.mass_tons_factor()).clamp(0.45, 1.0);
+                let roll_lever = (handling.com_y / track).clamp(0.18, 0.42) * mass_tons;
+                let cross_slope = support.map_or(0.0, |s| s.bank.clamp(-1.0, 1.0));
+                let corner_torque = if vehicle.kind.is_tank() {
+                    -lateral_accel * 0.04
+                } else {
+                    (-lateral_accel * roll_lever * 0.85).clamp(-3.4, 3.4) - 2.2 * cross_slope
+                };
+                let anti_roll_spring = 28.0 * attitude.roll;
+                let shock_damping = 10.5 * attitude.roll_rate;
+                attitude.roll_rate += (corner_torque - anti_roll_spring - shock_damping) * dt;
+                attitude.roll = (attitude.roll + attitude.roll_rate * dt).clamp(-0.26, 0.26);
+            } else {
+                // Already overturned (`roll.cos() <= 0`): settle onto the roof until `OP_RESET_VEHICLE`.
+                attitude.roll_rate += (-8.0 * (2.0 * attitude.roll).sin() - 4.5 * attitude.roll_rate) * dt;
+                let roll = attitude.roll + attitude.roll_rate * dt;
+                attitude.roll = roll.sin().atan2(roll.cos());
+            }
+            let pitch_blend = 1.0 - (-4.5 * dt).exp();
+            let max_pitch = if vehicle.kind.is_tank() { 0.04 } else { 0.075 };
+            attitude.pitch += ((-longitudinal_accel * 0.0022).clamp(-max_pitch, max_pitch) - attitude.pitch) * pitch_blend;
         }
-    };
-    vehicle.yaw -= steer * vehicle.kind.turn_rate() * steer_factor * dt;
+        vehicle.velocity.x = horizontal.x;
+        vehicle.velocity.z = horizontal.z;
+    } else if land {
+        // Airborne ballistic roll damping.
+        vehicle.attitude.roll_rate *= (-2.5 * dt).exp();
+        let roll = vehicle.attitude.roll + vehicle.attitude.roll_rate * dt;
+        vehicle.attitude.roll = roll.sin().atan2(roll.cos());
+    }
 
-    let fwd = vehicle.forward_xz();
-    let (min_b, max_b) = if terrain.chunk_bounds.is_empty() {
-        let max_b = if vehicle.kind.is_watercraft() { 380.0 } else { 215.0 };
-        (Vec2::splat(-max_b), Vec2::splat(max_b))
-    } else {
-        terrain.playable_bounds_xz(if vehicle.kind.is_watercraft() { 320.0 } else { 80.0 })
-    };
-    let mut next_pos = vehicle.pos + fwd * (vehicle.speed * dt);
+    let (min_b, max_b) = terrain.playable_bounds_xz(240.0);
+    let mut next_pos = vehicle.pos + vehicle.velocity.with_y(0.0) * dt;
     next_pos.x = next_pos.x.clamp(min_b.x, max_b.x);
     next_pos.z = next_pos.z.clamp(min_b.y, max_b.y);
 
-    // Prevent watercraft from leaving water or riding onto dry land / beaches.
+    // Prevent watercraft from leaving water; slide tangentially along shorelines instead of sticking.
+    let sea_y = terrain.water_surface_y(next_pos.xz());
     if vehicle.kind.is_watercraft() {
-        let floor_y = terrain.seafloor_y(next_pos.x, next_pos.z);
-        if floor_y > SEA_LEVEL_Y - 0.25 {
-            next_pos.x = vehicle.pos.x;
-            next_pos.z = vehicle.pos.z;
-            vehicle.speed *= 0.25;
-        }
+        let vel_before = vehicle.velocity.xz();
+        slide_at_edge(vehicle.pos.xz(), &mut next_pos, &mut vehicle.velocity, |p| {
+            terrain.seafloor_y(p.x, p.y) > terrain.water_surface_y(p) - 0.25
+        });
+        let delta_v = (vel_before - vehicle.velocity.xz()).length();
+        record_impact(VehicleImpactKind::Shoreline, delta_v);
     }
 
-    // Push out from solid structures when near ground/water level.
-    let ground_y = terrain.ground_y(next_pos.x, next_pos.z).max(SEA_LEVEL_Y + 0.25);
-    if !vehicle.kind.is_aircraft() || next_pos.y < ground_y + 4.5 {
+    // Push out and slide tangentially along solid monuments, boulders, and player structures.
+    let wheel_clear = vehicle.kind.wheel_radius().max(0.45);
+    let probe_floor_y = if land {
+        terrain
+            .sample_layer(next_pos.x, next_pos.z, start_y + 1.8)
+            .map_or(next_pos.y, |(y, _)| y.max(next_pos.y))
+    } else {
+        next_pos.y
+    };
+    if !vehicle.kind.is_aircraft() || next_pos.y < surface_at(next_pos, 1.8).max(sea_y + 0.25) + 4.5 {
         let half = vehicle.kind.half_extents();
+        let before_static = next_pos.xz();
+        let vel_before_static = vehicle.velocity.xz();
+        if terrain.resolve_static_circle_xz(
+            &mut next_pos.x,
+            &mut next_pos.z,
+            half.x.max(1.0),
+            probe_floor_y + wheel_clear,
+            probe_floor_y + half.y * 2.0,
+        ) {
+            let push_out = next_pos.xz() - before_static;
+            deflect_along_obstacle(&mut vehicle.yaw, &mut vehicle.velocity, push_out, dt);
+            let delta_v = (vel_before_static - vehicle.velocity.xz()).length();
+            record_impact(VehicleImpactKind::WallOrObstacle, delta_v);
+        }
         for st in structures {
             if matches!(
                 st.kind,
@@ -1809,6 +2644,9 @@ pub fn step_vehicle_kinematics(
                     | BuildPieceKind::TriangleFoundation
                     | BuildPieceKind::Roof
                     | BuildPieceKind::TriangleRoof
+                    | BuildPieceKind::Ramp
+                    | BuildPieceKind::LStairs
+                    | BuildPieceKind::SlopedRoof
             ) || (matches!(st.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
                 && st.is_open)
             {
@@ -1826,19 +2664,35 @@ pub fn step_vehicle_kinematics(
             let d2 = dx * dx + dz * dz;
             if d2 < r * r {
                 let d = d2.sqrt();
-                if d > 1e-4 {
+                let outward = if d > 1e-4 {
                     next_pos.x = cx + (dx / d) * r;
                     next_pos.z = cz + (dz / d) * r;
+                    Vec2::new(dx / d, dz / d)
                 } else {
                     next_pos.z -= r;
-                }
-                vehicle.speed *= 0.45;
+                    Vec2::NEG_Y
+                };
+                let vel_before_st = vehicle.velocity.xz();
+                deflect_along_obstacle(&mut vehicle.yaw, &mut vehicle.velocity, outward, dt);
+                let delta_v = (vel_before_st - vehicle.velocity.xz()).length();
+                record_impact(VehicleImpactKind::WallOrObstacle, delta_v);
             }
         }
     }
 
-    let ground_y = terrain.ground_y(next_pos.x, next_pos.z).max(SEA_LEVEL_Y + 0.25);
+    let horiz_dist = next_pos.xz().distance(vehicle.pos.xz());
+    let deck_step_up = if land {
+        if supported {
+            wheel_clear + horiz_dist * 1.15
+        } else {
+            0.35
+        }
+    } else {
+        1.8
+    };
+    let mut ground_y = surface_at(next_pos, deck_step_up);
     if vehicle.kind.is_aircraft() {
+        ground_y = ground_y.max(sea_y + 0.25);
         let mut vert_vel = if has_driver && has_fuel {
             if ascend {
                 9.5
@@ -1850,23 +2704,75 @@ pub fn step_vehicle_kinematics(
         } else {
             -5.5
         };
-        if has_driver && has_fuel && !ascend && !descend && throttle.abs() > 0.1 {
-            let clearance = (next_pos.y - ground_y).max(0.0);
-            if clearance < 1.5 {
-                vert_vel = ((1.5 - clearance) / 1.5) * 2.4;
+        if !has_fuel || !has_driver { vert_vel = -16.0; }
+        vehicle.velocity.y += ((vert_vel - vehicle.velocity.y) * 3.2).clamp(-9.81, 8.5) * dt;
+        next_pos.y = (next_pos.y + vehicle.velocity.y * dt).clamp(ground_y, ground_y + handling.ceiling);
+        if (next_pos.y - ground_y).abs() < 0.05 && vehicle.velocity.y < 0.0 {
+            if vehicle.velocity.y < -3.2 {
+                let kind = if ground_y <= sea_y + 0.35 {
+                    VehicleImpactKind::HardLandingWater
+                } else {
+                    VehicleImpactKind::HardLandingGround
+                };
+                record_impact(kind, -vehicle.velocity.y);
             }
-        }
-        vehicle.vel_y = vehicle.vel_y + (vert_vel - vehicle.vel_y) * (6.0 * dt).min(1.0);
-        next_pos.y = (next_pos.y + vehicle.vel_y * dt).clamp(ground_y, ground_y + 90.0);
-        if (next_pos.y - ground_y).abs() < 0.05 && vehicle.vel_y < 0.0 {
-            vehicle.vel_y = 0.0;
+            vehicle.velocity.y = 0.0;
         }
     } else if vehicle.kind.is_watercraft() {
-        next_pos.y = SEA_LEVEL_Y - 0.12;
-        vehicle.vel_y = 0.0;
-    } else {
-        next_pos.y = ground_y;
-        vehicle.vel_y = 0.0;
+        let displacement = terrain.water_surface_y(next_pos.xz()) - 0.12 - vehicle.pos.y;
+        vehicle.velocity.y += (displacement * 18.0 - vehicle.velocity.y * 6.5) * dt;
+        next_pos.y += vehicle.velocity.y * dt;
+    } else if let Some(previous_floor) = start_floor {
+        // Distinguish continuous drivable terrain/ramps from steep vertical cliff walls (>58 deg).
+        let min_walkable_ny = if vehicle.kind.is_tank() { 0.45 } else { 0.52 };
+        let max_slope_climb = (wheel_clear * 1.45 + horiz_dist * 1.55).max(0.95);
+        let is_cliff = |p: Vec2| {
+            let Some((ty, tn)) = terrain.sample_layer(p.x, p.y, start_y + max_slope_climb + 2.0) else {
+                return false;
+            };
+            ty > previous_floor + 0.38 && (ty > start_y + max_slope_climb || tn.y < min_walkable_ny)
+        };
+        if is_cliff(next_pos.xz()) {
+            let vel_before_cliff = vehicle.velocity.xz();
+            slide_at_edge(vehicle.pos.xz(), &mut next_pos, &mut vehicle.velocity, is_cliff);
+            let delta_v = (vel_before_cliff - vehicle.velocity.xz()).length();
+            record_impact(VehicleImpactKind::WallOrObstacle, delta_v);
+            let slid_dist = next_pos.xz().distance(vehicle.pos.xz());
+            let slid_deck_step = if supported { wheel_clear + slid_dist * 1.15 } else { 0.35 };
+            ground_y = surface_at(next_pos, slid_deck_step);
+        }
+
+        let initial_vy = vehicle.velocity.y;
+        vehicle.velocity.y = (initial_vy - 9.81 * dt).max(-55.0);
+        next_pos.y += (initial_vy + vehicle.velocity.y) * 0.5 * dt;
+
+        // Suspension droop keeps tires tracking gentle downhill terrain transitions without
+        // micro-airborne chatter, while steep drops/ramps launch into ballistic freefall.
+        let gentle_downhill_follow = supported
+            && initial_vy <= 0.35
+            && previous_floor >= ground_y
+            && (previous_floor - ground_y) <= horiz_dist * 0.42 + droop_slack;
+        if next_pos.y <= ground_y || gentle_downhill_follow {
+            if !supported && initial_vy < -1.8 {
+                vehicle.attitude.pitch =
+                    (vehicle.attitude.pitch + (-initial_vy * 0.008).min(0.10)).clamp(-0.18, 0.18);
+                if initial_vy < -3.4 {
+                    let kind = if ground_y <= sea_y + 0.25 {
+                        VehicleImpactKind::HardLandingWater
+                    } else {
+                        VehicleImpactKind::HardLandingGround
+                    };
+                    record_impact(kind, -initial_vy);
+                }
+            }
+            next_pos.y = ground_y;
+            let max_climb = vehicle.velocity.xz().length();
+            vehicle.velocity.y = if supported {
+                ((ground_y - previous_floor) / dt).clamp(-max_climb, max_climb)
+            } else {
+                0.0
+            };
+        }
     }
 
     if has_driver && has_fuel && (throttle.abs() > 0.05 || (vehicle.kind.is_aircraft() && (ascend || next_pos.y > ground_y + 0.5))) {
@@ -1874,9 +2780,10 @@ pub fn step_vehicle_kinematics(
         vehicle.fuel = (vehicle.fuel - drain).max(0.0);
     }
     vehicle.pos = next_pos;
+    best_impact
 }
 
-/// Raycasts active world vehicles by oriented-free AABB centered above `vehicle.pos`.
+/// Raycasts active world vehicles by oriented AABB centered above `vehicle.model_origin()`.
 pub fn raycast_vehicles(
     ray: Ray3d,
     max_dist: f32,
@@ -1889,55 +2796,48 @@ pub fn raycast_vehicles(
         if v.hp == 0 {
             continue;
         }
-        let h = v.kind.half_extents();
-        let bmin = v.pos + Vec3::new(-h.x, 0.0, -h.z);
-        let bmax = v.pos + Vec3::new(h.x, h.y * 2.0, h.z);
-        let mut tmin = 0.0_f32;
-        let mut tmax = best.as_ref().map_or(max_dist, |b| b.dist);
-        let mut hit_normal = Vec3::Y;
-        let mut hit = true;
-        for axis in 0..3 {
-            let o = origin[axis];
-            let d = dir_n[axis];
-            let min_a = bmin[axis];
-            let max_a = bmax[axis];
-            if d.abs() < 1e-6 {
-                if o < min_a || o > max_a {
-                    hit = false;
-                    break;
-                }
-            } else {
-                let inv = 1.0 / d;
-                let mut t1 = (min_a - o) * inv;
-                let mut t2 = (max_a - o) * inv;
-                let mut sign = -1.0_f32;
-                if t1 > t2 {
-                    std::mem::swap(&mut t1, &mut t2);
-                    sign = 1.0;
-                }
-                if t1 > tmin {
-                    tmin = t1;
-                    let mut n = Vec3::ZERO;
-                    n[axis] = sign;
-                    hit_normal = n;
-                }
-                tmax = tmax.min(t2);
-                if tmin > tmax {
-                    hit = false;
-                    break;
-                }
-            }
-        }
-        if hit && tmin >= 0.0 {
+        let h = v.kind.hull_raycast_half_extents();
+        let rotation = v.rotation();
+        let center = v.model_origin() + rotation * (Vec3::Y * h.y);
+        if let Some((dist, normal)) = ray_aabb_intersect(rotation.inverse() * (origin - center), rotation.inverse() * dir_n, -h, h)
+            && dist <= best.as_ref().map_or(max_dist, |previous| previous.dist) {
             best = Some(WorldRayHit {
-                dist: tmin,
-                point: origin + dir_n * tmin,
-                normal: hit_normal,
+                dist,
+                point: origin + dir_n * dist,
+                normal: rotation * normal,
                 target: WorldHitTarget::Vehicle(v.id),
             });
         }
     }
     best
+}
+
+/// Combines a world raycast (`terrain/structures/enemies/players`) with a vehicle hull raycast so
+/// shots aimed at an exposed seated driver (`!vehicle.kind.is_tank()`) hit the player through open
+/// decks or windshields instead of being swallowed by the outer vehicle AABB, while hull/hood/tank
+/// shots hit the vehicle.
+pub fn resolve_world_or_vehicle_hit(
+    world_hit: Option<WorldRayHit>,
+    veh_hit: Option<WorldRayHit>,
+    vehicles: &[ReplicatedVehicle],
+) -> Option<WorldRayHit> {
+    match (world_hit, veh_hit) {
+        (Some(w), Some(v)) => {
+            if let (WorldHitTarget::Player(pid), WorldHitTarget::Vehicle(vid)) =
+                (w.target, v.target)
+                && vehicles.iter().any(|veh| {
+                    veh.id == vid && veh.driver_id == pid && veh.kind.exposes_driver_visual()
+                })
+                && w.dist <= v.dist + 2.2
+            {
+                return Some(w);
+            }
+            if v.dist < w.dist { Some(v) } else { Some(w) }
+        }
+        (Some(w), None) => Some(w),
+        (None, Some(v)) => Some(v),
+        (None, None) => None,
+    }
 }
 
 struct LootDropPreset {
@@ -1995,16 +2895,20 @@ pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<Replica
             bandages: 4,
         },
     ];
+    let hub = terrain.spawn_xz;
+    let sea_y = terrain.sea_level_y;
     let mut drops = Vec::new();
     for (idx, preset) in spots.iter().enumerate() {
-        let y = terrain.ground_y(preset.x, preset.z);
-        if y < SEA_LEVEL_Y + 0.2 {
+        let px = hub.x + preset.x;
+        let pz = hub.y + preset.z;
+        let y = terrain.ground_y(px, pz);
+        if y < sea_y + 0.2 {
             continue;
         }
         drops.push(ReplicatedLootDrop {
             id: (idx + 1) as u16,
             kind: preset.kind,
-            pos: Vec3::new(preset.x, y, preset.z),
+            pos: Vec3::new(px, y, pz),
             ammo_bonus: preset.ammo,
             wood_bonus: preset.wood,
             stone_bonus: preset.stone,
@@ -2016,7 +2920,7 @@ pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<Replica
     drops
 }
 
-const TERRAIN_CACHE_MAGIC: &[u8; 8] = b"DZTC0001";
+const TERRAIN_CACHE_MAGIC: &[u8; 8] = b"DZTC0003";
 
 fn compute_terrain_cache_fingerprint(entries: &[(&str, &str, u64)]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -2081,8 +2985,11 @@ fn try_load_terrain_cache(path: &Path, expected_fp: u64) -> Option<TerrainCollid
         });
     }
     let tri_count = read_u32(&mut cur)? as usize;
-    let mut tris = Vec::with_capacity(tri_count);
-    for _ in 0..tri_count {
+    let water_count = read_u32(&mut cur)? as usize;
+    let count = tri_count.checked_add(water_count)?;
+    if count > cur.len() / 64 { return None; }
+    let mut tris = Vec::with_capacity(count);
+    for _ in 0..count {
         let a = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
         let b = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
         let c = Vec3::new(read_f32(&mut cur)?, read_f32(&mut cur)?, read_f32(&mut cur)?);
@@ -2104,6 +3011,7 @@ fn try_load_terrain_cache(path: &Path, expected_fp: u64) -> Option<TerrainCollid
     }
     let mut grid = TerrainColliderGrid {
         chunk_bounds,
+        water_triangles: Arc::new(tris.split_off(tri_count)),
         ..Default::default()
     };
     grid.finalize_from_tris(tris);
@@ -2125,7 +3033,8 @@ fn save_terrain_cache(path: &Path, fingerprint: u64, grid: &TerrainColliderGrid)
         }
     }
     out.extend_from_slice(&(grid.triangles.len() as u32).to_le_bytes());
-    for t in grid.triangles.iter() {
+    out.extend_from_slice(&(grid.water_triangles.len() as u32).to_le_bytes());
+    for t in grid.triangles.iter().chain(grid.water_triangles.iter()) {
         for f in [
             t.a.x, t.a.y, t.a.z, t.b.x, t.b.y, t.b.z, t.c.x, t.c.y, t.c.z, t.normal.x, t.normal.y,
             t.normal.z, t.min_x, t.max_x, t.min_z, t.max_z,
@@ -2139,6 +3048,37 @@ fn save_terrain_cache(path: &Path, fingerprint: u64, grid: &TerrainColliderGrid)
     let tmp = path.with_extension(format!("bin.tmp.{}", std::process::id()));
     std::fs::write(&tmp, &out)?;
     std::fs::rename(&tmp, path)
+}
+
+pub fn is_terrain_chunk_for_map(map_id: i32, name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    match map_id {
+        2 | 4 => low.strip_prefix(if map_id == 2 { "i-" } else { "m-" }).is_some_and(|suffix| {
+            suffix.len() == 3 && suffix.bytes().all(|digit| digit.is_ascii_digit())
+                && suffix.parse::<u16>().is_ok_and(|number| (1..=if map_id == 2 { 196 } else { 36 }).contains(&number))
+        }),
+        5 => {
+            let mut parts = low.split('-');
+            let (Some(prefix), Some(num), None) = (parts.next(), parts.next(), parts.next()) else {
+                return false;
+            };
+            matches!(prefix, "ea" | "sa" | "wa" | "ma")
+                && !num.is_empty()
+                && num.bytes().all(|b| b.is_ascii_digit())
+        }
+        3 => {
+            let mut parts = low.split('-');
+            let (Some(q), Some(num), None) = (parts.next(), parts.next(), parts.next()) else {
+                return false;
+            };
+            q.len() == 1
+                && matches!(q.as_bytes()[0], b'e'..=b'h')
+                && !num.is_empty()
+                && num.bytes().all(|b| b.is_ascii_digit())
+        }
+        6 => low == "island",
+        _ => is_terrain_chunk_name(&low),
+    }
 }
 
 fn is_terrain_chunk_name(name: &str) -> bool {
@@ -2189,86 +3129,7 @@ fn push_circle_out_of_aabb(px: &mut f32, pz: &mut f32, radius: f32, min: Vec3, m
     }
 }
 
-fn sample_triangle_xz_height(a: Vec3, b: Vec3, c: Vec3, px: f32, pz: f32) -> Option<f32> {
-    let v0x = b.x - a.x;
-    let v0z = b.z - a.z;
-    let v1x = c.x - a.x;
-    let v1z = c.z - a.z;
-    let v2x = px - a.x;
-    let v2z = pz - a.z;
-    let denom = v0x * v1z - v1x * v0z;
-    if denom.abs() < 1e-7 {
-        return None;
-    }
-    let inv = 1.0 / denom;
-    let v = (v2x * v1z - v1x * v2z) * inv;
-    let w = (v0x * v2z - v2x * v0z) * inv;
-    let u = 1.0 - v - w;
-    if u >= -1e-4 && v >= -1e-4 && w >= -1e-4 {
-        Some(u * a.y + v * b.y + w * c.y)
-    } else {
-        None
-    }
-}
-
-fn ray_triangle_intersect(origin: Vec3, dir: Vec3, a: Vec3, b: Vec3, c: Vec3) -> Option<f32> {
-    let e1 = b - a;
-    let e2 = c - a;
-    let h = dir.cross(e2);
-    let det = e1.dot(h);
-    if det.abs() < 1e-7 {
-        return None;
-    }
-    let inv = 1.0 / det;
-    let s = origin - a;
-    let u = inv * s.dot(h);
-    if !(0.0..=1.0).contains(&u) {
-        return None;
-    }
-    let q = s.cross(e1);
-    let v = inv * dir.dot(q);
-    if v < 0.0 || u + v > 1.0 {
-        return None;
-    }
-    let t = inv * e2.dot(q);
-    (t > 1e-4).then_some(t)
-}
-
-fn ray_aabb_intersect(origin: Vec3, dir: Vec3, bmin: Vec3, bmax: Vec3) -> Option<(f32, Vec3)> {
-    let mut tmin = 0.0_f32;
-    let mut tmax = f32::MAX;
-    let mut hit_normal = Vec3::Y;
-
-    for axis in 0..3 {
-        let o = origin[axis];
-        let d = dir[axis];
-        if d.abs() < 1e-7 {
-            if o < bmin[axis] || o > bmax[axis] {
-                return None;
-            }
-        } else {
-            let inv = 1.0 / d;
-            let mut t1 = (bmin[axis] - o) * inv;
-            let mut t2 = (bmax[axis] - o) * inv;
-            let mut n_sign = -1.0_f32;
-            if t1 > t2 {
-                std::mem::swap(&mut t1, &mut t2);
-                n_sign = 1.0;
-            }
-            if t1 > tmin {
-                tmin = t1;
-                let mut n = Vec3::ZERO;
-                n[axis] = n_sign;
-                hit_normal = n;
-            }
-            tmax = tmax.min(t2);
-            if tmin > tmax {
-                return None;
-            }
-        }
-    }
-    Some((tmin, hit_normal))
-}
+use devx_unity_runtime::physics::{ray_aabb_intersect, ray_triangle_intersect, sample_triangle_xz_height};
 
 // --- Lightweight pure-std GLB reader for terrain height baking ----------------------------
 
@@ -2297,6 +3158,10 @@ struct GlbScene {
 #[derive(Deserialize)]
 struct GlbNode {
     #[serde(default)]
+    name: String,
+    #[serde(default)]
+    matrix: Option<[f32; 16]>,
+    #[serde(default)]
     mesh: Option<usize>,
     #[serde(default)]
     children: Vec<usize>,
@@ -2316,6 +3181,8 @@ struct GlbMesh {
 
 #[derive(Deserialize)]
 struct GlbPrimitive {
+    #[serde(default)]
+    mode: Option<u32>,
     attributes: HashMap<String, usize>,
     #[serde(default)]
     indices: Option<usize>,
@@ -2343,6 +3210,15 @@ struct GlbBufferView {
 }
 
 fn parse_glb_world_triangles(bytes: &[u8]) -> Result<(Vec<TerrainTri>, Vec2, Vec2), String> {
+    parse_chunk_surfaces(bytes, &mut Vec::new())
+}
+
+pub fn map_water_node(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name == "water" || name.starts_with("water (") || name.starts_with("water_") || name == "newterrainsea" || name.starts_with("zhanju03_sea")
+}
+
+fn parse_chunk_surfaces(bytes: &[u8], water: &mut Vec<TerrainTri>) -> Result<(Vec<TerrainTri>, Vec2, Vec2), String> {
     if bytes.len() < 20 || &bytes[0..4] != b"glTF" {
         return Err("invalid glTF magic".to_owned());
     }
@@ -2373,28 +3249,34 @@ fn parse_glb_world_triangles(bytes: &[u8]) -> Result<(Vec<TerrainTri>, Vec2, Vec
         .map(|s| s.nodes.as_slice())
         .unwrap_or(&[]);
 
-    let mut stack: Vec<(usize, Mat4)> = root_nodes.iter().map(|&n| (n, Mat4::IDENTITY)).collect();
-    while let Some((n_idx, parent_xf)) = stack.pop() {
+    let mut stack: Vec<_> = root_nodes.iter().map(|&node| (node, Mat4::IDENTITY, false)).collect();
+    while let Some((n_idx, parent_xf, parent_water)) = stack.pop() {
         let Some(node) = doc.nodes.get(n_idx) else {
             continue;
         };
+        let is_water = parent_water || map_water_node(&node.name);
         let t = node.translation.map(Vec3::from_array).unwrap_or(Vec3::ZERO);
         let r = node
             .rotation
             .map(|q| Quat::from_xyzw(q[0], q[1], q[2], q[3]).normalize())
             .unwrap_or(Quat::IDENTITY);
         let s = node.scale.map(Vec3::from_array).unwrap_or(Vec3::ONE);
-        let xf = parent_xf * Mat4::from_scale_rotation_translation(s, r, t);
+        let xf = parent_xf * node.matrix.map_or_else(|| Mat4::from_scale_rotation_translation(s, r, t), |matrix| Mat4::from_cols_array(&matrix));
 
         if let Some(m_idx) = node.mesh
             && let Some(mesh) = doc.meshes.get(m_idx)
         {
             for prim in &mesh.primitives {
-                extract_prim_triangles(&doc, bin, xf, prim, &mut tris, &mut min_xz, &mut max_xz);
+                if prim.mode.is_some_and(|mode| mode != 4) { continue; }
+                if is_water {
+                    extract_prim_triangles(&doc, bin, xf, prim, water, &mut Vec2::splat(f32::MAX), &mut Vec2::splat(f32::MIN));
+                } else {
+                    extract_prim_triangles(&doc, bin, xf, prim, &mut tris, &mut min_xz, &mut max_xz);
+                }
             }
         }
         for &child in &node.children {
-            stack.push((child, xf));
+            stack.push((child, xf, is_water));
         }
     }
 
@@ -2558,7 +3440,7 @@ mod tests {
             is_open: false,
         };
         let mut pos = Vec3::new(0.0, 10.0, 2.5);
-        let mut vy = 0.0;
+        let mut velocity = Vec3::ZERO;
         let mut grounded = true;
         // Walk forward (+Z) right into the wall: must stay pushed back outside z < 2.4.
         for _ in 0..10 {
@@ -2568,8 +3450,9 @@ mod tests {
                 &[],
                 &mut pos,
                 Vec2::new(0.0, 1.0),
-                &mut vy,
+                &mut velocity,
                 &mut grounded,
+                false,
                 false,
                 5.5,
                 1.0 / 30.0,
@@ -2579,7 +3462,95 @@ mod tests {
     }
 
     #[test]
-    fn vehicle_kinematics_drive_and_heli_ascend() {
+    fn static_monument_colliders_support_walkable_piers_wall_pushout_and_raycasts() {
+        use crate::scene_objects::{
+            SCENE_OBJ_FLAG_SOLID_WALL, SCENE_OBJ_FLAG_WALKABLE_DECK,
+        };
+
+        let mut grid = TerrainColliderGrid::default();
+        grid.insert_triangle(TerrainTri {
+            a: Vec3::new(-40.0, 10.0, -40.0),
+            b: Vec3::new(40.0, 10.0, -40.0),
+            c: Vec3::new(0.0, 10.0, 40.0),
+            normal: Vec3::Y,
+            min_x: -40.0,
+            max_x: 40.0,
+            min_z: -40.0,
+            max_z: 40.0,
+        });
+        let pier = SceneCollider::fixture(
+            quad(Vec3::new(-3.0, 1.4, -3.0), Vec3::X * 6.0, Vec3::Z * 6.0).to_vec(),
+            Vec3::new(0.0, 10.0, 8.0), Quat::from_rotation_y(0.35), SCENE_OBJ_FLAG_WALKABLE_DECK);
+        let bunker_wall = SceneCollider::fixture(
+            quad(Vec3::new(-1.0, 0.0, -3.0), Vec3::Z * 6.0, Vec3::Y * 4.0).to_vec(),
+            Vec3::new(12.0, 10.0, 0.0), Quat::IDENTITY, SCENE_OBJ_FLAG_SOLID_WALL);
+        grid.set_static_colliders(vec![pier, bunker_wall]);
+        assert_eq!(grid.static_collider_count(), 2);
+
+        let h_on_pier = sample_surface_height(&grid, &[], 0.0, 8.0, 11.4);
+        assert!((h_on_pier - 11.4).abs() < 1e-3, "expected pier deck 11.4m, got {h_on_pier}");
+        assert_eq!(sample_surface_height(&grid, &[], 0.0, 8.0, 10.2), 10.0);
+
+        // 2. Solid monument wall blocks horizontal movement
+        let mut p = Vec3::new(10.3, 10.0, 0.0);
+        let mut velocity = Vec3::ZERO;
+        let mut grounded = true;
+        for _ in 0..10 {
+            step_player_kinematics(
+                &grid,
+                &[],
+                &[],
+                &mut p,
+                Vec2::new(1.0, 0.0),
+                &mut velocity,
+                &mut grounded,
+                false,
+                false,
+                6.0,
+                1.0 / 30.0,
+            );
+        }
+        assert!(p.x < 10.65, "monument wall must block player at x < 11.0 - radius, got {}", p.x);
+
+        // 3. Raycast strikes monument wall before max_dist
+        let hit = grid
+            .raycast(Vec3::new(5.0, 11.5, 0.0), Vec3::X, 20.0)
+            .expect("ray must hit bunker wall");
+        assert!((hit.0 - 6.0).abs() < 0.05, "expected hit dist ~6.0m, got {}", hit.0);
+    }
+
+    fn quad(origin: Vec3, across: Vec3, up: Vec3) -> [[Vec3; 3]; 2] {
+        [[origin, origin + across, origin + up], [origin + across, origin + across + up, origin + up]]
+    }
+
+    #[test]
+    fn doorway_is_open_on_foot_and_in_a_vehicle_without_losing_its_walls_or_deck() {
+        use crate::scene_objects::{SCENE_OBJ_FLAG_SOLID_WALL, SCENE_OBJ_FLAG_WALKABLE_DECK};
+        let (mut grid, car) = road_and_jeep();
+        let mut faces = quad(Vec3::new(-7.0, 0.0, 0.0), Vec3::X * 4.0, Vec3::Y * 5.0).to_vec();
+        faces.extend(quad(Vec3::new(3.0, 0.0, 0.0), Vec3::X * 4.0, Vec3::Y * 5.0));
+        faces.extend(quad(Vec3::new(-7.0, 5.0, -2.0), Vec3::X * 14.0, Vec3::Z * 4.0));
+        grid.set_static_colliders(vec![SceneCollider::fixture(faces, car.pos, Quat::IDENTITY,
+            SCENE_OBJ_FLAG_SOLID_WALL | SCENE_OBJ_FLAG_WALKABLE_DECK)]);
+        for (lane, open) in [(0.0, true), (5.0, false)] {
+            let mut vehicle = car.clone();
+            vehicle.pos += Vec3::new(lane, 0.0, -4.0);
+            let mut player = vehicle.pos;
+            let mut velocity = Vec3::ZERO;
+            let mut grounded = true;
+            for _ in 0..55 {
+                step_vehicle_kinematics(&grid, &[], &mut vehicle, VehicleDriveInput { throttle: 1.0, ..default() }, 1.0/30.0);
+                step_player_kinematics(&grid, &[], &[], &mut player, Vec2::Y, &mut velocity, &mut grounded, false, false, 6.0, 1.0/30.0);
+            }
+            assert_eq!(vehicle.pos.z > 1.0, open, "vehicle {lane}: {:?}", vehicle.pos);
+            assert_eq!(player.z > 1.0, open, "player {lane}: {player:?}");
+            assert!((vehicle.pos.y - car.pos.y).abs() < 0.1 && (player.y - car.pos.y).abs() < 0.1);
+        }
+        assert_eq!(grid.sample_static_deck_y(0.0, 0.0, car.pos.y + 0.8), None);
+        assert_eq!(grid.sample_static_deck_y(0.0, 0.0, car.pos.y + 5.1), Some(car.pos.y + 5.0));
+    }
+
+    fn road_and_jeep() -> (TerrainColliderGrid, ReplicatedVehicle) {
         let mut grid = TerrainColliderGrid::default();
         grid.insert_triangle(TerrainTri {
             a: Vec3::new(-80.0, 12.0, -80.0),
@@ -2592,20 +3563,235 @@ mod tests {
             max_z: 80.0,
         });
 
-        let mut car = ReplicatedVehicle {
+        let car = ReplicatedVehicle {
             id: 1,
             kind: VehicleKind::OffroadJeep,
             pos: Vec3::new(0.0, 12.0, 0.0),
             yaw: 0.0,
-            speed: 0.0,
-            vel_y: 0.0,
+            velocity: Vec3::ZERO,
             hp: 450,
             max_hp: 450,
             fuel: 1000.0,
             max_fuel: 1000.0,
             driver_id: 7,
+            attitude: default(),
             weapon_cooldown: 0.0,
         };
+        (grid, car)
+    }
+
+    fn road_piece(kind: BuildPieceKind, height: f32) -> ReplicatedStructure {
+        ReplicatedStructure {
+            id: 1,
+            owner_id: 7,
+            kind,
+            tier: 1,
+            pos: Vec3::Y * height,
+            rot_steps: 0,
+            hp: 100,
+            max_hp: 100,
+            is_open: false,
+        }
+    }
+
+    #[test]
+    fn installed_vehicle_spawns_can_leave_their_berths_and_parking_spaces() {
+        let mut stalled = Vec::new();
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS {
+            let terrain = TerrainColliderGrid::load_for_map(map_id);
+            assert!(terrain.triangle_count() > 0);
+            for mut vehicle in generate_default_vehicles(&terrain) {
+                let start = vehicle.pos;
+                vehicle.driver_id = 1;
+                let aircraft = vehicle.kind.is_aircraft();
+                for tick in 0..60 {
+                    let drive = VehicleDriveInput { throttle: if !aircraft || tick >= 30 { 1.0 } else { 0.0 }, ascend: aircraft, ..default() };
+                    step_vehicle_kinematics(&terrain, &[], &mut vehicle, drive, 1.0 / 30.0);
+                }
+                let distance = vehicle.pos.xz().distance(start.xz());
+                eprintln!("map {map_id} {:?}: {start:.2} -> {:.2}, {distance:.2} m", vehicle.kind, vehicle.pos);
+                if distance < 3.0 || (aircraft && vehicle.pos.y < start.y + 2.0) {
+                    stalled.push((map_id, vehicle.kind, distance));
+                }
+            }
+        }
+        assert!(stalled.is_empty(), "stalled: {stalled:?}");
+    }
+
+    #[test]
+    fn hard_corner_keeps_chassis_planted_with_anti_roll_and_upside_down_wheels_cannot_drive() {
+        let (terrain, mut jeep) = road_and_jeep();
+        jeep.pos.z = -28.0;
+        jeep.velocity = Vec3::Z * Handling::for_kind(jeep.kind).forward;
+        let hard_turn = VehicleDriveInput { throttle: 1.0, steer: 1.0, ..default() };
+        let mut peak_roll = 0.0_f32;
+        for _ in 0..240 {
+            step_vehicle_kinematics(&terrain, &[], &mut jeep, hard_turn, 1.0 / 60.0);
+            peak_roll = peak_roll.max(jeep.attitude.roll.abs());
+            assert!(
+                (jeep.rotation() * Vec3::Y).y > 0.90,
+                "anti-roll bars must keep vehicle planted on flat ground, roll={}",
+                jeep.attitude.roll
+            );
+        }
+        assert!(
+            peak_roll > 0.03 && peak_roll <= 0.26,
+            "expected realistic bounded suspension lean, got {peak_roll} rad"
+        );
+
+        // When genuinely overturned (`roll = PI`), upside-down wheels cannot drive and roof clearance holds.
+        jeep.attitude.roll = std::f32::consts::PI;
+        jeep.attitude.roll_rate = 0.0;
+        jeep.velocity = Vec3::ZERO;
+        let stopped = jeep.pos;
+        for _ in 0..90 {
+            step_vehicle_kinematics(&terrain, &[], &mut jeep, hard_turn, 1.0 / 30.0);
+        }
+        assert!(jeep.pos.distance(stopped) < 0.15);
+        assert!(jeep.model_origin().y > jeep.pos.y + jeep.kind.half_extents().y);
+    }
+
+    #[test]
+    fn boats_recover_to_local_waterline_and_helicopter_lands_without_sliding() {
+        let (mut terrain, mut vehicle) = road_and_jeep();
+        terrain.sea_level_y = 18.0;
+        vehicle.kind = VehicleKind::Speedboat;
+        let surface = terrain.water_surface_y(vehicle.pos.xz());
+        vehicle.pos.y = surface - 2.0;
+        let turn = VehicleDriveInput { throttle: 0.75, steer: 0.55, ..default() };
+        for _ in 0..90 { step_vehicle_kinematics(&terrain, &[], &mut vehicle, turn, 1.0 / 30.0); }
+        assert!((vehicle.pos.y - surface + 0.12).abs() < 0.01 && vehicle.attitude.roll.abs() > 0.03);
+        vehicle.kind = VehicleKind::GunshipHeli;
+        vehicle.pos = Vec3::Y * 24.0;
+        vehicle.driver_id = 0;
+        for _ in 0..150 { step_vehicle_kinematics(&terrain, &[], &mut vehicle, default(), 1.0 / 30.0); }
+        assert!((vehicle.pos.y - surface - 0.25).abs() < 0.01 && vehicle.velocity.length() < 0.1);
+        assert!((vehicle.rotation() * Vec3::Y).y > 0.999);
+    }
+
+    #[test]
+    fn swimmer_floats_dives_and_resurfaces_without_posture_chatter() {
+        let terrain = TerrainColliderGrid { sea_level_y: 24.0, ..default() };
+        for hz in [30, 60, 120] {
+            let mut feet = Vec3::Y * (terrain.sea_level_y - SWIM_FLOAT_DEPTH);
+            let mut velocity = Vec3::ZERO;
+            let mut grounded = false;
+            for (seconds, dive, ascend) in [(4, false, false), (1, true, false), (4, false, true)] {
+                for _ in 0..seconds * hz {
+                    step_player_kinematics(&terrain, &[], &[], &mut feet, Vec2::Y, &mut velocity, &mut grounded, ascend, dive, 8.4, 1.0 / hz as f32);
+                    assert!(terrain.water_depth(feet) > WATER_SWIM_DEPTH && velocity.xz().length() <= 3.501);
+                }
+                if dive { assert!(terrain.water_depth(feet) > WATER_SWIM_DEPTH + 0.55); }
+                else { assert!((terrain.water_depth(feet) - SWIM_FLOAT_DEPTH).abs() < 0.03); }
+            }
+        }
+    }
+
+    #[test]
+    fn hitbox_tracks_posture_and_facing_instead_of_a_standing_pillar() {
+        let terrain = TerrainColliderGrid::default();
+        let feet = Vec3::Y * 20.0;
+        let ray = Ray3d::new(feet + Vec3::new(-3.0, 1.5, 0.0), Dir3::X);
+        let upright = PlayerHitbox::new(2, feet, 0.0, false, false, false);
+        let hit = raycast_world(&terrain, &[], &[], &[], &[upright], ray, 5.0, None).unwrap();
+        assert!(matches!(hit.target, WorldHitTarget::Player(2)));
+        let prone = PlayerHitbox::new(2, feet, std::f32::consts::FRAC_PI_2, true, false, false);
+        assert!(prone.body_fraction(feet + Vec3::X * 0.8) > 0.9);
+        assert!(prone.body_fraction(feet - Vec3::X * 0.8) < 0.1);
+        assert!(raycast_world(&terrain, &[], &[], &[], &[prone], ray, 5.0, None).is_none());
+    }
+
+    #[test]
+    fn ground_vehicle_steering_follows_the_nose_and_reverses_only_when_rolling_backwards() {
+        let (terrain, parked) = road_and_jeep();
+        let steer = VehicleDriveInput { steer: 1.0, ..default() };
+        let mut car = parked.clone();
+        let dt = 1.0 / 30.0;
+        for _ in 0..30 {
+            step_vehicle_kinematics(&terrain, &[], &mut car, steer, dt);
+        }
+        assert_eq!((car.pos, car.yaw), (parked.pos, parked.yaw));
+        for throttle in [1.0, -1.0] {
+            let mut car = parked.clone();
+            for _ in 0..30 {
+                let start = car.pos;
+                step_vehicle_kinematics(&terrain, &[], &mut car, VehicleDriveInput { throttle, ..steer }, dt);
+                let travel = (car.pos - start).normalize();
+                assert!(travel.dot(car.forward_xz()) * throttle > 0.98);
+            }
+            assert!(car.yaw * throttle < -0.3);
+            assert!(car.forward_speed() * throttle > 5.0);
+        }
+        let mut tank = parked;
+        tank.kind = VehicleKind::ArmoredTank;
+        step_vehicle_kinematics(&terrain, &[], &mut tank, steer, dt);
+        assert!(tank.yaw < 0.0 && tank.velocity == Vec3::ZERO);
+    }
+
+    #[test]
+    fn ground_vehicle_carries_ramp_momentum_until_it_lands() {
+        let (terrain, parked) = road_and_jeep();
+        let ramp = [road_piece(BuildPieceKind::Ramp, parked.pos.y)];
+        for dt in [1.0 / 30.0, 1.0 / 60.0] {
+            let mut car = parked.clone();
+            car.pos.z = -2.1;
+            car.velocity = Vec3::Z * 8.0;
+            let drive = VehicleDriveInput { throttle: 1.0, ..default() };
+            for _ in 0..60 {
+                step_vehicle_kinematics(&terrain, &ramp, &mut car, drive, dt);
+                if car.pos.z > 2.25 { break; }
+            }
+            assert!(car.pos.z > 2.25 && car.pos.y > parked.pos.y + BUILD_STORY_HEIGHT);
+            assert!(car.velocity.y > 4.0);
+            let takeoff = car.clone();
+            let midair = VehicleDriveInput { steer: 1.0, throttle: -1.0, ..default() };
+            for _ in 0..8 {
+                step_vehicle_kinematics(&terrain, &ramp, &mut car, midair, dt);
+            }
+            assert_eq!(car.yaw, takeoff.yaw);
+            assert_eq!(car.velocity.xz(), takeoff.velocity.xz());
+            assert!((car.velocity.y - (takeoff.velocity.y - 9.81 * 8.0 * dt)).abs() < 0.001);
+            for _ in 0..240 {
+                step_vehicle_kinematics(&terrain, &ramp, &mut car, default(), dt);
+                if (car.pos.y - parked.pos.y).abs() < 0.001 && car.velocity.y.abs() < 0.001 {
+                    break;
+                }
+            }
+            assert!(
+                (car.pos.y - parked.pos.y).abs() < 0.001 && car.velocity.y.abs() < 0.001,
+                "did not land on road at dt={dt}: pos={:?}, velocity={:?}", car.pos, car.velocity,
+            );
+        }
+    }
+
+    #[test]
+    fn player_leaves_deck_with_momentum_and_cannot_jump_again_before_landing() {
+        let (terrain, parked) = road_and_jeep();
+        let deck = [road_piece(BuildPieceKind::Roof, parked.pos.y + 2.0)];
+        let deck_top = deck[0].top_walkable_y(0.0, 0.0).unwrap();
+        let dt = 1.0 / 30.0;
+        let mut pos = Vec3::new(0.0, deck_top, 2.2);
+        let mut velocity = Vec3::Z * 5.0;
+        let mut grounded = true;
+        step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::Y, &mut velocity, &mut grounded, false, false, 5.0, dt);
+        assert!(!grounded && pos.y < deck_top && pos.y > deck_top - 0.05);
+        step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::ZERO, &mut velocity, &mut grounded, true, false, 5.0, dt);
+        assert!(velocity.z > 4.9 && velocity.y < -1.0);
+        for _ in 0..30 {
+            step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::ZERO, &mut velocity, &mut grounded, false, false, 5.0, dt);
+        }
+        assert!(grounded && (pos.y - parked.pos.y).abs() < 0.001);
+        step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::ZERO, &mut velocity, &mut grounded, true, false, 5.0, dt);
+        assert!(!grounded && velocity.y > 6.0 && pos.y > parked.pos.y);
+        pos = Vec3::Y * (deck_top + 0.1);
+        velocity = Vec3::NEG_Y * 32.0;
+        step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::ZERO, &mut velocity, &mut grounded, false, false, 5.0, dt);
+        assert!(grounded && pos.y == deck_top && velocity.y == 0.0);
+    }
+
+    #[test]
+    fn vehicle_kinematics_drive_and_heli_ascend() {
+        let (grid, mut car) = road_and_jeep();
         for _ in 0..30 {
             step_vehicle_kinematics(
                 &grid,
@@ -2622,12 +3808,12 @@ mod tests {
         assert!(car.fuel < 1000.0, "car must burn fuel");
 
         let mut heli = ReplicatedVehicle {
+            attitude: default(),
             id: 2,
             kind: VehicleKind::GunshipHeli,
             pos: Vec3::new(0.0, 12.0, 0.0),
             yaw: 0.0,
-            speed: 0.0,
-            vel_y: 0.0,
+            velocity: Vec3::ZERO,
             hp: 650,
             max_hp: 650,
             fuel: 1000.0,
@@ -2663,6 +3849,35 @@ mod tests {
     }
 
     #[test]
+    fn nested_water_mesh_sets_local_swim_height_but_is_not_walkable_terrain() {
+        let doc = serde_json::json!({
+            "asset": {"version": "2.0"}, "scenes": [{"nodes": [0, 2]}],
+            "nodes": [{"name": "Water_lake", "translation": [0, 5, 0], "children": [1]}, {"name": "surface", "mesh": 0}, {"name": "bank", "mesh": 0}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+            "bufferViews": [{"buffer": 0, "byteLength": 36}], "buffers": [{"byteLength": 36}]
+        });
+        let mut json = serde_json::to_vec(&doc).unwrap();
+        json.resize(json.len().next_multiple_of(4), b' ');
+        let mut glb = b"glTF".to_vec();
+        for header in [2, (28 + json.len() + 36) as u32, json.len() as u32, 0x4e4f534a] { glb.extend(header.to_le_bytes()); }
+        glb.extend(json);
+        glb.extend(36_u32.to_le_bytes());
+        glb.extend(0x004e4942_u32.to_le_bytes());
+        for vertex in [Vec3::ZERO, Vec3::Z * 2.0, Vec3::X * 2.0] {
+            for coord in vertex.to_array() { glb.extend(coord.to_le_bytes()); }
+        }
+        let mut water = Vec::new();
+        let (land, _, _) = parse_chunk_surfaces(&glb, &mut water).unwrap();
+        assert_eq!((land.len(), water.len()), (1, 1));
+        let mut grid = TerrainColliderGrid { sea_level_y: -2.0, water_triangles: Arc::new(water), ..default() };
+        grid.finalize_from_tris(land);
+        assert_eq!(grid.water_surface_y(Vec2::splat(0.5)), 5.0);
+        assert_eq!(grid.seafloor_y(0.5, 0.5), 0.0);
+        assert_eq!(grid.water_surface_y(Vec2::splat(8.0)), -2.0);
+    }
+
+    #[test]
     fn watercraft_floats_on_sea_and_blocks_dry_inland() {
         let mut grid = TerrainColliderGrid::default();
         // Build a dry ridge at z >= 10.0 so a boat driving +Z stops before climbing inland.
@@ -2681,13 +3896,13 @@ mod tests {
             kind: VehicleKind::Speedboat,
             pos: Vec3::new(0.0, SEA_LEVEL_Y - 0.12, 0.0),
             yaw: 0.0,
-            speed: 0.0,
-            vel_y: 0.0,
+            velocity: Vec3::ZERO,
             hp: VehicleKind::Speedboat.max_hp(),
             max_hp: VehicleKind::Speedboat.max_hp(),
             fuel: 1000.0,
             max_fuel: 1000.0,
             driver_id: 9,
+            attitude: default(),
             weapon_cooldown: 0.0,
         };
         for _ in 0..45 {
@@ -2740,5 +3955,259 @@ mod tests {
         let vehicles = generate_default_vehicles(&grid);
         assert!(vehicles.iter().any(|v| v.kind == VehicleKind::CustomShopTank));
         assert!(!vehicles.iter().any(|v| v.kind.is_watercraft()));
+    }
+
+    #[test]
+    fn all_installed_maps_bake_walkable_dry_spawn_hubs_and_distinct_vehicles() {
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS {
+            let spec = map_world_spec(map_id);
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            assert_eq!(grid.map_id, map_id);
+            assert!(
+                grid.triangle_count() > 10_000,
+                "map {map_id} ({}) must load real GLB terrain triangles, got {}",
+                spec.name_en,
+                grid.triangle_count()
+            );
+            assert!(
+                grid.static_collider_count() > 0,
+                "map {map_id} ({}) must attach solid sceneinfo monument/boulder colliders",
+                spec.name_en
+            );
+            let spawn_y = grid.ground_y(grid.spawn_xz.x, grid.spawn_xz.y);
+            assert!(
+                spawn_y > grid.sea_level_y + 1.5,
+                "map {map_id} ({}) spawn {:?} must be dry above sea_level_y={}, got y={spawn_y}",
+                spec.name_en,
+                grid.spawn_xz,
+                grid.sea_level_y
+            );
+            let vehicles = generate_default_vehicles(&grid);
+            assert!(vehicles.iter().any(|v| v.kind == VehicleKind::HuracanSportsCar));
+            assert!(vehicles.iter().any(|v| v.kind == VehicleKind::GunshipHeli));
+            if map_id == 1 {
+                assert!(!vehicles.iter().any(|v| v.kind.is_watercraft()));
+            } else {
+                assert!(
+                    vehicles.iter().any(|v| v.kind == VehicleKind::Speedboat),
+                    "coastal/archipelago map {map_id} must moor a deep-water Speedboat"
+                );
+            }
+            let enemies = generate_default_enemies(&grid);
+            if map_id == PERSONAL_ISLAND_MAP_ID {
+                assert!(
+                    !enemies.iter().any(|e| e.kind.is_world_boss()),
+                    "Personal Island must remain free of raiding world bosses"
+                );
+                assert!(
+                    enemies.iter().all(|e| {
+                        Vec2::new(e.pos.x, e.pos.z).distance(grid.spawn_xz) > 200.0
+                    }),
+                    "Personal Island home meadow must stay peaceful"
+                );
+            } else {
+                assert!(enemies.iter().any(|e| e.kind.is_world_boss()));
+            }
+        }
+    }
+
+    #[test]
+    fn vehicles_climb_bumpy_hills_brake_before_reverse_and_slide_past_obstacles() {
+        use crate::scene_objects::SCENE_OBJ_FLAG_SOLID_WALL;
+
+        // 1. Downhill-to-uphill valley dip (-14 deg -> +27 deg) must never brick-wall a car or tank.
+        let mut hill = TerrainColliderGrid::default();
+        let add_quad = |grid: &mut TerrainColliderGrid, z0: f32, y0: f32, z1: f32, y1: f32| {
+            let dz = z1 - z0;
+            let dy = y1 - y0;
+            let n = Vec3::new(0.0, dz, -dy).normalize();
+            for tri in [
+                [Vec3::new(-20.0, y0, z0), Vec3::new(20.0, y0, z0), Vec3::new(20.0, y1, z1)],
+                [Vec3::new(-20.0, y0, z0), Vec3::new(20.0, y1, z1), Vec3::new(-20.0, y1, z1)],
+            ] {
+                grid.insert_triangle(TerrainTri {
+                    a: tri[0],
+                    b: tri[1],
+                    c: tri[2],
+                    normal: n,
+                    min_x: -20.0,
+                    max_x: 20.0,
+                    min_z: z0,
+                    max_z: z1,
+                });
+            }
+        };
+        add_quad(&mut hill, -20.0, 22.0, 0.0, 17.0);
+        add_quad(&mut hill, 0.0, 17.0, 30.0, 32.0);
+
+        for kind in [VehicleKind::OffroadJeep, VehicleKind::HuracanSportsCar, VehicleKind::ArmoredTank] {
+            let mut veh = ReplicatedVehicle {
+                id: 1,
+                kind,
+                pos: Vec3::new(0.0, 20.5, -14.0),
+                yaw: 0.0,
+                attitude: default(),
+                velocity: Vec3::ZERO,
+                hp: kind.max_hp(),
+                max_hp: kind.max_hp(),
+                fuel: 1000.0,
+                max_fuel: 1000.0,
+                driver_id: 1,
+                weapon_cooldown: 0.0,
+            };
+            let drive = VehicleDriveInput { throttle: 1.0, ..default() };
+            for _ in 0..120 {
+                step_vehicle_kinematics(&hill, &[], &mut veh, drive, 1.0 / 30.0);
+            }
+            assert!(
+                veh.pos.z > 10.0 && veh.pos.y > 22.0,
+                "{kind:?} stalled in valley/hill: pos={:?}, vel={:?}",
+                veh.pos,
+                veh.velocity
+            );
+        }
+
+        // 2. Opposing reverse pedal while rolling forward brakes to zero before engaging reverse.
+        let (road, mut car) = road_and_jeep();
+        car.velocity = Vec3::Z * 12.0;
+        let reverse_pedal = VehicleDriveInput { throttle: -1.0, ..default() };
+        let mut hit_stop = false;
+        for _ in 0..45 {
+            step_vehicle_kinematics(&road, &[], &mut car, reverse_pedal, 1.0 / 30.0);
+            if car.forward_speed().abs() <= 0.46 {
+                hit_stop = true;
+                break;
+            }
+        }
+        assert!(hit_stop, "car failed to brake to near-zero before reverse: v={}", car.forward_speed());
+
+        // 3. Oblique wall contact slides forward along the wall instead of pinning the vehicle.
+        let (mut walled, mut glider) = road_and_jeep();
+        let wall = SceneCollider::fixture(
+            quad(Vec3::new(0.0, 0.0, -20.0), Vec3::Z * 40.0, Vec3::Y * 4.0).to_vec(),
+            Vec3::new(1.8, glider.pos.y, 0.0),
+            Quat::IDENTITY,
+            SCENE_OBJ_FLAG_SOLID_WALL,
+        );
+        walled.set_static_colliders(vec![wall]);
+        glider.pos = Vec3::new(0.2, glider.pos.y, -8.0);
+        glider.yaw = 0.35;
+        for _ in 0..60 {
+            step_vehicle_kinematics(&walled, &[], &mut glider, VehicleDriveInput { throttle: 1.0, ..default() }, 1.0 / 30.0);
+        }
+        assert!(glider.pos.z > 4.0, "vehicle wedged against wall instead of sliding: pos={:?}", glider.pos);
+    }
+
+    #[test]
+    fn seated_driver_in_boat_or_car_is_shootable_while_hull_and_tank_armor_behave_realistically() {
+        let terrain = TerrainColliderGrid::default();
+
+        // 1. Open-deck Speedboat: aiming at the seated driver hits `Player(2)` (headshot >= 0.75),
+        //    while aiming low at the bow hull hits `Vehicle(10)`.
+        let boat = ReplicatedVehicle {
+            id: 10,
+            kind: VehicleKind::Speedboat,
+            pos: Vec3::new(0.0, 9.73, 12.0),
+            yaw: std::f32::consts::PI,
+            attitude: default(),
+            velocity: Vec3::ZERO,
+            hp: 900,
+            max_hp: 900,
+            fuel: 1000.0,
+            max_fuel: 1000.0,
+            driver_id: 2,
+            weapon_cooldown: 0.0,
+        };
+        let (seat_pos, _) = boat.driver_seat_world_pose();
+        let net_driver = crate::net::protocol::NetPlayerState {
+            player_id: 2,
+            pos: seat_pos.to_array(),
+            yaw: boat.yaw,
+            anim_state: 0,
+            flags: crate::net::protocol::NetPlayerState::FLAG_IN_VEHICLE,
+            held_item_id: 0,
+        };
+        let driver_hb = net_driver
+            .hitbox()
+            .expect("seated boat driver must expose an active hitbox");
+
+        let head_aim = seat_pos + Vec3::Y * 0.66;
+        let shooter_origin = Vec3::new(0.0, 11.2, 0.0);
+        let head_ray = Ray3d::new(
+            shooter_origin,
+            Dir3::new(head_aim - shooter_origin).unwrap(),
+        );
+        let vehicles = vec![boat.clone()];
+        let players = vec![driver_hb];
+        let w_hit = raycast_world(&terrain, &[], &[], &[], &players, head_ray, 80.0, Some(1));
+        let v_hit = raycast_vehicles(head_ray, 80.0, &vehicles);
+        let resolved = resolve_world_or_vehicle_hit(w_hit, v_hit, &vehicles).unwrap();
+        assert_eq!(resolved.target, WorldHitTarget::Player(2));
+        assert!(players[0].body_fraction(resolved.point) >= 0.75);
+
+        let hull_aim = boat.pos + Vec3::new(0.75, 0.25, -2.2);
+        let hull_ray = Ray3d::new(
+            shooter_origin,
+            Dir3::new(hull_aim - shooter_origin).unwrap(),
+        );
+        let w_hull = raycast_world(&terrain, &[], &[], &[], &players, hull_ray, 80.0, Some(1));
+        let v_hull = raycast_vehicles(hull_ray, 80.0, &vehicles);
+        let resolved_hull = resolve_world_or_vehicle_hit(w_hull, v_hull, &vehicles).unwrap();
+        assert_eq!(resolved_hull.target, WorldHitTarget::Vehicle(10));
+
+        // 2. Enclosed ArmoredTank: shots aimed at crew inside steel hull hit `Vehicle(20)`, not `Player(3)`.
+        let tank = ReplicatedVehicle {
+            id: 20,
+            kind: VehicleKind::ArmoredTank,
+            pos: Vec3::new(0.0, 10.0, 14.0),
+            yaw: 0.0,
+            attitude: default(),
+            velocity: Vec3::ZERO,
+            hp: 950,
+            max_hp: 950,
+            fuel: 1000.0,
+            max_fuel: 1000.0,
+            driver_id: 3,
+            weapon_cooldown: 0.0,
+        };
+        let (tank_seat, _) = tank.driver_seat_world_pose();
+        let tank_crew = vec![PlayerHitbox::new_seated(3, tank_seat, tank.yaw)];
+        let tank_ray = Ray3d::new(
+            shooter_origin,
+            Dir3::new((tank_seat + Vec3::Y * 0.35) - shooter_origin).unwrap(),
+        );
+        let tank_vehicles = vec![tank];
+        let w_tank = raycast_world(&terrain, &[], &[], &[], &tank_crew, tank_ray, 80.0, Some(1));
+        let v_tank = raycast_vehicles(tank_ray, 80.0, &tank_vehicles);
+        let resolved_tank = resolve_world_or_vehicle_hit(w_tank, v_tank, &tank_vehicles).unwrap();
+        assert_eq!(resolved_tank.target, WorldHitTarget::Vehicle(20));
+
+        // 3. Wall collision emits deterministic `VehicleImpactKind::WallOrObstacle`.
+        let (mut walled, mut car) = road_and_jeep();
+        let solid = SceneCollider::fixture(
+            quad(Vec3::new(-6.0, 0.0, 4.0), Vec3::X * 12.0, Vec3::Y * 4.0).to_vec(),
+            Vec3::new(0.0, car.pos.y, 0.0),
+            Quat::IDENTITY,
+            crate::scene_objects::SCENE_OBJ_FLAG_SOLID_WALL,
+        );
+        walled.set_static_colliders(vec![solid]);
+        car.pos = Vec3::new(0.0, car.pos.y, 2.2);
+        car.yaw = 0.0;
+        car.velocity = Vec3::Z * 14.0;
+        let mut saw_impact = false;
+        for _ in 0..15 {
+            if let Some(ev) = step_vehicle_kinematics_with_impact(
+                &walled,
+                &[],
+                &mut car,
+                VehicleDriveInput { throttle: 1.0, ..default() },
+                1.0 / 30.0,
+            ) && ev.kind == VehicleImpactKind::WallOrObstacle
+            {
+                saw_impact = true;
+                break;
+            }
+        }
+        assert!(saw_impact, "ramming solid wall at 14 m/s must emit WallOrObstacle impact");
     }
 }

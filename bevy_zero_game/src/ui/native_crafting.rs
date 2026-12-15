@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use bevy::ecs::query::QueryFilter;
 use super::*;
 use crate::crafting::CraftMode;
+use crate::gun_stats::GunStats;
 use crate::survival::BagBuildTab;
 use crate::ui::panel_loader::{UiAssetRefDto, UiPanelDoc, UiPanelGraphicDto};
 use crate::ui::retained_cells::{CloneSpec, clone_cell, node_by_ref, node_by_ref_mut};
@@ -1151,29 +1152,51 @@ pub(super) fn update_crafting_panel(
             );
             set_text(&panel.bound, panel.page[49], &condition, &mut texts);
             if let Some(gun) = configs.guns.iter().find(|g| g.id == drawing.target_item_id) {
-                let dmg = gun.factors.first().copied().unwrap_or(20.0);
-                let mag = gun.factors.get(1).copied().unwrap_or(30.0);
-                let interval = gun.factors.get(5).copied().unwrap_or(0.12).max(0.04);
-                let reload = gun.factors.get(6).copied().unwrap_or(2.2);
-                let range = gun.factors.get(10).copied().unwrap_or(60.0);
-                let stab = gun.factors.get(23).copied().unwrap_or(75.0);
+                let bullet = gun.bullet_ids.iter().find_map(|id| {
+                    configs.bullet_cfgs.iter().find(|cfg| cfg.id == *id)
+                });
+                let trail = configs
+                    .bullet_trail_cfgs
+                    .iter()
+                    .find(|cfg| cfg.id == gun.id);
+                let stats = GunStats::from_cfg(gun, bullet, trail);
                 active(panel.page[35], true, &mut nodes, &mut visibility);
-                set_text(&panel.bound, panel.page[41], &format!("Mag: {}", mag as i32), &mut texts);
-                set_text(&panel.bound, panel.page[45], &format!("DMG: {}", dmg as i32), &mut texts);
-                set_text(&panel.bound, panel.page[46], &format!("Range: {}m", range as i32), &mut texts);
+                set_text(
+                    &panel.bound,
+                    panel.page[41],
+                    &format!("Mag: {}", stats.mag_capacity),
+                    &mut texts,
+                );
+                set_text(
+                    &panel.bound,
+                    panel.page[45],
+                    &format!("DMG: {}", stats.base_damage),
+                    &mut texts,
+                );
+                set_text(
+                    &panel.bound,
+                    panel.page[46],
+                    &format!("Range: {}m", stats.range_m.round() as i32),
+                    &mut texts,
+                );
                 set_text(
                     &panel.bound,
                     panel.page[47],
-                    &format!("RPM: {}", (60.0 / interval).round() as i32),
+                    &format!("RPM: {}", (60.0 / stats.fire_interval).round() as i32),
                     &mut texts,
                 );
                 set_text(
                     &panel.bound,
                     panel.page[50],
-                    &format!("Stab: {}%", stab.clamp(10.0, 100.0) as i32),
+                    &format!("Stab: {}%", stats.stability_pct.round() as i32),
                     &mut texts,
                 );
-                set_text(&panel.bound, panel.page[51], &format!("Reload: {:.1}s", reload), &mut texts);
+                set_text(
+                    &panel.bound,
+                    panel.page[51],
+                    &format!("Reload: {:.1}s", stats.reload_secs),
+                    &mut texts,
+                );
             } else {
                 active(panel.page[35], false, &mut nodes, &mut visibility);
             }

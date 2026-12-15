@@ -3974,7 +3974,7 @@ fn render_scene_animator_sm_bar(ui: &mut egui::Ui, scene: &mut HierarchyPreviewD
             ui.horizontal_wrapped(|ui| {
                 ui.weak("Params:");
                 for p in &ctrl.parameters {
-                    match p.kind_label {
+                    match p.kind_label.as_str() {
                         "Float" => {
                             let val = match sim.params.get_mut(&p.name) {
                                 Some(SimParamValue::Float(v)) => v,
@@ -4096,7 +4096,7 @@ fn render_animator_controller_view(
                             ui.end_row();
                             for p in &controller.parameters {
                                 ui.monospace(&p.name);
-                                ui.label(p.kind_label);
+                                ui.label(&p.kind_label);
                                 ui.monospace(&p.default_display);
                                 ui.end_row();
                             }

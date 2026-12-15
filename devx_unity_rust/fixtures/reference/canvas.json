@@ -1,0 +1,11 @@
+{
+  "schema_version": 2, "name": "Canvas", "reference_width": 1920, "reference_height":1080,
+  "root_ref":{"file_index":0,"path_id":1}, "source_files":{"0":"Canvas.unity"},
+  "root":{"name":"Canvas","go_ref":{"file_index":0,"path_id":1},"canvas_rect":[0,0,1920,1080],
+          "anchor_min":[0,0],"anchor_max":[1,1],"pivot":[0.5,0.5],
+          "children":[{"name":"Button","go_ref":{"file_index":0,"path_id":2},"canvas_rect":[720,480,480,120],
+                       "widget_kind":"Button","is_interactive":true,"graphic":{"kind":"image","color":[1,1,1,1]},
+                       "anchor_min":[0.5,0.5],"anchor_max":[0.5,0.5],"pivot":[0.5,0.5]}]},
+  "script_bindings":[{"script_name":"Probe","field_name":"action","owner_component_ref":{"file_index":0,"path_id":3},
+                      "owner_go_ref":{"file_index":0,"path_id":1},"target_go_ref":{"file_index":0,"path_id":2},"target_name":"Button"}]
+}

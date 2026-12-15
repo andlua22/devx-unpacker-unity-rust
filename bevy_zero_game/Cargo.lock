@@ -611,6 +611,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "bevy_atmos"
+version = "0.2.0"
+dependencies = [
+ "bevy",
+]
+
+[[package]]
 name = "bevy_audio"
 version = "0.20.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1984,6 +1991,9 @@ name = "bevy_zero_game"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "bevy_atmos",
+ "devx-unity-runtime",
+ "devx-unity-schema",
  "serde",
  "serde_json",
 ]
@@ -2462,6 +2472,24 @@ dependencies = [
  "rustc_version",
  "syn 2.0.119",
  "unicode-xid",
+]
+
+[[package]]
+name = "devx-unity-runtime"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "devx-unity-schema",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "devx-unity-schema"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

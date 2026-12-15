@@ -426,8 +426,8 @@ impl StoreMgr {
         None
     }
 
-    /// Exact `models/<stem>.glb` when exported, otherwise the closest bundled chassis of the same class.
-    /// Player tanks use articulated `npc_boss_1.glb` (with treads/turret), never static prop `project_tanke_01`.
+    /// Exact `models/<stem>.glb` when exported, otherwise the closest official CDN chassis of the same class.
+    /// Player vehicles never preview static map props (`project_tanke_01`) or world NPC bosses (`npc_boss_1`, `npc_wuzhuangzhishengji_1`).
     pub fn vehicle_preview_glb(v: &crate::config::VehicleCfgEntry) -> String {
         let stem = v
             .ab_path
@@ -436,40 +436,60 @@ impl StoreMgr {
             .unwrap_or("")
             .trim_end_matches(".ab")
             .to_ascii_lowercase();
+        let assets_root = crate::config::resolve_assets_root();
         let exact = format!("models/{stem}.glb");
-        if !stem.is_empty() && crate::config::resolve_assets_root().join(&exact).is_file() {
+        if !stem.is_empty() && assets_root.join(&exact).is_file() {
             return exact;
         }
+        let haiwai = format!("models/{stem}_haiwai.glb");
+        if !stem.is_empty() && assets_root.join(&haiwai).is_file() {
+            return haiwai;
+        }
         match v.vehicle_type {
-            4 | 7 => "models/npc_boss_1.glb",
+            4 => match v.id {
+                86009 | 86014 => "models/car_kuanglongtk_01.glb",
+                86017 => "models/car_baihutank_01.glb",
+                86022 => "models/car_longaojiuzhoutanke_01.glb",
+                86025 => "models/car_jixieguofengtk.glb",
+                86029 => "models/car_shuangshengsonggetanke_01.glb",
+                86031 => "models/car_jixiegongditanke_01.glb",
+                _ => "models/car_legaotk_01.glb",
+            },
+            7 => "models/car_lianfahuojianche_01.glb",
             1 => {
-                if v.id == 86100 || v.name.contains("船") && !v.name.contains("快艇") && !v.name.contains("摩托艇") {
+                if v.id == 86100
+                    || v.name.contains("船")
+                        && !v.name.contains("快艇")
+                        && !v.name.contains("摩托艇")
+                {
                     "models/ship.glb"
                 } else {
                     "models/ship_kuaiting_01.glb"
                 }
             }
-            2 => "models/npc_wuzhuangzhishengji_1.glb",
+            2 => {
+                if v.name.contains("武装") {
+                    "models/plane_wuzhuangzsj_01.glb"
+                } else {
+                    "models/plane_xiaoniaozsj_01.glb"
+                }
+            }
+            3 | 6 => "models/moto_saiche.glb",
             _ => {
-                if v.id == 86045
-                    || v.id == 86047
-                    || v.id == 86049
-                    || stem.contains("huracan")
-                {
+                if v.id == 86047 {
                     "models/car_huracanpaoche_02.glb"
+                } else if v.id == 86045 || v.id == 86049 || stem.contains("huracan") {
+                    "models/car_huracanpaoche_01_haiwai.glb"
+                } else if v.name.contains("SUV") {
+                    "models/car_dianjingkuanghuansuv_01.glb"
                 } else if v.id == 86001
                     || v.id == 86015
                     || v.name.contains("卡车")
                     || v.name.contains("装甲")
-                    || v.name.contains("SUV")
                 {
                     "models/hanma.glb"
-                } else if (v.name.contains("跑车") || v.name.contains("超跑"))
-                    && crate::config::resolve_assets_root()
-                        .join("models/car_huracanpaoche_02.glb")
-                        .is_file()
-                {
-                    "models/car_huracanpaoche_02.glb"
+                } else if v.name.contains("跑车") || v.name.contains("超跑") {
+                    "models/car_xingkongpaoche_1.glb"
                 } else {
                     "models/car_jiaoche_1.glb"
                 }
@@ -641,7 +661,7 @@ impl StoreMgr {
 
         let mut candidates: Vec<&ShopCfgEntry> = Vec::new();
         for s in &configs.shop_cfgs {
-            if s.price <= 0 {
+            if s.price <= 0 || !Self::is_lobby_offer(s, configs) {
                 continue;
             }
             let top_ok = match self.shop_top_tab {
@@ -661,7 +681,7 @@ impl StoreMgr {
             }
         }
         if candidates.is_empty() {
-            candidates = configs.shop_cfgs.iter().filter(|s| s.price > 0).take(36).collect();
+            candidates = configs.shop_cfgs.iter().filter(|s| s.price > 0 && Self::is_lobby_offer(s, configs)).take(36).collect();
         }
         candidates.sort_by_key(|s| (s.sort_arg, s.shop_id));
 
@@ -700,7 +720,7 @@ impl StoreMgr {
         }
         if offers.is_empty() && !configs.shop_cfgs.is_empty() {
             // Fallback so switching top+sub tabs never shows an unexplained blank grid
-            for (idx, s) in configs.shop_cfgs.iter().filter(|s| s.price > 0).take(12).enumerate() {
+            for (idx, s) in configs.shop_cfgs.iter().filter(|s| s.price > 0 && Self::is_lobby_offer(s, configs)).take(12).enumerate() {
                 let sub_tab = Self::classify_shop_sub_tab(s, configs);
                 let (name, desc) =
                     Self::resolve_item_name_desc(s.shop_to_item_id, s.shop_id, configs);
@@ -746,11 +766,14 @@ impl StoreMgr {
             return (Some(Self::vehicle_preview_glb(veh)), None);
         }
         const VEHICLE_GLBS: &[&str] = &[
+            "models/car_huracanpaoche_01_haiwai.glb",
             "models/car_huracanpaoche_02.glb",
             "models/hanma.glb",
             "models/car_jiaoche_1.glb",
-            "models/npc_boss_1.glb",
-            "models/npc_wuzhuangzhishengji_1.glb",
+            "models/car_lianfahuojianche_01.glb",
+            "models/car_kuanglongtk_01.glb",
+            "models/car_legaotk_01.glb",
+            "models/plane_wuzhuangzsj_01.glb",
             "models/ship_kuaiting_01.glb",
             "models/ship.glb",
         ];
@@ -838,7 +861,7 @@ impl StoreMgr {
 
         // 1. Owned purchased/rewarded inventory items mapped to their matching category
         for owned in &profile.lobby_store_items {
-            if owned.count == 0 {
+            if owned.count <= 0 || !Self::is_depot_item(owned.item_id, configs) {
                 continue;
             }
             let item_cat = self.classify_owned_item_category(owned.item_id, configs);
@@ -1538,8 +1561,14 @@ impl StoreMgr {
                     let icon_path = configs
                         .changed_item_icon(v.id)
                         .and_then(resolve_ui_icon_path)
-                        .or_else(|| item.and_then(|it| resolve_ui_icon_path(&it.icon)))
-                        .or_else(|| resolve_ui_icon_path(&v.icon))
+                        .or_else(|| {
+                            item.and_then(|it| resolve_ui_icon_path(&it.icon))
+                                .filter(|p| !(v.vehicle_type == 2 && p.contains("qiche")))
+                        })
+                        .or_else(|| {
+                            resolve_ui_icon_path(&v.icon)
+                                .filter(|p| !(v.vehicle_type == 2 && p.contains("qiche")))
+                        })
                         .or_else(|| Self::resolve_vehicle_fallback_icon(v.vehicle_type, v.id));
                     let sub_tab = match v.vehicle_type {
                         0 => 1,
@@ -1723,6 +1752,24 @@ impl StoreMgr {
         preview
     }
 
+    fn is_lobby_offer(shop: &ShopCfgEntry, configs: &GameConfigs) -> bool {
+        shop.is_gs_shop || (shop.is_show_in_normal && configs.item_cfgs.iter().any(|item| item.id == shop.shop_to_item_id && item.sell_scene == 1))
+    }
+
+    pub fn is_depot_item(id: i32, configs: &GameConfigs) -> bool {
+        configs.item_cfgs.iter().any(|item| item.id == id && item.sell_scene == 1)
+            || configs.shop_cfgs.iter().any(|shop| shop.shop_to_item_id == id && shop.is_gs_shop)
+            || configs.gun_skin_cfgs.iter().any(|skin| skin.skin_id == id)
+            || configs.build_skin_cfgs.iter().any(|skin| skin.skin_id == id)
+            || configs.equip_skin_cfgs.iter().any(|skin| skin.skin_id == id)
+            || configs.swim_skin_cfgs.iter().any(|skin| skin.skin_id == id)
+            || configs.penqi_skin_cfgs.iter().any(|skin| skin.skin_id == id)
+            || configs.role_suit_skin_cfgs.iter().any(|skin| skin.suit_id == id)
+            || configs.equip_suit_skin_cfgs.iter().any(|skin| skin.suit_id == id)
+            || configs.role_fashions.iter().any(|fashion| fashion.fashion_id == id)
+            || configs.action_cfgs.iter().any(|action| action.id == id)
+    }
+
     fn classify_owned_item_category(&self, item_id: i32, configs: &GameConfigs) -> StoreCategory {
         if configs.action_cfgs.iter().any(|a| a.id == item_id) {
             return StoreCategory::Actions;
@@ -1779,13 +1826,13 @@ impl StoreMgr {
         let qty = qty.clamp(1, 99);
         let entry = configs.shop_cfgs.iter().find(|s| s.shop_id == shop_id);
         let (item_id, unit_price, money_type, limit) = match entry {
-            Some(s) => (
+            Some(s) if Self::is_lobby_offer(s, configs) => (
                 s.shop_to_item_id,
                 Self::discounted_unit_price(s).max(1) as u64,
                 if s.money_type == 0 { 1 } else { s.money_type },
                 if s.buy_num_limit <= 0 { 99 } else { s.buy_num_limit },
             ),
-            None => (shop_id, 500, 1, 99),
+            _ => return Err("Not a lobby shop offer.".to_owned()),
         };
         let bought = self.bought_counts.get(&shop_id).copied().unwrap_or(0);
         if bought + (qty as i32) > limit {
@@ -1853,7 +1900,6 @@ impl StoreMgr {
         let item = items
             .iter()
             .find(|it| it.instance_id == instance_id)
-            .or_else(|| items.first())
             .ok_or_else(|| "Select an item first.".to_owned())?;
 
         self.equipped_by_cat
@@ -1885,6 +1931,7 @@ impl StoreMgr {
         else {
             return Err("Item is no longer in your depot.".to_owned());
         };
+        if !Self::is_depot_item(profile.lobby_store_items[pos].item_id, configs) { return Err("Not a depot item.".to_owned()); }
         let gold_gain = 120_u64;
         profile.lobby_store_items[pos].count -= 1;
         if profile.lobby_store_items[pos].count == 0 {
@@ -1895,12 +1942,12 @@ impl StoreMgr {
             self.selected_instance_id = None;
         }
         profile.gold += gold_gain;
-        let _ = configs;
         Ok(format!("Sold item for +{gold_gain} Gold!"))
     }
 
     pub fn dismantle_selected_item(
         &mut self,
+        configs: &GameConfigs,
         profile: &mut PlayerProfileSave,
     ) -> Result<String, String> {
         let inst = self
@@ -1916,6 +1963,7 @@ impl StoreMgr {
         else {
             return Err("Item is no longer in your depot.".to_owned());
         };
+        if !Self::is_depot_item(profile.lobby_store_items[pos].item_id, configs) { return Err("Not a depot item.".to_owned()); }
         let coupon_gain = 10_u64;
         profile.lobby_store_items[pos].count -= 1;
         if profile.lobby_store_items[pos].count == 0 {
@@ -1975,6 +2023,7 @@ mod tests {
         let shop_entry = ShopCfgEntry {
             shop_id: 990_001,
             shop_to_item_id: 990_101,
+            is_gs_shop: true,
             money_type: 1,
             price: 200,
             discount: 50,
@@ -2003,6 +2052,20 @@ mod tests {
     }
 
     #[test]
+    fn native_battle_goods_cannot_be_purchased_as_depot_items_but_gs_recipe_can() {
+        let configs = crate::config::load_item_configs_for_tests();
+        let mut store = StoreMgr::default();
+        let mut profile = PlayerProfileSave { gold: 1_000_000, diamond: 1_000_000, coupons: 1_000_000, ..default() };
+        for id in [50001, 55101, 52221] { assert!(!StoreMgr::is_depot_item(id, &configs)); }
+        let rifle = configs.shop_cfgs.iter().find(|shop| shop.shop_to_item_id == 52221).unwrap();
+        assert!(store.purchase_shop_offer(rifle.shop_id, 1, &configs, &mut profile).is_err());
+        assert!(profile.lobby_store_items.is_empty());
+        let recipe = configs.shop_cfgs.iter().find(|shop| shop.shop_to_item_id == 57557 && shop.is_gs_shop).unwrap();
+        let (id, cost, _) = store.purchase_shop_offer(recipe.shop_id, 1, &configs, &mut profile).unwrap();
+        assert!(cost > 0 && id == 57557 && profile.lobby_store_items[0].item_id == id);
+    }
+
+    #[test]
     fn store_items_populate_all_eleven_tabs_and_support_equip_and_dismantle() {
         let configs = crate::config::load_small_configs_for_tests();
         let mut mgr = StoreMgr::default();
@@ -2013,7 +2076,7 @@ mod tests {
         }
         profile.lobby_store_items.push(LobbyStoreItemSave {
             instance_id: 7777,
-            item_id: 9991,
+            item_id: 57557,
             count: 1,
         });
         mgr.store_category = StoreCategory::Goods;
@@ -2021,7 +2084,7 @@ mod tests {
         mgr.equip_or_use_item(7777, &configs, &mut profile).unwrap();
         assert_eq!(profile.lobby_equipped_instance_id, Some(7777));
 
-        let msg = mgr.dismantle_selected_item(&mut profile).unwrap();
+        let msg = mgr.dismantle_selected_item(&configs, &mut profile).unwrap();
         assert!(msg.contains("+10 Coupons"));
         assert!(profile.lobby_store_items.is_empty());
     }
@@ -2034,20 +2097,32 @@ mod tests {
 
         let vehicles = mgr.store_items_for_category(StoreCategory::Vehicles, &configs, &profile);
         assert!(!vehicles.is_empty());
+        let assets_root = crate::config::resolve_assets_root();
         for v in &vehicles {
+            let glb = v.model_glb.as_deref().unwrap_or("");
             assert!(
-                !v.model_glb.as_deref().unwrap_or("").contains("project_tanke_01"),
-                "Player shop vehicle {} ({}) must never preview static prop project_tanke_01",
+                !glb.contains("project_tanke_01")
+                    && !glb.contains("project_poqiche_01")
+                    && !glb.contains("project_kache_01")
+                    && !glb.contains("huracanchemo_01")
+                    && !glb.contains("npc_boss_1")
+                    && !glb.contains("npc_wuzhuangzhishengji_1"),
+                "Player shop vehicle {} ({}) must use official CDN player model, got {glb}",
                 v.item_id,
                 v.name
             );
-            if matches!(v.item_id, 86045 | 86047 | 86049) {
+            assert!(
+                assets_root.join(glb).is_file(),
+                "Store preview GLB {glb} for vehicle {} ({}) must exist on disk",
+                v.item_id,
+                v.name
+            );
+            if v.item_id == 86047 {
+                assert_eq!(v.model_glb.as_deref(), Some("models/car_huracanpaoche_02.glb"));
+            } else if matches!(v.item_id, 86045 | 86049) {
                 assert_eq!(
                     v.model_glb.as_deref(),
-                    Some("models/car_huracanpaoche_02.glb"),
-                    "Huracan {} ({}) must preview car_huracanpaoche_02.glb",
-                    v.item_id,
-                    v.name
+                    Some("models/car_huracanpaoche_01_haiwai.glb"),
                 );
             }
             if v.item_id >= 86200 && v.item_id < 86300 {
@@ -2067,8 +2142,10 @@ mod tests {
                     v.icon_path
                 );
                 assert!(
-                    v.model_glb.as_deref().unwrap_or("").contains("zhishengji"),
-                    "Helicopter {} must preview a helicopter 3D model, got {:?}",
+                    v.model_glb.as_deref().is_some_and(|p| {
+                        p.contains("plane_") && (p.contains("zsj") || p.contains("zhishengji"))
+                    }),
+                    "Helicopter {} must preview a player helicopter 3D model, got {:?}",
                     v.item_id,
                     v.model_glb
                 );

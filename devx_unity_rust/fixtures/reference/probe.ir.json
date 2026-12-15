@@ -1,0 +1,16 @@
+{
+  "name": "Reference.Probe",
+  "assembly": "Reference.dll",
+  "base": "MonoBehaviour",
+  "fields": [
+    {"name": "action", "ty": "Button", "offset": 8, "is_static": false},
+    {"name": "<Time>k__BackingField", "ty": "System.Single", "offset": 16, "is_static": false}
+  ],
+  "methods": [
+    {"index": 7, "name": "Start", "signature": "void Start()", "rva": 32, "body_size": 28, "is_abstract": false},
+    {"index": 9, "name": "Show", "signature": "void Show()", "rva": 0, "body_size": 0, "is_abstract": false},
+    {"index": 11, "name": "Show", "signature": "void Show(int)", "rva": 0, "body_size": 0, "is_abstract": true}
+  ],
+  "csharp": "class Probe { Button action; void Start() { Show(); } }",
+  "pseudo_c": "void Start() {\n  GameObject.SetActive(action, true);\n  Show();\n}\nvoid Show() { action = 0; }"
+}

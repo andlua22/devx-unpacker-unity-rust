@@ -23,9 +23,6 @@ use crate::ui::widgets::{
     handle_text_input_typing,
 };
 
-/// `cfg.MapCfg` ID 1 uses `battle_map1` and `gameconfig/scenecell.obj`.
-pub(crate) const DEFAULT_BATTLE_MAP_ID: i32 = 1;
-
 #[derive(Resource, Debug)]
 pub struct WarChoiceState {
     pub requested_mode: u8,
@@ -301,7 +298,24 @@ fn mode_display_label(mode_id: u8, configs: &GameConfigs, l10n: &LocalizationDb)
 }
 
 fn map_display_label(map_id: u8, configs: &GameConfigs, l10n: &LocalizationDb) -> String {
-    if let Some(map) = configs.battle_maps.iter().find(|m| m.id == i32::from(map_id)) {
+    let id = i32::from(map_id);
+    if crate::world_physics::is_installed_playable_map(id) {
+        let spec = crate::world_physics::map_world_spec(id);
+        let lang_code = l10n
+            .active_language()
+            .map(|e| e.gme_language_type.to_ascii_lowercase())
+            .unwrap_or_default();
+        return if lang_code.starts_with("uk") || lang_code.starts_with("ua") {
+            spec.name_ua.to_owned()
+        } else if lang_code.starts_with("ru") {
+            spec.name_ru.to_owned()
+        } else if lang_code.starts_with("zh") || lang_code.starts_with("cn") {
+            spec.name_cn.to_owned()
+        } else {
+            spec.name_en.to_owned()
+        };
+    }
+    if let Some(map) = configs.battle_maps.iter().find(|m| m.id == id) {
         let translated = l10n.tr(&map.name);
         if !translated.is_empty() && (translated != map.name || map.name.is_ascii()) {
             return translated.to_owned();
@@ -376,6 +390,8 @@ fn enter_war_choice(
     state.status.clear();
     if state.requested_mode == 1 {
         state.game_mode = 18;
+    } else if state.requested_mode == 9 {
+        state.game_mode = 9;
     } else if matches!(state.game_mode, 8 | 16 | 18 | 7) {
         state.game_mode = 0;
     }
@@ -746,6 +762,12 @@ fn spawn_war_choice(
             {
                 let bs_mode = mode_display_label(bs.mode, configs, l10n);
                 let bs_map = map_display_label(bs.map_id, configs, l10n);
+                let map_spec = crate::world_physics::map_world_spec(i32::from(bs.map_id));
+                for tex in &mut cdoc.textures {
+                    if tex.asset_path.as_deref() == Some("ui/WarChoiceConfirmPanel_1.png") {
+                        tex.asset_path = map_spec.confirm_banner_texture.map(str::to_owned);
+                    }
+                }
                 let rules = BattleModeRules::from_mode(i32::from(bs.mode), Some(configs));
                 edit_named(&mut cdoc.root, "txt_title", Some(&bs.name), None);
                 edit_named(
@@ -1182,7 +1204,7 @@ fn spawn_war_choice(
                     tag: "war_confirm_pw".to_owned(),
                     value: state.password_input.clone(),
                     max_len: 16,
-                    is_password: true,
+                    is_password: crate::settings::setting_value(profile, "PasswordLockKey") != 0.,
                     count_utf16_units: true,
                     ..default()
                 },

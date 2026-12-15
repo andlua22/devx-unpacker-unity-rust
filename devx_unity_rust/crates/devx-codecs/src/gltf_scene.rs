@@ -31,7 +31,31 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use unity_asset_binary::object::UnityObject;
 
-pub type SharedExternalTextureCache = Arc<Mutex<HashMap<(usize, i64, bool), String>>>;
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum TexturePacking {
+    Original,
+    MetallicGloss,
+    OcclusionAlpha,
+    SmoothnessAlpha(u8),
+}
+
+impl TexturePacking {
+    fn convert(self, rgba: &mut [u8]) {
+        if self == Self::Original { return; }
+        for pixel in rgba.as_chunks_mut::<4>().0 {
+            let alpha = pixel[3];
+            let packed = match self {
+                Self::Original => unreachable!(),
+                Self::MetallicGloss => [0, 255 - alpha, pixel[0], 255],
+                Self::OcclusionAlpha => [alpha, alpha, alpha, 255],
+                Self::SmoothnessAlpha(scale) => [255, 255 - ((u16::from(alpha) * u16::from(scale) + 127) / 255) as u8, 0, 255],
+            };
+            pixel.copy_from_slice(&packed);
+        }
+    }
+}
+
+pub type SharedExternalTextureCache = Arc<Mutex<HashMap<(usize, i64, TexturePacking), String>>>;
 
 type UnityRef = (usize, i64);
 type MeshCacheKey = (UnityRef, Vec<Option<usize>>, Option<Vec<usize>>);
@@ -59,6 +83,10 @@ pub struct GltfSceneOptions {
     pub max_control_texture_dim: Option<u32>,
     /// Optional cross-export cache mapping `(file_index, path_id, metallic_gloss)` -> relative URI.
     pub shared_texture_cache: Option<SharedExternalTextureCache>,
+    /// Exports only the Transform/bone hierarchy and animations (skipping all Mesh/Skin/Texture payloads).
+    pub skeleton_only: bool,
+    /// Optional explicit name override for the top-level root node (e.g. `"RoleAnimRoot"`).
+    pub root_name_override: Option<String>,
 }
 
 impl Default for GltfSceneOptions {
@@ -75,6 +103,8 @@ impl Default for GltfSceneOptions {
             external_texture_dir: None,
             max_control_texture_dim: None,
             shared_texture_cache: None,
+            skeleton_only: false,
+            root_name_override: None,
         }
     }
 }
@@ -82,6 +112,9 @@ impl Default for GltfSceneOptions {
 /// Statistics returned after building a scene/prefab `.glb`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct GltfSceneSummary {
+    /// Static primitives on emitted transform nodes, indexed by the source Transform.
+    #[serde(skip)]
+    pub static_primitives: BTreeMap<AssetRef, Vec<(usize,usize,Option<usize>)>>,
     pub node_count: usize,
     pub mesh_count: usize,
     pub material_count: usize,
@@ -177,7 +210,17 @@ fn build_gltf_summary(ctx: &GltfBuildCtx<'_>) -> GltfSceneSummary {
         .filter_map(|a| a.name.clone())
         .collect();
 
+    let mut static_primitives = BTreeMap::new();
+    for (&(file_index, path_id), &node_index) in &ctx.transform_to_node {
+        let node = &ctx.root.nodes[node_index];
+        if let Some(mesh) = node.mesh && node.skin.is_none() {
+            let parts = ctx.root.meshes[mesh.value()].primitives.iter().enumerate()
+                .map(|(i,p)|(mesh.value(),i,p.material.map(|m|m.value()))).collect();
+            static_primitives.insert(AssetRef{file_index,path_id},parts);
+        }
+    }
     GltfSceneSummary {
+        static_primitives,
         node_count: ctx.root.nodes.len(),
         mesh_count: ctx.root.meshes.len(),
         material_count: ctx.root.materials.len(),
@@ -359,7 +402,7 @@ struct GltfBuildCtx<'a> {
     extra_scene_roots: Vec<usize>,
     visiting_transforms: HashSet<UnityRef>,
 
-    texture_cache: HashMap<(UnityRef, bool), json::Index<json::Texture>>,
+    texture_cache: HashMap<(UnityRef, TexturePacking), json::Index<json::Texture>>,
     material_cache: HashMap<UnityRef, json::Index<json::Material>>,
     default_sampler: Option<json::Index<json::texture::Sampler>>,
     mesh_geo_cache: HashMap<UnityRef, CachedMeshGeometry>,
@@ -554,6 +597,13 @@ impl<'a> GltfBuildCtx<'a> {
             }
         }
 
+        if is_root
+            && let Some(ref override_name) = self.opts.root_name_override
+            && !override_name.is_empty()
+        {
+            node_name = override_name.clone();
+        }
+
         let node_idx = self.push_node(
             json::Node {
                 name: Some(node_name.clone()),
@@ -715,7 +765,7 @@ impl<'a> GltfBuildCtx<'a> {
                             .get("m_Enabled")
                             .and_then(extract_bool_field)
                             .unwrap_or(true);
-                    if !enabled {
+                    if !enabled || self.opts.skeleton_only {
                         continue;
                     }
                     if let Some(m_ref) = props
@@ -834,7 +884,8 @@ impl<'a> GltfBuildCtx<'a> {
 
         // Only export MeshFilter when an active MeshRenderer is present (skip invisible
         // MeshFilter + MeshCollider / unrendered helper GameObjects).
-        if let Some(m_ref) = mf_mesh
+        if !self.opts.skeleton_only
+            && let Some(m_ref) = mf_mesh
             && mr_enabled
             && let Some(mats) = mr_mats
             && let Ok(built) =
@@ -1402,15 +1453,23 @@ impl<'a> GltfBuildCtx<'a> {
         }
         let decoded: DecodedMaterial = decode_material(&mat_obj).ok()?;
         let terrain_extras = self.export_terrain_layer_metadata(mat_ref, &decoded);
-
+        let shader = self.material_shader_name(mat_ref, &decoded);
+        let simple = matches!(shader.as_deref(), Some("_URP/SimpleLit" | "_URP/Rock.SimpleLit"));
+        let diffuse = matches!(shader.as_deref(), Some("_URP/Foliage/Tree.VertexLit" | "_URP/LambertLit"));
+        let base_smoothness = simple && decoded.find_float(&["_BaseMapAlphaAsSmoothness"]).unwrap_or(0.0) > 0.0;
+        let spec = decoded.find_color(&["_SpecColor"]).unwrap_or([0.5; 4]);
+        let normal_slot = if simple {
+            (!base_smoothness && decoded.valid_keywords.iter().any(|keyword| keyword == "_NORMALMAP"))
+                .then(|| decoded.find_texture_slot(&["_NSMap"])).flatten()
+        } else { decoded.normal_slot() };
         let base_color = decoded.base_color();
         let metallic = decoded.metallic_factor();
-        let roughness = decoded.roughness_factor();
+        let mut roughness = decoded.roughness_factor();
 
         let base_color_texture = if self.opts.include_textures {
             decoded.albedo_slot().and_then(|slot| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
-                    .and_then(|tref| self.get_or_create_texture(tref, false))
+                    .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::Original))
                     .map(|idx| json::texture::Info {
                         index: idx,
                         tex_coord: 0,
@@ -1423,9 +1482,13 @@ impl<'a> GltfBuildCtx<'a> {
         };
 
         let metallic_roughness_texture = if self.opts.include_textures {
-            decoded.metallic_gloss_slot().and_then(|slot| {
+            let smooth_slot = if base_smoothness { decoded.albedo_slot() } else { normal_slot.filter(|_| simple) };
+            let source = smooth_slot.map(|slot| (slot, TexturePacking::SmoothnessAlpha((spec[3].clamp(0., 1.) * 255.).round() as u8)))
+                .or_else(|| decoded.metallic_gloss_slot().map(|slot| (slot, TexturePacking::MetallicGloss)));
+            source.and_then(|(slot, packing)| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
-                    .and_then(|tref| self.get_or_create_texture(tref, true))
+                    .and_then(|tref| self.get_or_create_texture(tref, packing))
+                    .inspect(|_| { if matches!(packing, TexturePacking::SmoothnessAlpha(_)) { roughness = 1.0; } })
                     .map(|idx| json::texture::Info {
                         index: idx,
                         tex_coord: 0,
@@ -1438,9 +1501,9 @@ impl<'a> GltfBuildCtx<'a> {
         };
 
         let normal_texture = if self.opts.include_textures {
-            decoded.normal_slot().and_then(|slot| {
+            normal_slot.and_then(|slot| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
-                    .and_then(|tref| self.get_or_create_texture(tref, false))
+                    .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::Original))
                     .map(|idx| json::material::NormalTexture {
                         index: idx,
                         scale: decoded.find_float(&["_BumpScale"]).unwrap_or(1.0),
@@ -1453,11 +1516,16 @@ impl<'a> GltfBuildCtx<'a> {
             None
         };
 
-        let emission_active = decoded.has_active_emission();
+        let occlusion_texture = if simple && !base_smoothness && self.opts.include_textures && decoded.alpha_mode() == MaterialAlphaMode::Opaque {
+            decoded.albedo_slot().and_then(|slot| self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id))
+                .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::OcclusionAlpha))
+                .map(|index| json::material::OcclusionTexture { index, strength: json::material::StrengthFactor(1.0), tex_coord: 0, extensions: None, extras: Default::default() })
+        } else { None };
+        let emission_active = !simple && !diffuse && decoded.has_active_emission();
         let emissive_texture = if self.opts.include_textures && emission_active {
             decoded.emission_slot().and_then(|slot| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
-                    .and_then(|tref| self.get_or_create_texture(tref, false))
+                    .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::Original))
                     .map(|idx| json::texture::Info {
                         index: idx,
                         tex_coord: 0,
@@ -1484,6 +1552,14 @@ impl<'a> GltfBuildCtx<'a> {
             [0.0, 0.0, 0.0]
         });
 
+        let extensions = (simple || diffuse).then(|| {
+            use json::extensions::material::{Material, Specular, SpecularColorFactor, SpecularFactor};
+            let name = "KHR_materials_specular";
+            if !self.root.extensions_used.iter().any(|used| used == name) { self.root.extensions_used.push(name.into()); }
+            let color = [spec[0], spec[1], spec[2]].map(|value| value.clamp(0.0, 1.0));
+            let factor = if diffuse || decoded.find_float(&["_SpecularHighlights"]) == Some(0.0) { 0.0 } else { color.into_iter().fold(0.0, f32::max) };
+            Material { specular: Some(Specular { specular_factor: SpecularFactor(factor), specular_color_factor: SpecularColorFactor(color.map(|value| value / factor.max(0.0001)).map(|value| value.min(1.0))), ..Default::default() }) }
+        });
         let double_sided = decoded.double_sided();
         let mat_idx = json::Index::push(
             &mut self.root.materials,
@@ -1502,11 +1578,11 @@ impl<'a> GltfBuildCtx<'a> {
                     extras: Default::default(),
                 },
                 normal_texture,
-                occlusion_texture: None,
+                occlusion_texture,
                 emissive_texture,
                 emissive_factor,
-                extensions: None,
-                extras: terrain_extras,
+                extensions,
+                extras: terrain_extras.or_else(|| (simple || diffuse).then(|| json::extras::RawValue::from_string(json!({"devx_surface_shader": shader}).to_string()).unwrap())),
             },
         );
         self.material_cache.insert(mat_ref, mat_idx);
@@ -1518,35 +1594,53 @@ impl<'a> GltfBuildCtx<'a> {
     /// flattening 40-90 repeated tiles into a low-resolution whole-chunk texture.
     fn export_terrain_layer_metadata(&mut self, mat_ref: UnityRef, material: &DecodedMaterial) -> json::Extras {
         if !self.opts.include_textures { return None; }
-        let shader_ref = self.resolve_material_tex_pptr(mat_ref.0, material.shader_file_id, material.shader_path_id)?;
-        let shader = self.try_read_object(shader_ref)?;
-        let shader_name = shader.class.properties().get("m_ParsedForm")?.as_object()?.get("m_Name")?.as_str()?;
-        let layer_count = match shader_name {
+        let control_slot = material.find_texture_slot(&["_Control"])?;
+        let control_ref = self.resolve_material_tex_pptr(mat_ref.0, control_slot.texture_file_id, control_slot.texture_path_id)?;
+        let shader_name: String = self.material_shader_name(mat_ref, material)
+            .unwrap_or_else(|| {
+                let active_splats = (0..4)
+                    .filter(|&i| {
+                        let key = format!("_Splat{i}");
+                        material
+                            .find_texture_slot(&[&key])
+                            .is_some_and(|s| s.texture_path_id != 0)
+                    })
+                    .count();
+                format!("_URP/TerrainMeshBase/{} Textures", active_splats.max(1))
+            });
+        let max_layer_slots = match shader_name.as_str() {
             "_URP/TerrainMeshBase/4 Textures" => 4,
             "_URP/TerrainMeshBase/3 Textures" => 3,
             "_URP/TerrainMeshBase/2 Textures" => 2,
             "_URP/TerrainMeshBase/1 Textures" | "_URP/TerrainMeshBase/1 Texture" => 1,
+            s if s.contains("TerrainMeshBase") => 4,
             _ => return None,
         };
-        let control_slot = material.find_texture_slot(&["_Control"])?;
-        let control_ref = self.resolve_material_tex_pptr(mat_ref.0, control_slot.texture_file_id, control_slot.texture_path_id)?;
-        let control = self.get_or_create_texture_ext(control_ref, false, true)?;
+        let control = self.get_or_create_texture_ext(control_ref, TexturePacking::Original, true)?;
         let control_uri = self.root.textures.get(control.value())
             .and_then(|t| self.root.images.get(t.source.value()))
             .and_then(|img| img.uri.clone());
         let mut layers = Vec::new();
-        for index in 0..layer_count {
+        for index in 0..max_layer_slots {
             let name = format!("_Splat{index}");
-            let slot = material.find_texture_slot(&[&name])?;
-            let texture_ref = self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)?;
-            let texture = self.get_or_create_texture_ext(texture_ref, false, false)?;
+            let Some(slot) = material.find_texture_slot(&[&name]) else {
+                continue;
+            };
+            let Some(texture_ref) =
+                self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
+            else {
+                continue;
+            };
+            let Some(texture) = self.get_or_create_texture(texture_ref, TexturePacking::Original) else {
+                continue;
+            };
             let layer_uri = self.root.textures.get(texture.value())
                 .and_then(|t| self.root.images.get(t.source.value()))
                 .and_then(|img| img.uri.clone());
             let normal_name = format!("_Splat{index}_Normal");
             let normal = material.find_texture_slot(&[&normal_name]).and_then(|s| {
                 self.resolve_material_tex_pptr(mat_ref.0, s.texture_file_id, s.texture_path_id)
-                    .and_then(|r| self.get_or_create_texture(r, false))
+                    .and_then(|r| self.get_or_create_texture(r, TexturePacking::Original))
             });
             layers.push(json!({
                 "texture": texture.value(),
@@ -1557,6 +1651,9 @@ impl<'a> GltfBuildCtx<'a> {
                 "source_property": name,
             }));
         }
+        if layers.is_empty() {
+            return None;
+        }
         json::extras::RawValue::from_string(json!({"devx_terrain": {
             "version": 1,
             "shader": shader_name,
@@ -1566,6 +1663,12 @@ impl<'a> GltfBuildCtx<'a> {
             "normal_enabled": material.valid_keywords.iter().any(|k| k == "_NORMALMAP"),
             "layers": layers,
         }}).to_string()).ok()
+    }
+
+    fn material_shader_name(&self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<String> {
+        let shader = self.resolve_material_tex_pptr(mat_ref.0, material.shader_file_id, material.shader_path_id)?;
+        let shader = self.try_read_object(shader)?;
+        shader.class.properties().get("m_ParsedForm")?.as_object()?.get("m_Name")?.as_str().map(str::to_owned)
     }
 
     fn resolve_material_tex_pptr(
@@ -1584,23 +1687,23 @@ impl<'a> GltfBuildCtx<'a> {
     fn get_or_create_texture(
         &mut self,
         tex_ref: UnityRef,
-        convert_unity_metallic_gloss: bool,
+        packing: TexturePacking,
     ) -> Option<json::Index<json::Texture>> {
-        self.get_or_create_texture_ext(tex_ref, convert_unity_metallic_gloss, false)
+        self.get_or_create_texture_ext(tex_ref, packing, false)
     }
 
     fn get_or_create_texture_ext(
         &mut self,
         tex_ref: UnityRef,
-        convert_unity_metallic_gloss: bool,
+        packing: TexturePacking,
         is_control: bool,
     ) -> Option<json::Index<json::Texture>> {
-        let key = (tex_ref, convert_unity_metallic_gloss);
+        let key = (tex_ref, packing);
         if let Some(&idx) = self.texture_cache.get(&key) {
             return Some(idx);
         }
 
-        let cache_key = (tex_ref.0, tex_ref.1, convert_unity_metallic_gloss);
+        let cache_key = (tex_ref.0, tex_ref.1, packing);
         if self.emit_mode == GltfEmitMode::EmbeddedGlb
             && self.opts.external_texture_dir.is_some()
             && let Some(ref shared_cache) = self.opts.shared_texture_cache
@@ -1658,18 +1761,7 @@ impl<'a> GltfBuildCtx<'a> {
         )
         .ok()?;
 
-        if convert_unity_metallic_gloss {
-            // Convert Unity `_MetallicGlossMap` (R=Metallic, A=Smoothness) -> glTF (G=Roughness, B=Metallic).
-            for px in decoded.rgba8.as_chunks_mut::<4>().0 {
-                let metallic = px[0];
-                let smoothness = px[3];
-                let roughness = 255u8.saturating_sub(smoothness);
-                px[0] = 0;
-                px[1] = roughness;
-                px[2] = metallic;
-                px[3] = 255;
-            }
-        }
+        packing.convert(&mut decoded.rgba8);
 
         let effective_max_dim = if is_control {
             self.opts.max_control_texture_dim.or(self.opts.max_texture_dim)
@@ -1913,6 +2005,18 @@ impl<'a> GltfBuildCtx<'a> {
             return Ok(());
         }
 
+        // Ensure all workspace Avatar `m_TOS` dictionaries are indexed even when exporting onto a
+        // standalone skeleton/clothing prefab whose Animator lived in a separate bundle.
+        if self.avatar_tos.is_empty() {
+            for (f_idx, lf) in self.workspace.files.iter().enumerate() {
+                for obj_info in &lf.file.objects {
+                    if obj_info.type_id == 90 {
+                        self.collect_avatar_tos((f_idx, obj_info.path_id));
+                    }
+                }
+            }
+        }
+
         let (hash_to_node, path_to_node) = self.build_node_path_maps(top_nodes);
 
         for c_ref in clip_refs {
@@ -2005,6 +2109,7 @@ impl<'a> GltfBuildCtx<'a> {
         let mut channels = Vec::new();
         let mut samplers = Vec::new();
         let mut targeted_pairs: HashSet<(usize, u8)> = HashSet::new();
+        let mut has_duration_span = false;
 
         for track in &clip.tracks {
             if track.times.is_empty() {
@@ -2089,6 +2194,17 @@ impl<'a> GltfBuildCtx<'a> {
 
             if clean_times.is_empty() {
                 continue;
+            }
+            let raw_span = clean_times.last().copied().unwrap_or(0.0)
+                - clean_times.first().copied().unwrap_or(0.0);
+            compact_gltf_keyframes(
+                &mut clean_times,
+                &mut clean_vals,
+                stride,
+                !has_duration_span && raw_span > 1e-5,
+            );
+            if clean_times.len() >= 2 {
+                has_duration_span = true;
             }
             let min_t = *clean_times.first().unwrap_or(&0.0);
             let max_t = *clean_times.last().unwrap_or(&0.0);
@@ -2230,24 +2346,7 @@ impl<'a> GltfBuildCtx<'a> {
 
 /// Converts Unity row-major `m_BindPose` matrix to right-handed glTF column-major matrix
 /// via mirror conjugation `M' = S * M * S` where `S = diag(-1, 1, 1, 1)`.
-pub fn unity_bindpose_row_major_to_gltf_col_major(m: &[f32; 16]) -> [f32; 16] {
-    // `m` is row-major: r*4 + c. Conjugating by S flips sign when (r == 0) ^ (c == 0).
-    let mut s = [0.0f32; 16];
-    for r in 0..4 {
-        for c in 0..4 {
-            let flip = (r == 0) ^ (c == 0);
-            let v = m[r * 4 + c];
-            s[r * 4 + c] = if flip { -v } else { v };
-        }
-    }
-    // Transpose row-major -> column-major for glTF.
-    [
-        s[0], s[4], s[8], s[12],
-        s[1], s[5], s[9], s[13],
-        s[2], s[6], s[10], s[14],
-        s[3], s[7], s[11], s[15],
-    ]
-}
+pub use devx_unity_schema::coordinates::unity_bindpose_row_major_to_gltf_col_major;
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -2270,7 +2369,7 @@ pub fn extract_local_trs_rh(props: &indexmap::IndexMap<String, UnityValue>) -> L
             let x = o.get("x").and_then(UnityValue::as_f64)? as f32;
             let y = o.get("y").and_then(UnityValue::as_f64)? as f32;
             let z = o.get("z").and_then(UnityValue::as_f64)? as f32;
-            Some([-x, y, z])
+            Some(devx_unity_schema::coordinates::position([x,y,z]))
         });
 
     let r = props
@@ -2281,17 +2380,7 @@ pub fn extract_local_trs_rh(props: &indexmap::IndexMap<String, UnityValue>) -> L
             let y = o.get("y").and_then(UnityValue::as_f64)? as f32;
             let z = o.get("z").and_then(UnityValue::as_f64)? as f32;
             let w = o.get("w").and_then(UnityValue::as_f64)? as f32;
-            let mut q = [x, -y, -z, w];
-            let len = (q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]).sqrt();
-            if len > 1e-6 {
-                q[0] /= len;
-                q[1] /= len;
-                q[2] /= len;
-                q[3] /= len;
-                Some(q)
-            } else {
-                Some([0.0, 0.0, 0.0, 1.0])
-            }
+            Some(devx_unity_schema::coordinates::rotation([x,y,z,w]))
         });
 
     let s = props
@@ -2330,6 +2419,109 @@ fn extract_unity_bool_flag(val: &UnityValue) -> Option<bool> {
     val.as_bool()
         .or_else(|| val.as_i64().map(|n| n != 0))
         .or_else(|| val.as_f64().map(|f| f != 0.0))
+}
+
+fn compact_gltf_keyframes(
+    times: &mut Vec<f32>,
+    vals: &mut Vec<f32>,
+    stride: usize,
+    keep_two_if_constant: bool,
+) {
+    let n = times.len();
+    if n <= 1 || vals.len() < n * stride {
+        return;
+    }
+
+    let first = &vals[0..stride];
+    let is_const = (1..n).all(|k| {
+        let cur = &vals[k * stride..(k + 1) * stride];
+        first.iter().zip(cur.iter()).all(|(a, b)| (a - b).abs() <= 1e-5)
+    });
+    if is_const {
+        if keep_two_if_constant && n >= 2 {
+            let last_t = times[n - 1];
+            let v0: Vec<f32> = first.to_vec();
+            times.truncate(1);
+            times.push(last_t);
+            vals.truncate(stride);
+            vals.extend_from_slice(&v0);
+        } else {
+            times.truncate(1);
+            vals.truncate(stride);
+        }
+        return;
+    }
+
+    if n <= 2 {
+        return;
+    }
+
+    let tol = 1.5e-4_f32;
+    let mut kept_t = Vec::with_capacity(n);
+    let mut kept_v = Vec::with_capacity(vals.len());
+    let mut i = 0usize;
+    kept_t.push(times[0]);
+    kept_v.extend_from_slice(&vals[0..stride]);
+
+    while i + 1 < n {
+        let mut best_j = i + 1;
+        for j in (i + 2)..n {
+            let t0 = times[i];
+            let t1 = times[j];
+            let dt = (t1 - t0).max(1e-8);
+            let v0 = &vals[i * stride..(i + 1) * stride];
+            let v1 = &vals[j * stride..(j + 1) * stride];
+            let mut ok = true;
+            for m in (i + 1)..j {
+                let alpha = ((times[m] - t0) / dt).clamp(0.0, 1.0);
+                let vm = &vals[m * stride..(m + 1) * stride];
+                if stride == 4 {
+                    let mut interp = [
+                        v0[0] + (v1[0] - v0[0]) * alpha,
+                        v0[1] + (v1[1] - v0[1]) * alpha,
+                        v0[2] + (v1[2] - v0[2]) * alpha,
+                        v0[3] + (v1[3] - v0[3]) * alpha,
+                    ];
+                    let len = (interp[0] * interp[0]
+                        + interp[1] * interp[1]
+                        + interp[2] * interp[2]
+                        + interp[3] * interp[3])
+                        .sqrt();
+                    if len > 1e-6 {
+                        for c in &mut interp {
+                            *c /= len;
+                        }
+                    }
+                    let dot = (interp[0] * vm[0]
+                        + interp[1] * vm[1]
+                        + interp[2] * vm[2]
+                        + interp[3] * vm[3])
+                        .abs();
+                    if 1.0 - dot > 2e-5 {
+                        ok = false;
+                        break;
+                    }
+                } else if (0..stride).any(|c| {
+                    let pred = v0[c] + (v1[c] - v0[c]) * alpha;
+                    (pred - vm[c]).abs() > tol
+                }) {
+                    ok = false;
+                    break;
+                }
+            }
+            if ok {
+                best_j = j;
+            } else {
+                break;
+            }
+        }
+        i = best_j;
+        kept_t.push(times[i]);
+        kept_v.extend_from_slice(&vals[i * stride..(i + 1) * stride]);
+    }
+
+    *times = kept_t;
+    *vals = kept_v;
 }
 
 #[cfg(test)]

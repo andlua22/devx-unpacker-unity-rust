@@ -1,0 +1,17 @@
+{
+ "schema_version":2, "name":"Motion", "objects":[{
+  "id":{"source_file":"Motion.unity","path_id":1},"name":"Actor",
+  "components":[{"id":{"source_file":"Motion.unity","path_id":2},"kind":"Animator","fields":{"m_ApplyRootMotion":true},
+  "controller":{"graph":{
+   "name":"Movement","parameters":[{"name":"Speed","kind_label":"Float","default_display":"0"}],
+   "layers":[{"name":"Base","state_machine_idx":0,"default_weight":1,"blending_mode":0}],
+   "clip_links":[{"index":0,"name_hint":"Slide"}],
+   "state_machines":[{"default_state":0,"any_state_transitions":[],"states":[
+      {"index":0,"name":"Slide","tag":"","speed":1,"is_loop":true,"is_default":true,"leaf_clip_indices":[0],"blend_tree":[],
+       "transitions":[{"destination_state_idx":1,"is_exit":false,"is_any_state":false,"has_exit_time":false,"exit_time":0,"duration":0.5,
+        "conditions":[{"param_name":"Speed","mode_label":">","threshold":1}]}]},
+      {"index":1,"name":"Rest","tag":"","speed":1,"is_loop":false,"is_default":false,"leaf_clip_indices":[],"blend_tree":[],"transitions":[]}
+   ]}]},
+   "clips":[{"name":"Slide","duration_secs":1,"events":[[0.25,"Step"]],"tracks":[{"path_hash":0,"property":"Translation","times":[0,1],"values":[0,0,0,2,0,0]}]}]}}]
+ }]
+}

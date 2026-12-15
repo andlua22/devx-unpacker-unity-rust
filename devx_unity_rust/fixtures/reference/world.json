@@ -1,0 +1,10 @@
+{
+  "rayDistance": 3.9,
+  "rayNormal": [0.70710678, 0.0, 0.70710678],
+  "sphereContacts": 1,
+  "cornerContacts": 0,
+  "hitAfterDisable": false,
+  "complete": true,
+  "detour": true,
+  "islandReachable": false
+}

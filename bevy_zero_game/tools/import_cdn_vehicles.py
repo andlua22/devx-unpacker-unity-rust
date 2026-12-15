@@ -7,8 +7,11 @@ Unity AssetBundle artifacts in the GLB JSON:
    asset side by side (keeping the richest Prefab root).
 2. Strips overlapping `_lod` / `_low` proxy meshes and un-animated additive VFX helper meshes
    (`effects`, `EF`, `*_glow*`, `*_texiao`) without altering node indices (preserving skin joints).
-3. Patches non-glass `BLEND` body materials to `OPAQUE` so opaque car paint never depth-sorts
-   inside-out in PBR.
+3. Cleans up Unity custom mobile shader materials:
+   - Removes packed `*_me` / `*_m` (Metallic/Smoothness) maps mistakenly bound as RGB
+     `emissiveTexture` (preventing neon red/green tinting on glass, tires, and armor).
+   - Sets `boli` / `glass` windshield materials to translucent `BLEND`.
+   - Patches non-glass `BLEND` paint materials to `OPAQUE` to prevent inside-out depth sorting.
 
 Usage: tools/import_cdn_vehicles.py [stem ...]
 """
@@ -107,11 +110,45 @@ def patch_glb(path: Path) -> tuple[int, int, int]:
         for r in scene.get("nodes", []):
             walk(r, [], set())
 
+    images = doc.get("images", [])
+    textures = doc.get("textures", [])
     patched_mats = 0
     for mat in doc.get("materials", []):
         name = (mat.get("name") or "").lower()
-        if mat.get("alphaMode") == "BLEND" and not any(t in name for t in GLASS_TOKENS):
+        is_glass = any(t in name for t in GLASS_TOKENS)
+        changed = False
+
+        # Remove Unity packed `*_me` / `*_m` metallic-smoothness masks mistakenly bound as emissive RGB
+        et = mat.get("emissiveTexture")
+        if et is not None:
+            tex_idx = et.get("index")
+            img_name = ""
+            if isinstance(tex_idx, int) and 0 <= tex_idx < len(textures):
+                src_idx = textures[tex_idx].get("source")
+                if isinstance(src_idx, int) and 0 <= src_idx < len(images):
+                    img_name = (images[src_idx].get("name") or "").lower()
+            if img_name.endswith(("_me", "_m")):
+                mat.pop("emissiveTexture", None)
+                mat["emissiveFactor"] = [0.0, 0.0, 0.0]
+                pbr = mat.setdefault("pbrMetallicRoughness", {})
+                if "metallicRoughnessTexture" not in pbr:
+                    pbr["metallicFactor"] = 0.15 if is_glass else 0.32
+                    pbr["roughnessFactor"] = 0.14 if is_glass else 0.38
+                changed = True
+
+        if is_glass:
+            if mat.get("alphaMode") != "BLEND":
+                mat["alphaMode"] = "BLEND"
+                mat.pop("alphaCutoff", None)
+                changed = True
+            pbr = mat.setdefault("pbrMetallicRoughness", {})
+            pbr["metallicFactor"] = min(float(pbr.get("metallicFactor", 0.15)), 0.25)
+            pbr["roughnessFactor"] = min(float(pbr.get("roughnessFactor", 0.14)), 0.22)
+        elif mat.get("alphaMode") == "BLEND":
             mat["alphaMode"] = "OPAQUE"
+            changed = True
+
+        if changed:
             patched_mats += 1
 
     body = json.dumps(doc, separators=(",", ":")).encode()

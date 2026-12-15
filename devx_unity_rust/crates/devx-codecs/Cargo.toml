@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+devx-unity-schema = { path = "../devx-unity-schema" }
 devx-plugin-api = { path = "../devx-plugin-api" }
 devx-unity-io = { path = "../devx-unity-io" }
 flate2.workspace = true

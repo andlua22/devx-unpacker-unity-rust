@@ -1,0 +1,3 @@
+{
+  "events": ["Awake", "OnEnable", "Start", "Update", "LateUpdate", "OnDisable", "OnEnable", "OnDisable", "OnDestroy"]
+}

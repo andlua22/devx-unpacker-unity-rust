@@ -285,7 +285,7 @@ pub fn format_reward_summary(grants: &[RewardItemGrant]) -> String {
 }
 
 /// Applies resolved [`RewardItemGrant`] entries cleanly to the player's persistent profile.
-pub fn apply_grants_to_profile(profile: &mut PlayerProfileSave, grants: &[RewardItemGrant]) {
+pub fn apply_grants_to_profile(profile: &mut PlayerProfileSave, grants: &[RewardItemGrant], configs: &GameConfigs) {
     let mut next_inst = profile
         .lobby_store_items
         .iter()
@@ -316,6 +316,7 @@ pub fn apply_grants_to_profile(profile: &mut PlayerProfileSave, grants: &[Reward
             }
             _ => {
                 let qty = grant.count.min(i32::MAX as u64).max(1) as i32;
+                if !crate::store_mgr::StoreMgr::is_depot_item(grant.item_id, configs) { continue; }
                 if let Some(existing) = profile
                     .lobby_store_items
                     .iter_mut()
@@ -416,6 +417,7 @@ fn ensure_tex_key(textures: &mut Vec<UiTextureDto>, rel_path: &str) -> String {
             asset_path: Some(rel_path.to_owned()),
             width: 0,
             height: 0,
+            ..Default::default()
         });
     }
     key
@@ -433,7 +435,7 @@ fn set_node_image_path(
         color: color_rgba,
         texture_key: Some(key),
         missing_texture: false,
-        image_type: String::new(),
+        image_type: Default::default(),
         preserve_aspect,
         fill_amount: 1.0,
         fill_method: None,
@@ -449,7 +451,7 @@ pub(crate) fn prepare_reward_panel_doc(doc: &mut UiPanelDoc, entry: &RewardShowE
             color: [0.02, 0.04, 0.08, 0.78],
             texture_key: None,
             missing_texture: false,
-            image_type: String::new(),
+            image_type: Default::default(),
             preserve_aspect: false,
             fill_amount: 1.0,
             fill_method: None,
@@ -560,7 +562,7 @@ pub(crate) fn prepare_reward_panel_doc(doc: &mut UiPanelDoc, entry: &RewardShowE
                             color: qcol,
                             texture_key: None,
                             missing_texture: false,
-                            image_type: String::new(),
+                            image_type: Default::default(),
                             preserve_aspect: false,
                             fill_amount: 1.0,
                             fill_method: None,
@@ -753,7 +755,7 @@ mod tests {
         let mut profile = PlayerProfileSave::default();
         let day1 = resolve_drop_id_rewards(&configs, &l10n, configs.seven_day_signins[0].drop_id);
         let before_items = profile.lobby_store_items.len();
-        apply_grants_to_profile(&mut profile, &day1);
+        apply_grants_to_profile(&mut profile, &day1, &configs);
         assert!(profile.lobby_store_items.len() >= before_items);
 
         let mut mgr = RewardShowMgr::default();

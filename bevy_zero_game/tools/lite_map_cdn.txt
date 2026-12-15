@@ -1,0 +1,3 @@
+AndroidResAddr = https://wmcq-cdn-aws.herogame.com/sc/UpdateAndroidLite/
+AndroidFileListAddr = https://wmcq-cdn-aws.herogame.com/sc/UpdateAndroidLite/version/FileList.txt
+AndroidVersionAddr = https://wmcq-cdn-aws.herogame.com/sc/UpdateAndroidLite/version/version.txt

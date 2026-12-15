@@ -17,15 +17,17 @@ use crate::config::{GameConfigs, TankCfgEntry, VehicleCfgEntry};
 use crate::effect_mgr::EffectMgr;
 use crate::ingame::{
     ArenaFollowCamera, ArenaSharedAssets, SpawnedEnemyVisual, SpawnedVehicleVisual,
-    spawn_colored_beam, spawn_particle_burst,
+    spawn_colored_beam,
 };
-use crate::net::protocol::OP_HIT_ENEMY;
+use crate::net::protocol::{OP_HIT_ENEMY, OP_HIT_VEHICLE};
 use crate::net::transport::NetClientState;
 use crate::states::{AppState, InGameRoot};
 use crate::survival::SurvivalSessionState;
 use crate::vehicle_monitor::LocalVehiclePrediction;
+use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
-    EnemyKind, SEA_LEVEL_Y, TerrainColliderGrid, VehicleKind, WorldHitTarget, raycast_world,
+    EnemyKind, SEA_LEVEL_Y, TerrainColliderGrid, VehicleKind, WorldHitTarget, map_world_spec,
+    raycast_vehicles, raycast_world, resolve_world_or_vehicle_hit,
 };
 
 /// Registers `devx_auto_rotation` drivers, world boss VFX/SFX/wreck swaps, custom shop tank
@@ -38,14 +40,16 @@ impl Plugin for BossVehiclesPlugin {
             .init_resource::<HuracanSkinRegistry>()
             .init_resource::<OffroadCarSkinRegistry>()
             .init_resource::<CoastalFreighterState>()
+            .init_resource::<VehicleCombatTable>()
             .add_systems(
                 OnEnter(AppState::LoadingScene),
-                init_boss_and_vehicle_registries,
+                (init_boss_and_vehicle_registries, load_vehicle_combat_catalog),
             )
             .add_systems(
                 OnEnter(AppState::InGame),
                 (
                     init_boss_and_vehicle_registries,
+                    load_vehicle_combat_catalog,
                     spawn_coastal_freighter_visual,
                 )
                     .chain(),
@@ -61,6 +65,18 @@ impl Plugin for BossVehiclesPlugin {
                 )
                     .run_if(in_state(AppState::InGame)),
             );
+    }
+}
+
+fn load_vehicle_combat_catalog(mut commands: Commands) {
+    let cfg_dir = crate::config::resolve_assets_root().join("config");
+    match VehicleCombatTable::from_config_dir(&cfg_dir) {
+        Ok(table) => {
+            commands.insert_resource(table);
+        }
+        Err(err) => {
+            bevy::log::error!("failed to load vehicle combat catalog: {err}");
+        }
     }
 }
 
@@ -208,9 +224,11 @@ impl CustomTankRegistry {
                 livery_tint: tank_livery_tint(v.id),
             });
         }
+        // Default to 86013 (`car_legaotk_01`) so `CustomShopTank` spawns visually distinct from `ArmoredTank` (`86009`).
+        let active_idx = presets.iter().position(|p| p.id == 86013).unwrap_or(0);
         Self {
             presets,
-            active_idx: 0,
+            active_idx,
         }
     }
 
@@ -433,11 +451,14 @@ pub struct CoastalFreighterState {
     pub active: bool,
     pub pos: Vec3,
     pub yaw: f32,
+    pub orbit_center_xz: Vec2,
+    pub sea_level_y: f32,
     pub orbit_angle: f32,
     pub orbit_radius: f32,
     pub move_speed: f32,
     pub rotate_speed: f32,
     pub whistle_cd: f32,
+    pub synced_map_id: i32,
 }
 
 impl Default for CoastalFreighterState {
@@ -448,11 +469,14 @@ impl Default for CoastalFreighterState {
             active: false,
             pos: Vec3::new(angle.cos() * radius, SEA_LEVEL_Y - 0.15, angle.sin() * radius),
             yaw: angle + std::f32::consts::FRAC_PI_2,
+            orbit_center_xz: Vec2::ZERO,
+            sea_level_y: SEA_LEVEL_Y,
             orbit_angle: angle,
             orbit_radius: radius,
             move_speed: 4.5,
             rotate_speed: 1.0,
             whistle_cd: 6.0,
+            synced_map_id: 1,
         }
     }
 }
@@ -468,6 +492,24 @@ impl CoastalFreighterState {
         st
     }
 
+    /// Configures orbit center, radius, and sea level for the active `map_id`.
+    pub fn sync_for_map(&mut self, map_id: i32) {
+        let spec = map_world_spec(map_id);
+        if self.synced_map_id == spec.map_id {
+            return;
+        }
+        self.synced_map_id = spec.map_id;
+        self.orbit_center_xz = spec.freighter_center_xz;
+        self.orbit_radius = spec.freighter_orbit_radius;
+        self.sea_level_y = spec.sea_level_y;
+        let (sin_a, cos_a) = self.orbit_angle.sin_cos();
+        self.pos = Vec3::new(
+            self.orbit_center_xz.x + cos_a * self.orbit_radius,
+            self.sea_level_y - 0.15,
+            self.orbit_center_xz.y + sin_a * self.orbit_radius,
+        );
+    }
+
     /// Advances the freighter smoothly around the coastal island perimeter.
     pub fn step(&mut self, dt: f32) {
         let dt = dt.clamp(0.0, 0.25);
@@ -476,9 +518,9 @@ impl CoastalFreighterState {
         let (sin_a, cos_a) = self.orbit_angle.sin_cos();
         let wave = (self.orbit_angle * 6.0).sin() * 0.12;
         self.pos = Vec3::new(
-            cos_a * self.orbit_radius,
-            SEA_LEVEL_Y - 0.15 + wave,
-            sin_a * self.orbit_radius,
+            self.orbit_center_xz.x + cos_a * self.orbit_radius,
+            self.sea_level_y - 0.15 + wave,
+            self.orbit_center_xz.y + sin_a * self.orbit_radius,
         );
         // Tangent heading vector: (-sin_a, 0, cos_a)
         self.yaw = (-sin_a).atan2(cos_a);
@@ -499,6 +541,8 @@ struct BossVisualState {
     vfx_cd: f32,
     sfx_cd: f32,
     salvo_cd: f32,
+    turret_yaw: f32,
+    turret_pitch: f32,
     wreck_spawned: bool,
     intact_child: Option<Entity>,
     wreck_child: Option<Entity>,
@@ -511,6 +555,7 @@ struct VehicleWheelTrackState {
     last_pos: Vec3,
     wheel_spin_rad: f32,
     turret_yaw: f32,
+    turret_pitch: f32,
     track_uv_offset: f32,
 }
 
@@ -605,8 +650,11 @@ fn bind_and_drive_gltf_auto_rotations_system(
 #[derive(SystemParam)]
 struct CustomVehicleInputCtx<'w> {
     time: Res<'w, Time>,
+    actions: Res<'w, crate::settings::GameActions>,
     keys: Res<'w, ButtonInput<KeyCode>>,
+    configs: Res<'w, GameConfigs>,
     audio: ResMut<'w, AudioManager>,
+    fx: ResMut<'w, crate::effect_mgr::EffectMgr>,
     client: ResMut<'w, NetClientState>,
     survival: ResMut<'w, SurvivalSessionState>,
     tanks: ResMut<'w, CustomTankRegistry>,
@@ -614,6 +662,7 @@ struct CustomVehicleInputCtx<'w> {
     offroads: ResMut<'w, OffroadCarSkinRegistry>,
     terrain_opt: Option<Res<'w, TerrainColliderGrid>>,
     shared_opt: Option<Res<'w, ArenaSharedAssets>>,
+    combat_opt: Option<Res<'w, VehicleCombatTable>>,
 }
 
 fn handle_custom_tank_and_boat_controls_system(
@@ -622,6 +671,10 @@ fn handle_custom_tank_and_boat_controls_system(
     mut mg_cd: Local<f32>,
     mut horn_cd: Local<f32>,
     cam_q: Query<&Transform, With<ArenaFollowCamera>>,
+    vehicle_visual_q: Query<(Entity, &SpawnedVehicleVisual)>,
+    children_q: Query<&Children>,
+    names_q: Query<&Name>,
+    global_q: Query<&GlobalTransform>,
 ) {
     let dt = ctx.time.delta_secs();
     *mg_cd = (*mg_cd - dt).max(0.0);
@@ -638,7 +691,7 @@ fn handle_custom_tank_and_boat_controls_system(
         return;
     };
 
-    if ctx.survival.craft_menu_open || ctx.survival.map_open {
+    if ctx.survival.settings_blocks_input() || ctx.survival.craft_menu_open || ctx.survival.map_open {
         return;
     }
 
@@ -658,7 +711,7 @@ fn handle_custom_tank_and_boat_controls_system(
                 skin.name
             );
         }
-        if ctx.keys.just_pressed(KeyCode::KeyH) && *horn_cd <= 0.0 {
+        if ctx.actions.down(501) && *horn_cd <= 0.0 {
             *horn_cd = 0.65;
             ctx.audio.play_2d("vehicle_lanbojini_laba", 0.88);
         }
@@ -704,21 +757,47 @@ fn handle_custom_tank_and_boat_controls_system(
         }
     }
 
-    if driving.kind.is_tank() && ctx.keys.pressed(KeyCode::Space) && *mg_cd <= 0.0 {
-        *mg_cd = 0.18;
+    if driving.kind.is_tank() && ctx.actions.held(500) && *mg_cd <= 0.0 {
+        let mg = ctx
+            .combat_opt
+            .as_deref()
+            .and_then(|table| table.vehicle(driving.kind))
+            .and_then(|spec| spec.secondary())
+            .cloned();
+        *mg_cd = mg.as_ref().map_or(0.18, |weapon| weapon.cooldown_secs());
+        let mg_range = mg.as_ref().map_or(78.0, |weapon| weapon.range_m());
         let forward = cam_q
             .iter()
             .next()
             .map(|c| *c.forward())
             .unwrap_or_else(|| driving.forward_xz());
-        let muzzle = driving.pos + Vec3::new(0.0, 2.05, 0.0) + driving.forward_xz() * 1.4;
+        let muzzle = find_vehicle_muzzle_global(
+            driving.id,
+            driving.kind,
+            1,
+            &vehicle_visual_q,
+            &children_q,
+            &names_q,
+            &global_q,
+        )
+        .map_or_else(
+            || {
+                driving.pos
+                    + driving.rotation() * Vec3::new(0.28, 2.02, 2.0)
+                    + forward * 0.8
+            },
+            |gt| gt.translation(),
+        );
         let enemies: Vec<_> = ctx.client.enemies.values().cloned().collect();
         let structures: Vec<_> = ctx.client.structures.values().cloned().collect();
+        let vehicles: Vec<_> = ctx.client.vehicles.values().cloned().collect();
         let ray = Ray3d::new(muzzle, Dir3::new(forward).unwrap_or(Dir3::Z));
-        let hit = ctx.terrain_opt.as_deref().and_then(|terrain| {
-            raycast_world(terrain, &structures, &[], &enemies, &[], ray, 78.0, None)
+        let world_hit = ctx.terrain_opt.as_deref().and_then(|terrain| {
+            raycast_world(terrain, &structures, &[], &enemies, &[], ray, mg_range, None)
         });
-        let end = hit.map_or(muzzle + forward * 68.0, |h| h.point);
+        let vehicle_hit = raycast_vehicles(ray, mg_range, &vehicles);
+        let hit = resolve_world_or_vehicle_hit(world_hit, vehicle_hit, &vehicles);
+        let end = hit.map_or(muzzle + forward * mg_range, |h| h.point);
         if let Some(shared) = ctx.shared_opt.as_deref() {
             spawn_colored_beam(
                 &mut commands,
@@ -726,40 +805,39 @@ fn handle_custom_tank_and_boat_controls_system(
                 muzzle,
                 end,
                 shared.spark_mat.clone(),
-                1.35,
+                0.90,
                 0.09,
             );
-            spawn_particle_burst(
-                &mut commands,
-                shared,
-                end,
-                6,
-                5.0,
-                shared.spark_mat.clone(),
-            );
         }
+        ctx.fx
+            .play_muzzle_dir(1, muzzle, forward, Some(&ctx.configs));
+        ctx.fx
+            .play_effect_at_world_pos(6, end, 0.0, Some(&ctx.configs));
         ctx.audio.play_2d("gunshot_jiqiangpaotai_end", 0.72);
-        if let Some(h) = hit
-            && let WorldHitTarget::Enemy(eid) = h.target
-        {
-            ctx.client
-                .send_world_op(OP_HIT_ENEMY, u32::from(eid), 0, 24, h.point);
+        if let Some(h) = hit {
+            match h.target {
+                WorldHitTarget::Enemy(eid) => {
+                    ctx.client
+                        .send_world_op(OP_HIT_ENEMY, u32::from(eid), 1, 0, h.point);
+                }
+                WorldHitTarget::Vehicle(vid) if vid != driving.id => {
+                    ctx.client
+                        .send_world_op(OP_HIT_VEHICLE, u32::from(vid), 1, 0, h.point);
+                }
+                _ => {}
+            }
         }
     }
 
-    if driving.kind.is_watercraft() && ctx.keys.just_pressed(KeyCode::KeyH) && *horn_cd <= 0.0 {
+    if driving.kind.is_watercraft() && ctx.actions.down(501) && *horn_cd <= 0.0 {
         *horn_cd = 1.2;
         ctx.audio.play_2d("Vehicle_boat_qidong", 0.85);
-        if let Some(shared) = ctx.shared_opt.as_deref() {
-            spawn_particle_burst(
-                &mut commands,
-                shared,
-                driving.pos + Vec3::Y * 0.5,
-                8,
-                3.5,
-                shared.electric_mat.clone(),
-            );
-        }
+        ctx.fx.play_effect_at_world_pos(
+            20,
+            driving.pos + Vec3::Y * 0.35,
+            0.0,
+            Some(&ctx.configs),
+        );
     }
 }
 
@@ -937,6 +1015,7 @@ struct BossCtrlCtx<'w> {
     shared_opt: Option<Res<'w, ArenaSharedAssets>>,
     materials: ResMut<'w, Assets<StandardMaterial>>,
     images: ResMut<'w, Assets<Image>>,
+    combat_opt: Option<Res<'w, VehicleCombatTable>>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -962,6 +1041,7 @@ fn drive_boss_and_tank_controllers_system(
         Option<&ArticulatedRestRotation>,
     )>,
     mut mat_q: Query<(&mut MeshMaterial3d<StandardMaterial>, Option<&TankTrackMaterialCloned>)>,
+    global_q: Query<&GlobalTransform>,
     world_asset_q: Query<(), With<WorldAssetRoot>>,
     cam_q: Query<&ArenaFollowCamera>,
 ) {
@@ -983,6 +1063,10 @@ fn drive_boss_and_tank_controllers_system(
         let Some(rep) = ctx.client.enemies.get(&enemy.id) else {
             continue;
         };
+        let boss_cfg = ctx
+            .combat_opt
+            .as_deref()
+            .and_then(|table| table.boss(enemy.kind));
         let Some(mut state) = state_opt else {
             let intact_child = children_opt.and_then(|ch| {
                 ch.iter()
@@ -992,6 +1076,8 @@ fn drive_boss_and_tank_controllers_system(
                 vfx_cd: 0.0,
                 sfx_cd: 0.4,
                 salvo_cd: 0.0,
+                turret_yaw: 0.0,
+                turret_pitch: 0.0,
                 wreck_spawned: false,
                 intact_child,
                 wreck_child: None,
@@ -1041,16 +1127,6 @@ fn drive_boss_and_tank_controllers_system(
                 0.0,
                 Some(&ctx.configs),
             );
-            if let Some(shared) = ctx.shared_opt.as_deref() {
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    rep.pos + Vec3::Y * 1.6,
-                    18,
-                    8.5,
-                    shared.spark_mat.clone(),
-                );
-            }
         } else if !rep.crashed && rep.hp > 0 && state.wreck_spawned {
             if let Some(wreck_e) = state.wreck_child.take() {
                 commands.entity(wreck_e).try_despawn();
@@ -1068,37 +1144,28 @@ fn drive_boss_and_tank_controllers_system(
         state.sfx_cd = (state.sfx_cd - dt).max(0.0);
         state.salvo_cd = (state.salvo_cd - dt).max(0.0);
 
-        if state.vfx_cd <= 0.0
-            && (rep.smoke || rep.burning)
-            && let Some(shared) = ctx.shared_opt.as_deref()
-        {
+        if state.vfx_cd <= 0.0 && (rep.smoke || rep.burning) {
             if rep.burning {
-                state.vfx_cd = 0.15;
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    rep.pos + Vec3::Y * 1.4,
+                state.vfx_cd = 0.22;
+                ctx.fx.play_effect_at_world_pos(
                     6,
-                    3.6,
-                    shared.spark_mat.clone(),
+                    rep.pos + Vec3::Y * 1.45,
+                    0.0,
+                    Some(&ctx.configs),
                 );
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    rep.pos + Vec3::Y * 2.1,
-                    4,
-                    2.8,
-                    shared.chip_mat.clone(),
+                ctx.fx.play_effect_at_world_pos(
+                    5,
+                    rep.pos + Vec3::Y * 2.05,
+                    0.0,
+                    Some(&ctx.configs),
                 );
             } else {
-                state.vfx_cd = 0.25;
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    rep.pos + Vec3::Y * 1.8,
-                    4,
-                    2.6,
-                    shared.chip_mat.clone(),
+                state.vfx_cd = 0.30;
+                ctx.fx.play_effect_at_world_pos(
+                    5,
+                    rep.pos + Vec3::Y * 1.85,
+                    0.0,
+                    Some(&ctx.configs),
                 );
             }
         }
@@ -1130,9 +1197,44 @@ fn drive_boss_and_tank_controllers_system(
             && state.salvo_cd <= 0.0
             && let Some(shared) = ctx.shared_opt.as_deref()
         {
-            state.salvo_cd = if rep.rocket_salvo { 0.28 } else { 0.42 };
+            state.salvo_cd = boss_cfg.map_or(
+                if rep.rocket_salvo { 0.28 } else { 0.42 },
+                |boss| {
+                    let native = if rep.rocket_salvo {
+                        boss.bazooka_cooldown()
+                    } else {
+                        boss.machine_gun_cooldown()
+                    };
+                    // Draw one tracer per native gun cycle. Clamping the bazooka to a
+                    // 0.28 s visual cadence made rockets fire visually 12x faster than
+                    // the cfg cooldown on the helicopter boss.
+                    native.clamp(0.03, 8.0)
+                },
+            );
             let target = local_pos + Vec3::Y * 1.2;
-            let muzzle = rep.pos + Vec3::Y * if enemy.kind.is_airborne() { 0.5 } else { 2.4 };
+            let aim_fwd = (target - rep.pos).normalize_or(Vec3::Z);
+            let muzzle_hint: &[&str] = match (enemy.kind, rep.rocket_salvo) {
+                (EnemyKind::BossHelicopter, true) => &["fire1"],
+                (EnemyKind::BossHelicopter, false) => &["fire"],
+                (EnemyKind::PortBossMech, true) => &["laserPoint", "muzzle"],
+                (EnemyKind::PortBossMech, false) => &["muzzle (5)", "muzzle (4)", "muzzle"],
+                // `TankMonsterCfg.bazookaGunId` fires from `RocketTrans`, while
+                // `gunId` (the MG) fires from `MuzzleTrans`:
+                //   RocketParentTrans -> npc_boss_1_boss_pao1 -> Rocket
+                //   MuzzleGrandParentTrans -> npc_boss_1_boss_pao3
+                //     -> npc_boss_1_boss_pao2 -> Muzzle
+                (_, true) => &["Rocket"],
+                (_, false) => &["Muzzle"],
+            };
+            let muzzle = find_named_global(root, muzzle_hint, &children_q, &names_q, &global_q)
+                .map_or_else(
+                    || {
+                        rep.pos
+                            + Vec3::Y * if enemy.kind.is_airborne() { 0.65 } else { 2.15 }
+                            + Vec3::new(aim_fwd.x, 0.0, aim_fwd.z).normalize_or(Vec3::Z) * 2.75
+                    },
+                    |gt| gt.translation(),
+                );
             spawn_colored_beam(
                 &mut commands,
                 shared,
@@ -1143,18 +1245,14 @@ fn drive_boss_and_tank_controllers_system(
                 } else {
                     shared.tracer_mat.clone()
                 },
-                if rep.rocket_salvo { 2.2 } else { 1.3 },
+                if rep.rocket_salvo { 1.35 } else { 0.88 },
                 0.11,
             );
+            ctx.fx
+                .play_muzzle_dir(1, muzzle, aim_fwd, Some(&ctx.configs));
             if rep.rocket_salvo {
-                spawn_particle_burst(
-                    &mut commands,
-                    shared,
-                    target,
-                    8,
-                    5.8,
-                    shared.spark_mat.clone(),
-                );
+                ctx.fx
+                    .play_effect_at_world_pos(7, target, 0.0, Some(&ctx.configs));
             }
         }
 
@@ -1162,15 +1260,26 @@ fn drive_boss_and_tank_controllers_system(
         let move_delta = rep.pos - state.last_pos;
         state.last_pos = rep.pos;
         if enemy.kind == EnemyKind::BossHelicopter {
+            let pivot = rep.pos + Vec3::Y * 0.6;
+            let (_, aim_pitch) = crate::vehicle_combat::aim_yaw_pitch(
+                pivot,
+                local_pos + Vec3::Y * 1.2,
+                rep.yaw,
+            );
             if let Some(intact_e) = state.intact_child
                 && let Ok((mut ctf, _)) = part_tf_q.get_mut(intact_e)
             {
+                // `SystemHelicopterBehaviourController.DoRotate` orientates the whole
+                // airframe (`SelfTrans`) and the guns are fixed-mount
+                // (`AttackHelicopterWeapon.Missile/Gun`). Pitch the hull, not the pylons,
+                // so the exported `fire` / `fire1` muzzles and the shot direction agree.
+                let attack_pitch = (-aim_pitch).clamp(-0.30, 0.45);
                 let bank_pitch = if rep.crashed || rep.hp == 0 {
                     0.35
                 } else if rep.is_moving {
-                    0.12
+                    (attack_pitch + 0.08).clamp(-0.30, 0.45)
                 } else {
-                    0.0
+                    attack_pitch
                 };
                 let bank_roll = if rep.crashed || rep.hp == 0 {
                     0.28
@@ -1182,9 +1291,30 @@ fn drive_boss_and_tank_controllers_system(
                     .slerp(Quat::from_euler(EulerRot::YXZ, 0.0, bank_pitch, bank_roll), 0.12);
             }
         } else if enemy.kind == EnemyKind::BossTank && !rep.crashed {
-            let aim_world = (local_pos - rep.pos).xz();
+            let turret_origin = rep.pos + Vec3::Y * 2.1;
+            let aim_world = (local_pos + Vec3::Y * 1.2 - turret_origin).xz();
             let aim_yaw = aim_world.x.atan2(aim_world.y);
-            let rel_turret_yaw = (aim_yaw - rep.yaw).rem_euclid(std::f32::consts::TAU);
+            let target_rel_yaw = crate::vehicle_combat::wrap_angle(aim_yaw - rep.yaw);
+            let max_step = boss_cfg.map_or(dt * 6.5, |boss| {
+                boss.machine_gun_rotate_speed.to_radians() * dt
+            });
+            state.turret_yaw = crate::vehicle_combat::approach_angle(
+                state.turret_yaw,
+                target_rel_yaw,
+                max_step.max(dt * 1.5),
+            );
+            let rel_turret_yaw = state.turret_yaw.rem_euclid(std::f32::consts::TAU);
+            let (_, rel_turret_pitch) = crate::vehicle_combat::aim_yaw_pitch(
+                turret_origin,
+                local_pos + Vec3::Y * 1.2,
+                rep.yaw,
+            );
+            let target_pitch = rel_turret_pitch.clamp(-0.35, 0.55);
+            state.turret_pitch = crate::vehicle_combat::approach_angle(
+                state.turret_pitch,
+                target_pitch,
+                max_step.max(dt * 1.5),
+            );
             let fwd = Vec3::new(rep.yaw.sin(), 0.0, rep.yaw.cos());
             let signed_dist = move_delta.dot(fwd);
             let wheel_step = signed_dist * 1.6;
@@ -1198,6 +1328,7 @@ fn drive_boss_and_tank_controllers_system(
                 &mut commands,
                 root,
                 rel_turret_yaw,
+                state.turret_pitch,
                 wheel_step,
                 state.track_uv_offset,
                 firing_recoil,
@@ -1213,7 +1344,10 @@ fn drive_boss_and_tank_controllers_system(
 
     // Articulated turrets (`TankTurret`, `pao_y_Rot`, `plane_wuzhuangzsfj_01_paotai`) + scrolling `*lvdai*` tracks
     // on official CDN player tanks, 6x6 rocket truck, and armed helicopter.
-    let cam_yaw = cam_q.iter().next().map_or(0.0, |c| c.yaw);
+    let (cam_yaw, cam_pitch) = cam_q
+        .iter()
+        .next()
+        .map_or((0.0, 0.0), |c| (c.yaw, c.pitch));
     let local_id = ctx.client.local_player_id.unwrap_or(0);
     for (root, veh, wheel_opt) in &mut vehicle_roots_q {
         if !veh.kind.is_tank()
@@ -1232,6 +1366,7 @@ fn drive_boss_and_tank_controllers_system(
                 last_pos: rep.pos,
                 wheel_spin_rad: 0.0,
                 turret_yaw: 0.0,
+                turret_pitch: 0.0,
                 track_uv_offset: 0.0,
             });
             continue;
@@ -1242,7 +1377,7 @@ fn drive_boss_and_tank_controllers_system(
             .and_then(|p| p.vehicle.as_ref())
             .filter(|pv| pv.id == veh.id)
         {
-            (pred_v.speed * dt, pred_v.yaw, true)
+            (pred_v.forward_speed() * dt, pred_v.yaw, true)
         } else {
             let delta = rep.pos - wt.last_pos;
             (
@@ -1266,11 +1401,22 @@ fn drive_boss_and_tank_controllers_system(
             - std::f32::consts::PI;
         wt.turret_yaw = (wt.turret_yaw + shortest_diff * (dt * 6.5).clamp(0.0, 1.0))
             .rem_euclid(std::f32::consts::TAU);
+        let target_pitch = if is_local_driver {
+            (-cam_pitch).clamp(-0.35, 0.55)
+        } else {
+            0.0
+        };
+        wt.turret_pitch = crate::vehicle_combat::approach_angle(
+            wt.turret_pitch,
+            target_pitch,
+            dt * 4.0,
+        );
         animate_player_cdn_turret_and_tracks(
             &mut commands,
             root,
             veh.kind,
             wt.turret_yaw,
+            wt.turret_pitch,
             signed_dist,
             wt.track_uv_offset,
             &children_q,
@@ -1289,6 +1435,7 @@ fn animate_player_cdn_turret_and_tracks(
     root: Entity,
     kind: VehicleKind,
     rel_turret_yaw: f32,
+    rel_turret_pitch: f32,
     signed_dist: f32,
     track_uv_offset: f32,
     children_q: &Query<&Children>,
@@ -1309,30 +1456,42 @@ fn animate_player_cdn_turret_and_tracks(
             let low = s.to_ascii_lowercase();
             if low.contains("lvdai") {
                 in_lvdai = true;
-            } else if s == "TankTurret" || s == "pao_y_Rot" {
-                if let Ok((mut tf, rest_opt)) = tf_q.get_mut(e) {
-                    let rest = match rest_opt {
-                        Some(r) => r.0,
-                        None => {
-                            let r = tf.rotation;
-                            commands.entity(e).insert(ArticulatedRestRotation(r));
-                            r
-                        }
-                    };
-                    tf.rotation = Quat::from_rotation_y(wrapped_yaw) * rest;
-                }
-            } else if kind == VehicleKind::GunshipHeli && s == "plane_wuzhuangzsfj_01_paotai" {
-                if let Ok((mut tf, rest_opt)) = tf_q.get_mut(e) {
-                    let rest = match rest_opt {
-                        Some(r) => r.0,
-                        None => {
-                            let r = tf.rotation;
-                            commands.entity(e).insert(ArticulatedRestRotation(r));
-                            r
-                        }
-                    };
-                    tf.rotation = Quat::from_rotation_y(wrapped_yaw.clamp(-0.95, 0.95)) * rest;
-                }
+            } else if (s == "TankTurret" || s == "pao_y_Rot")
+                && let Ok((mut tf, rest_opt)) = tf_q.get_mut(e)
+            {
+                let rest = match rest_opt {
+                    Some(r) => r.0,
+                    None => {
+                        let r = tf.rotation;
+                        commands.entity(e).insert(ArticulatedRestRotation(r));
+                        r
+                    }
+                };
+                tf.rotation = Quat::from_rotation_y(wrapped_yaw) * rest;
+            } else if kind.is_tank() && is_tank_main_gun_pitch_node(s)
+                && let Ok((mut tf, rest_opt)) = tf_q.get_mut(e)
+            {
+                let rest = match rest_opt {
+                    Some(r) => r.0,
+                    None => {
+                        let r = tf.rotation;
+                        commands.entity(e).insert(ArticulatedRestRotation(r));
+                        r
+                    }
+                };
+                tf.rotation = pitched_rest(rest, rel_turret_pitch);
+            } else if kind.is_tank() && s == "shangxiazhuandong"
+                && let Ok((mut tf, rest_opt)) = tf_q.get_mut(e)
+            {
+                let rest = match rest_opt {
+                    Some(r) => r.0,
+                    None => {
+                        let r = tf.rotation;
+                        commands.entity(e).insert(ArticulatedRestRotation(r));
+                        r
+                    }
+                };
+                tf.rotation = pitched_rest(rest, rel_turret_pitch);
             }
         }
         if in_lvdai && let Ok((mut mesh_mat, cloned_opt)) = mat_q.get_mut(e) {
@@ -1371,6 +1530,7 @@ fn animate_npc_boss_tank_hierarchy(
     commands: &mut Commands,
     root: Entity,
     rel_turret_yaw: f32,
+    rel_turret_pitch: f32,
     wheel_step_rad: f32,
     track_uv_offset: f32,
     recoil_pitch: f32,
@@ -1387,7 +1547,7 @@ fn animate_npc_boss_tank_hierarchy(
             let s = name.as_str();
             if s == "npc_boss_1_lvdai" {
                 in_lvdai = true;
-            } else if s == "npc_boss_1_boss_tank" {
+            } else if is_boss_tank_yaw_pivot(s) {
                 if let Ok((mut tf, rest_opt)) = tf_q.get_mut(e) {
                     let rest = match rest_opt {
                         Some(r) => r.0,
@@ -1397,10 +1557,12 @@ fn animate_npc_boss_tank_hierarchy(
                             r
                         }
                     };
-                    // `npc_boss_1_boss_tank` rest pose has -90deg X, so local +Z is vertical up.
+                    // Both yaw pivots (`boss_tank` cannon mount + `boss_pao3` MG mount)
+                    // have a -90deg X rest pose, so local +Z is the vertical yaw axis.
+                    // C# `DoHeadRotate` / `DoMuzzleYRotate` drive these two pivots.
                     tf.rotation = rest * Quat::from_rotation_z(rel_turret_yaw);
                 }
-            } else if s.starts_with("npc_boss_1_boss_pao") {
+            } else if is_boss_tank_pitch_pivot(s) {
                 if let Ok((mut tf, rest_opt)) = tf_q.get_mut(e) {
                     let rest = match rest_opt {
                         Some(r) => r.0,
@@ -1410,7 +1572,12 @@ fn animate_npc_boss_tank_hierarchy(
                             r
                         }
                     };
-                    tf.rotation = rest * Quat::from_rotation_x(-recoil_pitch);
+                    // `pao1` is the long cannon barrel on the main mount and `pao2`
+                    // is the MG barrel; their rest pose is identity and the pitch
+                    // axis is local X. `pao4`/`pao5` inherit this so they must not
+                    // be pitched a second time. C# `DoMuzzleXRotate` pitches `pao2`.
+                    tf.rotation = rest
+                        * Quat::from_rotation_x(-rel_turret_pitch - recoil_pitch);
                 }
             } else if let Some(suffix) = s.strip_prefix("npc_boss_1_")
                 && suffix.len() == 1
@@ -1452,13 +1619,106 @@ fn animate_npc_boss_tank_hierarchy(
     }
 }
 
+fn find_named_global(
+    root: Entity,
+    names: &[&str],
+    children_q: &Query<&Children>,
+    names_q: &Query<&Name>,
+    global_q: &Query<&GlobalTransform>,
+) -> Option<GlobalTransform> {
+    let mut stack = vec![root];
+    while let Some(e) = stack.pop() {
+        if let Ok(name) = names_q.get(e)
+            && names.iter().any(|wanted| *wanted == name.as_str())
+            && let Ok(gt) = global_q.get(e)
+        {
+            return Some(*gt);
+        }
+        if let Ok(ch) = children_q.get(e) {
+            stack.extend(ch.iter());
+        }
+    }
+    None
+}
+
+fn pitched_rest(rest: Quat, pitch: f32) -> Quat {
+    rest * Quat::from_rotation_x(-pitch)
+}
+
+/// `TankMonsterCfg` maps the boss cannon and MG to two independent yaw pivots:
+/// `DoHeadRotate(RocketParentTrans)` and `DoMuzzleYRotate(MuzzleGrandParentTrans)`.
+fn is_boss_tank_yaw_pivot(name: &str) -> bool {
+    matches!(name, "npc_boss_1_boss_tank" | "npc_boss_1_boss_pao3")
+}
+
+/// `pao1` is the long cannon barrel and `pao2` is the MG barrel. The C# controller
+/// pitches only the MG barrel (`DoMuzzleXRotate(MuzzleParentTrans)`); we also pitch
+/// the cannon barrel so the model visually follows the cfg-fired cannon shot.
+/// `pao4`/`pao5` are children of `pao2` and must not receive a second pitch.
+fn is_boss_tank_pitch_pivot(name: &str) -> bool {
+    matches!(name, "npc_boss_1_boss_pao1" | "npc_boss_1_boss_pao2")
+}
+
+/// Every player tank GLB names its elevating cannon pivot `<model>_paotai`
+/// (`car_kuanglongtk_01_paotai`, `car_baihutanke_01_paotai`, ...). `car_legaotk_01`
+/// reuses the Dragon Tank marker, so name equality is not enough.
+fn is_tank_main_gun_pitch_node(name: &str) -> bool {
+    name.ends_with("_paotai")
+}
+
+/// Returns the native muzzle-marker priority for a vehicle gun. The player
+/// tanks expose the cannon/MG marker as `muzzle`; the armed helicopter uses
+/// `missile1` for the rocket pod and `gun` for its chin gun.
+pub(crate) fn vehicle_muzzle_names(kind: VehicleKind, slot: u8) -> &'static [&'static str] {
+    match (kind, slot) {
+        // `Dummy003` is the cannon-tip bone exported with every player tank GLB;
+        // `muzzle` / `muzzle (1)` belong to the coaxial machine gun.
+        (VehicleKind::ArmoredTank | VehicleKind::CustomShopTank, 0) => {
+            &["Dummy003", "muzzle (1)", "muzzle"]
+        }
+        (VehicleKind::ArmoredTank | VehicleKind::CustomShopTank, _) => {
+            &["muzzle", "muzzle (1)", "Dummy003"]
+        }
+        (VehicleKind::GunshipHeli, 0) => &["missile1", "gun"],
+        (VehicleKind::GunshipHeli, _) => &["gun", "muzzle"],
+        _ => &["muzzle", "gun"],
+    }
+}
+
+/// Resolves the real muzzle marker under the currently spawned vehicle visual.
+/// Falls back to `None` when the GLB is still streaming so callers can keep
+/// their analytic muzzle position for that frame.
+pub(crate) fn find_vehicle_muzzle_global(
+    vehicle_id: u16,
+    kind: VehicleKind,
+    slot: u8,
+    visuals_q: &Query<(Entity, &SpawnedVehicleVisual)>,
+    children_q: &Query<&Children>,
+    names_q: &Query<&Name>,
+    global_q: &Query<&GlobalTransform>,
+) -> Option<GlobalTransform> {
+    let root = visuals_q
+        .iter()
+        .find(|(_, visual)| visual.id == vehicle_id && visual.kind == kind)
+        .map(|(entity, _)| entity)?;
+    find_named_global(
+        root,
+        vehicle_muzzle_names(kind, slot),
+        children_q,
+        names_q,
+        global_q,
+    )
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn animate_watercraft_lods_and_freighter_system(
     mut commands: Commands,
     time: Res<Time>,
+    configs: Res<GameConfigs>,
     mut audio: ResMut<AudioManager>,
+    mut fx: ResMut<crate::effect_mgr::EffectMgr>,
     client: Res<NetClientState>,
-    shared_opt: Option<Res<ArenaSharedAssets>>,
+    terrain_opt: Option<Res<TerrainColliderGrid>>,
     mut freighter_state: ResMut<CoastalFreighterState>,
     mut freighter_q: Query<(
         Entity,
@@ -1477,6 +1737,9 @@ fn animate_watercraft_lods_and_freighter_system(
     let dt = time.delta_secs();
     let elapsed = time.elapsed_secs();
 
+    if let Some(t) = terrain_opt.as_deref() {
+        freighter_state.sync_for_map(t.map_id);
+    }
     if freighter_state.active {
         freighter_state.step(dt);
 
@@ -1518,7 +1781,7 @@ fn animate_watercraft_lods_and_freighter_system(
         }
         hide_boat_secondary_lods_recursive(&mut commands, root, &children_q, &names_q, &mut vis_q);
         let phase = elapsed * 1.8 + f32::from(veh.id) * 1.3;
-        let speed = client.vehicles.get(&veh.id).map_or(0.0, |v| v.speed.abs());
+        let speed = client.vehicles.get(&veh.id).map_or(0.0, |v| v.forward_speed().abs());
         let roll = phase.sin() * 0.035;
         let pitch = (phase * 0.8).cos() * 0.022 - (speed * 0.004).clamp(0.0, 0.08);
         let yaw_q = Quat::from_rotation_y(
@@ -1528,20 +1791,10 @@ fn animate_watercraft_lods_and_freighter_system(
 
         let entry = wake_cd.entry(veh.id).or_insert(0.0);
         *entry = (*entry - dt).max(0.0);
-        if speed > 2.2
-            && *entry <= 0.0
-            && let Some(shared) = shared_opt.as_deref()
-        {
-            *entry = 0.22;
-            let aft = yaw_q * Vec3::new(0.0, 0.25, -3.2);
-            spawn_particle_burst(
-                &mut commands,
-                shared,
-                tf.translation + aft,
-                4,
-                2.4,
-                shared.electric_mat.clone(),
-            );
+        if speed > 2.2 && *entry <= 0.0 {
+            *entry = 0.24;
+            let aft = yaw_q * Vec3::new(0.0, 0.15, -3.2);
+            fx.play_effect_at_world_pos(20, tf.translation + aft, 0.0, Some(&configs));
         }
     }
 }
@@ -1683,16 +1936,28 @@ mod tests {
 
         let mut reg = CustomTankRegistry::from_configs(&vehicles.records, &tanks.records);
         assert_eq!(reg.presets.len(), 9);
+        let initial_idx = reg.active_idx;
         let first_id = reg.current().unwrap().id;
         let first_part0 = reg.current().unwrap().part_hps[0];
         assert!(first_part0 > 0);
         let after = reg.damage_part(0, 250);
         assert_eq!(after, (first_part0 - 250).max(0));
 
+        let assets_root = resolve_assets_root();
+        for p in &reg.presets {
+            assert!(
+                assets_root.join(format!("models/{}.glb", p.model_stem)).is_file(),
+                "Tank preset {} ({}) missing GLB models/{}.glb",
+                p.id,
+                p.name,
+                p.model_stem
+            );
+        }
+
         for _ in 0..9 {
             reg.cycle_next();
         }
-        assert_eq!(reg.active_idx, 0);
+        assert_eq!(reg.active_idx, initial_idx);
         assert_eq!(reg.current().unwrap().id, first_id);
     }
 
@@ -1713,9 +1978,27 @@ mod tests {
 
     #[test]
     fn huracan_skin_registry_and_signed_tank_track_uv_work_correctly() {
+        let assets_root = resolve_assets_root();
         let mut skins = HuracanSkinRegistry::default();
         let ids: Vec<i32> = skins.presets.iter().map(|s| s.id).collect();
         assert!(ids.contains(&86045) && ids.contains(&86047) && ids.contains(&86049));
+        for s in &skins.presets {
+            assert!(
+                assets_root.join(format!("models/{}.glb", s.model_stem)).is_file(),
+                "Huracan skin {} missing GLB models/{}.glb",
+                s.name,
+                s.model_stem
+            );
+        }
+        let offroads = OffroadCarSkinRegistry::default();
+        for o in &offroads.presets {
+            assert!(
+                assets_root.join(format!("models/{}.glb", o.model_stem)).is_file(),
+                "Offroad skin {} missing GLB models/{}.glb",
+                o.name,
+                o.model_stem
+            );
+        }
         let first_id = skins.current().unwrap().id;
         skins.cycle_next();
         assert_ne!(skins.current().unwrap().id, first_id);
@@ -1727,5 +2010,77 @@ mod tests {
         assert!(uv.abs() < 1e-5);
         let wrapped_rev = advance_track_uv_offset(0.05, -0.5);
         assert!(wrapped_rev > 0.5 && wrapped_rev < 1.0);
+    }
+
+    #[test]
+    fn tank_pitch_preserves_the_gltf_rest_axis_and_tilts_the_barrel() {
+        // `car_kuanglongtk_01_paotai` / `car_legaotk_01` both ship with -90°X.
+        let rest = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
+        let level = pitched_rest(rest, 0.0) * Vec3::NEG_Y;
+        let down = pitched_rest(rest, -0.3) * Vec3::NEG_Y;
+        let up = pitched_rest(rest, 0.3) * Vec3::NEG_Y;
+        assert!(level.z > 0.99, "rest barrel must stay level, got {level:?}");
+        assert!(
+            down.y < -0.25 && down.z > 0.9,
+            "camera-down pitch must tilt the barrel down, got {down:?}"
+        );
+        assert!(up.y > 0.25, "camera-up pitch must tilt the barrel up, got {up:?}");
+    }
+
+    #[test]
+    fn every_player_tank_cannon_pivot_is_recognised() {
+        for pivot in [
+            "car_kuanglongtk_01_paotai",
+            "car_baihutanke_01_paotai",
+            "car_longaojiuzhoutanke_01_paotai",
+            "car_jixieguofengtanke_01_paotai",
+            "car_jixiegongditanke_01_paotai",
+            "car_shuangshengsonggetanke_01_paotai",
+        ] {
+            assert!(is_tank_main_gun_pitch_node(pivot), "{pivot} must pitch");
+        }
+        assert!(!is_tank_main_gun_pitch_node("TankTurret"));
+        assert!(!is_tank_main_gun_pitch_node("shangxiazhuandong"));
+        assert!(!is_tank_main_gun_pitch_node("npc_boss_1_boss_pao1"));
+    }
+
+    #[test]
+    fn boss_tank_uses_the_cs_script_yaw_and_pitch_pivots() {
+        assert!(is_boss_tank_yaw_pivot("npc_boss_1_boss_tank"));
+        assert!(is_boss_tank_yaw_pivot("npc_boss_1_boss_pao3"));
+        assert!(is_boss_tank_pitch_pivot("npc_boss_1_boss_pao1"));
+        assert!(is_boss_tank_pitch_pivot("npc_boss_1_boss_pao2"));
+
+        // Barrel children inherit `pao2`; re-pitching them caused the old double tilt.
+        for child in [
+            "npc_boss_1_boss_pao4",
+            "npc_boss_1_boss_pao5",
+            "Rocket",
+            "Muzzle",
+        ] {
+            assert!(!is_boss_tank_yaw_pivot(child), "{child} must not yaw twice");
+            assert!(!is_boss_tank_pitch_pivot(child), "{child} must not pitch twice");
+        }
+        // The MG yaw mount must not also pitch, and the main yaw mount must not either.
+        assert!(!is_boss_tank_pitch_pivot("npc_boss_1_boss_tank"));
+        assert!(!is_boss_tank_pitch_pivot("npc_boss_1_boss_pao3"));
+    }
+
+    #[test]
+    fn vehicle_muzzle_nodes_match_the_exported_glb_markers() {
+        assert_eq!(
+            vehicle_muzzle_names(VehicleKind::ArmoredTank, 0),
+            &["Dummy003", "muzzle (1)", "muzzle"]
+        );
+        assert_eq!(
+            vehicle_muzzle_names(VehicleKind::CustomShopTank, 0),
+            &["Dummy003", "muzzle (1)", "muzzle"]
+        );
+        assert_eq!(
+            vehicle_muzzle_names(VehicleKind::CustomShopTank, 1),
+            &["muzzle", "muzzle (1)", "Dummy003"]
+        );
+        assert_eq!(vehicle_muzzle_names(VehicleKind::GunshipHeli, 0), &["missile1", "gun"]);
+        assert_eq!(vehicle_muzzle_names(VehicleKind::GunshipHeli, 1), &["gun", "muzzle"]);
     }
 }

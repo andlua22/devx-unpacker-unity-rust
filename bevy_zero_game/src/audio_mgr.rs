@@ -55,6 +55,7 @@ pub struct AudioBase {
     pub target_entity: Option<Entity>,
     pub radius: f32,
     pub base_volume: f32,
+    pub pitch: f32,
     pub is_bgm: bool,
     pub fade_out_remaining: Option<f32>,
     pub fade_out_duration: f32,
@@ -90,13 +91,21 @@ pub enum AudioCommand {
         volume_mult: f32,
         looping: bool,
     },
+    SetLoopOnTarget {
+        sound_id: i32,
+        clip_name: String,
+        target: Entity,
+        radius: f32,
+        volume_mult: f32,
+        pitch: f32,
+    },
     StopOnTarget {
         target: Option<Entity>,
         sound_id: i32,
     },
 }
 
-const MAX_ACTIVE_SFX_SINKS: usize = 16;
+const MAX_ACTIVE_SFX_SINKS: usize = 32;
 const MIN_SAME_CLIP_INTERVAL_SECS: f32 = 0.035;
 
 /// Pure-Bevy `AudioManager` / `AudioMgr` resource managing UI SFX, BGM fades, 3D radius attenuation,
@@ -135,7 +144,7 @@ impl AudioManager {
                     && let Some(fname) = path.file_name().and_then(|n| n.to_str())
                     && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
                 {
-                    audio_file_index.insert(stem.to_ascii_lowercase(), format!("audio/{fname}"));
+                    audio_file_index.insert(stem.trim().to_ascii_lowercase(), format!("audio/{fname}"));
                 }
             }
         }
@@ -204,13 +213,7 @@ impl AudioManager {
 
     /// Computes linear spatial attenuation in `[0.0, 1.0]` given distance and `SoundCfg.radius`.
     pub fn distance_attenuation(dist: f32, radius: f32) -> f32 {
-        let r = radius.max(8.0);
-        if dist >= r {
-            0.0
-        } else {
-            let norm = (dist / r).clamp(0.0, 1.0);
-            (1.0 - norm) * (1.0 - 0.35 * norm)
-        }
+        devx_unity_runtime::environment::distance_attenuation(dist, radius)
     }
 
     /// Resolves any clip stem or `SoundCfg.path` into a real `audio/*.wav` relative path.
@@ -221,6 +224,7 @@ impl AudioManager {
             .trim_end_matches(".WAV")
             .trim_end_matches(".ab")
             .trim_end_matches(".AB")
+            .trim()
             .to_ascii_lowercase();
         if stem.is_empty() || stem == "nosound" {
             return None;
@@ -390,6 +394,27 @@ impl AudioManager {
             .push(AudioCommand::StopOnTarget { target, sound_id });
     }
 
+    /// Starts, modulates, or stops a continuous spatial loop (`AudioSink` volume + pitch speed)
+    /// attached to `target` under channel `sound_id`.
+    pub fn set_loop_on_target(
+        &mut self,
+        sound_id: i32,
+        clip_name: &str,
+        target: Entity,
+        radius: f32,
+        volume_mult: f32,
+        pitch: f32,
+    ) {
+        self.pending.push(AudioCommand::SetLoopOnTarget {
+            sound_id,
+            clip_name: clip_name.to_owned(),
+            target,
+            radius,
+            volume_mult: volume_mult.clamp(0.0, 1.0),
+            pitch: pitch.clamp(0.45, 2.25),
+        });
+    }
+
     /// Selects and enqueues a surface-aware footstep clip from `cfg.FootSoundGroundTextureCfg.json`.
     pub fn pick_footstep_sound_id(
         &mut self,
@@ -509,7 +534,7 @@ fn tick_scene_ambient_sounds_system(
         return;
     };
     let hour = survival.game_time_hours.rem_euclid(24.0);
-    let is_day = (6.0..19.0).contains(&hour);
+    let is_day = !crate::day_night::is_night(hour);
     let dt = time.delta_secs();
     let player_pos = client
         .local_player_state()
@@ -597,6 +622,7 @@ fn tick_audio_manager_system(
                             target_entity: None,
                             radius: 0.0,
                             base_volume: volume_mult,
+                            pitch: 1.0,
                             is_bgm: true,
                             fade_out_remaining: None,
                             fade_out_duration: 0.0,
@@ -626,6 +652,7 @@ fn tick_audio_manager_system(
                             target_entity: None,
                             radius: 0.0,
                             base_volume: volume_mult,
+                            pitch: 1.0,
                             is_bgm: false,
                             fade_out_remaining: None,
                             fade_out_duration: 0.0,
@@ -663,6 +690,7 @@ fn tick_audio_manager_system(
                             target_entity: None,
                             radius,
                             base_volume: volume_mult,
+                            pitch: 1.0,
                             is_bgm: false,
                             fade_out_remaining: None,
                             fade_out_duration: 0.0,
@@ -714,12 +742,91 @@ fn tick_audio_manager_system(
                             target_entity: Some(target),
                             radius,
                             base_volume: volume_mult,
+                            pitch: 1.0,
                             is_bgm: false,
                             fade_out_remaining: None,
                             fade_out_duration: 0.0,
                         },
                         AudioPlayer::new(src),
                         settings,
+                    ));
+                }
+            }
+            AudioCommand::SetLoopOnTarget {
+                sound_id,
+                clip_name,
+                target,
+                radius,
+                volume_mult,
+                pitch,
+            } => {
+                if volume_mult <= 0.002
+                    || clip_name.is_empty()
+                    || clip_name.eq_ignore_ascii_case(SoundEffectMgr::NO_SOUND)
+                {
+                    for (e, base, _) in &active_q {
+                        if !base.is_bgm
+                            && base.target_entity == Some(target)
+                            && base.sound_id == sound_id
+                        {
+                            commands.entity(e).try_despawn();
+                        }
+                    }
+                    continue;
+                }
+
+                let clamped_pitch = pitch.clamp(0.45, 2.25);
+                let mut updated_existing = false;
+                for (e, mut base, _) in &mut active_q {
+                    if !base.is_bgm
+                        && base.target_entity == Some(target)
+                        && base.sound_id == sound_id
+                    {
+                        if base.clip_name.eq_ignore_ascii_case(&clip_name) {
+                            base.base_volume = volume_mult;
+                            base.pitch = clamped_pitch;
+                            base.radius = radius;
+                            updated_existing = true;
+                        } else {
+                            commands.entity(e).try_despawn();
+                        }
+                    }
+                }
+                if updated_existing {
+                    continue;
+                }
+
+                let Some(ref assets) = asset_server else {
+                    continue;
+                };
+                if let Some(rel) = audio.resolve_clip_asset_path(&clip_name) {
+                    let pos = target_tfs
+                        .get(target)
+                        .map(|gt| gt.translation())
+                        .unwrap_or(listener_pos);
+                    let atten =
+                        AudioManager::distance_attenuation(listener_pos.distance(pos), radius);
+                    let vol = (volume_mult * profile.sfx_volume * atten).clamp(0.0, 1.0);
+                    let src = audio.get_or_load_source(assets, &rel);
+                    commands.spawn((
+                        InGameRoot,
+                        DespawnOnExit(AppState::InGame),
+                        AudioBase {
+                            sound_id,
+                            clip_name,
+                            world_pos: Some(pos),
+                            target_entity: Some(target),
+                            radius,
+                            base_volume: volume_mult,
+                            pitch: clamped_pitch,
+                            is_bgm: false,
+                            fade_out_remaining: None,
+                            fade_out_duration: 0.0,
+                        },
+                        AudioPlayer::new(src),
+                        PlaybackSettings::LOOP
+                            .with_volume(Volume::Linear(vol))
+                            .with_speed(clamped_pitch),
                     ));
                 }
             }
@@ -762,6 +869,9 @@ fn tick_audio_manager_system(
             mul *= (*rem / base.fade_out_duration.max(0.01)).clamp(0.0, 1.0);
         }
         sink.set_volume(Volume::Linear((base.base_volume * mul).clamp(0.0, 1.0)));
+        if !base.is_bgm {
+            sink.set_speed(base.pitch.clamp(0.45, 2.25));
+        }
     }
 }
 

@@ -18,8 +18,7 @@ use crate::net::transport::NetClientState;
 use crate::states::AppState;
 use crate::survival::{HotbarItem, SurvivalSessionState};
 use crate::world_physics::{
-    BuildPieceKind, ReplicatedStructure, SEA_LEVEL_Y, TerrainColliderGrid, WorldRayHit,
-    compute_build_snap,
+    BuildPieceKind, ReplicatedStructure, TerrainColliderGrid, WorldRayHit, compute_build_snap,
 };
 
 /// Authentic `EasyBuildSystem` socket category (`SocketType`).
@@ -931,7 +930,7 @@ pub fn evaluate_build_placement(
         };
     }
 
-    if pos.y < SEA_LEVEL_Y - 1.2 {
+    if pos.y < terrain.sea_level_y - 1.2 {
         return BuildPlacementEval {
             valid: false,
             pos,
@@ -1136,7 +1135,7 @@ fn sync_builder_manager_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_physics::WorldHitTarget;
+    use crate::world_physics::{SEA_LEVEL_Y, WorldHitTarget};
 
     #[test]
     fn loads_real_build_part_cfg_and_maps_all_piece_kinds() {

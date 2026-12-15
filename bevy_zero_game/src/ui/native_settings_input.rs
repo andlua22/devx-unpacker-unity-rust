@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::config::PcKeyCodeEntry;
+use crate::settings::{bind_chord, chord_for, playable_action, unity_key, unity_mouse};
 
 pub(super) struct NativeKeyRow {
     cfg: PcKeyCodeEntry,
@@ -53,7 +54,7 @@ pub(super) fn bind_native_keys(
         let Some(targets) = targets else {
             continue;
         };
-        for (slot, &target) in targets.iter().enumerate().take(2) {
+        for (slot, &target) in targets.iter().enumerate().take(2).filter(|_| playable_action(cfg.id)) {
             bindings.bind(
                 bound,
                 target,
@@ -76,19 +77,6 @@ pub(super) fn bind_native_keys(
         bindings.bind(bound, reset, LobbyAction::ResetNativeKeys);
     }
     rows
-}
-
-fn chord_for<'a>(
-    profile: &'a PlayerProfileSave,
-    cfg: &'a PcKeyCodeEntry,
-    slot: usize,
-) -> &'a [i32] {
-    profile
-        .native_keybinds
-        .get(&cfg.id)
-        .and_then(|chords| chords.get(slot))
-        .map(Vec::as_slice)
-        .unwrap_or(if slot == 0 { &cfg.keycode } else { &[] })
 }
 
 fn key_label(code: i32) -> String {
@@ -115,7 +103,7 @@ fn key_label(code: i32) -> String {
         307 | 308 => "Alt".into(),
         323 => "Mouse 1".into(),
         324 => "Mouse 2".into(),
-        325 => "Mouse 3".into(),
+        325..=327 => format!("Mouse {}", code - 322),
         33..=126 => char::from_u32(code as u32)
             .unwrap()
             .to_ascii_uppercase()
@@ -139,7 +127,9 @@ pub(super) fn sync_native_keys(
         bound.set_entity_text(row.name, l10n.tr(&row.cfg.func_name), texts);
         for slot in 0..2 {
             let editing = ui_state.editing_native_key == Some((row.cfg.id, slot));
-            let label = if editing {
+            let label = if !playable_action(row.cfg.id) {
+                "—".into()
+            } else if editing {
                 "...".into()
             } else {
                 chord_for(profile, &row.cfg, slot)
@@ -155,57 +145,6 @@ pub(super) fn sync_native_keys(
             }
         }
     }
-}
-
-fn unity_key_code(key: KeyCode) -> Option<i32> {
-    let name = format!("{key:?}");
-    if let Some(letter) = name.strip_prefix("Key").filter(|name| name.len() == 1) {
-        return Some(i32::from(letter.as_bytes()[0].to_ascii_lowercase()));
-    }
-    if let Some(digit) = name.strip_prefix("Digit").filter(|name| name.len() == 1) {
-        return Some(i32::from(digit.as_bytes()[0]));
-    }
-    if let Some(number) = name
-        .strip_prefix('F')
-        .and_then(|number| number.parse::<i32>().ok())
-        .filter(|&number| (1..=15).contains(&number))
-    {
-        return Some(281 + number);
-    }
-    Some(match key {
-        KeyCode::Backspace => 8,
-        KeyCode::Tab => 9,
-        KeyCode::Enter => 13,
-        KeyCode::Space => 32,
-        KeyCode::Quote => 39,
-        KeyCode::Comma => 44,
-        KeyCode::Minus => 45,
-        KeyCode::Period => 46,
-        KeyCode::Slash => 47,
-        KeyCode::Semicolon => 59,
-        KeyCode::Equal => 61,
-        KeyCode::BracketLeft => 91,
-        KeyCode::Backslash => 92,
-        KeyCode::BracketRight => 93,
-        KeyCode::Backquote => 96,
-        KeyCode::Delete => 127,
-        KeyCode::ArrowUp => 273,
-        KeyCode::ArrowDown => 274,
-        KeyCode::ArrowRight => 275,
-        KeyCode::ArrowLeft => 276,
-        KeyCode::Insert => 277,
-        KeyCode::Home => 278,
-        KeyCode::End => 279,
-        KeyCode::PageUp => 280,
-        KeyCode::PageDown => 281,
-        KeyCode::ShiftRight => 303,
-        KeyCode::ShiftLeft => 304,
-        KeyCode::ControlRight => 305,
-        KeyCode::ControlLeft => 306,
-        KeyCode::AltRight => 307,
-        KeyCode::AltLeft => 308,
-        _ => return None,
-    })
 }
 
 pub(in crate::ui::main_lobby) fn capture_native_keys(
@@ -232,17 +171,11 @@ pub(in crate::ui::main_lobby) fn capture_native_keys(
     let terminal = keys
         .get_just_pressed()
         .copied()
-        .filter_map(unity_key_code)
+        .filter_map(unity_key)
         .find(|&code| !(303..=308).contains(&code))
         .or_else(|| {
-            [
-                (MouseButton::Left, 323),
-                (MouseButton::Right, 324),
-                (MouseButton::Middle, 325),
-            ]
-            .into_iter()
-            .find_map(|(button, code)| mouse.just_pressed(button).then_some(code))
-        });
+            mouse.get_just_pressed().copied().find_map(unity_mouse)
+        }).or_else(|| keys.get_just_released().copied().filter_map(unity_key).find(|code| (303..=308).contains(code)));
     let Some(terminal) = terminal else {
         return;
     };
@@ -252,25 +185,18 @@ pub(in crate::ui::main_lobby) fn capture_native_keys(
         (KeyCode::AltLeft, KeyCode::AltRight, 308),
         (KeyCode::ShiftLeft, KeyCode::ShiftRight, 304),
     ] {
-        if keys.pressed(left) || keys.pressed(right) {
+        if code != terminal && (keys.pressed(left) || keys.pressed(right)) {
             chord.push(code);
         }
     }
     chord.push(terminal);
-    let primary = configs
-        .pc_key_codes
-        .iter()
-        .find(|cfg| cfg.id == id)
-        .map(|cfg| cfg.keycode.clone())
-        .unwrap_or_default();
-    let chords = profile
-        .native_keybinds
-        .entry(id)
-        .or_insert_with(|| vec![primary, Vec::new()]);
-    chords.resize(2, Vec::new());
-    chords[slot.min(1)] = chord;
+    if terminal == 8 { chord.clear(); }
     ui_state.editing_native_key = None;
     ui_state.native_key_capture_frame = true;
+    if let Err(other) = bind_chord(&mut profile, &configs, id, slot, chord) {
+        ui_state.status_toast = format!("Binding already in use: {other}");
+        return;
+    }
     if let Err(error) = profile.save_to_disk(&storage.0) {
         ui_state.status_toast = format!("Settings could not be saved: {error}");
         ui_state.dirty = true;

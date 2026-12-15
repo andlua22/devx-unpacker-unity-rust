@@ -1,0 +1,10 @@
+{
+  "schema_version": 2,
+  "name": "Lifecycle",
+  "objects": [
+    {"id":{"source_file":"Probe.unity","path_id":1},"name":"Parent","transform":{"position":[2,3,4],"scale":[2,1,1]}},
+    {"id":{"source_file":"Probe.unity","path_id":2},"name":"Probe","parent":{"source_file":"Probe.unity","path_id":1},
+     "transform":{"position":[1,1,0]},
+     "components":[{"id":{"source_file":"Probe.unity","path_id":-3},"kind":"MonoBehaviour","fields":{"name":"Probe"}}]}
+  ]
+}

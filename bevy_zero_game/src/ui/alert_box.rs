@@ -527,7 +527,7 @@ pub fn prepare_alert_box_doc(doc: &mut UiPanelDoc, text: &str) {
         {
             *dst = text.to_owned();
             *font_size = 28.0;
-            *alignment = "middle_center".to_owned();
+            *alignment = devx_unity_schema::ui::UiTextAlignment::MiddleCenter;
             *best_fit = false;
         }
     }
@@ -549,6 +549,7 @@ pub fn prepare_alert_box_two_doc(doc: &mut UiPanelDoc, text: &str, icon_path: &s
             asset_path: Some(icon_path.to_owned()),
             width: 0,
             height: 0,
+            ..Default::default()
         });
     }
 
@@ -621,7 +622,7 @@ pub fn prepare_alert_box_two_doc(doc: &mut UiPanelDoc, text: &str, icon_path: &s
         {
             *dst = text.to_owned();
             *font_size = 26.0;
-            *alignment = "middle_center".to_owned();
+            *alignment = devx_unity_schema::ui::UiTextAlignment::MiddleCenter;
             *best_fit = false;
         }
     }
@@ -688,7 +689,7 @@ pub fn prepare_message_box_doc(
             } else {
                 36.0
             };
-            *alignment = "middle_center".to_owned();
+            *alignment = devx_unity_schema::ui::UiTextAlignment::MiddleCenter;
         }
     }
 

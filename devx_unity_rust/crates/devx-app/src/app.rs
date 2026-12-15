@@ -567,12 +567,12 @@ mod tests {
             parameters: vec![
                 AnimatorParamDef {
                     name: "Speed".into(),
-                    kind_label: "Float",
+                    kind_label: "Float".into(),
                     default_display: "0.00".into(),
                 },
                 AnimatorParamDef {
                     name: "Jump".into(),
-                    kind_label: "Trigger",
+                    kind_label: "Trigger".into(),
                     default_display: "false".into(),
                 },
             ],
@@ -603,7 +603,7 @@ mod tests {
                             duration: 0.20,
                             conditions: vec![AnimatorTransitionCondition {
                                 param_name: "Speed".into(),
-                                mode_label: ">",
+                                mode_label: ">".into(),
                                 threshold: 0.1,
                             }],
                         }],
@@ -846,6 +846,9 @@ mod tests {
             };
             let btn_key = "ui_0_1".to_owned();
             let mut ui_doc = UiCanvasDocument {
+                schema_version: 1,
+                source_files: Default::default(),
+                extensions: Default::default(),
                 name: "TestPanel".into(),
                 root_ref: asset_ref,
                 selected_ref: Some(asset_ref),

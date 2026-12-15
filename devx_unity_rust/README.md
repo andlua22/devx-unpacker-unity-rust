@@ -4,6 +4,8 @@ Clean-room, cross-platform Unity asset inspector, decoder, IL2CPP/Mono analyzer,
 
 > Reimplements standard Unity container/asset parsing, codecs, UI layout previewing, script metadata/IL2CPP analysis, and export pipelines in Rust without proprietary licensing checks or DRM bypasses.
 
+See the [Unity 2021.3 to Bevy 0.20.1 guide](docs/unity-bevy.md) for the interchange format, runtime APIs, CLI reports, panel audit, regression tests and reference capture procedure.
+
 ## Workspace Layout
 
 ```text
@@ -14,12 +16,17 @@ Clean-room, cross-platform Unity asset inspector, decoder, IL2CPP/Mono analyzer,
 │   ├── devx-app/              # Desktop egui/eframe workbench GUI
 │   ├── devx-core/             # Asset catalog, PPtr reference graph, search & background job runner
 │   ├── devx-unity-io/         # UnityFS/Raw/Web bundles, SerializedFile, APK/ZIP VFS & AssetRipper TPK bridge
+│   ├── devx-unity-schema/     # Versioned manifest, object, UI, animation and coordinate types
+│   ├── devx-unity-runtime/    # Bevy ECS components, lifecycle, streaming and presentation
+│   ├── devx-validation/       # Export audits, subsystem counts, JSON and image comparisons
+│   ├── devx-script-ir/        # Script metadata, cross-references, diagnostics and Rust scaffolds
 │   ├── devx-codecs/           # Texture2D, Mesh/FBX/glTF/DAE, Audio (FSB5), Shader (SPIR-V/DXBC), Animation
 │   ├── devx-scripts/          # Mono PE/CLI & IL2CPP metadata inspector + disassembly integration
 │   ├── devx-exporter/         # Batch unpack, Prefab/Scene/UnityProject, UnityFS repack, Bevy 0.20 export & UI Canvas
 │   ├── devx-plugin-api/       # Plugin trait & host context abstractions
 │   └── devx-plugins-builtin/  # Built-in exporter & texture post-processor plugins
-├── docs/re-spec/              # Clean-room behavioral specifications & evidence JSONs
+├── docs/                      # Import guide, clean-room specifications and evidence
+├── fixtures/                  # Original Unity project sources and authored regression expectations
 └── vendor/il2cpp_dumper/      # Vendored il2cpp-dumper-rs core (ARM/x86 disasm & C#/pseudo-C recovery)
 ```
 
@@ -55,11 +62,19 @@ cargo run --release --bin devx-app
 # Run linter and test suite
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+
+# Run the importer regression workflow with cached dependencies
+../scripts/test-unity-importer.sh --offline
 ```
 
 ## CLI Usage (`devx_cli`)
 
 ```text
+devx_cli validate <assets_dir> [--strict]
+devx_cli coverage <assets_dir>
+devx_cli diff <expected> <actual> [--tolerance <absolute>]
+devx_cli script-ir <input> [--type <name> [--asm <assembly>]] [--panel <file>]... [--view ir|pseudo-c|csharp|rust]
+devx_cli script-ir --api
 devx_cli inspect <input> [--filter <substr>] [--dump <name_or_pathid>] [--with-deps] [--all-bundles]
 devx_cli extract-ab <input> <out_dir> [--filter <substr>]
 devx_cli unpack <input> <out_dir> [--class <ClassName>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--tex png|jpg|webp|bmp|tga|dds] [--mesh obj|fbx|glb|dae|ply|stl] [--limit <N>]

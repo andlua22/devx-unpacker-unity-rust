@@ -1,0 +1,10 @@
+[package]
+name = "bevy_atmos"
+version = "0.2.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/Nilbong/bevy_atmos"
+publish = false
+
+[dependencies]
+bevy = { version = "0.20.1", default-features = false, features = ["3d"] }

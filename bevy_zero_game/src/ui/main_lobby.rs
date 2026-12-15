@@ -13,7 +13,7 @@ use bevy::ui_widgets::{Activate, Button, observe};
 
 use crate::auth::{AuthMgr, NAME_ERR_EMPTY, NAME_ERR_SPECIAL, PlatformMgr, check_name};
 use crate::config::{
-    BaseSaveData, GameConfigs, KeybindProfile, LobbyStoreItemSave, LocalizationDb,
+    BaseSaveData, GameConfigs, KeybindProfile, LocalizationDb,
     PlayerProfileSave, PlayerProfileStorage, PlayerSessionPrefs, SavedBlueprintSlot,
     SavedChatEntry, SavedFriendEntry,
 };
@@ -318,6 +318,7 @@ pub(crate) enum LobbyAction {
     ToggleHideBackpack,
     CopyRoleId,
     OpenWarChoice(u8),
+    EnterPersonalIsland,
     NativeServiceUnavailable(&'static str),
     SetNativeSetting(&'static str, f32),
     AdjustNativeSlider(&'static str, i8),
@@ -430,9 +431,26 @@ pub(crate) enum LobbyAction {
 /// Registers the retained Main Lobby, Character Studio, Armory, and Settings UI systems.
 pub struct MainLobbyUiPlugin;
 
+#[derive(SystemSet, Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct BattleSettingsSet;
+
+fn battle_settings_open(session: Res<crate::survival::SurvivalSessionState>) -> bool {
+    session.settings_open
+}
+
 impl Plugin for MainLobbyUiPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<MainLobbyUiState>()
+            .configure_sets(Update, BattleSettingsSet.before(crate::ingame::InGameSimSet::Input))
+            .add_systems(Update, (
+                lobby_panels::capture_native_keys.run_if(battle_settings_open),
+                route_battle_settings,
+                handle_lobby_widget_events.run_if(battle_settings_open),
+                handle_lobby_bound_clicks.run_if(battle_settings_open),
+                rebuild_main_lobby_ui_if_dirty,
+                lobby_panels::sync_native_settings.run_if(battle_settings_open),
+                bridge_lobby_toast_to_alert_box,
+            ).chain().in_set(BattleSettingsSet).run_if(in_state(AppState::InGame)))
             .add_systems(OnEnter(AppState::MainLobby), mark_main_lobby_dirty)
             .add_systems(OnExit(AppState::MainLobby), cancel_establish_on_exit)
             .add_systems(
@@ -463,6 +481,10 @@ fn mark_main_lobby_dirty(
     mut stage: ResMut<MainLobbyStageState>,
 ) {
     client.disconnect();
+    ui_state.editing_native_key = None;
+    ui_state.native_key_capture_frame = false;
+    ui_state.language_modal_open = false;
+    ui_state.footer_pose = if crate::settings::setting_value(&profile, "MainBottomShowMode") > 0.5 { MainPanelFooterPose::Expanded } else { MainPanelFooterPose::Collapsed };
     stage.hero_dirty |= ui_state.cancel_establish_preview(&mut profile);
     ui_state.active_tab = if ui_state.force_create {
         LobbyTab::Establish
@@ -506,8 +528,48 @@ fn handle_main_lobby_shortcuts(
         if ctx.gm_panel.as_deref().is_some_and(|g| g.open) {
             return;
         }
-        execute_lobby_action(LobbyAction::BackToLogin, &mut commands, &mut ctx);
+        let action = if ctx.ui_state.language_modal_open { LobbyAction::CloseLanguageModal }
+            else if ctx.ui_state.active_tab == LobbyTab::Settings { LobbyAction::SwitchTab(LobbyTab::Overview) }
+            else { LobbyAction::BackToLogin };
+        execute_lobby_action(action, &mut commands, &mut ctx);
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn route_battle_settings(
+    keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>,
+    mut clicks: MessageReader<BoundUiClick>, mut session: ResMut<crate::survival::SurvivalSessionState>,
+    mut ui: ResMut<MainLobbyUiState>, gm: Option<Res<crate::ui::gm_panel::GmPanelState>>,
+    message_box: Option<Res<crate::ui::alert_box::MessageBoxState>>,
+) {
+    let gear = clicks.read().any(|click| click.panel_name == "BattlePanel" && click.node_name == "btn_setting");
+    if !session.settings_open && session.settings_input_guard {
+        if keys.get_pressed().next().is_none() && mouse.get_pressed().next().is_none() {
+            session.settings_input_guard = false;
+        }
+        return;
+    }
+    if gm.is_some_and(|panel| panel.open) || message_box.is_some_and(|panel| panel.open) { return; }
+    let escape = keys.just_pressed(KeyCode::Escape);
+    if session.settings_open {
+        if escape && !ui.native_key_capture_frame && ui.editing_native_key.is_none() {
+            if ui.language_modal_open { ui.language_modal_open = false; ui.dirty = true; }
+            else { set_battle_settings(&mut session, &mut ui, false); }
+        }
+    } else if gear || (escape && !session.map_open && !session.craft_menu_open && !session.build_mode) {
+        set_battle_settings(&mut session, &mut ui, true);
+    }
+}
+
+fn set_battle_settings(session: &mut crate::survival::SurvivalSessionState, ui: &mut MainLobbyUiState, open: bool) {
+    session.settings_open = open;
+    session.settings_input_guard = true;
+    ui.active_tab = if open { LobbyTab::Settings } else { LobbyTab::Overview };
+    ui.settings_subtab = 1;
+    ui.language_modal_open = false;
+    ui.editing_native_key = None;
+    ui.native_key_capture_frame = false;
+    ui.dirty = true;
 }
 
 #[derive(bevy::ecs::system::SystemParam)]
@@ -540,15 +602,32 @@ fn handle_lobby_bound_clicks(
     native_bindings: Query<&NativeLobbyBindings>,
     mut commands: Commands,
     mut ctx: LobbyActionCtx,
+    mut session: Option<ResMut<crate::survival::SurvivalSessionState>>,
+    mut message_box: Option<ResMut<crate::ui::alert_box::MessageBoxState>>,
 ) {
     for ev in clicks.read() {
+        if ctx.ui_state.native_key_capture_frame || (ctx.ui_state.language_modal_open && ev.panel_name != "LanguagePanel") { continue; }
+        let battle = session.as_deref_mut().filter(|session| session.settings_open);
+        if battle.is_some() && (!matches!(ev.panel_name.as_str(), "SettingPanel" | "LanguagePanel") || message_box.as_deref().is_some_and(|panel| panel.open)) { continue; }
         if let Some(action) = native_bindings
             .iter()
             .find_map(|bindings| bindings.action(ev))
         {
+            if let Some(session) = battle {
+                if matches!(action, LobbyAction::SwitchTab(LobbyTab::Overview)) {
+                    set_battle_settings(session, &mut ctx.ui_state, false);
+                    continue;
+                }
+                if matches!(action, LobbyAction::BackToLogin) {
+                    if let Some(panel) = message_box.as_deref_mut() { panel.show_yes_no("Battle", "Return to Main Lobby?", "leave_battle"); }
+                    continue;
+                }
+            }
             if let Some(ref mut a) = ctx.audio {
                 match action {
-                    LobbyAction::DeployMatch | LobbyAction::OpenWarChoice(_) => {
+                    LobbyAction::DeployMatch
+                    | LobbyAction::EnterPersonalIsland
+                    | LobbyAction::OpenWarChoice(_) => {
                         crate::audio_mgr::SoundEffectMgr::play_start_fight_btn(a);
                     }
                     LobbyAction::CloseEstablishPanel
@@ -753,10 +832,7 @@ fn handle_lobby_widget_events(
                 settings_changed = true;
             }
             key if key.starts_with("native_setting:") => {
-                profile.native_settings.insert(
-                    key.trim_start_matches("native_setting:").to_owned(),
-                    ev.value,
-                );
+                crate::settings::set_slider(&mut profile, key.trim_start_matches("native_setting:"), ev.value);
                 settings_changed = true;
             }
             _ => {}
@@ -797,6 +873,7 @@ fn rebuild_main_lobby_ui_if_dirty(
     existing_q: Query<Entity, (With<LobbyUiRoot>, Without<ChildOf>)>,
     windows: Query<&Window>,
     ctx: LobbyUiReadCtx,
+    state: Res<State<AppState>>,
 ) {
     if !ui_state.dirty {
         return;
@@ -806,6 +883,8 @@ fn rebuild_main_lobby_ui_if_dirty(
     for e in &existing_q {
         commands.entity(e).try_despawn();
     }
+    let battle = *state.get() == AppState::InGame;
+    if battle && ui_state.active_tab != LobbyTab::Settings { return; }
 
     let font = FontSource::sans_serif();
     let win_size = windows
@@ -826,8 +905,9 @@ fn rebuild_main_lobby_ui_if_dirty(
     let root_e = commands
         .spawn((
             LobbyUiRoot,
-            DespawnOnExit(AppState::MainLobby),
-            Pickable::IGNORE,
+            DespawnOnExit(*state.get()),
+            GlobalZIndex(if battle { 100 } else { 0 }),
+            if battle { Pickable::default() } else { Pickable::IGNORE },
             Node {
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
@@ -1002,6 +1082,24 @@ fn spawn_overview_main_panel(
         ctx.profile.lobby_meta.active_title.clone(),
     );
     text_overrides.insert("txt_current_server".to_owned(), srv_name);
+    let personal_island_label = {
+        let spec = crate::world_physics::map_world_spec(crate::world_physics::PERSONAL_ISLAND_MAP_ID);
+        let lang_code = ctx
+            .l10n
+            .active_language()
+            .map(|e| e.gme_language_type.to_ascii_lowercase())
+            .unwrap_or_default();
+        if lang_code.starts_with("uk") || lang_code.starts_with("ua") {
+            spec.name_ua
+        } else if lang_code.starts_with("ru") {
+            spec.name_ru
+        } else if lang_code.starts_with("zh") || lang_code.starts_with("cn") {
+            spec.name_cn
+        } else {
+            spec.name_en
+        }
+    };
+    text_overrides.insert("txt_cheku".to_owned(), personal_island_label.to_owned());
     let chat_banner = ctx
         .profile
         .lobby_meta
@@ -1749,21 +1847,8 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             return;
         }
         LobbyAction::AdjustNativeSlider(tag, step) => {
-            let max_val = if matches!(tag, "micValume" | "speakerVlume") {
-                2.0
-            } else {
-                1.0
-            };
-            let value = match tag {
-                "music_vol" => &mut ctx.profile.music_volume,
-                "sfx_vol" => &mut ctx.profile.sfx_volume,
-                key => ctx
-                    .profile
-                    .native_settings
-                    .entry(key.to_owned())
-                    .or_insert(1.0),
-            };
-            *value = (*value + f32::from(step) * 0.01).clamp(0.0, max_val);
+            let value = crate::settings::setting_value(&ctx.profile, tag) + f32::from(step) * 0.01;
+            crate::settings::set_slider(&mut ctx.profile, tag, value);
             if let Err(error) = ctx.profile.save_to_disk(&ctx.profile_storage.0) {
                 ctx.ui_state.status_toast = format!("Settings could not be saved: {error}");
                 ctx.ui_state.dirty = true;
@@ -2151,7 +2236,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                             .map(|it| it.instance_id)
                     });
                 }
-                match sm.dismantle_selected_item(&mut ctx.profile) {
+                match sm.dismantle_selected_item(&ctx.configs, &mut ctx.profile) {
                     Ok(msg) => {
                         ctx.ui_state.store_selected_instance = sm.selected_instance_id;
                         persist_profile_with_toast(
@@ -2479,7 +2564,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     quality: 3,
                 },
             ];
-            crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+            crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
             let summary = crate::ui::reward_panel::format_reward_summary(&grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("Daily Supply Drop", grants);
@@ -2578,7 +2663,8 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 "Settings reset.",
             );
         }
-        LobbyAction::DeployMatch => {
+        LobbyAction::DeployMatch | LobbyAction::EnterPersonalIsland => {
+            let enter_personal_island = matches!(act, LobbyAction::EnterPersonalIsland);
             let Some(srv) = ctx
                 .configs
                 .active_server(ctx.prefs.selected_server_idx)
@@ -2623,57 +2709,103 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 ctx.configs.version.str_v.as_str()
             };
             ctx.prefs.account_name = ctx.profile.account_name.clone();
-            let handoff_dto = ctx
-                .client_gs
-                .as_deref()
-                .and_then(|gs| gs.default_bs_for_deploy())
-                .map(|bs| {
-                    let weapon_id = ctx
+            let handoff_dto = if enter_personal_island {
+                let weapon_id = ctx
+                    .profile
+                    .lobby_equipped_instance_id
+                    .and_then(|inst_id| {
+                        ctx.profile
+                            .lobby_store_items
+                            .iter()
+                            .find(|it| it.instance_id == inst_id)
+                            .map(|it| it.item_id)
+                    })
+                    .unwrap_or(0);
+                let role_name = if ctx.profile.role_name.trim().is_empty() {
+                    ctx.profile.account_name.clone()
+                } else {
+                    ctx.profile.role_name.clone()
+                };
+                Some(crate::net::protocol::GsToBsHandoffDto {
+                    ticket_id: 906,
+                    bs_id: 906,
+                    game_mode: 9,
+                    map_id: crate::world_physics::PERSONAL_ISLAND_MAP_ID as u8,
+                    region_id: 1,
+                    account_name: ctx.profile.account_name.clone(),
+                    role_name,
+                    sex_male: ctx.profile.sex_male,
+                    role_preset_id: ctx.profile.role_preset_id,
+                    equipped_weapon_id: weapon_id,
+                    talent_physique_lv: ctx.profile.lobby_meta.talent_physique_lv.min(255) as u8,
+                    talent_mental_lv: ctx.profile.lobby_meta.talent_mental_lv.min(255) as u8,
+                    unlocked_talent_count: ctx
                         .profile
-                        .lobby_equipped_instance_id
-                        .and_then(|inst_id| {
-                            ctx.profile
-                                .lobby_store_items
-                                .iter()
-                                .find(|it| it.instance_id == inst_id)
-                                .map(|it| it.item_id)
-                        })
-                        .unwrap_or(0);
-                    let role_name = if ctx.profile.role_name.trim().is_empty() {
-                        ctx.profile.account_name.clone()
-                    } else {
-                        ctx.profile.role_name.clone()
-                    };
-                    crate::net::protocol::GsToBsHandoffDto {
-                        ticket_id: 1,
-                        bs_id: bs.bs_id,
-                        game_mode: bs.mode,
-                        map_id: bs.map_id,
-                        region_id: bs.region_id,
-                        account_name: ctx.profile.account_name.clone(),
-                        role_name,
-                        sex_male: ctx.profile.sex_male,
-                        role_preset_id: ctx.profile.role_preset_id,
-                        equipped_weapon_id: weapon_id,
-                        talent_physique_lv: ctx.profile.lobby_meta.talent_physique_lv.min(255)
-                            as u8,
-                        talent_mental_lv: ctx.profile.lobby_meta.talent_mental_lv.min(255) as u8,
-                        unlocked_talent_count: ctx
+                        .lobby_meta
+                        .unlocked_talent_ids
+                        .len()
+                        .min(255) as u8,
+                    blueprint_count: ctx
+                        .profile
+                        .lobby_meta
+                        .saved_blueprints
+                        .len()
+                        .min(255) as u8,
+                    bs_ip: "127.0.0.1".to_owned(),
+                    bs_port: crate::net::gs::DEFAULT_BS_PORT,
+                })
+            } else {
+                ctx.client_gs
+                    .as_deref()
+                    .and_then(|gs| gs.default_bs_for_deploy())
+                    .map(|bs| {
+                        let weapon_id = ctx
                             .profile
-                            .lobby_meta
-                            .unlocked_talent_ids
-                            .len()
-                            .min(255) as u8,
-                        blueprint_count: ctx
-                            .profile
-                            .lobby_meta
-                            .saved_blueprints
-                            .len()
-                            .min(255) as u8,
-                        bs_ip: bs.ip.clone(),
-                        bs_port: bs.port,
-                    }
-                });
+                            .lobby_equipped_instance_id
+                            .and_then(|inst_id| {
+                                ctx.profile
+                                    .lobby_store_items
+                                    .iter()
+                                    .find(|it| it.instance_id == inst_id)
+                                    .map(|it| it.item_id)
+                            })
+                            .unwrap_or(0);
+                        let role_name = if ctx.profile.role_name.trim().is_empty() {
+                            ctx.profile.account_name.clone()
+                        } else {
+                            ctx.profile.role_name.clone()
+                        };
+                        crate::net::protocol::GsToBsHandoffDto {
+                            ticket_id: 1,
+                            bs_id: bs.bs_id,
+                            game_mode: bs.mode,
+                            map_id: bs.map_id,
+                            region_id: bs.region_id,
+                            account_name: ctx.profile.account_name.clone(),
+                            role_name,
+                            sex_male: ctx.profile.sex_male,
+                            role_preset_id: ctx.profile.role_preset_id,
+                            equipped_weapon_id: weapon_id,
+                            talent_physique_lv: ctx.profile.lobby_meta.talent_physique_lv.min(255)
+                                as u8,
+                            talent_mental_lv: ctx.profile.lobby_meta.talent_mental_lv.min(255) as u8,
+                            unlocked_talent_count: ctx
+                                .profile
+                                .lobby_meta
+                                .unlocked_talent_ids
+                                .len()
+                                .min(255) as u8,
+                            blueprint_count: ctx
+                                .profile
+                                .lobby_meta
+                                .saved_blueprints
+                                .len()
+                                .min(255) as u8,
+                            bs_ip: bs.ip.clone(),
+                            bs_port: bs.port,
+                        }
+                    })
+            };
             let connect_res = if let Some(dto) = handoff_dto {
                 ctx.war_choice.selected_battle = Some(crate::war_choice::BattleSelection {
                     server_id: dto.bs_id,
@@ -2767,46 +2899,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             let res = if let Some(ref mut sm) = ctx.store_mgr {
                 sm.purchase_shop_offer(shop_id, qty, &ctx.configs, &mut ctx.profile)
             } else {
-                let (item_id, price, money_type) = ctx
-                    .configs
-                    .shop_cfgs
-                    .iter()
-                    .find(|s| s.shop_id == shop_id)
-                    .map(|s| (s.shop_to_item_id, s.price.max(1) as u64, s.money_type))
-                    .unwrap_or((shop_id, 500, 1));
-                let paid = match money_type {
-                    1 if ctx.profile.gold >= price => {
-                        ctx.profile.gold -= price;
-                        true
-                    }
-                    3 if ctx.profile.coupons >= price => {
-                        ctx.profile.coupons -= price;
-                        true
-                    }
-                    t if t != 1 && t != 3 && ctx.profile.diamond >= price => {
-                        ctx.profile.diamond -= price;
-                        true
-                    }
-                    _ => false,
-                };
-                if paid {
-                    let next_inst = ctx
-                        .profile
-                        .lobby_store_items
-                        .iter()
-                        .map(|i| i.instance_id)
-                        .max()
-                        .unwrap_or(1000)
-                        + 1;
-                    ctx.profile.lobby_store_items.push(LobbyStoreItemSave {
-                        instance_id: next_inst,
-                        item_id,
-                        count: 1,
-                    });
-                    Ok((item_id, price, format!("Purchased item #{item_id}!")))
-                } else {
-                    Err("Insufficient currency balance.".to_owned())
-                }
+                crate::store_mgr::StoreMgr::default().purchase_shop_offer(shop_id, qty, &ctx.configs, &mut ctx.profile)
             };
             match res {
                 Ok((_item_id, total_cost, msg)) => {
@@ -3364,7 +3457,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     .claimed_achievement_ids
                     .push(next_id);
                 let (title, grants) = resolve_achievement_reward(&ctx.configs, &ctx.l10n, next_id);
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards(&title, grants);
@@ -3389,7 +3482,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             {
                 ctx.profile.lobby_meta.claimed_achievement_ids.push(ach_id);
                 let (title, grants) = resolve_achievement_reward(&ctx.configs, &ctx.l10n, ach_id);
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards(&title, grants);
@@ -3452,7 +3545,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 }
             }
             if !grants.is_empty() {
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards("HQ Mail Attachments", grants);
@@ -3889,7 +3982,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             } else {
                 grants
             };
-            crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+            crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
             let summary = crate::ui::reward_panel::format_reward_summary(&grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("Lucky Supply Wheel", grants);
@@ -3927,7 +4020,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                         quality: 4,
                     },
                 ];
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards(format!("CDK: {code}"), grants);
@@ -3970,7 +4063,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     })
                     .filter(|g| !g.is_empty())
                     .unwrap_or_else(|| fallback_gold_grant(200));
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards(format!("Event Task #{act_id}"), grants);
@@ -4008,7 +4101,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 if grants.is_empty() {
                     grants = fallback_gold_grant(250);
                 }
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards(format!("Daily Gift #{gift_id}"), grants);
@@ -4031,7 +4124,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 if grants.is_empty() {
                     grants = fallback_gold_grant(500);
                 }
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards("First Recharge Starter Pack", grants);
@@ -4060,7 +4153,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 if grants.is_empty() {
                     grants = fallback_gold_grant(300);
                 }
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
                 let summary = crate::ui::reward_panel::format_reward_summary(&grants);
                 if let Some(ref mut rm) = ctx.reward_mgr {
                     rm.show_rewards("Daily VIP Crate", grants);
@@ -4160,7 +4253,7 @@ fn claim_signin_day(day: u32, ctx: &mut LobbyActionCtx) {
     if grants.is_empty() {
         grants = fallback_gold_grant(150);
     }
-    crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants);
+    crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
     let summary = crate::ui::reward_panel::format_reward_summary(&grants);
     if let Some(ref mut rm) = ctx.reward_mgr {
         rm.show_rewards(format!("7-Day Sign-In: Day {day}"), grants);
@@ -4190,6 +4283,52 @@ fn persist_profile_with_toast(
         Ok(()) => ok_msg.to_owned(),
         Err(e) => format!("Save warning: {e}"),
     };
+}
+
+#[cfg(test)]
+mod battle_settings_tests {
+    use super::*;
+    use super::establish_tests::{act, character_action_app};
+
+    #[test]
+    fn capture_cancel_stays_in_settings_and_closing_waits_for_input_release() {
+        let path = std::env::temp_dir().join(format!("devx-battle-keys-{}.json", std::process::id()));
+        let mut app = character_action_app(path.clone());
+        app.insert_resource(crate::config::load_small_configs_for_tests())
+            .init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<crate::survival::SurvivalSessionState>()
+            .add_systems(Update, (lobby_panels::capture_native_keys, route_battle_settings).chain());
+        app.world_mut().resource_mut::<crate::survival::SurvivalSessionState>().settings_open = true;
+        {
+            let mut ui = app.world_mut().resource_mut::<MainLobbyUiState>();
+            ui.active_tab = LobbyTab::Settings;
+            ui.settings_subtab = 7;
+            ui.editing_native_key = Some((24, 1));
+        }
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::ControlLeft);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().press(MouseButton::Back);
+        app.update();
+        assert_eq!(PlayerProfileSave::load_from_disk_or_default(&path).native_keybinds[&24][1], vec![306, 326]);
+        app.world_mut().resource_mut::<ButtonInput<MouseButton>>().reset_all();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        app.world_mut().resource_mut::<MainLobbyUiState>().editing_native_key = Some((24, 0));
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+        app.update();
+        assert!(app.world().resource::<crate::survival::SurvivalSessionState>().settings_open);
+        assert!(app.world().resource::<MainLobbyUiState>().editing_native_key.is_none());
+        act(&mut app, LobbyAction::ResetNativeKeys);
+        assert!(PlayerProfileSave::load_from_disk_or_default(&path).native_keybinds.is_empty());
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Escape);
+        app.update();
+        let session = app.world().resource::<crate::survival::SurvivalSessionState>();
+        assert!(!session.settings_open && session.settings_blocks_input());
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        app.update();
+        assert!(!app.world().resource::<crate::survival::SurvivalSessionState>().settings_blocks_input());
+        std::fs::remove_file(path).unwrap();
+    }
 }
 
 #[cfg(test)]

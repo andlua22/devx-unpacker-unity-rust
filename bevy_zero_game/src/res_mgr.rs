@@ -83,8 +83,7 @@ impl ResMgr {
             scene_cell_list_file: entry.scene_cell_list_file.clone(),
             scene_height_map: entry.scene_height_map.clone(),
             texture: entry.texture.clone(),
-            // `map_id == 1` (`battle_map1` + `scenecell.obj`) is installed locally.
-            installed_locally: entry.id == 1,
+            installed_locally: crate::world_physics::is_installed_playable_map(entry.id),
         })
     }
 }
@@ -173,6 +172,22 @@ mod tests {
             .resolve_map_paths(&configs, 5)
             .expect("Map 5 must exist in cfg.MapCfg.json");
         assert_eq!(map5.battle_ab_name, "battle_map5");
-        assert!(!map5.installed_locally);
+        assert!(map5.installed_locally);
+
+        let map3 = res_mgr
+            .resolve_map_paths(&configs, 3)
+            .expect("Map 3 must exist in cfg.MapCfg.json");
+        assert!(map3.installed_locally);
+
+        let map6 = res_mgr
+            .resolve_map_paths(&configs, 6)
+            .expect("Map 6 (Personal Island) must exist in cfg.MapCfg.json");
+        assert!(map6.installed_locally);
+
+        let map2 = res_mgr
+            .resolve_map_paths(&configs, 2)
+            .expect("Map 2 must exist in cfg.MapCfg.json");
+        assert!(map2.installed_locally);
+        assert!(res_mgr.resolve_map_paths(&configs, 4).unwrap().installed_locally);
     }
 }

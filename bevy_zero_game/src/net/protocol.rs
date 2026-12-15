@@ -24,7 +24,7 @@ pub const MAX_SYNC_ENEMIES: usize = 8;
 /// Maximum replicated loot sacks / air-drop crates inside one `WorldStateSync` packet.
 pub const MAX_SYNC_DROPS: usize = 8;
 
-/// Maximum replicated Phase 5 vehicles inside one `WorldStateSync` packet (`1087B` total worst-case).
+/// Maximum replicated vehicles inside one `WorldStateSync` packet (under 1100 bytes).
 pub const MAX_SYNC_VEHICLES: usize = 8;
 
 /// Local datagram bound for exact inventory pages (1045 bytes at capacity).
@@ -36,15 +36,16 @@ pub const MAX_CRAFT_QUEUE_ENTRIES: usize = 32;
 /// Protocol magic header `"BZNP"` (`Bevy Zero Network Protocol`).
 pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 
-/// Local framing version; version two adds native-width crafting and exact inventory pages.
-pub const PROTOCOL_VERSION: u16 = 2;
+/// Local framing version with replicated vehicle attitude, scaled boss HP and
+/// independent machine-gun/bazooka boss fire flags.
+pub const PROTOCOL_VERSION: u16 = 8;
 
 /// Fixed authoritative server simulation rate in Hz.
 pub const TICK_HZ: f64 = 30.0;
 
 const MAX_STR_LEN: usize = 256;
 
-/// Packed spatial state of one player replicated across clients (`20` bytes wire size).
+/// Packed spatial state of one player replicated across clients (`22` bytes wire size).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetPlayerState {
     pub player_id: u16,
@@ -52,9 +53,34 @@ pub struct NetPlayerState {
     pub yaw: f32,
     pub anim_state: u8,
     pub flags: u8,
+    pub held_item_id: u16,
 }
 
 impl NetPlayerState {
+    pub fn hitbox(&self) -> Option<crate::world_physics::PlayerHitbox> {
+        if self.anim_state == PLAYER_ANIM_DEAD {
+            return None;
+        }
+        if self.flags & Self::FLAG_IN_VEHICLE != 0 {
+            return Some(crate::world_physics::PlayerHitbox::new_seated(
+                self.player_id,
+                self.pos.into(),
+                self.yaw,
+            ));
+        }
+        Some(crate::world_physics::PlayerHitbox::new(
+            self.player_id,
+            self.pos.into(),
+            self.yaw,
+            self.flags & Self::FLAG_PRONE != 0,
+            self.flags & Self::FLAG_CROUCH != 0,
+            matches!(
+                self.anim_state,
+                PLAYER_ANIM_SWIM_IDLE | PLAYER_ANIM_SWIM_MOVE | PLAYER_ANIM_UNDERWATER_SWIM
+            ),
+        ))
+    }
+
     pub const FLAG_LOCAL_PLAYER: u8 = 1 << 0;
     pub const FLAG_BOT: u8 = 1 << 1;
     pub const FLAG_CROUCH: u8 = 1 << 2;
@@ -137,12 +163,27 @@ pub struct NetEnemyDto {
 }
 
 impl NetEnemyDto {
+    /// Boss HP reaches 110000, which does not fit `u16`. The wire keeps 2 bytes
+    /// per HP field and scales by two; all configured boss values are even.
+    pub const HP_WIRE_SCALE: u32 = 2;
+
+    pub fn encode_hp(hp: u32) -> u16 {
+        (hp / Self::HP_WIRE_SCALE).min(u32::from(u16::MAX)) as u16
+    }
+
+    pub fn decode_hp(hp: u16) -> u32 {
+        u32::from(hp) * Self::HP_WIRE_SCALE
+    }
+
     pub const FLAG_MOVING: u8 = 1 << 0;
     pub const FLAG_ATTACKING: u8 = 1 << 1;
     pub const FLAG_SMOKE: u8 = 1 << 2;
     pub const FLAG_BURNING: u8 = 1 << 3;
     pub const FLAG_CRASHED: u8 = 1 << 4;
     pub const FLAG_ROCKET_SALVO: u8 = 1 << 5;
+    /// The boss machine gun fired this cycle. `FLAG_ROCKET_SALVO` is the
+    /// independent bazooka/laser mount, so both can be set in one snapshot.
+    pub const FLAG_MACHINE_GUN: u8 = 1 << 6;
 }
 
 /// Wire DTO synchronizing one Phase 4 loot drop bag / supply crate.
@@ -161,8 +202,21 @@ pub struct NetVehicleDto {
     pub fuel_pct: u8,
     pub driver_id: u16,
     pub pos: [f32; 3],
-    pub yaw: f32,
+    pub heading: u16,
+    pub velocity_half_mps: [i8; 3],
+    pub attitude: [i8; 3],
     pub hp: u16,
+}
+
+impl NetVehicleDto {
+    pub fn encode_heading(yaw: f32) -> u16 {
+        let turns = yaw.rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
+        (turns * 65536.0).round() as u32 as u16
+    }
+
+    pub fn yaw(&self) -> f32 {
+        f32::from(self.heading) * (std::f32::consts::TAU / 65536.0)
+    }
 }
 
 /// One inventory entry preserving the native signed 32-bit item ID and quantity fields.
@@ -209,6 +263,9 @@ pub const OP_CHANGE_CAMERA_STATE: u8 = 22;
 pub const OP_SYNC_PLAYER_SEX: u8 = 23;
 pub const OP_LEARN_DRAWING: u8 = 24;
 pub const OP_BAG_ACTION: u8 = 25;
+pub const OP_MELEE_SWING: u8 = 26;
+pub const OP_HIT_VEHICLE: u8 = 27;
+pub const OP_RESET_VEHICLE: u8 = 28;
 
 /// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
 pub const MAX_SYNC_EFFECTS: usize = 8;
@@ -235,11 +292,17 @@ pub struct NetSoundBroadcast {
 }
 
 /// Replicated player radiation / battle XP progression synchronized by `BattleScMgr`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetBattleStatusSync {
     pub radiation: u16,
     pub battle_level: u8,
     pub battle_exp: u32,
+    pub hunger: u8,
+    pub thirst: u8,
+}
+
+impl Default for NetBattleStatusSync {
+    fn default() -> Self { Self { radiation: 0, battle_level: 0, battle_exp: 0, hunger: 94, thirst: 92 } }
 }
 
 /// Replicated character sex flag (`true` = Male, `false` = Female) for remote animation/rig parity.
@@ -356,6 +419,7 @@ pub enum PacketKind {
         move_xz: [f32; 2],
         yaw: f32,
         buttons: u16,
+        held_item_id: u16,
     },
     WorldSnapshot {
         server_tick: u32,
@@ -558,6 +622,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             move_xz,
             yaw,
             buttons,
+            held_item_id,
         } => {
             out.push(6);
             out.extend_from_slice(&tick.to_le_bytes());
@@ -565,6 +630,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.extend_from_slice(&move_xz[1].to_le_bytes());
             out.extend_from_slice(&yaw.to_le_bytes());
             out.extend_from_slice(&buttons.to_le_bytes());
+            out.extend_from_slice(&held_item_id.to_le_bytes());
         }
         PacketKind::WorldSnapshot {
             server_tick,
@@ -584,6 +650,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&p.yaw.to_le_bytes());
                 out.push(p.anim_state);
                 out.push(p.flags);
+                out.extend_from_slice(&p.held_item_id.to_le_bytes());
             }
         }
         PacketKind::Disconnect => {
@@ -637,14 +704,12 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&s.id.to_le_bytes());
                 out.extend_from_slice(&s.owner_id.to_le_bytes());
                 out.push(s.kind);
-                out.push(s.tier);
+                out.push((s.tier & 31) | ((s.rot_steps & 3) << 5) | (u8::from(s.is_open) << 7));
                 out.extend_from_slice(&s.pos[0].to_le_bytes());
                 out.extend_from_slice(&s.pos[1].to_le_bytes());
                 out.extend_from_slice(&s.pos[2].to_le_bytes());
-                out.push(s.rot_steps);
                 out.extend_from_slice(&s.hp.to_le_bytes());
                 out.extend_from_slice(&s.max_hp.to_le_bytes());
-                out.push(u8::from(s.is_open));
             }
             let nc = nodes.len().min(MAX_SYNC_NODES);
             out.push(nc as u8);
@@ -684,7 +749,9 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&v.pos[0].to_le_bytes());
                 out.extend_from_slice(&v.pos[1].to_le_bytes());
                 out.extend_from_slice(&v.pos[2].to_le_bytes());
-                out.extend_from_slice(&v.yaw.to_le_bytes());
+                out.extend_from_slice(&v.heading.to_le_bytes());
+                out.extend(v.velocity_half_mps.map(|component| component as u8));
+                out.extend(v.attitude.map(|component| component as u8));
                 out.extend_from_slice(&v.hp.to_le_bytes());
             }
         }
@@ -898,6 +965,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.extend_from_slice(&status.radiation.to_le_bytes());
             out.push(status.battle_level);
             out.extend_from_slice(&status.battle_exp.to_le_bytes());
+            out.extend_from_slice(&[status.hunger, status.thirst]);
             let ec = effects.len().min(MAX_SYNC_EFFECTS);
             out.push(ec as u8);
             for e in &effects[..ec] {
@@ -999,6 +1067,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             move_xz: [read_f32(&mut cur)?, read_f32(&mut cur)?],
             yaw: read_f32(&mut cur)?,
             buttons: read_u16(&mut cur)?,
+            held_item_id: read_u16(&mut cur)?,
         },
         7 => {
             let server_tick = read_u32(&mut cur)?;
@@ -1021,6 +1090,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                     yaw: read_f32(&mut cur)?,
                     anim_state: read_u8(&mut cur)?,
                     flags: read_u8(&mut cur)?,
+                    held_item_id: read_u16(&mut cur)?,
                 });
             }
             PacketKind::WorldSnapshot {
@@ -1059,20 +1129,22 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             }
             let mut structures = Vec::with_capacity(sc);
             for _ in 0..sc {
+                let id = read_u32(&mut cur)?;
+                let owner_id = read_u16(&mut cur)?;
+                let kind = read_u8(&mut cur)?;
+                let placement = read_u8(&mut cur)?;
                 structures.push(NetStructureDto {
-                    id: read_u32(&mut cur)?,
-                    owner_id: read_u16(&mut cur)?,
-                    kind: read_u8(&mut cur)?,
-                    tier: read_u8(&mut cur)?,
+                    id, owner_id, kind,
+                    tier: placement & 31,
                     pos: [
                         read_f32(&mut cur)?,
                         read_f32(&mut cur)?,
                         read_f32(&mut cur)?,
                     ],
-                    rot_steps: read_u8(&mut cur)?,
+                    rot_steps: (placement >> 5) & 3,
                     hp: read_u16(&mut cur)?,
                     max_hp: read_u16(&mut cur)?,
-                    is_open: read_u8(&mut cur)? != 0,
+                    is_open: placement & 128 != 0,
                 });
             }
             let nc = usize::from(read_u8(&mut cur)?);
@@ -1140,7 +1212,13 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                         read_f32(&mut cur)?,
                         read_f32(&mut cur)?,
                     ],
-                    yaw: read_f32(&mut cur)?,
+                    heading: read_u16(&mut cur)?,
+                    velocity_half_mps: [
+                        read_u8(&mut cur)? as i8,
+                        read_u8(&mut cur)? as i8,
+                        read_u8(&mut cur)? as i8,
+                    ],
+                    attitude: [read_u8(&mut cur)? as i8, read_u8(&mut cur)? as i8, read_u8(&mut cur)? as i8],
                     hp: read_u16(&mut cur)?,
                 });
             }
@@ -1326,6 +1404,9 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             let radiation = read_u16(&mut cur)?;
             let battle_level = read_u8(&mut cur)?;
             let battle_exp = read_u32(&mut cur)?;
+            let hunger = read_u8(&mut cur)?;
+            let thirst = read_u8(&mut cur)?;
+            if hunger > 100 || thirst > 100 { return Err("Invalid battle vitals".into()); }
             let ec = usize::from(read_u8(&mut cur)?);
             if ec > MAX_SYNC_EFFECTS {
                 return Err(format!("battle effects {ec} exceeds {MAX_SYNC_EFFECTS}"));
@@ -1385,6 +1466,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                     radiation,
                     battle_level,
                     battle_exp,
+                    hunger,
+                    thirst,
                 },
                 effects,
                 sounds,
@@ -1546,6 +1629,7 @@ mod tests {
                 yaw: 0.25,
                 anim_state: 1,
                 flags: 0,
+                held_item_id: 52221,
             })
             .collect();
         let snap = PacketEnvelope {
@@ -1573,6 +1657,7 @@ mod tests {
                 assert_eq!(server_tick, 1234);
                 assert_eq!(total_online, 100);
                 assert_eq!(peers.len(), MAX_SNAPSHOT_PEERS);
+                assert!(peers.iter().all(|peer| peer.held_item_id == 52221));
             }
             other => panic!("unexpected packet: {other:?}"),
         }
@@ -1873,11 +1958,11 @@ mod tests {
             trailing.push(0);
             assert!(decode_packet(&trailing).is_err());
             let mut stale = valid;
-            stale[4..6].copy_from_slice(&1_u16.to_le_bytes());
+            stale[4..6].copy_from_slice(&(PROTOCOL_VERSION - 1).to_le_bytes());
             assert!(
                 decode_packet(&stale)
                     .unwrap_err()
-                    .contains("unsupported protocol version 1")
+                    .contains("unsupported protocol version")
             );
         }
     }
@@ -1926,6 +2011,8 @@ mod tests {
 
     #[test]
     fn roundtrips_phase3_world_op_and_mtu_bounded_world_sync() {
+        assert_eq!(NetEnemyDto::encode_hp(110_000), 55_000);
+        assert_eq!(NetEnemyDto::decode_hp(55_000), 110_000);
         let op = PacketEnvelope {
             seq: 11,
             kind: PacketKind::WorldOp {
@@ -1979,7 +2066,9 @@ mod tests {
                 fuel_pct: 87,
                 driver_id: 0,
                 pos: [id as f32 * 12.0, 18.0, 4.0],
-                yaw: 0.45,
+                heading: NetVehicleDto::encode_heading(-0.45),
+                velocity_half_mps: [-38, -27, 13],
+                attitude: [11, -112, 5],
                 hp: 450,
             })
             .collect();
@@ -2176,6 +2265,8 @@ mod tests {
                     radiation: 35,
                     battle_level: 4,
                     battle_exp: 4200,
+                    hunger: 58,
+                    thirst: 79,
                 },
                 effects: vec![NetEffectBroadcast {
                     effect_id: 35,

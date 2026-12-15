@@ -8,9 +8,10 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::actor_rig::{
-    AnimState, CharacterAnimDriver, UsesBakedGltfAnim, find_hand_socket_entity, select_weapon_prop,
+    AnimState, CharacterAnimDriver, UsesBakedGltfAnim, find_hand_socket_entity,
     spawn_modular_character,
 };
+use crate::combat_consts::{CombatConsts, HitZone};
 use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs, GunCfgEntry};
 use crate::ingame::{ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
@@ -23,8 +24,7 @@ use crate::net::protocol::{
 use crate::net::transport::NetClientState;
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState};
-use crate::weapons::{ActiveGunController, BulletMgr};
-use crate::world_physics::{WATER_SWIM_DEPTH, water_depth_at};
+use crate::weapons::{ActiveGunController, BulletMgr, WeaponState};
 
 const FULL_RIG_RADIUS: f32 = 72.0;
 const MAX_FULL_RIG_PEERS: usize = 16;
@@ -34,18 +34,34 @@ pub struct PlayerControllerPlugin;
 
 impl Plugin for PlayerControllerPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(
-            Update,
-            (
-                update_local_player_controller_system,
-                sync_other_player_controllers_system,
-                ApplyDeferred,
-                sync_other_player_weapons_system,
-            )
-                .chain()
-                .in_set(crate::ingame::InGameSimSet::PlayerControl)
-                .run_if(in_state(AppState::InGame)),
-        );
+        app.init_resource::<crate::actor_rig::RoleAnimationBank>()
+            .add_systems(Startup, preload_role_animation_bank_system)
+            .add_systems(
+                Update,
+                (
+                    update_local_player_controller_system,
+                    sync_other_player_controllers_system,
+                    ApplyDeferred,
+                    sync_other_player_weapons_system,
+                )
+                    .chain()
+                    .in_set(crate::ingame::InGameSimSet::PlayerControl)
+                    .run_if(in_state(AppState::InGame)),
+            );
+    }
+}
+
+fn preload_role_animation_bank_system(
+    asset_server: Option<Res<AssetServer>>,
+    mut bank: ResMut<crate::actor_rig::RoleAnimationBank>,
+) {
+    if bank.gltf.is_none()
+        && let Some(server) = asset_server.as_deref()
+        && crate::config::resolve_assets_root()
+            .join(crate::actor_rig::ROLE_ANIMATION_BANK_PATH)
+            .is_file()
+    {
+        bank.gltf = Some(server.load(crate::actor_rig::ROLE_ANIMATION_BANK_PATH));
     }
 }
 
@@ -94,6 +110,7 @@ impl WeaponStance {
 }
 
 /// Body-part hit zone matching `BasePlayerController.InitBodyColliderRadius` damage scaling.
+#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BodyPart {
     Head,
@@ -102,12 +119,14 @@ pub enum BodyPart {
 }
 
 impl BodyPart {
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn damage_multiplier(self) -> f32 {
-        match self {
-            Self::Head => 2.0,
-            Self::Torso => 1.0,
-            Self::Limb => 0.75,
-        }
+        let consts = CombatConsts::default();
+        consts.zone_damage_factor(match self {
+            Self::Head => HitZone::Head,
+            Self::Torso => HitZone::Torso,
+            Self::Limb => HitZone::Leg,
+        })
     }
 }
 
@@ -132,6 +151,16 @@ pub struct BasePlayerController {
     pub shield: i32,
     pub ep: i32,
     pub hit_flash_secs: f32,
+    pub jump_up_secs: f32,
+    pub landing_secs: f32,
+    pub consumable_secs: f32,
+    pub inspect_secs: f32,
+    pub equip_secs: f32,
+    pub emote_secs: f32,
+    pub active_emote_clip: Option<String>,
+    pub driving_vehicle_clip: Option<&'static str>,
+    pub parachute_open: bool,
+    pub glider_open: bool,
 }
 
 impl Default for BasePlayerController {
@@ -153,6 +182,16 @@ impl Default for BasePlayerController {
             shield: 0,
             ep: 100,
             hit_flash_secs: 0.0,
+            jump_up_secs: 0.0,
+            landing_secs: 0.0,
+            consumable_secs: 0.0,
+            inspect_secs: 0.0,
+            equip_secs: 0.0,
+            emote_secs: 0.0,
+            active_emote_clip: None,
+            driving_vehicle_clip: None,
+            parachute_open: false,
+            glider_open: false,
         }
     }
 }
@@ -166,8 +205,9 @@ impl BasePlayerController {
         }
     }
 
-    /// Evaluates hitbox zone (`Head` 2.0x, `Torso` 1.0x, `Limb` 0.75x) from hit height relative
-    /// to target base `pos.y` and standing collider height.
+    /// Evaluates the native `ConstsBs` hit-zone multiplier from hit height relative to target
+    /// base `pos.y` and standing collider height.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub fn body_part_damage_multiplier(hit_y_rel: f32, target_height: f32) -> (BodyPart, f32) {
         let h = target_height.max(1.0);
         let frac = hit_y_rel / h;
@@ -187,6 +227,8 @@ impl BasePlayerController {
         let moving = self.move_xz.length_squared() > 0.04;
         if self.hp == 0 {
             PLAYER_ANIM_DEAD
+        } else if self.posture == PlayerPosture::Underwater { PLAYER_ANIM_UNDERWATER_SWIM
+        } else if self.posture == PlayerPosture::Swim { if moving { PLAYER_ANIM_SWIM_MOVE } else { PLAYER_ANIM_SWIM_IDLE }
         } else if self.firing {
             if self.melee_attacking || self.stance == WeaponStance::Melee {
                 PLAYER_ANIM_MELEE_ATTACK
@@ -276,7 +318,11 @@ impl BasePlayerController {
         } else {
             100
         };
-        self.posture = if (net.flags & NetPlayerState::FLAG_PRONE) != 0
+        self.posture = if net.anim_state == PLAYER_ANIM_UNDERWATER_SWIM {
+            PlayerPosture::Underwater
+        } else if matches!(net.anim_state, PLAYER_ANIM_SWIM_IDLE | PLAYER_ANIM_SWIM_MOVE) {
+            PlayerPosture::Swim
+        } else if (net.flags & NetPlayerState::FLAG_PRONE) != 0
             || matches!(net.anim_state, PLAYER_ANIM_PRONE_IDLE | PLAYER_ANIM_PRONE_MOVE)
         {
             PlayerPosture::Prone
@@ -287,14 +333,6 @@ impl BasePlayerController {
             )
         {
             PlayerPosture::Crouch
-        } else if net.anim_state == PLAYER_ANIM_UNDERWATER_SWIM {
-            PlayerPosture::Underwater
-        } else if matches!(
-            net.anim_state,
-            PLAYER_ANIM_SWIM_IDLE | PLAYER_ANIM_SWIM_MOVE
-        ) || water_depth_at(next_pos) > WATER_SWIM_DEPTH
-        {
-            PlayerPosture::Swim
         } else {
             PlayerPosture::Stand
         };
@@ -310,8 +348,9 @@ impl BasePlayerController {
         self.resolve_preferred_clip_for_sex(true, gun_opt, close_opt)
     }
 
-    /// Sex-aware clip selection separating Male (`zhan_run_*`/`zhan_rush_*`) vs Female
-    /// (`kongshou_zhan_run_*`/`kongshou_zhan_rush_*`) Stand locomotion clips.
+    /// Sex-aware clip selection covering all 1,142 Male & Female animations across combat, 8-dir
+    /// locomotion, crouch/prone, swimming/underwater, vehicles, parachute/glider, consumables,
+    /// weapon draw/inspect, and `ActionCfg` emotes/dances.
     pub fn resolve_preferred_clip_for_sex(
         &self,
         sex_male: bool,
@@ -320,54 +359,175 @@ impl BasePlayerController {
     ) -> (AnimState, Option<String>, bool) {
         let moving = self.move_xz.length_squared() > 0.04;
         if self.hp == 0 {
-            return (AnimState::Dead, None, false);
+            return (AnimState::Dead, Some("kongshou_lie_idle".to_owned()), false);
+        }
+        if self.in_vehicle {
+            let vclip = self.driving_vehicle_clip.unwrap_or("zaiju_jiashi03");
+            return (AnimState::DriveVehicle, Some(vclip.to_owned()), true);
+        }
+        if self.parachute_open && !self.grounded {
+            let pclip = if self.move_xz.y > 0.35 {
+                "tongyong@jiangluosan_idle_front"
+            } else if self.move_xz.x < -0.35 {
+                "tongyong@jiangluosan_idle_left"
+            } else if self.move_xz.x > 0.35 {
+                "tongyong@jiangluosan_idle_right"
+            } else {
+                "tongyong@jiangluosan_idle"
+            };
+            return (AnimState::Parachute, Some(pclip.to_owned()), true);
+        }
+        if self.glider_open && !self.grounded {
+            let gclip = if sex_male {
+                if self.move_xz.x < -0.35 {
+                    "man@huaxiangyi_dunhuangfeitian_idle_left"
+                } else {
+                    "man@huaxiangyi_shenchuguimo_idle_front"
+                }
+            } else {
+                "woman@huaxiangyi_dunhuangfeitian_idle_front"
+            };
+            return (AnimState::Glider, Some(gclip.to_owned()), true);
+        }
+
+        let swimming = matches!(self.posture, PlayerPosture::Swim | PlayerPosture::Underwater);
+        if self.consumable_secs > 0.0 && !swimming {
+            let cclip = if self.posture == PlayerPosture::Prone {
+                "kongshou_pa_dabengdai01"
+            } else {
+                "kongshou_zhan_dabengdai01"
+            };
+            return (AnimState::Consumable, Some(cclip.to_owned()), true);
         }
         if self.reloading {
-            let clip = gun_opt
-                .and_then(|g| {
-                    let s = if self.posture == PlayerPosture::Prone {
-                        g.change_bullet_pa.as_str()
-                    } else {
-                        g.change_bullet_zhan.as_str()
-                    };
-                    (!s.is_empty()).then(|| s.to_owned())
-                })
-                .or_else(|| Some("AKM_hengwo_zhan_huandan01".to_owned()));
-            return (AnimState::Reload, clip, true);
+            if self.posture == PlayerPosture::Underwater {
+                let uclip = resolve_underwater_reload_clip(gun_opt, self.stance);
+                return (AnimState::Reload, Some(uclip.to_owned()), true);
+            }
+            if !swimming {
+                let clip = gun_opt
+                    .and_then(|g| {
+                        let s = if self.posture == PlayerPosture::Prone {
+                            if !g.change_bullet_pa.is_empty() {
+                                g.change_bullet_pa.as_str()
+                            } else {
+                                g.zhuangtian_pa01.as_str()
+                            }
+                        } else if !g.change_bullet_zhan.is_empty() {
+                            g.change_bullet_zhan.as_str()
+                        } else {
+                            g.zhuangtian_zhan01.as_str()
+                        };
+                        (!s.is_empty()).then(|| s.to_owned())
+                    })
+                    .or_else(|| Some("AKM_hengwo_zhan_huandan01".to_owned()));
+                return (AnimState::Reload, clip, true);
+            }
         }
         if self.melee_attacking {
-            let clip = close_opt
-                .and_then(|c| (!c.stand_attack_aim.is_empty()).then(|| c.stand_attack_aim.clone()))
-                .or_else(|| Some("shuangshouchui_zhan_attack01".to_owned()));
-            return (AnimState::MeleeAttack, clip, true);
-        }
-        if self.firing {
-            if self.stance == WeaponStance::Melee {
+            if swimming {
+                let sclip = if close_opt.is_some_and(|c| c.id == 51015) {
+                    "tongyong@bishou_swim_attack01_1"
+                } else {
+                    "tongyong@jinzhan_swim_attack01"
+                };
+                return (AnimState::MeleeAttack, Some(sclip.to_owned()), false);
+            }
+            if !self.grounded {
                 return (
                     AnimState::MeleeAttack,
-                    Some("shuangshouchui_zhan_attack01".to_owned()),
-                    true,
+                    Some("kongshou_zhan_run_jump_attack01".to_owned()),
+                    false,
                 );
             }
-            let clip = gun_opt
-                .and_then(|g| {
-                    let s = match self.posture {
-                        PlayerPosture::Prone => g.shoot_pa.as_str(),
-                        PlayerPosture::Crouch => g.shoot_dun.as_str(),
-                        _ => g.shoot_zhan.as_str(),
-                    };
-                    (!s.is_empty()).then(|| s.to_owned())
-                })
-                .or_else(|| Some("wq_bq_1_zhan_miaozhun_attack01".to_owned()));
-            return (AnimState::Attack, clip, true);
+            let clip = if self.posture == PlayerPosture::Crouch {
+                close_opt
+                    .and_then(|c| {
+                        (!c.crouch_attack_aim.is_empty()).then(|| c.crouch_attack_aim.clone())
+                    })
+                    .or_else(|| Some("shuangshouchui_dun_attack01".to_owned()))
+            } else {
+                close_opt
+                    .and_then(|c| {
+                        (!c.stand_attack_aim.is_empty()).then(|| c.stand_attack_aim.clone())
+                    })
+                    .or_else(|| Some("kongshou_zhan_attack01".to_owned()))
+            };
+            return (AnimState::MeleeAttack, clip, false);
+        }
+        if self.firing {
+            if self.posture == PlayerPosture::Underwater {
+                let uclip = resolve_underwater_shoot_clip(gun_opt, self.stance);
+                return (AnimState::Attack, Some(uclip.to_owned()), true);
+            }
+            if !swimming {
+                if self.stance == WeaponStance::Melee {
+                    return (
+                        AnimState::MeleeAttack,
+                        Some("shuangshouchui_zhan_attack01".to_owned()),
+                        true,
+                    );
+                }
+                let clip = gun_opt
+                    .and_then(|g| {
+                        let s = match self.posture {
+                            PlayerPosture::Prone => g.shoot_pa.as_str(),
+                            PlayerPosture::Crouch => g.shoot_dun.as_str(),
+                            _ => g.shoot_zhan.as_str(),
+                        };
+                        (!s.is_empty()).then(|| s.to_owned())
+                    })
+                    .or_else(|| Some("wq_bq_1_zhan_miaozhun_attack01".to_owned()));
+                return (AnimState::Attack, clip, true);
+            }
+        }
+        if self.equip_secs > 0.0 && !moving && !swimming {
+            let eq_clip = if let Some(c) = close_opt {
+                if self.posture == PlayerPosture::Prone && !c.pa_nawuqi_aim.is_empty() {
+                    c.pa_nawuqi_aim.clone()
+                } else if !c.zhan_nawuqi_aim.is_empty() {
+                    c.zhan_nawuqi_aim.clone()
+                } else {
+                    "dao_zhan_nawuqi01".to_owned()
+                }
+            } else {
+                match self.stance {
+                    WeaponStance::Pistol => "shouqiang_zhan_nawuqi01".to_owned(),
+                    WeaponStance::Smg => "chongfengqiang_hengwo_zhan_right_nawuqi01".to_owned(),
+                    WeaponStance::Melee => "shuangshouchui_zhan_nawuqi01".to_owned(),
+                    _ => "shouqiang_zhan_nawuqi01".to_owned(),
+                }
+            };
+            return (AnimState::EquipWeapon, Some(eq_clip), false);
+        }
+        if self.inspect_secs > 0.0 && !moving && !swimming && self.stance.is_gun() {
+            let iclip = resolve_weapon_inspect_clip(gun_opt, self.stance);
+            return (AnimState::InspectWeapon, Some(iclip.to_owned()), false);
+        }
+        if self.emote_secs > 0.0
+            && !moving
+            && !swimming
+            && self.grounded
+            && let Some(ref em_clip) = self.active_emote_clip
+        {
+            return (AnimState::Emote, Some(em_clip.clone()), false);
         }
 
         match self.posture {
-            PlayerPosture::Underwater => (
-                AnimState::UnderwaterSwim,
-                Some("tongyong@kongshou_shuixia_swim_front01".to_owned()),
-                true,
-            ),
+            PlayerPosture::Underwater => {
+                let uclip = if gun_opt.is_some() && self.stance.is_gun() {
+                    resolve_underwater_swim_clip(gun_opt, self.stance, moving, self.move_xz.y < -0.3)
+                } else if !moving {
+                    "tongyong@kongshou_shuixia_swim_front01"
+                } else if self.move_xz.y < -0.45 {
+                    "tongyong@kongshou_shuixia_swim_back01"
+                } else if self.sprinting {
+                    "tongyong@kongshou_shuixia_swim_front01_rush"
+                } else {
+                    "tongyong@kongshou_shuixia_swim_front01"
+                };
+                (AnimState::UnderwaterSwim, Some(uclip.to_owned()), true)
+            }
             PlayerPosture::Swim => {
                 if moving {
                     (AnimState::Swim, Some("kongshou_swim_rush01".to_owned()), true)
@@ -380,94 +540,177 @@ impl BasePlayerController {
                 }
             }
             PlayerPosture::Prone => {
+                if self.hp <= 15 {
+                    let clip = if moving {
+                        "kongshou_pa_shoushang_walk01"
+                    } else {
+                        "kongshou_pa_shoushang_idle01"
+                    };
+                    return (AnimState::Downed, Some(clip.to_owned()), true);
+                }
                 if moving {
-                    (
-                        AnimState::ProneMove,
-                        Some("pa_walk_front01".to_owned()),
-                        true,
-                    )
+                    let pclip = resolve_prone_4dir_clip(self.move_xz);
+                    (AnimState::ProneMove, Some(pclip.to_owned()), true)
                 } else if self.aiming && self.stance.is_gun() {
                     let clip = gun_opt
                         .and_then(|g| (!g.aim_pa.is_empty()).then(|| g.aim_pa.clone()))
-                        .or_else(|| Some("jujiqiang_pa_miaozhun_stand01".to_owned()));
+                        .or_else(|| {
+                            Some(
+                                match self.stance {
+                                    WeaponStance::Pistol => "shouqiang_pa_miaozhun_stand01",
+                                    WeaponStance::Shotgun => "sandanqiang_pa_miaozhun_stand01",
+                                    WeaponStance::Smg => "chongfengqiang_hengwo_pa_miaozhun_stand01",
+                                    WeaponStance::Launcher => "huojiantong_pa_miaozhun_stand01",
+                                    _ => "jujiqiang_pa_miaozhun_stand01",
+                                }
+                                .to_owned(),
+                            )
+                        });
                     (AnimState::Aim, clip, true)
                 } else {
-                    (AnimState::ProneIdle, Some("kongshou_lie_idle".to_owned()), true)
+                    (
+                        AnimState::ProneIdle,
+                        Some("jujiqiang_pa_miaozhun_stand01".to_owned()),
+                        true,
+                    )
                 }
             }
             PlayerPosture::Crouch => {
                 if moving {
-                    (
-                        AnimState::CrouchMove,
-                        Some("dun_run_front01".to_owned()),
-                        true,
-                    )
+                    if self.aiming
+                        && self.stance.is_gun()
+                        && let Some(g) = gun_opt
+                        && !g.aim_dun_rush.is_empty()
+                    {
+                        return (AnimState::Aim, Some(g.aim_dun_rush.clone()), true);
+                    }
+                    if self.sprinting && self.move_xz.y >= -0.1 {
+                        let rush = match self.stance {
+                            WeaponStance::Smg => "chongfengqiang_hengwo_dun_rush_front01",
+                            WeaponStance::Shotgun => "sandanqiang_dun_rush_front01",
+                            WeaponStance::Launcher => "huojiantong_dun_rush_front01",
+                            WeaponStance::Melee => {
+                                if close_opt.is_some_and(|c| c.id == 51015) {
+                                    "tongyong@bishou_dun_rush_front01"
+                                } else {
+                                    "dao_dun_rush_front01"
+                                }
+                            }
+                            _ => "dun_rush_front01",
+                        };
+                        return (AnimState::CrouchSprint, Some(rush.to_owned()), true);
+                    }
+                    let cclip = resolve_crouch_8dir_clip(self.move_xz);
+                    (AnimState::CrouchMove, Some(cclip.to_owned()), true)
                 } else if self.aiming && self.stance.is_gun() {
                     let clip = gun_opt
                         .and_then(|g| (!g.aim_dun.is_empty()).then(|| g.aim_dun.clone()))
-                        .or_else(|| Some("jujiqiang_dun_miaozhun_stand01".to_owned()));
+                        .or_else(|| {
+                            Some(
+                                match self.stance {
+                                    WeaponStance::Shotgun => "sandanqiang_dun_miaozhun_stand01",
+                                    WeaponStance::Smg => "chongfengqiang_hengwo_dun_miaozhun_stand01",
+                                    _ => "jujiqiang_dun_miaozhun_stand01",
+                                }
+                                .to_owned(),
+                            )
+                        });
                     (AnimState::Aim, clip, true)
                 } else {
-                    (
-                        AnimState::CrouchIdle,
-                        Some("kongshou_dun_stand01".to_owned()),
-                        true,
-                    )
+                    let cidle = if close_opt.is_some_and(|c| c.id == 51015) {
+                        "tongyong@bishou_dun_stand01"
+                    } else {
+                        "kongshou_dun_stand01"
+                    };
+                    (AnimState::CrouchIdle, Some(cidle.to_owned()), true)
                 }
             }
             PlayerPosture::Stand => {
                 if !self.grounded {
+                    let back = self.move_xz.y < -0.35;
+                    if self.jump_up_secs > 0.0 {
+                        let up_clip = if back {
+                            "kongshou_zhan_jumpback_up02"
+                        } else {
+                            match self.stance {
+                                WeaponStance::Smg => "chongfengqiang_zhan_jump_up02",
+                                WeaponStance::Launcher => "huojiantong_zhan_jump_up02",
+                                _ => "kongshou_zhan_jump_up02",
+                            }
+                        };
+                        return (AnimState::JumpStart, Some(up_clip.to_owned()), false);
+                    }
+                    let air_clip = if back {
+                        "kongshou_zhan_jumpback_idle02"
+                    } else {
+                        match self.stance {
+                            WeaponStance::Rifle | WeaponStance::Sniper | WeaponStance::MachineGun => {
+                                "jujiqiang_zhan_jump_idle02"
+                            }
+                            WeaponStance::Smg => "chongfengqiang_zhan_jump_idle02",
+                            WeaponStance::Launcher => "huojiantong_zhan_jump_idle02",
+                            _ => "kongshou_zhan_jump_idle02",
+                        }
+                    };
+                    return (AnimState::Jump, Some(air_clip.to_owned()), true);
+                }
+                if self.landing_secs > 0.0 && !moving {
                     return (
-                        AnimState::Jump,
-                        Some("kongshou_zhan_jump_idle02".to_owned()),
-                        true,
+                        AnimState::JumpLand,
+                        Some("kongshou_zhan_jump_down02".to_owned()),
+                        false,
                     );
                 }
                 if moving {
                     if self.aiming && self.stance.is_gun() {
-                        // Keep upper-body shouldered aiming clip active while strafing/walking in ADS
-                        // so aiming never reverts to lowered-weapon sprint!
-                        return (AnimState::Aim, self.resolve_stand_aim_clip(gun_opt), true);
+                        let walk_aim = gun_opt
+                            .and_then(|g| (!g.aim_zhan_rush.is_empty()).then(|| g.aim_zhan_rush.clone()))
+                            .or_else(|| self.resolve_stand_aim_clip(gun_opt));
+                        return (AnimState::Aim, walk_aim, true);
                     }
-                    if self.sprinting {
-                        let clip = if self.stance.is_gun() {
-                            Some("jujiqiang_zhan_rush_front01".to_owned())
-                        } else if self.stance == WeaponStance::Melee {
-                            Some("dao_zhan_rush_front01".to_owned())
-                        } else if sex_male {
-                            Some("zhan_rush_front01".to_owned())
-                        } else {
-                            Some("kongshou_zhan_rush_front01".to_owned())
-                        };
-                        return (AnimState::Run, clip, true);
-                    }
-                    let clip = if sex_male {
-                        if self.move_xz.y < -0.5 {
-                            Some("zhan_run_back02".to_owned())
-                        } else if self.move_xz.x.abs() > 0.65 && self.move_xz.y.abs() < 0.45 {
-                            if self.move_xz.x < 0.0 {
-                                Some("zhan_run_left01".to_owned())
-                            } else {
-                                Some("zhan_run_right01".to_owned())
+                    if self.sprinting && self.move_xz.y >= -0.15 {
+                        let clip = match self.stance {
+                            WeaponStance::Pistol => "shouqiang_zhan_rush_front01",
+                            WeaponStance::Smg => "chongfengqiang_hengwo_zhan_rush_front01",
+                            WeaponStance::Launcher => "huojiantong_zhan_rush_front01",
+                            s if s.is_gun() => "jujiqiang_zhan_rush_front01",
+                            WeaponStance::Melee => {
+                                if !sex_male && close_opt.is_some_and(|c| c.id == 51015) {
+                                    "woman@bishou_zhan_run_rush_front01"
+                                } else {
+                                    "dao_zhan_rush_front01"
+                                }
                             }
-                        } else {
-                            Some("zhan_run_front01".to_owned())
-                        }
-                    } else if self.move_xz.y < -0.5 {
-                        Some("kongshou_zhan_run_back02".to_owned())
-                    } else if self.move_xz.x.abs() > 0.65 && self.move_xz.y.abs() < 0.45 {
-                        if self.move_xz.x < 0.0 {
-                            Some("kongshou_zhan_run_left01".to_owned())
-                        } else {
-                            Some("kongshou_zhan_run_right01".to_owned())
-                        }
-                    } else {
-                        Some("kongshou_zhan_run_front01".to_owned())
-                    };
-                    return (AnimState::Walk, clip, true);
+                            WeaponStance::Unarmed => {
+                                if sex_male {
+                                    "zhan_rush_front01"
+                                } else {
+                                    "kongshou_zhan_rush_front01"
+                                }
+                            }
+                            _ => "jujiqiang_zhan_rush_front01",
+                        };
+                        return (AnimState::Run, Some(clip.to_owned()), true);
+                    }
+                    let clip = resolve_stand_8dir_clip(sex_male, self.stance, close_opt, self.move_xz);
+                    return (AnimState::Walk, Some(clip.to_owned()), true);
                 }
                 if self.stance.is_gun() && self.aiming {
                     (AnimState::Aim, self.resolve_stand_aim_clip(gun_opt), true)
+                } else if close_opt.is_some_and(|c| c.id == 51015) {
+                    if !sex_male && !close_opt.unwrap().woman_stand_aim.is_empty() {
+                        (
+                            AnimState::Idle,
+                            Some(close_opt.unwrap().woman_stand_aim.clone()),
+                            true,
+                        )
+                    } else {
+                        (
+                            AnimState::Idle,
+                            Some("tongyong@bishou_zhan_stand01".to_owned()),
+                            true,
+                        )
+                    }
                 } else {
                     let relaxed = if sex_male {
                         "zhan_stand01"
@@ -484,20 +727,253 @@ impl BasePlayerController {
         let fallback = match self.stance {
             WeaponStance::Pistol => "shouqiang_zhan_miaozhun_stand01",
             WeaponStance::Shotgun => "wq_sdq_2_zhan_miaozhun_stand01",
+            WeaponStance::Smg => "chongfengqiang_hengwo_zhan_miaozhun_stand01",
             WeaponStance::MachineGun => "MG4_zhan_miaozhun_stand01",
             WeaponStance::Launcher => "huojiantong_zhan_miaozhun_stand01",
+            WeaponStance::Sniper => "QBU97_zhan_miaozhun_stand01",
             _ => "wq_m4_1_zhan_miaozhun_stand01",
         };
         let chosen = gun_opt
             .map(|g| g.aim_zhan.as_str())
-            .filter(|s| {
-                !s.is_empty()
-                    && !s.contains("wq_cfq_1")
-                    && !s.contains("QBZ97")
-                    && !s.contains("wq_zjq_")
-            })
+            .filter(|s| !s.is_empty())
             .unwrap_or(fallback);
         Some(chosen.to_owned())
+    }
+}
+
+fn resolve_stand_8dir_clip(
+    sex_male: bool,
+    stance: WeaponStance,
+    close_opt: Option<&CloseWeaponEntry>,
+    mv: Vec2,
+) -> &'static str {
+    let x = mv.x;
+    let y = mv.y;
+    if !sex_male && close_opt.is_some_and(|c| c.id == 51015) && y < -0.45 && x.abs() < 0.45 {
+        return "woman@bishou_zhan_run_back01";
+    }
+    if stance == WeaponStance::Smg {
+        if y > 0.45 && x < -0.35 {
+            return "chongfengqiang_zhan_run_front02_leftfront";
+        } else if y < -0.45 && x < -0.35 {
+            return "chongfengqiang_zhan_run_back02_left";
+        } else if y < -0.45 && x.abs() <= 0.45 {
+            return "chongfengqiang_zhan_run_back02";
+        }
+    }
+    if sex_male {
+        if y > 0.42 {
+            if x < -0.38 {
+                "zhan_run_leftfront01"
+            } else if x > 0.38 {
+                "zhan_run_rightfront01"
+            } else {
+                "zhan_run_front01"
+            }
+        } else if y < -0.42 {
+            if x < -0.38 {
+                "zhan_run_leftback01"
+            } else if x > 0.38 {
+                "zhan_run_rightback01"
+            } else {
+                "zhan_run_back02"
+            }
+        } else if x < 0.0 {
+            "zhan_run_left01"
+        } else {
+            "zhan_run_right01"
+        }
+    } else if y > 0.42 {
+        if x < -0.38 {
+            "zhan_run_leftfront01"
+        } else if x > 0.38 {
+            "kongshou_zhan_run_rightfront01"
+        } else {
+            "kongshou_zhan_run_front01"
+        }
+    } else if y < -0.42 {
+        if x < -0.38 {
+            "zhan_run_leftback01"
+        } else if x > 0.38 {
+            "kongshou_zhan_run_rightback01"
+        } else {
+            "kongshou_zhan_run_back02"
+        }
+    } else if x < 0.0 {
+        "kongshou_zhan_run_left01"
+    } else {
+        "kongshou_zhan_run_right01"
+    }
+}
+
+fn resolve_crouch_8dir_clip(mv: Vec2) -> &'static str {
+    let x = mv.x;
+    let y = mv.y;
+    if y > 0.42 {
+        if x < -0.38 {
+            "dun_run_leftfront01"
+        } else if x > 0.38 {
+            "dun_run_rightfront01"
+        } else {
+            "dun_run_front01"
+        }
+    } else if y < -0.42 {
+        if x < -0.38 {
+            "dun_run_leftback01"
+        } else if x > 0.38 {
+            "dun_run_rightback01"
+        } else {
+            "dun_run_back01"
+        }
+    } else if x < 0.0 {
+        "dun_run_left01"
+    } else {
+        "dun_run_right01"
+    }
+}
+
+fn resolve_prone_4dir_clip(mv: Vec2) -> &'static str {
+    if mv.y < -0.45 && mv.y.abs() >= mv.x.abs() {
+        "pa_walk_back01"
+    } else if mv.x.abs() > mv.y.abs() {
+        if mv.x < 0.0 {
+            "pa_walk_left01"
+        } else {
+            "pa_walk_right01"
+        }
+    } else {
+        "pa_walk_front01"
+    }
+}
+
+fn resolve_weapon_inspect_clip(gun_opt: Option<&GunCfgEntry>, stance: WeaponStance) -> &'static str {
+    if let Some(g) = gun_opt {
+        let low = g.aim_zhan.to_ascii_lowercase();
+        if low.contains("qbz97") {
+            return "qbz97_zhan_miaozhun_jianshi01";
+        } else if low.contains("famas") || low.contains("wq_cfq_1") {
+            return "famas_zhan_miaozhun_jianshi01";
+        } else if low.contains("akm") {
+            return "AKM_zhan_miaozhun_jianshi01";
+        } else if low.contains("lewis") {
+            return "wq_lewis_10001_zhan_miaozhun_jianshi01";
+        } else if low.contains("mg4") {
+            return "MG4_zhan_miaozhun_jianshi01";
+        } else if low.contains("m32") {
+            return "M32_1_zhan_miaozhun_jianshi01";
+        } else if low.contains("wq_zjq_2") {
+            return "wq_zjq_2_zhan_miaozhun_jianshi01";
+        } else if low.contains("zjq") || low.contains("qbu97") || low.contains("vss") {
+            return "zjq_1_zhan_miaozhun_jianshi01";
+        } else if low.contains("uts") {
+            return "uts_zhan_miaozhun_jianshi01";
+        } else if low.contains("uzi") {
+            return "uzi_zhan_miaozhun_jianshi01";
+        } else if low.contains("wq_sdq_1") {
+            return "wq_sdq_1_zhan_miaozhun_jianshi01";
+        } else if low.contains("wq_sdq_2") || low.contains("sandan") {
+            return "wq_sdq_2_zhan_miaozhun_jianshi01";
+        } else if low.contains("tuzhibuqiang") || low.contains("wq_bq_1") {
+            return "wq_tuzhibuqiang_zhan_miaozhun_jianshi01";
+        }
+    }
+    match stance {
+        WeaponStance::Pistol => "shouqiang_zhan_miaozhun_jianshi01",
+        WeaponStance::Shotgun => "wq_sdq_2_zhan_miaozhun_jianshi01",
+        WeaponStance::Smg => "smg_hengwo_zhan_miaozhun_jianshi01",
+        WeaponStance::MachineGun => "MG4_zhan_miaozhun_jianshi01",
+        WeaponStance::Launcher => "huojiantong_zhan_miaozhun_jianshi01",
+        WeaponStance::Sniper => "zjq_1_zhan_miaozhun_jianshi01",
+        _ => "wq_m4_1_zhan_miaozhun_jianshi01",
+    }
+}
+
+fn resolve_underwater_swim_clip(
+    gun_opt: Option<&GunCfgEntry>,
+    stance: WeaponStance,
+    moving: bool,
+    back: bool,
+) -> &'static str {
+    if back {
+        return match stance {
+            WeaponStance::Shotgun => "tongyong@sandanqiang_shuixia_swim_back01",
+            WeaponStance::Smg => "chongfengqiang_shuixia_swim_back01",
+            _ => "tongyong@jujiqiang_shuixia_swim_back01",
+        };
+    }
+    let tag = gun_opt
+        .map(|g| g.anim_swim_aim.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !moving {
+        if tag.contains("qbz97") {
+            return "tongyong@QBZ97_shuixia_swim_stand01_jimiao";
+        } else if tag.contains("m24") {
+            return "tongyong@M24_shuixia_swim_stand01_jimiao";
+        } else if tag.contains("mg4") {
+            return "tongyong@MG4_shuixia_swim_stand01_jimiao";
+        }
+        return match stance {
+            WeaponStance::Pistol => "tongyong@shouqiang_shuixia_swim_stand01_jimiao",
+            WeaponStance::Shotgun => "tongyong@wq_sdq_2_shuixia_swim_stand01_jimiao",
+            WeaponStance::Smg => "tongyong@wq_cfq_1_shuixia_swim_stand01_jimiao",
+            _ => "tongyong@m4_shuixia_swim_stand01_jimiao",
+        };
+    }
+    if tag.contains("qbz97") {
+        "tongyong@QBZ97_shuixia_swim_front01_jimiao"
+    } else if tag.contains("nu") {
+        "tongyong@nu_shuixia_swim_front01"
+    } else {
+        match stance {
+            WeaponStance::Pistol => "tongyong@shouqiang_shuixia_swim_front01_jimiao",
+            WeaponStance::Shotgun => "tongyong@wq_sdq_2_shuixia_swim_front01_jimiao",
+            WeaponStance::Smg => "tongyong@wq_cfq_1_shuixia_swim_front01_jimiao",
+            WeaponStance::MachineGun => "tongyong@MG4_shuixia_swim_front01_jimiao",
+            _ => "tongyong@m4_shuixia_swim_front01_jimiao",
+        }
+    }
+}
+
+fn resolve_underwater_shoot_clip(gun_opt: Option<&GunCfgEntry>, stance: WeaponStance) -> &'static str {
+    let tag = gun_opt
+        .map(|g| g.anim_swim_shoot.to_ascii_lowercase())
+        .unwrap_or_default();
+    if tag.contains("qbz97") {
+        "tongyong@QBZ97_shuixia_swim_attack_jimiao"
+    } else if tag.contains("lewis") {
+        "tongyong@wq_lewis_10001_shuixia_swim_attack_jimiao"
+    } else if tag.contains("m24") {
+        "tongyong@M24_shuixia_swim_attack_jimiao"
+    } else {
+        match stance {
+            WeaponStance::Pistol => "tongyong@shouqiang_shuixia_swim_attack_jimiao",
+            WeaponStance::Shotgun => "tongyong@wq_sdq_2_shuixia_swim_attack_jimiao",
+            WeaponStance::Smg => "tongyong@wq_cfq_1_shuixia_swim_attack_jimiao",
+            WeaponStance::MachineGun => "tongyong@MG4_shuixia_swim_attack_jimiao",
+            _ => "tongyong@m4_shuixia_swim_attack_jimiao",
+        }
+    }
+}
+
+fn resolve_underwater_reload_clip(gun_opt: Option<&GunCfgEntry>, stance: WeaponStance) -> &'static str {
+    if gun_opt.is_some_and(|g| g.id == crate::weapons::HARPOON_ID) {
+        return "tongyong@yuchaqiang_zhan_huandan01";
+    }
+    let tag = gun_opt
+        .map(|g| g.anim_swim_reload.to_ascii_lowercase())
+        .unwrap_or_default();
+    if tag.contains("qbz97") {
+        "tongyong@QBZ97_shuixia_swim_back_huandan02"
+    } else if tag.contains("mg4") {
+        "tongyong@MG4_shuixia_swim_front_huandan02"
+    } else if tag.contains("lewis") {
+        "tongyong@wq_lewis_10001_shuixia_swim_front_huandan02"
+    } else {
+        match stance {
+            WeaponStance::Shotgun => "tongyong@SPAS12_shuixia_swim_front_huandan01",
+            WeaponStance::Smg => "chongfengqiang_shuixia_swim_front01_huandan02",
+            _ => "tongyong@jujiqiang_shuixia_swim_back_huandan02",
+        }
     }
 }
 
@@ -509,12 +985,16 @@ pub struct PlayerController {
     pub aiming: bool,
     pub scope_toggled: bool,
     pub prev_aiming: bool,
+    aim_gesture: crate::settings::AimGesture,
     pub reloading: bool,
     pub ads_blend: f32,
     pub recoil_pitch: f32,
     pub recoil_yaw: f32,
     pub melee_flash_secs: f32,
     pub firing_hold_secs: f32,
+    pub last_active_slot: usize,
+    pub emote_cursor: usize,
+    pub was_grounded: bool,
     pub smoke_aim_override: Option<(bool, bool)>,
 }
 
@@ -563,7 +1043,10 @@ pub struct OtherPlayerController {
 }
 
 #[derive(Component)]
-pub(crate) struct OtherPlayerWeaponMount;
+pub(crate) struct OtherPlayerWeaponMount {
+    player_id: u16,
+    held_id: u16,
+}
 
 /// Selects [`OtherPlayerLod::FullRig`] for the closest `max_full` peers within `radius_m`,
 /// assigning [`OtherPlayerLod::LowProxy`] to everyone farther or beyond the cap.
@@ -603,12 +1086,15 @@ pub fn select_other_player_lods(
 
 #[derive(SystemParam)]
 struct LocalPlayerCtrlCtx<'w> {
+    bag: Res<'w, crate::bag_mgr::BagMgr>,
+    client: Res<'w, NetClientState>,
     time: Res<'w, Time>,
     keys: Res<'w, ButtonInput<KeyCode>>,
+    actions: Res<'w, crate::settings::GameActions>,
     mouse_btn: Res<'w, ButtonInput<MouseButton>>,
     configs: Res<'w, GameConfigs>,
     profile: Res<'w, crate::config::PlayerProfileSave>,
-    survival: Res<'w, SurvivalSessionState>,
+    survival: ResMut<'w, SurvivalSessionState>,
     gun_opt: Option<Res<'w, ActiveGunController>>,
     audio_opt: Option<ResMut<'w, crate::audio_mgr::AudioManager>>,
 }
@@ -617,7 +1103,6 @@ fn update_local_player_controller_system(
     mut ctx: LocalPlayerCtrlCtx,
     mut q: Query<
         (
-            &Transform,
             &mut BasePlayerController,
             &mut PlayerController,
             &mut CharacterAnimDriver,
@@ -626,15 +1111,16 @@ fn update_local_player_controller_system(
     >,
 ) {
     let dt = ctx.time.delta_secs();
-    let modal_open = ctx.survival.craft_menu_open || ctx.survival.map_open;
+    let modal_open = ctx.survival.settings_blocks_input() || ctx.survival.craft_menu_open || ctx.survival.map_open;
     let driving = ctx.survival.driving_vehicle_id != 0;
 
-    for (tf, mut base, mut pc, mut driver) in &mut q {
+    for (mut base, mut pc, mut driver) in &mut q {
         pc.recoil_pitch = (pc.recoil_pitch - pc.recoil_pitch * (dt * 9.0).min(1.0)).max(0.0);
         pc.recoil_yaw -= pc.recoil_yaw * (dt * 9.0).min(1.0);
         pc.melee_flash_secs = (pc.melee_flash_secs - dt).max(0.0);
 
         if driving || ctx.survival.in_water {
+            pc.aim_gesture = default();
             pc.crouch_toggled = false;
             pc.prone_toggled = false;
             pc.aiming = false;
@@ -643,37 +1129,38 @@ fn update_local_player_controller_system(
             pc.aiming = ovr_aim;
             pc.scope_toggled = ovr_scope;
         } else if !modal_open {
-            if ctx.keys.just_pressed(KeyCode::KeyC) {
+            if ctx.actions.down(7) {
                 pc.crouch_toggled = !pc.crouch_toggled;
                 if pc.crouch_toggled {
                     pc.prone_toggled = false;
                 }
             }
-            if ctx.keys.just_pressed(KeyCode::KeyZ) {
+            if ctx.actions.down(8) {
                 pc.prone_toggled = !pc.prone_toggled;
                 if pc.prone_toggled {
                     pc.crouch_toggled = false;
                 }
             }
-            let has_rifle = matches!(ctx.survival.active_item(), HotbarItem::Rifle);
+            let has_rifle = matches!(ctx.survival.active_item(), HotbarItem::Firearm(_));
             if !has_rifle {
+                pc.aim_gesture = default();
                 pc.scope_toggled = false;
                 pc.aiming = false;
             } else {
-                // `V` or Middle Mouse toggles 1st-Person Scope (`OpenMirror`/`CloseMirror`).
-                if ctx.keys.just_pressed(KeyCode::KeyV)
-                    || ctx.mouse_btn.just_pressed(MouseButton::Middle)
-                {
+                let optic = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag.equipped_optic_id);
+                if optic.is_none() { pc.scope_toggled = false; }
+                if optic.is_some() && ctx.mouse_btn.just_pressed(MouseButton::Middle) {
                     pc.scope_toggled = !pc.scope_toggled;
                     if let Some(ref mut au) = ctx.audio_opt {
                         au.play_2d("GunLoad_akm_lataotong", 0.42);
                     }
                 }
-                let rmb_held = ctx.mouse_btn.pressed(MouseButton::Right);
+                let aim = pc.aim_gesture.update(crate::settings::setting_value(&ctx.profile, "OptionsKaijingMode") as u8,
+                    ctx.actions.held(22), ctx.actions.down(22), dt);
                 if pc.scope_toggled {
                     pc.aiming = true;
                 } else {
-                    pc.aiming = rmb_held;
+                    pc.aiming = aim;
                     if pc.aiming
                         && !pc.prev_aiming
                         && let Some(ref mut au) = ctx.audio_opt
@@ -683,13 +1170,14 @@ fn update_local_player_controller_system(
                 }
             }
         } else {
+            pc.aim_gesture = default();
             pc.aiming = false;
             pc.scope_toggled = false;
         }
         pc.prev_aiming = pc.aiming;
 
         let target_ads = if (pc.aiming || pc.scope_toggled)
-            && matches!(ctx.survival.active_item(), HotbarItem::Rifle)
+            && matches!(ctx.survival.active_item(), HotbarItem::Firearm(_))
         {
             1.0
         } else {
@@ -701,8 +1189,58 @@ fn update_local_player_controller_system(
             pc.ads_blend += (target_ads - pc.ads_blend) * (dt * 14.0).clamp(0.0, 1.0);
         }
 
-        let depth = water_depth_at(tf.translation);
         base.in_vehicle = driving;
+        base.driving_vehicle_clip = if driving {
+            ctx.client
+                .vehicles
+                .get(&ctx.survival.driving_vehicle_id)
+                .map(|v| v.kind.driver_anim_clip())
+        } else {
+            None
+        };
+        if let Some(local) = ctx.client.local_player_state() {
+            base.hp = ctx.client.hp;
+            let now_grounded = local.anim_state != PLAYER_ANIM_JUMP;
+            if !now_grounded && pc.was_grounded {
+                base.jump_up_secs = 0.24;
+            } else if now_grounded && !pc.was_grounded {
+                base.landing_secs = 0.22;
+            }
+            pc.was_grounded = now_grounded;
+            base.grounded = now_grounded;
+        }
+        base.jump_up_secs = (base.jump_up_secs - dt).max(0.0);
+        base.landing_secs = (base.landing_secs - dt).max(0.0);
+        base.consumable_secs = (base.consumable_secs - dt)
+            .max(0.0)
+            .max(ctx.survival.supply_cooldown);
+        base.inspect_secs = (base.inspect_secs - dt).max(0.0);
+        base.equip_secs = (base.equip_secs - dt).max(0.0);
+        base.emote_secs = (base.emote_secs - dt).max(0.0);
+        if pc.last_active_slot != ctx.survival.active_slot {
+            pc.last_active_slot = ctx.survival.active_slot;
+            base.equip_secs = 0.34;
+            base.inspect_secs = 0.0;
+            base.emote_secs = 0.0;
+        }
+        if !modal_open && !driving && !ctx.survival.in_water {
+            if ctx.keys.just_pressed(KeyCode::KeyJ) {
+                base.inspect_secs = 2.45;
+                base.emote_secs = 0.0;
+            }
+            if ctx.keys.just_pressed(KeyCode::KeyY) && !ctx.configs.action_cfgs.is_empty() {
+                let idx = pc.emote_cursor % ctx.configs.action_cfgs.len();
+                pc.emote_cursor = pc.emote_cursor.wrapping_add(1);
+                let act = &ctx.configs.action_cfgs[idx];
+                base.active_emote_clip = Some(act.path.clone());
+                base.emote_secs = act.time.clamp(2.5, 14.5);
+                base.inspect_secs = 0.0;
+                let short = act.path.rsplit('.').next().unwrap_or(&act.path);
+                ctx.survival.status_banner =
+                    format!("Emote [{}/{}]: {short} ([Y] Next)", idx + 1, ctx.configs.action_cfgs.len());
+                ctx.survival.status_banner_secs = 2.2;
+            }
+        }
         base.aiming = pc.aiming;
         base.reloading = ctx
             .gun_opt
@@ -710,9 +1248,9 @@ fn update_local_player_controller_system(
             .is_some_and(|g| g.reloading_secs > 0.0);
         pc.reloading = base.reloading;
         base.melee_attacking = pc.melee_flash_secs > 0.0;
-        base.posture = if depth > WATER_SWIM_DEPTH + 0.55 {
+        base.posture = if ctx.survival.underwater {
             PlayerPosture::Underwater
-        } else if depth > WATER_SWIM_DEPTH {
+        } else if ctx.survival.in_water {
             PlayerPosture::Swim
         } else if pc.prone_toggled {
             PlayerPosture::Prone
@@ -725,44 +1263,44 @@ fn update_local_player_controller_system(
         let mut fwd = 0.0_f32;
         let mut strafe = 0.0_f32;
         if !modal_open && !driving {
-            if ctx.keys.pressed(KeyCode::KeyW) {
+            if ctx.actions.held(1) || ctx.survival.auto_forward {
                 fwd += 1.0;
             }
-            if ctx.keys.pressed(KeyCode::KeyS) {
+            if ctx.actions.held(2) {
                 fwd -= 1.0;
             }
-            if ctx.keys.pressed(KeyCode::KeyD) {
+            if ctx.actions.held(4) {
                 strafe += 1.0;
             }
-            if ctx.keys.pressed(KeyCode::KeyA) {
+            if ctx.actions.held(3) {
                 strafe -= 1.0;
             }
         }
         base.move_xz = Vec2::new(strafe, fwd);
+        if base.move_xz.length_squared() > 0.01 || pc.aiming || base.reloading || base.melee_attacking {
+            base.emote_secs = 0.0;
+            base.inspect_secs = 0.0;
+        }
         base.sprinting =
-            ctx.keys.pressed(KeyCode::ShiftLeft) || ctx.keys.pressed(KeyCode::ShiftRight);
+            !modal_open && ctx.actions.held(508);
 
         let active_item = ctx.survival.active_item();
-        let active_gun_cfg = if active_item == HotbarItem::Rifle {
-            ctx.gun_opt.as_deref().and_then(|gc| {
-                gc.current_preset()
-                    .and_then(|p| ctx.configs.guns.iter().find(|g| g.id == p.id))
-            })
-        } else {
-            None
+        let active_gun_cfg = match active_item {
+            HotbarItem::Firearm(id) => ctx.configs.guns.iter().find(|gun| gun.id == id),
+            _ => None,
         };
         base.stance = match active_item {
-            HotbarItem::Rifle => active_gun_cfg
+            HotbarItem::Firearm(_) => active_gun_cfg
                 .map(WeaponStance::from_gun_cfg)
                 .unwrap_or(WeaponStance::Rifle),
-            HotbarItem::Hatchet | HotbarItem::Knife => WeaponStance::Melee,
+            HotbarItem::Hammer | HotbarItem::Knife => WeaponStance::Melee,
             HotbarItem::Build(_) | HotbarItem::QuickItem(_) | HotbarItem::Empty => {
                 WeaponStance::Unarmed
             }
         };
-        let firing_now = ctx.survival.attack_cooldown > 0.06
-            || (active_item == HotbarItem::Rifle
-                && ctx.mouse_btn.pressed(MouseButton::Left)
+        let firing_now = base.melee_attacking
+            || (matches!(active_item, HotbarItem::Firearm(_))
+                && ctx.actions.held(21)
                 && !modal_open
                 && !base.reloading
                 && !driving);
@@ -774,7 +1312,7 @@ fn update_local_player_controller_system(
         base.firing = pc.firing_hold_secs > 0.0;
 
         let close_cfg = match active_item {
-            HotbarItem::Hatchet => ctx.configs.close_weapons.iter().find(|c| c.id == 51011),
+            HotbarItem::Hammer => ctx.configs.close_weapons.iter().find(|c| c.id == 51011),
             HotbarItem::Knife => ctx.configs.close_weapons.iter().find(|c| c.id == 51015),
             _ => None,
         };
@@ -784,10 +1322,11 @@ fn update_local_player_controller_system(
         driver.preferred_clip = pref_clip;
         driver.loop_clip = loop_clip;
         driver.sex_male = ctx.profile.sex_male;
-        driver.has_weapon = matches!(
-            active_item,
-            HotbarItem::Rifle | HotbarItem::Hatchet | HotbarItem::Knife | HotbarItem::QuickItem(_)
-        );
+        driver.has_weapon = !driving
+            && matches!(
+                active_item,
+                HotbarItem::Firearm(_) | HotbarItem::Hammer | HotbarItem::Knife
+            );
         driver.speed_norm = if base.move_xz.length_squared() > 0.01 {
             if base.sprinting { 1.35 } else { 0.85 }
         } else {
@@ -864,6 +1403,10 @@ fn sync_other_player_controllers_system(
         &mut Visibility,
         &mut CharacterAnimDriver,
     )>,
+    children_q: Query<&Children>,
+    names_q: Query<&Name>,
+    globs_q: Query<&GlobalTransform>,
+    weapon_mounts_q: Query<(Entity, &OtherPlayerWeaponMount)>,
 ) {
     let Some(shared) = ctx.shared_opt.as_deref() else {
         return;
@@ -919,11 +1462,27 @@ fn sync_other_player_controllers_system(
         } else {
             0.0
         };
-        let target = Vec3::new(net.pos[0], net.pos[1] + y_off, net.pos[2]);
-        tf.translation = tf.translation.lerp(target, alpha);
-        tf.rotation = Quat::from_rotation_y(net.yaw);
+        let in_vehicle = (net.flags & NetPlayerState::FLAG_IN_VEHICLE) != 0;
+        let peer_vehicle = in_vehicle
+            .then(|| {
+                ctx.client
+                    .vehicles
+                    .values()
+                    .find(|v| v.driver_id == peer.player_id)
+            })
+            .flatten();
 
-        let want_vis = if (net.flags & NetPlayerState::FLAG_IN_VEHICLE) != 0 {
+        if let Some(veh) = peer_vehicle {
+            let (seat_pos, seat_rot) = veh.driver_seat_world_pose();
+            tf.translation = tf.translation.lerp(seat_pos + Vec3::Y * y_off, alpha);
+            tf.rotation = tf.rotation.slerp(seat_rot, alpha);
+        } else {
+            let target = Vec3::new(net.pos[0], net.pos[1] + y_off, net.pos[2]);
+            tf.translation = tf.translation.lerp(target, alpha);
+            tf.rotation = Quat::from_rotation_y(net.yaw);
+        }
+
+        let want_vis = if peer_vehicle.is_some_and(|veh| !veh.kind.exposes_driver_visual()) {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -933,13 +1492,18 @@ fn sync_other_player_controllers_system(
         }
 
         apply_remote_snapshot_motion(&mut peer, &mut base, net, dt);
+        base.driving_vehicle_clip = if in_vehicle {
+            Some(peer_vehicle.map_or("zaiju_jiashi01", |v| v.kind.driver_anim_clip()))
+        } else {
+            None
+        };
 
         let (state, pref, loop_clip) = base.resolve_preferred_clip_for_sex(peer_sex_male, None, None);
         driver.state = state;
         driver.preferred_clip = pref;
         driver.loop_clip = loop_clip;
         driver.sex_male = peer_sex_male;
-        driver.has_weapon = base.stance.is_gun();
+        driver.has_weapon = !in_vehicle && base.stance.is_gun();
         driver.speed_norm = if base.sprinting { 1.3 } else { 0.85 };
 
         if peer.lod == OtherPlayerLod::FullRig
@@ -948,7 +1512,26 @@ fn sync_other_player_controllers_system(
         {
             peer.shoot_vfx_cd = 0.35;
             if let Some(ref mut bmgr) = ctx.bullet_mgr_opt {
-                let muzzle = tf.translation + Vec3::new(0.0, 1.42, 0.0);
+                let chest_fallback = tf.translation + Vec3::new(0.0, 1.42, 0.0);
+                let muzzle = weapon_mounts_q
+                    .iter()
+                    .find(|(_, mount)| mount.player_id == peer.player_id)
+                    .map(|(mount_e, _)| {
+                        WeaponState::resolve_equipped_gun_muzzle_pos(
+                            entity,
+                            &*tf,
+                            [mount_e],
+                            &children_q,
+                            &names_q,
+                            &globs_q,
+                        )
+                    })
+                    .or_else(|| {
+                        find_hand_socket_entity(entity, &children_q, &names_q)
+                            .and_then(|socket| globs_q.get(socket).ok())
+                            .map(|gt| gt.transform_point(Vec3::new(0.088, 0.0, -0.44)))
+                    })
+                    .unwrap_or(chest_fallback);
                 let dir = Vec3::new(net.yaw.sin(), 0.02, net.yaw.cos()).normalize_or(Vec3::Z);
                 bmgr.shoot_3rd_bullet(&mut commands, shared, muzzle, dir);
             }
@@ -1051,14 +1634,13 @@ fn sync_other_player_controllers_system(
 
 fn sync_other_player_weapons_system(
     mut commands: Commands,
-    manifest: Res<AssetManifest>,
-    asset_server: Res<AssetServer>,
+    assets: crate::ingame::HandModelAssets,
+    client: Res<NetClientState>,
     peers_q: Query<(Entity, &OtherPlayerController, &BasePlayerController, Option<&Children>)>,
     children_q: Query<&Children>,
     names_q: Query<&Name>,
-    mounts_q: Query<(Entity, &ChildOf), With<OtherPlayerWeaponMount>>,
+    mounts_q: Query<(Entity, &ChildOf, &OtherPlayerWeaponMount)>,
 ) {
-    const PEER_GUN_STEMS: &[&str] = &["wq_m4_1", "wq_bq_1", "wq_sdq_2", "wq_qbu97_1", "wq_mg4_1"];
     for (root, peer, base, ch_opt) in &peers_q {
         if peer.lod != OtherPlayerLod::FullRig {
             continue;
@@ -1072,33 +1654,18 @@ fn sync_other_player_weapons_system(
         let Some(socket) = find_hand_socket_entity(root, &children_q, &names_q) else {
             continue;
         };
-        if !base.stance.is_gun() {
-            for (mount_e, parent) in &mounts_q {
-                if parent.parent() == socket {
-                    commands.entity(mount_e).try_despawn();
-                }
-            }
-            continue;
+        let swimming = matches!(base.posture, PlayerPosture::Swim | PlayerPosture::Underwater);
+        let held_id = client.visible_peers.get(&peer.player_id).map_or(0, |state| state.held_item_id);
+        let wanted = if base.in_vehicle || (swimming && i32::from(held_id) != crate::weapons::HARPOON_ID) { 0 } else { held_id };
+        if let Some((entity, _, mount)) = mounts_q.iter().find(|(_, parent, _)| parent.parent() == socket) {
+            if mount.held_id == wanted { continue; }
+            commands.entity(entity).try_despawn();
         }
-        if mounts_q.iter().any(|(_, c)| c.parent() == socket) {
-            continue;
-        }
-        let stem = PEER_GUN_STEMS[usize::from(peer.player_id) % PEER_GUN_STEMS.len()];
-        let weapon = manifest
-            .props
-            .iter()
-            .find(|p| p.name.eq_ignore_ascii_case(stem))
-            .or_else(|| select_weapon_prop(&manifest, usize::from(peer.player_id)));
-        if let Some(weapon) = weapon {
-            let h: Handle<WorldAsset> =
-                asset_server.load(format!("{}#Scene0", weapon.asset_path));
-            commands.spawn((
-                OtherPlayerWeaponMount,
-                Name::new(format!("OtherWeapon_{}", weapon.name)),
-                WorldAssetRoot(h),
-                ChildOf(socket),
-                crate::actor_rig::weapon_hand_socket_transform(&weapon.name),
-            ));
+        if wanted != 0 && let Some(entity) = assets.mount(&mut commands, socket, wanted) {
+            commands.entity(entity).insert(OtherPlayerWeaponMount {
+                player_id: peer.player_id,
+                held_id: wanted,
+            });
         }
     }
 }
@@ -1124,6 +1691,7 @@ mod tests {
             pos: [10.0, 18.0, -5.0],
             yaw: 0.4,
             anim_state: PLAYER_ANIM_PRONE_IDLE,
+            held_item_id: 52221,
             flags: NetPlayerState::FLAG_PRONE | NetPlayerState::FLAG_HAS_GUN,
         };
         let mut remote = BasePlayerController::default();
@@ -1132,7 +1700,7 @@ mod tests {
         assert!(remote.stance.is_gun());
         let (rst, rclip, _) = remote.resolve_preferred_clip(None, None);
         assert_eq!(rst, AnimState::ProneIdle);
-        assert_eq!(rclip.as_deref(), Some("kongshou_lie_idle"));
+        assert_eq!(rclip.as_deref(), Some("jujiqiang_pa_miaozhun_stand01"));
 
         let net_aim_prone = NetPlayerState {
             flags: NetPlayerState::FLAG_PRONE | NetPlayerState::FLAG_HAS_GUN | NetPlayerState::FLAG_AIMING,
@@ -1143,10 +1711,10 @@ mod tests {
         assert_eq!(ast, AnimState::Aim);
         assert_eq!(aclip.as_deref(), Some("jujiqiang_pa_miaozhun_stand01"));
 
-        // Body-part multipliers: Head 2.0x, Torso 1.0x, Limb 0.75x
+        // Body-part multipliers come from the native `ConstsBs` defaults.
         assert_eq!(
             BasePlayerController::body_part_damage_multiplier(1.65, 1.8),
-            (BodyPart::Head, 2.0)
+            (BodyPart::Head, 1.5)
         );
         assert_eq!(
             BasePlayerController::body_part_damage_multiplier(1.0, 1.8),
@@ -1154,8 +1722,30 @@ mod tests {
         );
         assert_eq!(
             BasePlayerController::body_part_damage_multiplier(0.25, 1.8),
-            (BodyPart::Limb, 0.75)
+            (BodyPart::Limb, 0.7)
         );
+    }
+
+    #[test]
+    fn local_and_remote_prone_transition_uses_both_exported_rigs() {
+        let manifest = crate::config::load_manifest_from_disk(&crate::config::resolve_assets_root()).unwrap();
+        for male in [true, false] {
+            let body = crate::actor_rig::select_character_body(&manifest, male, 0).unwrap();
+            let mut base = BasePlayerController { posture: PlayerPosture::Prone, ..default() };
+            let mut remote = base.clone();
+            let mut peer = OtherPlayerController { player_id: 2, sex_male: male, lod: OtherPlayerLod::FullRig,
+                last_pos: Vec3::ZERO, prev_net_pos: Vec3::ZERO, move_hold_secs: 0.0, shoot_vfx_cd: 0.0 };
+            for (moving, state, name) in [(true, AnimState::ProneMove, "pa_walk_front01"), (false, AnimState::ProneIdle, "jujiqiang_pa_miaozhun_stand01"), (true, AnimState::ProneMove, "pa_walk_front01")] {
+                base.move_xz = if moving { Vec2::Y } else { Vec2::ZERO };
+                let net = NetPlayerState { player_id: 2, pos: [0.0; 3], yaw: 0.0, flags: NetPlayerState::FLAG_PRONE, anim_state: base.to_net_anim_state(), held_item_id: 0 };
+                apply_remote_snapshot_motion(&mut peer, &mut remote, &net, 0.25);
+                for actor in [&base, &remote] {
+                    let (animation, preferred, looping) = actor.resolve_preferred_clip_for_sex(male, None, None);
+                    assert_eq!((animation, preferred.as_deref(), looping), (state, Some(name), true));
+                    assert!(body.animation_names.iter().any(|clip| clip == name));
+                }
+            }
+        }
     }
 
     #[test]
@@ -1169,6 +1759,7 @@ mod tests {
                 yaw: 0.0,
                 anim_state: PLAYER_ANIM_IDLE,
                 flags: NetPlayerState::FLAG_BOT,
+                held_item_id: 0,
             });
         }
         let refs: Vec<&NetPlayerState> = states.iter().collect();
@@ -1229,7 +1820,7 @@ mod tests {
         assert_eq!(mv_st, AnimState::Aim);
         assert_eq!(mv_clip.as_deref(), Some("wq_m4_1_zhan_miaozhun_stand01"));
 
-        // SMG (FAMAS wq_cfq_1 not present in starter body GLB) falls back to real GLB aim clip
+        // SMG (FAMAS wq_cfq_1) now resolves its authentic native clip in role_animations.glb!
         base.move_xz = Vec2::ZERO;
         base.stance = WeaponStance::Smg;
         let smg_cfg = GunCfgEntry {
@@ -1240,7 +1831,7 @@ mod tests {
         let (smg_st, smg_clip, _) =
             base.resolve_preferred_clip_for_sex(false, Some(&smg_cfg), None);
         assert_eq!(smg_st, AnimState::Aim);
-        assert_eq!(smg_clip.as_deref(), Some("wq_m4_1_zhan_miaozhun_stand01"));
+        assert_eq!(smg_clip.as_deref(), Some("wq_cfq_1_zhan_miaozhun_stand01"));
         base.stance = WeaponStance::Rifle;
 
         // Crouch idle vs Crouch ADS
@@ -1276,6 +1867,7 @@ mod tests {
             yaw: 0.0,
             anim_state: PLAYER_ANIM_WALK,
             flags: 0,
+            held_item_id: 0,
         };
         // First 20Hz packet arrives after 16ms frame
         apply_remote_snapshot_motion(&mut peer, &mut base, &snap, 0.016);

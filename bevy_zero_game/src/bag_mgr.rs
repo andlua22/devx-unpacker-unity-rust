@@ -16,6 +16,7 @@ use crate::states::AppState;
 pub const DEFAULT_BAG_CAPACITY: usize = 36;
 pub const DEFAULT_COFFER_CAPACITY: usize = 6;
 pub const QUICK_USE_COUNT: usize = 7;
+pub const STARTER_HAND_ITEMS: [i32; 3] = [52001, 51011, 51015];
 pub const EQUIP_SLOT_COUNT: usize = 9;
 
 /// Storage zone targeted by a [`BagSelection`] or click action.
@@ -54,7 +55,7 @@ pub enum BagUseOutcome {
     LearnedDrawing { drawing_id: i32 },
     Consumed { item_id: i32 },
     EquippedOptic { item_id: i32 },
-    EquippedGun { item_id: i32 },
+    EquippedGun { item_id: i32, slot: usize },
 }
 
 /// Authoritative client-side slot manager mirroring APK `BagMgr`.
@@ -108,7 +109,7 @@ impl Plugin for BagMgrPlugin {
             .add_systems(OnEnter(AppState::LoadingScene), reset_bag_mgr_system)
             .add_systems(
                 Update,
-                sync_bag_mgr_with_net_inventory.run_if(in_state(AppState::InGame)),
+                sync_bag_mgr_with_net_inventory.before(crate::ingame::InGameSimSet::Input).run_if(in_state(AppState::InGame)),
             );
     }
 }
@@ -129,13 +130,7 @@ fn sync_bag_mgr_with_net_inventory(
     if let Some(ref mut surv) = survival_opt {
         for i in 0..7 {
             let slotted = bag.quick_use_slots[i].as_ref().map(|it| it.item_id);
-            surv.quick_slot_items[i] = match (i, slotted) {
-                (_, Some(id)) => Some(id),
-                (0, None) => Some(52001),
-                (1, None) => Some(51011),
-                (2, None) => Some(51015),
-                (_, None) => None,
-            };
+            surv.quick_slot_items[i] = slotted;
         }
     }
 }
@@ -146,32 +141,15 @@ impl BagMgr {
         match item_id {
             53601 => 1.5, // Red Dot Sight
             53604 => 2.0, // 2x Scope
-            53602 => 4.0, // 4x Scope
+            53602 | 53605 => 4.0, // 4x Scope
             53606 => 6.0, // Precision / Thermal Scope
             53603 => 8.0, // 8x Scope
             _ => 1.0,
         }
     }
 
-    pub fn active_scope_fov_deg(&self) -> f32 {
-        match self.equipped_optic_id.map(Self::optic_magnification) {
-            Some(m) if m >= 7.5 => 18.0,
-            Some(m) if m >= 5.5 => 22.0,
-            Some(m) if m >= 3.5 => 26.0,
-            Some(m) if m >= 1.8 => 32.0,
-            _ => 34.0,
-        }
-    }
-
     pub fn active_scope_label(&self) -> &'static str {
-        match self.equipped_optic_id {
-            Some(53603) => "8x",
-            Some(53606) => "THERMAL",
-            Some(53602) => "4x",
-            Some(53604) => "2x",
-            Some(53601) => "RED DOT",
-            _ => "OPTIC",
-        }
+        self.equipped_optic_id.and_then(crate::optics::Optic::attachment).map_or("OPTIC", crate::optics::Optic::label)
     }
 
     pub fn stack_limit_for(item_id: i32, configs: &GameConfigs) -> i32 {
@@ -299,6 +277,7 @@ impl BagMgr {
     /// Reconciles slot totals against authoritative `NetClientState::inventory` while keeping
     /// existing slot layout, splits, quickbar pins, coffer items, and equipped items intact.
     pub fn sync_from_inventory(&mut self, inventory: &BTreeMap<i32, i32>, configs: &GameConfigs) {
+        let first_snapshot = self.last_inventory_snapshot.is_empty();
         self.last_inventory_snapshot = inventory.clone();
 
         let mut present_totals: BTreeMap<i32, i32> = BTreeMap::new();
@@ -390,6 +369,14 @@ impl BagMgr {
             }
         }
 
+        if first_snapshot {
+            for (index, id) in STARTER_HAND_ITEMS.into_iter().enumerate() {
+                if self.quick_use_slots[index].is_none()
+                    && let Some(slot) = self.bag_slots.iter_mut().find(|slot| slot.as_ref().is_some_and(|it| it.item_id == id)) {
+                    self.quick_use_slots[index] = slot.take();
+                }
+            }
+        }
         if let Some(sel) = self.selected
             && self.slot(sel).is_none()
         {
@@ -705,9 +692,23 @@ impl BagMgr {
             }
             return None;
         }
-        if configs.guns.iter().any(|g| g.id == cur.item_id) {
+        let is_firearm = configs
+            .item_cfgs
+            .iter()
+            .find(|item| item.id == cur.item_id)
+            .is_some_and(|item| item.item_type == 13 && item.child_type == 13)
+            || crate::weapons::supported_gun(cur.item_id);
+        if is_firearm {
+            let slot = if sel.zone == BagZone::QuickUse { sel.index } else {
+                let target = self.quick_use_slots.iter().position(Option::is_none).unwrap_or(0);
+                let previous = self.quick_use_slots[target].replace(cur.clone());
+                *self.slot_mut(sel)? = previous;
+                target
+            };
+            self.selected = Some(BagSelection { zone: BagZone::QuickUse, index: slot });
             return Some(BagUseOutcome::EquippedGun {
                 item_id: cur.item_id,
+                slot,
             });
         }
         if cur.item_id == 55101 || cur.item_id == 55102 {
@@ -741,6 +742,8 @@ impl BagMgr {
 
     pub fn can_use_item(item_id: i32, cfg: Option<&ItemCfgEntry>, craft: &CraftCatalog) -> bool {
         craft.drawing(item_id).is_some()
+            || crate::weapons::supported_gun(item_id)
+            || cfg.is_some_and(|c| c.item_type == 13 && c.child_type == 13)
             || cfg.is_some_and(|c| c.can_use)
             || matches!(item_id, 55101 | 55102)
     }
@@ -759,6 +762,31 @@ mod tests {
         configs.item_cfgs = catalog.items.values().cloned().collect();
         configs.drawing_cfgs = catalog.drawings.values().cloned().collect();
         (configs, catalog)
+    }
+
+    #[test]
+    fn starter_and_equipped_guns_keep_their_native_item_identity() {
+        let (configs, catalog) = test_configs_and_catalog();
+        let root = resolve_assets_root();
+        let manifest = crate::config::load_manifest_from_disk(&root).unwrap();
+        let mut bag = BagMgr::default();
+        let mut counts = BTreeMap::from([(52001, 1), (51011, 1), (51015, 1), (52231, 1)]);
+        bag.sync_from_inventory(&counts, &configs);
+        let index = bag.bag_slots.iter().position(|slot| slot.as_ref().is_some_and(|item| item.item_id == 52231)).unwrap();
+        bag.selected = Some(BagSelection { zone: BagZone::Bag, index });
+        assert_eq!(bag.use_selected(&configs, &catalog), Some(BagUseOutcome::EquippedGun { item_id: 52231, slot: 3 }));
+        for (slot, id, icon, model) in [(0, 52001, "sq_1", "wq_tuzhishouqiang_1"), (1, 51011, "tiechui", "wq_tiechui_10001"),
+            (2, 51015, "tb_junyongbishou_1", "wq_bishou_1_10001"), (3, 52231, "m4", "wq_m4_1")] {
+            assert_eq!(bag.quick_use_slots[slot].as_ref().unwrap().item_id, id);
+            assert_eq!(bag.get_item_num(id), 1);
+            let item = catalog.item(id).unwrap();
+            assert_eq!(configs.resolve_inventory_icon(item, &root, &default()), Some(format!("ui/icons/gun/{icon}.png")));
+            assert_eq!(item.model_path, format!("model/{model}.ab"));
+            assert!(manifest.props.iter().any(|prop| prop.name == model && root.join(&prop.asset_path).is_file()));
+        }
+        counts.remove(&52001);
+        bag.sync_from_inventory(&counts, &configs);
+        assert!(bag.quick_use_slots[0].is_none());
     }
 
     #[test]

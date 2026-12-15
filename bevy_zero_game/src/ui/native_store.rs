@@ -272,6 +272,7 @@ pub(super) fn spawn_native_store(
             *sd = [1920.0, 1080.0];
         }
         bg_node.graphic = Some(UiPanelGraphicDto::RawImage {
+            uv_rect: [0.0, 0.0, 1.0, 1.0],
             color: [1.0, 1.0, 1.0, 1.0],
             texture_key: Some("ui_91_-8550569585031093618".to_owned()),
             missing_texture: false,

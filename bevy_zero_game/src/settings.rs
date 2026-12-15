@@ -1,0 +1,215 @@
+use std::collections::HashSet;
+
+use bevy::{input::InputSystems, prelude::*};
+
+use crate::config::{GameConfigs, PcKeyCodeEntry, PlayerProfileSave};
+use crate::optics::Optic;
+
+pub struct SettingsPlugin;
+
+impl Plugin for SettingsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<GameActions>().add_systems(
+            PreUpdate,
+            sample_actions.after(InputSystems).run_if(in_state(crate::states::AppState::InGame)),
+        );
+    }
+}
+
+pub fn setting_value(profile: &PlayerProfileSave, key: &str) -> f32 {
+    let preset = profile.quality_tier.min(2);
+    let custom = profile.native_settings.get("QualityLevel") == Some(&4.0);
+    match key {
+        "music_vol" => profile.music_volume,
+        "sfx_vol" => profile.sfx_volume,
+        "FrameRateQuality" => f32::from(profile.fps_tier),
+        "RenderQuality" if !custom => f32::from(1 + 2 * preset),
+        "ShadowQuality" if !custom => f32::from(1 + preset),
+        "SkyQuality" if !custom => f32::from(1 + preset),
+        "WaterQuality" if !custom => f32::from(1 + preset),
+        "ResolutionKey" if !custom => f32::from(preset),
+        "CameraSMAAKey" if !custom => 0.,
+        _ => profile.native_settings.get(key).copied().unwrap_or_else(|| match key {
+            "QualityLevel" | "ResolutionKey" => f32::from(preset),
+            "RenderQuality" => f32::from(1 + 2 * preset),
+            "ShadowQuality" | "SkyQuality" | "WaterQuality" => f32::from(1 + preset),
+            "LeftShootMode" | "OptionsKaijingMode" => 2.,
+            "SensitivityLevel" | "AutoFood" | "AutoDrink" | "AutoMedicine" | "micValume" | "speakerVlume" | "OpenNameKey" | "PasswordLockKey" => 1.,
+            key if key.starts_with("Gather_scp_") => 1.,
+            key if key.starts_with("m_") => 0.5,
+            _ => 0.,
+        }),
+    }
+}
+
+pub fn set_slider(profile: &mut PlayerProfileSave, key: &str, value: f32) {
+    if !value.is_finite() { return; }
+    let value = value.clamp(0., if matches!(key, "micValume" | "speakerVlume") { 2. } else { 1. });
+    match key {
+        "music_vol" => profile.music_volume = value,
+        "sfx_vol" => profile.sfx_volume = value,
+        _ => {
+            if key.starts_with("m_sensitivity_") || key.starts_with("m_free_view_") || key.starts_with("m_gyro_") {
+                profile.native_settings.insert("SensitivityLevel".into(), 3.);
+            }
+            profile.native_settings.insert(key.into(), value);
+        }
+    }
+}
+
+pub fn look_gain(profile: &PlayerProfileSave, free: bool, aiming: bool, optic: Option<Optic>) -> Vec2 {
+    let (horizontal, vertical) = if free { ("m_free_view_horizontal", "m_free_view_vertical") }
+        else { ("m_sensitivity_horizontal", "m_sensitivity_vertical") };
+    let gain = |key| (2. * setting_value(profile, key)).clamp(0.05, 2.);
+    let scope = if aiming { gain(match optic {
+        Some(Optic::Eight | Optic::Precision) => "m_sensitivity_8_aim",
+        Some(Optic::Four | Optic::Vss) => "m_sensitivity_4_aim",
+        Some(Optic::Two) => "m_sensitivity_2_aim",
+        _ => "m_sensitivity_red_aim",
+    }) } else { 1. };
+    Vec2::new(gain(horizontal), gain(vertical)) * scope
+}
+
+#[derive(Debug, Default)]
+pub struct AimGesture { latched: bool, held_secs: Option<f32> }
+
+impl AimGesture {
+    pub fn update(&mut self, mode: u8, held: bool, pressed: bool, delta: f32) -> bool {
+        match mode {
+            0 => { if pressed { self.latched = !self.latched; } self.latched }
+            1 => held,
+            _ => {
+                if pressed { self.held_secs = Some(0.); }
+                if held {
+                    if let Some(time) = &mut self.held_secs { *time += delta; }
+                } else if let Some(time) = self.held_secs.take() { self.latched = time < 0.23 && !self.latched; }
+                self.latched || held
+            }
+        }
+    }
+}
+
+pub fn chord_for<'a>(profile: &'a PlayerProfileSave, cfg: &'a PcKeyCodeEntry, slot: usize) -> &'a [i32] {
+    profile.native_keybinds.get(&cfg.id).and_then(|slots| slots.get(slot)).map(Vec::as_slice)
+        .unwrap_or(if slot == 0 { &cfg.keycode } else { &[] })
+}
+
+pub fn playable_action(id: i32) -> bool {
+    matches!(id, 1..=4 | 6..=11 | 20..=24 | 500 | 501 | 508 | 600..=608 | 700..=716 | 718..=721 | 800 | 802..=805 | 900..=904)
+}
+
+pub fn nutrition(item: &crate::config::ItemCfgEntry) -> Option<(f32, f32)> {
+    if !item.can_use || item.item_type != 124 { return None; }
+    let food = item.extras.get(1).copied().unwrap_or_default().clamp(0., 100.);
+    let water = item.extras.get(7).copied().unwrap_or_default().clamp(0., 100.);
+    (food > 0. || water > 0.).then_some((food, water))
+}
+
+pub fn quick_supply(configs: &GameConfigs, inventory: &std::collections::BTreeMap<i32, i32>, water: bool) -> Option<i32> {
+    inventory.iter().filter(|(_, count)| **count > 0).filter_map(|(id, _)| {
+        let (food, drink) = nutrition(configs.item_cfgs.iter().find(|item| item.id == *id)?)?;
+        let gain = if water { drink } else { food };
+        (gain > 0.).then_some((*id, gain))
+    }).max_by(|left, right| left.1.total_cmp(&right.1)).map(|(id, _)| id)
+}
+
+pub fn bind_chord(profile: &mut PlayerProfileSave, configs: &GameConfigs, id: i32, slot: usize, chord: Vec<i32>) -> Result<(), String> {
+    let cfg = configs.pc_key_codes.iter().find(|row| row.id == id && playable_action(id) && slot < 2).ok_or("Unavailable action")?;
+    let context = |row: &PcKeyCodeEntry| match row.key_type { 1 | 7 | 9 => 1, other => other };
+    if !chord.is_empty() && let Some(conflict) = configs.pc_key_codes.iter().find(|other| {
+        playable_action(other.id) && context(other) == context(cfg) && (0..2).any(|other_slot|
+            (other.id != id || other_slot != slot) && chord_for(profile, other, other_slot) == chord)
+    }) { return Err(conflict.func_name.clone()); }
+    let slots = profile.native_keybinds.entry(id).or_insert_with(|| vec![cfg.keycode.clone(), Vec::new()]);
+    slots.resize(2, Vec::new());
+    slots[slot] = chord;
+    Ok(())
+}
+
+pub fn unity_key(key: KeyCode) -> Option<i32> {
+    use KeyCode::*;
+    const LETTERS: [KeyCode; 26] = [KeyA,KeyB,KeyC,KeyD,KeyE,KeyF,KeyG,KeyH,KeyI,KeyJ,KeyK,KeyL,KeyM,KeyN,KeyO,KeyP,KeyQ,KeyR,KeyS,KeyT,KeyU,KeyV,KeyW,KeyX,KeyY,KeyZ];
+    const DIGITS: [KeyCode; 10] = [Digit0,Digit1,Digit2,Digit3,Digit4,Digit5,Digit6,Digit7,Digit8,Digit9];
+    const FUNCTION: [KeyCode; 15] = [F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,F13,F14,F15];
+    for (first, keys) in [(97, LETTERS.as_slice()), (48, DIGITS.as_slice()), (282, FUNCTION.as_slice())] {
+        if let Some(index) = keys.iter().position(|code| *code == key) { return Some(first + index as i32); }
+    }
+    Some(match key {
+        Backspace=>8, Tab=>9, Enter=>13, Space=>32, Quote=>39, Comma=>44, Minus=>45, Period=>46, Slash=>47,
+        Semicolon=>59, Equal=>61, BracketLeft=>91, Backslash=>92, BracketRight=>93, Backquote=>96, Delete=>127,
+        ArrowUp=>273, ArrowDown=>274, ArrowRight=>275, ArrowLeft=>276, Insert=>277, Home=>278, End=>279,
+        PageUp=>280, PageDown=>281, ShiftLeft|ShiftRight=>304, ControlLeft|ControlRight=>306, AltLeft|AltRight=>308,
+        _ => return None,
+    })
+}
+
+pub fn unity_mouse(button: MouseButton) -> Option<i32> {
+    Some(match button { MouseButton::Left=>323, MouseButton::Right=>324, MouseButton::Middle=>325, MouseButton::Back=>326, MouseButton::Forward=>327, _=>return None })
+}
+
+#[derive(Resource, Default)]
+pub struct GameActions {
+    held: HashSet<i32>,
+    down: HashSet<i32>,
+}
+
+impl GameActions {
+    pub fn held(&self, id: i32) -> bool { self.held.contains(&id) }
+    pub fn down(&self, id: i32) -> bool { self.down.contains(&id) }
+
+    fn sample(&mut self, configs: &GameConfigs, profile: &PlayerProfileSave, held: &[i32], down: &[i32]) {
+        self.held.clear(); self.down.clear();
+        for cfg in configs.pc_key_codes.iter().filter(|cfg| playable_action(cfg.id)) {
+            for slot in 0..2 {
+                let Some((&terminal, modifiers)) = chord_for(profile, cfg, slot).split_last() else { continue; };
+                if terminal == 0 || !modifiers.iter().all(|code| held.contains(code)) { continue; }
+                if !matches!(terminal, 304|306|308) && [306,308].iter().any(|code| held.contains(code) && !modifiers.contains(code)) { continue; }
+                if held.contains(&terminal) { self.held.insert(cfg.id); }
+                if down.contains(&terminal) { self.down.insert(cfg.id); }
+            }
+        }
+    }
+}
+
+fn sample_actions(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, configs: Res<GameConfigs>, profile: Res<PlayerProfileSave>, mut actions: ResMut<GameActions>) {
+    let held: Vec<_> = keys.get_pressed().copied().filter_map(unity_key).chain(mouse.get_pressed().copied().filter_map(unity_mouse)).collect();
+    let down: Vec<_> = keys.get_just_pressed().copied().filter_map(unity_key).chain(mouse.get_just_pressed().copied().filter_map(unity_mouse)).collect();
+    actions.sample(&configs, &profile, &held, &down);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn both_binding_slots_drive_input_and_conflicts_leave_them_untouched() {
+        let configs = crate::config::load_small_configs_for_tests();
+        let mut profile = PlayerProfileSave::default();
+        let cfg = configs.pc_key_codes.iter().find(|row| row.id == 24).unwrap();
+        let chord = vec![306, unity_mouse(MouseButton::Back).unwrap()];
+        bind_chord(&mut profile, &configs, 24, 1, chord.clone()).unwrap();
+        assert!(bind_chord(&mut profile, &configs, 1, 0, chord.clone()).is_err());
+        assert!(bind_chord(&mut profile, &configs, 24, 2, vec![90]).is_err());
+        let mut actions = GameActions::default();
+        actions.sample(&configs, &profile, &[326], &[326]);
+        assert!(!actions.down(24));
+        actions.sample(&configs, &profile, &chord, &[326]);
+        assert!(actions.down(24) && actions.held(24));
+        actions.sample(&configs, &profile, &[109], &[]);
+        assert!(actions.held(24) && !actions.down(24));
+        bind_chord(&mut profile, &configs, 24, 0, vec![]).unwrap();
+        assert!(chord_for(&profile, cfg, 0).is_empty());
+        assert_eq!(chord_for(&profile, cfg, 1), chord);
+    }
+
+    #[test]
+    fn sensitivity_applies_to_its_camera_axis_and_selected_scope_only() {
+        let mut profile = PlayerProfileSave::default();
+        set_slider(&mut profile, "m_sensitivity_horizontal", 0.8);
+        set_slider(&mut profile, "m_sensitivity_4_aim", 0.25);
+        assert_eq!(look_gain(&profile, false, true, Some(Optic::Four)), Vec2::new(0.8, 0.5));
+        assert_eq!(look_gain(&profile, false, false, None), Vec2::new(1.6, 1.0));
+        assert_eq!(look_gain(&profile, true, false, None), Vec2::ONE);
+        assert_eq!(setting_value(&profile, "SensitivityLevel"), 3.0);
+    }
+}

@@ -216,7 +216,7 @@ fn tune_scroll_text_field(node: &mut UiPanelNodeDto, tune: &ScrollTextTune<'_>) 
                 *font_size = fs;
             }
             if tune.left_align {
-                *alignment = "middle_left".to_owned();
+                *alignment = devx_unity_schema::ui::UiTextAlignment::MiddleLeft;
             }
         }
     }

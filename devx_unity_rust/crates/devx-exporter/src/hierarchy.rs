@@ -162,6 +162,7 @@ fn summary_from_scene_doc(scene: &SceneDocument) -> GltfSceneSummary {
     let animation_names: Vec<String> = scene.animations.iter().map(|a| a.name.clone()).collect();
 
     GltfSceneSummary {
+        static_primitives: Default::default(),
         node_count: scene.nodes.len(),
         mesh_count: scene.meshes.len(),
         triangle_count,
@@ -495,8 +496,18 @@ pub fn discover_hierarchy_groups(
     workspace: &UnityWorkspaceData,
     filter: Option<&str>,
 ) -> Vec<DiscoveredHierarchyGroup> {
+    discover_groups(workspace, filter, false).0
+}
+
+/// Collect non-visual hierarchies separately for Bevy while retaining sibling files
+/// in their enclosing scene. Other exporters keep their geometry-only selection.
+pub(crate) fn discover_groups(
+    workspace: &UnityWorkspaceData,
+    filter: Option<&str>,
+    include_runtime: bool,
+) -> (Vec<DiscoveredHierarchyGroup>, Vec<DiscoveredHierarchyGroup>) {
     let needle = filter.map(|s| s.to_ascii_lowercase());
-    let mut grouped: BTreeMap<String, DiscoveredHierarchyGroup> = BTreeMap::new();
+    let mut grouped: BTreeMap<String, (DiscoveredHierarchyGroup, bool)> = BTreeMap::new();
 
     for (file_index, loaded) in workspace.files.iter().enumerate() {
         if let Some(ref n) = needle
@@ -542,7 +553,7 @@ pub fn discover_hierarchy_groups(
             }
         }
 
-        if !has_renderable {
+        if !has_renderable && !include_runtime {
             continue;
         }
         let roots = if !root_transforms.is_empty() {
@@ -567,17 +578,30 @@ pub fn discover_hierarchy_groups(
                 .map_or(loaded.virtual_path.as_str(), |(prefix, _)| prefix)
         });
         let bundle_key = format!("{bundle_path}::{stem}");
-        grouped
-            .entry(bundle_key)
-            .and_modify(|g| g.roots.extend(roots.iter().copied()))
-            .or_insert(DiscoveredHierarchyGroup {
+        let (group, rendered) = grouped.entry(bundle_key).or_insert_with(|| {
+            (DiscoveredHierarchyGroup {
                 stem,
                 source_bundle: loaded.virtual_path.clone(),
-                roots,
-            });
+                roots: Vec::new(),
+            }, false)
+        });
+        if has_renderable && !*rendered {
+            group.source_bundle.clone_from(&loaded.virtual_path);
+        }
+        *rendered |= has_renderable;
+        group.roots.extend(roots);
     }
 
-    grouped.into_values().collect()
+    let mut geometry = Vec::new();
+    let mut runtime = Vec::new();
+    for (group, rendered) in grouped.into_values() {
+        if rendered {
+            geometry.push(group);
+        } else {
+            runtime.push(group);
+        }
+    }
+    (geometry, runtime)
 }
 
 /// Collects every `AnimationClip` (`class_id == 74`) across all currently loaded workspace files.

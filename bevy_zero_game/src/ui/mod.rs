@@ -11,6 +11,7 @@ pub mod login;
 pub mod main_lobby;
 pub mod panel_loader;
 pub mod reward_panel;
+pub mod vehicle_hud;
 pub mod widgets;
 pub(crate) mod retained_cells;
 
@@ -29,6 +30,7 @@ use self::panel_loader::{
     resize_ui_panel_frames, style_palette_buttons,
 };
 use self::reward_panel::RewardPanelPlugin;
+use self::vehicle_hud::VehicleHudPlugin;
 use self::widgets::UiWidgetsRuntimePlugin;
 
 #[derive(Resource, Default)]
@@ -51,6 +53,7 @@ impl Plugin for GameUiPlugin {
                 LoginUiPlugin,
                 MainLobbyUiPlugin,
                 InGameHudPlugin,
+                VehicleHudPlugin,
                 BattleMapPlugin,
             ))
             .add_systems(Startup, warm_key_menu_textures)

@@ -38,11 +38,16 @@ fn print_usage() {
     eprintln!(
         "\
 Usage:
+  devx_cli script-ir <input> [--type <name> [--asm <assembly>]] [--panel <file>]... [--view ir|pseudo-c|csharp|rust]
+  devx_cli script-ir --api
+  devx_cli validate <assets_dir> [--strict]
+  devx_cli coverage <assets_dir>
+  devx_cli diff <expected> <actual> [--tolerance <absolute>]
   devx_cli inspect <input> [--filter <substr|a|b>]... [--dump <name_or_pathid>] [--list-bundles] [--limit <N>] [--with-deps] [--all-bundles]
   devx_cli extract-ab <input> <out_dir> [--filter <substr>]
   devx_cli unpack <input> <out_dir> [--class <ClassName>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--tex png|jpg|webp|bmp|tga|dds] [--mesh obj|fbx|glb|dae|ply|stl] [--limit <N>]
   devx_cli decompile-shaders <input> <out_dir> [--bundle-filter <substr>] [--all-bundles]
-  devx_cli export-glb <input> <out.glb> [--bundle-filter <substr>] [--anim-bundle <substr>] [--anim-clip <substr|=exact>]... [--with-deps] [--all-bundles] [--max-tex <px>] [--zero-root] [--skip-secondary-lods]
+  devx_cli export-glb <input> <out.glb> [--bundle-filter <substr>] [--anim-bundle <substr|a|b>]... [--anim-clip <substr|=exact>]... [--root-name <name>] [--skeleton-only] [--with-deps] [--all-bundles] [--max-tex <px>] [--zero-root] [--skip-secondary-lods]
   devx_cli export-fbx <input> <out.fbx> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
   devx_cli export-gltf <input> <out.gltf> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
   devx_cli export-dae <input> <out.dae> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
@@ -66,6 +71,8 @@ fn main() -> ExitCode {
     }
 
     let res = match args[0].as_str() {
+        "script-ir" => cmd_script_ir(&args[1..]),
+        "validate" | "coverage" | "diff" => cmd_report(&args),
         "inspect" => cmd_inspect(&args[1..]),
         "extract-ab" => cmd_extract_ab(&args[1..]),
         "unpack" => cmd_unpack(&args[1..]),
@@ -569,8 +576,8 @@ fn load_workspace_for_hierarchy(
 fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -> Result<(), String> {
     let pos = positional_args(
         args,
-        &["--bundle-filter", "--max-tex", "--anim-bundle", "--anim-clip"],
-        &["--all-bundles", "--with-deps", "--zero-root", "--skip-secondary-lods"],
+        &["--bundle-filter", "--max-tex", "--anim-bundle", "--anim-clip", "--root-name"],
+        &["--all-bundles", "--with-deps", "--zero-root", "--skip-secondary-lods", "--skeleton-only"],
     );
     let ext = format.extension();
     let input = pos
@@ -580,7 +587,9 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
         .get(1)
         .ok_or_else(|| format!("export-{ext} requires <out.{ext}>"))?;
     let bundle_filter = flag_value(args, "--bundle-filter")?;
-    let anim_bundle = flag_value(args, "--anim-bundle")?;
+    let anim_bundles = expand_pipe_filters(&flag_values(args, "--anim-bundle")?);
+    let root_name_override = flag_value(args, "--root-name")?;
+    let skeleton_only = has_flag(args, "--skeleton-only");
     let anim_clip_filters: Vec<String> = flag_values(args, "--anim-clip")?
         .into_iter()
         .map(|s| s.trim().to_ascii_lowercase())
@@ -610,16 +619,20 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
 
     let roots: Vec<AssetRef> = groups.into_iter().flat_map(|g| g.roots).collect();
     let pre_anim_files = ws.files.len();
-    if let Some(ab) = anim_bundle.as_deref()
-        && !ws.deferred_bundles.is_empty()
-    {
-        let n = ws
-            .load_deferred_bundles_filtered(Some(ab))
-            .map_err(|e| e.to_string())?;
-        println!("Loaded {n} extra animation bundle(s) matching `{ab}`");
+    if !anim_bundles.is_empty() && !ws.deferred_bundles.is_empty() {
+        let mut loaded_sum = 0usize;
+        for ab in &anim_bundles {
+            loaded_sum += ws
+                .load_deferred_bundles_filtered(Some(ab))
+                .map_err(|e| e.to_string())?;
+        }
+        println!(
+            "Loaded {loaded_sum} extra animation bundle(s) matching {:?}",
+            anim_bundles
+        );
     }
 
-    let extra_clips = if anim_clip_filters.is_empty() && anim_bundle.is_none() {
+    let extra_clips = if anim_clip_filters.is_empty() && anim_bundles.is_empty() {
         collect_loaded_animation_clips(&ws)
     } else {
         let mut filtered = Vec::new();
@@ -661,6 +674,8 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
         max_texture_dim: max_tex,
         zero_root_transform: has_flag(args, "--zero-root"),
         skip_secondary_lods: has_flag(args, "--skip-secondary-lods"),
+        skeleton_only,
+        root_name_override,
         ..Default::default()
     };
 
@@ -959,8 +974,9 @@ fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
         t0.elapsed()
     );
     println!(
-        "  scenes: {} | characters: {} | props: {} | audio: {} | fonts: {} | ui_sprites: {} | ui_panels: {}",
+        "  scenes: {} | runtime_scenes: {} | characters: {} | props: {} | audio: {} | fonts: {} | ui_sprites: {} | ui_panels: {}",
         m.scenes.len(),
+        m.runtime_scenes.len(),
         m.characters.len(),
         m.props.len(),
         m.audio.len(),
@@ -1797,7 +1813,9 @@ fn cmd_decode_oc(args: &[String]) -> Result<(), String> {
             let low = art.virtual_path.to_ascii_lowercase();
             if !low.ends_with(".oc") && raw_filters.iter().any(|f| low.contains(f)) {
                 let leaf = art.virtual_path.rsplit('/').next().unwrap_or("raw.bin");
-                if leaf.eq_ignore_ascii_case("scenecell.obj")
+                let leaf_low = leaf.to_ascii_lowercase();
+                if leaf_low.starts_with("scenecell")
+                    && leaf_low.ends_with(".obj")
                     && let Ok(parsed) = serde_json::from_slice::<serde_json::Value>(&art.bytes)
                     && let Some(list) = parsed.get("sceneList").and_then(|v| v.as_array())
                 {
@@ -1811,7 +1829,8 @@ fn cmd_decode_oc(args: &[String]) -> Result<(), String> {
                         .collect();
                     let compact_json = serde_json::json!({ "cells": non_empty });
                     if let Ok(bytes) = serde_json::to_vec(&compact_json) {
-                        let _ = std::fs::write(out_root.join("scenecell.json"), bytes);
+                        let json_stem = leaf.strip_suffix(".obj").unwrap_or(leaf);
+                        let _ = std::fs::write(out_root.join(format!("{json_stem}.json")), bytes);
                     }
                 }
                 let dest = out_root.join(leaf);
@@ -1987,6 +2006,97 @@ fn cmd_download_cdn(args: &[String]) -> Result<(), String> {
     if report.failed > 0 {
         return Err(format!("download-cdn finished with {} failed file(s)", report.failed));
     }
+    Ok(())
+}
+
+fn cmd_report(args: &[String]) -> Result<(), String> {
+    if args[0] == "diff" {
+        if args.iter().filter(|arg| arg.as_str() == "--tolerance").count() > 1 {
+            return Err("expected a single --tolerance".into());
+        }
+        let pos = positional_args(&args[1..], &["--tolerance"], &[]);
+        if pos.len() != 2 {
+            return Err("diff requires expected and actual files".into());
+        }
+        let tolerance = flag_value(args, "--tolerance")?
+            .unwrap_or_else(|| "0".into())
+            .parse()
+            .map_err(|_| "invalid tolerance")?;
+        let diff =
+            devx_validation::diff::compare(Path::new(&pos[0]), Path::new(&pos[1]), tolerance)?;
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&diff).map_err(|e| e.to_string())?
+        );
+        if diff.changed > 0 {
+            return Err("differences exceed tolerance".into());
+        }
+    } else {
+        let coverage = args[0] == "coverage";
+        if coverage && has_flag(args, "--strict") {
+            return Err("--strict is only supported by validate".into());
+        }
+        let pos = positional_args(&args[1..], &[], &["--strict"]);
+        if pos.len() != 1 {
+            return Err("expected one assets directory".into());
+        }
+        let report = devx_validation::audit(Path::new(&pos[0]))?;
+        println!(
+            "{}",
+            if coverage {
+                serde_json::to_string_pretty(&report.coverage)
+            } else {
+                serde_json::to_string_pretty(&report)
+            }
+            .map_err(|e| e.to_string())?
+        );
+        if !coverage
+            && (report.failed()
+                || has_flag(args, "--strict")
+                    && (!report.warnings.is_empty() || !report.unlisted_panels.is_empty()))
+        {
+            return Err("validation failed".into());
+        }
+    }
+    Ok(())
+}
+
+fn cmd_script_ir(args: &[String]) -> Result<(), String> {
+    if has_flag(args, "--api") {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(devx_script_ir::API).map_err(|e| e.to_string())?
+        );
+        return Ok(());
+    }
+    let pos = positional_args(args, &["--asm", "--type", "--view", "--panel"], &[]);
+    let [input] = pos.as_slice() else {
+        return Err("script-ir requires one workspace or IR file".into());
+    };
+    let mut script = if let Some(name) = flag_value(args, "--type")? {
+        let report = load_il2cpp_report(input)?;
+        let td = find_il2cpp_type(&report, flag_value(args, "--asm")?.as_deref(), &name)?;
+        report
+            .script_ir(td.type_def_index)
+            .map_err(|e| e.to_string())?
+    } else {
+        let mut script: devx_script_ir::Script =
+            serde_json::from_slice(&std::fs::read(input).map_err(|e| e.to_string())?)
+                .map_err(|e| format!("expected script IR or --type: {e}"))?;
+        if script.links.is_empty() {
+            script.index()
+        }
+        script
+    };
+    for file in flag_values(args, "--panel")? {
+        let doc = serde_json::from_slice(&std::fs::read(&file).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("{file}: {e}"))?;
+        script.bind_panel(&doc);
+    }
+    println!(
+        "{}",
+        script.render(flag_value(args, "--view")?.as_deref().unwrap_or("ir"))?
+    );
     Ok(())
 }
 

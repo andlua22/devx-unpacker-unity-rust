@@ -212,25 +212,16 @@ pub fn short_mode_label(mode_id: u8) -> &'static str {
     }
 }
 
-/// Resolves an authentic `cfg.MapCfg.json` ID for a given BattleServer mode ID.
+/// Resolves an installed playable `cfg.MapCfg.json` ID (`1`, `5`, `3`, or `6`) for a BattleServer room.
 fn resolve_map_id_for_mode(mode_id: u8, region_idx: usize, maps: &[BattleMapCfgEntry]) -> u8 {
-    if maps.is_empty() {
-        return if mode_id == 9 { 3 } else { 1 };
+    let _ = maps;
+    if mode_id == 9 {
+        // Home Base / Sanctuary rooms alternate between Personal Island (`6`) and Action Base (`3`).
+        return if region_idx.is_multiple_of(2) { 6 } else { 3 };
     }
-    if mode_id == 9
-        && let Some(base_map) = maps
-            .iter()
-            .find(|m| m.id == 3 || m.mditu_scene_name.eq_ignore_ascii_case("battle_jidi"))
-    {
-        return base_map.id.clamp(1, u8::MAX as i32) as u8;
-    }
-    if region_idx == 0
-        && let Some(primary) = maps.iter().find(|m| m.id == 1)
-    {
-        return primary.id as u8;
-    }
-    let idx = (usize::from(mode_id) + region_idx) % maps.len();
-    maps[idx].id.clamp(1, u8::MAX as i32) as u8
+    if matches!(mode_id, 15 | 16) { return 4; }
+    const OPEN_WORLD_ROTATION: [u8; 4] = [1, 5, 3, 2];
+    OPEN_WORLD_ROTATION[(usize::from(mode_id) + region_idx) % OPEN_WORLD_ROTATION.len()]
 }
 
 /// Classifies a `cfg.ZhanJuCfg.json` entry into WarChoice top-level tab (`0=Official`, `1=Comp`, `2=Community`).
@@ -279,14 +270,14 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
             1 => 0,
             2 => 1,
             5 => 2,
-            6 => 3,
-            7 => 4,
-            4 => 5,
-            15 => 6,
-            13 => 7,
-            14 => 8,
-            18 => 9,
-            9 => 10,
+            9 => 3,
+            6 => 4,
+            15 => 5,
+            4 => 6,
+            7 => 7,
+            13 => 8,
+            14 => 9,
+            18 => 10,
             17 => 11,
             11 => 12,
             12 => 13,
@@ -310,7 +301,7 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
                      mode: &ZhanJuCfgEntry,
                      r_idx: usize,
                      reg: &ZhanjuRegionCfgEntry,
-                     force_installed_map: bool| {
+                     featured_slot: Option<usize>| {
         let reg_tag = reg
             .name_en
             .split('|')
@@ -326,20 +317,32 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
         let bs_id = (u32::from(region_id) * 100) + u32::from(mode.id);
         let war_type = classify_war_type(mode);
         let rules = BattleModeRules::from_mode(i32::from(mode.id), Some(configs));
-        let close_time_hours = if mode.battle_time > 0 {
+        let close_time_hours = if mode.id == 9 {
+            0
+        } else if mode.battle_time > 0 {
             mode.battle_time.min(u32::from(u16::MAX)) as u16
         } else {
             rules.battle_hours
         };
-        let map_id = if force_installed_map
-            && mode.id != 9
-            && configs.battle_maps.iter().any(|m| m.id == 1)
-        {
-            1
+        let map_id = if let Some(slot) = featured_slot {
+            if matches!(mode.id, 15 | 16) {
+                4
+            } else if mode.id == 9 {
+                6
+            } else {
+                const FEATURED_MAPS: [u8; 5] = [1, 5, 3, 1, 2];
+                FEATURED_MAPS[slot % FEATURED_MAPS.len()]
+            }
         } else {
             resolve_map_id_for_mode(mode.id, r_idx, &configs.battle_maps)
         };
-        let online_num = ((bs_id % 64) + 18) as u16;
+        if !crate::world_physics::is_installed_playable_map(i32::from(map_id)) { return; }
+        let map_tag = crate::world_physics::map_world_spec(i32::from(map_id)).short_tag;
+        let online_num = if map_id == 6 {
+            1
+        } else {
+            ((bs_id % 64) + 18) as u16
+        };
         out.push(BsServerInfoDto {
             bs_id,
             region_id,
@@ -348,28 +351,32 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
             war_type,
             map_id,
             online_num,
-            online_max: u16::from(rules.max_players),
+            online_max: if map_id == 6 {
+                8
+            } else {
+                u16::from(rules.max_players)
+            },
             close_time_hours,
             ping_ms: base_ping + ((mode.id % 9) as u16 * 2),
             has_password: false,
-            name: format!("{reg_tag}-{bs_id} {}", short_mode_label(mode.id)),
+            name: format!("{reg_tag}-{bs_id} {} [{map_tag}]", short_mode_label(mode.id)),
             ip: gate_host.clone(),
             port: default_bs_port,
         });
     };
 
     let mut out = Vec::with_capacity(regions.len() * modes.len());
-    // Pass 1: one featured region per mode so Page 1 immediately showcases distinct modes across regions.
+    // Pass 1: one featured region per mode, with all six worlds on the first directory page.
     for (m_idx, mode) in modes.iter().enumerate() {
         let featured_r = m_idx % regions.len();
-        push_room(&mut out, mode, featured_r, &regions[featured_r], true);
+        push_room(&mut out, mode, featured_r, &regions[featured_r], Some(m_idx));
     }
-    // Pass 2: all remaining regions for every mode so region filters see complete regional coverage.
+    // Pass 2: all remaining regions for every mode so region filters see complete regional + multi-map coverage.
     for (m_idx, mode) in modes.iter().enumerate() {
         let featured_r = m_idx % regions.len();
         for (r_idx, reg) in regions.iter().enumerate() {
             if r_idx != featured_r {
-                push_room(&mut out, mode, r_idx, reg, false);
+                push_room(&mut out, mode, r_idx, reg, None);
             }
         }
     }
@@ -1402,6 +1409,7 @@ mod tests {
                 move_xz: [1.0, 0.0],
                 yaw: 0.0,
                 buttons: 0,
+                held_item_id: 0,
             },
             PacketKind::WorldOp {
                 op: 1,
@@ -1513,5 +1521,31 @@ mod tests {
         app.update();
         let stepped = app.world().resource::<GlobalServerHandle>();
         assert!(stepped.tick >= 1);
+    }
+
+    #[test]
+    fn bs_catalog_showcases_all_configured_maps_and_routes_firepower_rooms() {
+        let cfg_dir = resolve_assets_root().join("config");
+        let bundle = load_small_configs_from_dir(&cfg_dir);
+        let mut configs = GameConfigs::default();
+        crate::config::apply_small_config_bundle(&mut configs, None, bundle);
+
+        let catalog = build_bs_catalog(&configs, DEFAULT_BS_PORT);
+        assert!(!catalog.is_empty());
+        assert!(
+            catalog
+                .iter()
+                .all(|b| crate::world_physics::is_installed_playable_map(i32::from(b.map_id))),
+            "every BS catalog room must reference an installed playable map"
+        );
+        let page1_maps: std::collections::HashSet<u8> =
+            catalog.iter().take(MAX_BS_PAGE_ITEMS).map(|b| b.map_id).collect();
+        assert!(catalog.iter().filter(|room| matches!(room.mode, 15 | 16)).all(|room| room.map_id == 4));
+        for required_map in configs.battle_maps.iter().map(|map| map.id as u8) {
+            assert!(
+                page1_maps.contains(&required_map),
+                "WarChoice Page 1 must showcase map {required_map}, got {page1_maps:?}"
+            );
+        }
     }
 }

@@ -1,0 +1,356 @@
+//! Run the same CLI that a CI job or a game team uses. Keep fixtures independent per test.
+use devx_unity_schema::{BevyExportManifest, BevyGlbEntry, BevyMediaEntry, BevyUiPanelEntry};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    path::Path,
+    process::{Command, Output},
+};
+
+const CANVAS: &str = include_str!("../../../fixtures/reference/canvas.json");
+const MOTION: &str = include_str!("../../../fixtures/reference/movement.unity.json");
+
+fn cli(dir: &Path, args: &[&str], status: i32) -> Output {
+    let result = Command::new(env!("CARGO_BIN_EXE_devx_cli"))
+        .current_dir(dir)
+        .args(args)
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(status), "{args:?} {result:?}");
+    if status == 1 {
+        assert!(
+            String::from_utf8_lossy(&result.stderr).starts_with("error:"),
+            "{result:?}"
+        );
+    }
+    result
+}
+
+fn report(dir: &Path, args: &[&str], status: i32) -> Value {
+    let result = cli(dir, args, status);
+    serde_json::from_slice(&result.stdout).unwrap_or_else(|e| panic!("{e}: {result:?}"))
+}
+
+fn write_manifest(dir: &Path, manifest: &BevyExportManifest) {
+    fs::write(
+        dir.join("manifest.json"),
+        serde_json::to_vec(manifest).unwrap(),
+    )
+    .unwrap();
+}
+
+fn export(dir: &Path) -> BevyExportManifest {
+    fs::create_dir(dir.join("ui_panels")).unwrap();
+    fs::write(dir.join("ui_panels/Canvas.json"), CANVAS).unwrap();
+    fs::write(dir.join("motion.unity.json"), MOTION).unwrap();
+    // The audit checks asset references. No renderer is needed for this file-existence check.
+    fs::write(dir.join("motion.glb"), b"glTF").unwrap();
+    let manifest = BevyExportManifest {
+        project_name: "Reference".into(),
+        unity_version: "2021.3.23f1".into(),
+        scenes: vec![BevyGlbEntry {
+            name: "Motion".into(),
+            asset_path: "motion.glb".into(),
+            hierarchy: Some("motion.unity.json".into()),
+            ..Default::default()
+        }],
+        ui_panels: vec![BevyUiPanelEntry {
+            name: "Canvas".into(),
+            asset_path: "ui_panels/Canvas.json".into(),
+            node_count: 2,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    write_manifest(dir, &manifest);
+    manifest
+}
+
+#[test]
+fn clean_export_and_unlisted_panels_are_audited_deterministically() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    export(dir);
+    let valid = report(dir, &["validate", ".", "--strict"], 0);
+    let coverage = report(dir, &["coverage", "."], 0);
+    assert_eq!(valid["coverage"], coverage);
+    assert_eq!(
+        coverage,
+        json!({
+            "manifest_panels":1, "disk_panels":1, "parsed_panels":1, "nodes":2,
+            "bindings":1, "resolved_bindings":1, "scene_objects":1,
+            "by_subsystem":{"animation":1}, "unsupported":{}
+        })
+    );
+    let original = fs::read(dir.join("manifest.json")).unwrap();
+    for name in ["Z", "A"] {
+        fs::write(dir.join(format!("ui_panels/{name}.json")), CANVAS).unwrap();
+    }
+    let normal = cli(dir, &["validate", "."], 0);
+    let strict = cli(dir, &["validate", "--strict", "."], 1);
+    assert_eq!(normal.stdout, strict.stdout);
+    let audit: Value = serde_json::from_slice(&normal.stdout).unwrap();
+    assert_eq!(
+        audit["unlisted_panels"],
+        json!(["ui_panels/A.json", "ui_panels/Z.json"])
+    );
+    assert_eq!(audit["coverage"]["parsed_panels"], 3);
+    assert_eq!(fs::read(dir.join("manifest.json")).unwrap(), original);
+}
+
+#[test]
+fn navigation_mesh_is_checked_during_cli_validation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut manifest = export(dir);
+    let file = "navigation.unity.json";
+    manifest.runtime_scenes.push(BevyMediaEntry {
+        asset_path: file.into(),
+        ..Default::default()
+    });
+    write_manifest(dir, &manifest);
+    let source = include_str!("../../../fixtures/reference/navigation.unity.json");
+    fs::write(dir.join(file), source).unwrap();
+    let valid = report(dir, &["validate", ".", "--strict"], 0);
+    assert_eq!(valid["coverage"]["by_subsystem"]["navigation"], 1);
+    let mut scene: Value = serde_json::from_str(source).unwrap();
+    scene["nav_mesh"]["triangles"][2][0] = json!(99);
+    fs::write(dir.join(file), scene.to_string()).unwrap();
+    let failed = report(dir, &["validate", "."], 1);
+    assert_eq!(
+        failed["errors"],
+        json!(["navigation.unity.json: nav_mesh triangle 2 references a missing vertex"])
+    );
+}
+
+#[test]
+fn unsupported_components_survive_and_warn_while_broken_references_fail() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut manifest = export(dir);
+    let mut panel: Value = serde_json::from_str(CANVAS).unwrap();
+    panel["root"]["components"] = json!([{
+        "id":{"source_file":"Canvas.unity", "path_id":3}, "kind":"CustomProbe", "raw_bytes":[1,2,255]
+    }]);
+    let path = dir.join("ui_panels/Canvas.json");
+    let original = panel.to_string();
+    fs::write(&path, &original).unwrap();
+    let result = report(dir, &["validate", "."], 0);
+    assert_eq!(result["coverage"]["unsupported"], json!({"CustomProbe":1}));
+    assert!(
+        result["warnings"][0]
+            .as_str()
+            .unwrap()
+            .contains("CustomProbe")
+    );
+    assert_eq!(report(dir, &["validate", ".", "--strict"], 1), result);
+    assert_eq!(fs::read_to_string(&path).unwrap(), original);
+    // A dangling explicit reference must never bind to the still-present same-named Button.
+    panel["script_bindings"][0]["target_go_ref"]["path_id"] = 999.into();
+    panel["textures"] = json!([{"key":"icon","asset_path":"absent.png"}]);
+    panel["animations"] = json!([{"name":"Move","tracks":[{
+        "path_hash":0,"channel":"active","times":[1,0],"values":[0,1]
+    }]}]);
+    fs::write(&path, panel.to_string()).unwrap();
+    manifest.audio.push(BevyMediaEntry {
+        asset_path: "missing.ogg".into(),
+        ..Default::default()
+    });
+    manifest.props.push(BevyGlbEntry {
+        asset_path: "../outside.glb".into(),
+        ..Default::default()
+    });
+    write_manifest(dir, &manifest);
+    let mut scene: Value = serde_json::from_str(MOTION).unwrap();
+    scene["objects"][0]["parent"] = json!({"source_file":"Motion.unity", "path_id":55});
+    fs::write(dir.join("motion.unity.json"), scene.to_string()).unwrap();
+    let failed = report(dir, &["validate", "."], 1);
+    assert_eq!(
+        failed["missing_files"],
+        json!(["absent.png", "missing.ogg"])
+    );
+    assert_eq!(failed["coverage"]["resolved_bindings"], 0);
+    let errors = failed["errors"].to_string();
+    for message in [
+        "dangling Probe.action",
+        "missing parent",
+        "invalid asset path",
+        "invalid keyframes",
+    ] {
+        assert!(errors.contains(message), "{errors}");
+    }
+}
+
+#[test]
+fn malformed_inputs_and_unsupported_versions_have_nonzero_exit_status() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut manifest = export(dir);
+    fs::write(dir.join("ui_panels/Canvas.json"), b"{").unwrap();
+    let malformed = report(dir, &["validate", "."], 1);
+    assert_eq!(malformed["coverage"]["parsed_panels"], 0);
+    assert!(
+        malformed["errors"][0]
+            .as_str()
+            .unwrap()
+            .contains("Canvas.json")
+    );
+    manifest.schema_version = u32::MAX;
+    write_manifest(dir, &manifest);
+    for action in ["coverage", "validate"] {
+        let output = cli(dir, &[action, "."], 1);
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("unsupported DevX schema version")
+        );
+    }
+    for args in [
+        &["diff"][..],
+        &["coverage", ".", "--strict"],
+        &["validate"],
+        &["diff", "a", "b", "--tolerance"],
+    ] {
+        cli(dir, args, 1);
+    }
+}
+
+#[test]
+fn json_diff_keeps_path_ids_and_callback_order_exact() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let a = json!({"path_id":9007199254740993_i64,"pose":[0.25],"events":["Start","Update"]});
+    let mut b = a.clone();
+    b["pose"][0] = 0.375.into();
+    fs::write(dir.join("a.json"), a.to_string()).unwrap();
+    fs::write(dir.join("b.json"), b.to_string()).unwrap();
+    let args = ["diff", "a.json", "b.json"];
+    let difference = report(dir, &args, 1);
+    assert_eq!(
+        difference,
+        json!({"changed":1,"samples":["/pose/0"],"max_error":0.125})
+    );
+    let tolerant = ["diff", "a.json", "b.json", "--tolerance", "0.125"];
+    assert_eq!(report(dir, &tolerant, 0)["changed"], 0);
+    b["events"] = json!(["Update", "Start"]);
+    b["path_id"] = 9007199254740992_i64.into();
+    fs::write(dir.join("b.json"), b.to_string()).unwrap();
+    assert_eq!(
+        report(dir, &tolerant, 1)["samples"],
+        json!(["/events/0", "/events/1", "/path_id"])
+    );
+    b["path_id"] = 9007199254740992.0.into();
+    fs::write(dir.join("b.json"), b.to_string()).unwrap();
+    assert_eq!(report(dir, &tolerant, 1)["changed"], 3);
+    for tolerance in ["-1", "NaN", "inf", "bad"] {
+        cli(
+            dir,
+            &["diff", "a.json", "a.json", "--tolerance", tolerance],
+            1,
+        );
+    }
+}
+
+#[test]
+fn rgba_diff_counts_pixels_and_includes_alpha() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut image = image::RgbaImage::new(2, 1);
+    image.save(dir.join("a.png")).unwrap();
+    image.put_pixel(0, 0, image::Rgba([1, 2, 1, 1]));
+    image.put_pixel(1, 0, image::Rgba([0, 0, 0, 3]));
+    image.save(dir.join("b.png")).unwrap();
+    let args = ["diff", "a.png", "b.png", "--tolerance", "2"];
+    assert_eq!(
+        report(dir, &args, 1),
+        json!({"changed":1,"samples":["1,0"],"max_error":3.0})
+    );
+    assert_eq!(
+        report(dir, &["diff", "a.png", "b.png", "--tolerance", "3"], 0)["changed"],
+        0
+    );
+    image::RgbaImage::new(1, 2).save(dir.join("b.png")).unwrap();
+    let invalid = cli(dir, &args, 1);
+    assert!(String::from_utf8_lossy(&invalid.stderr).contains("dimensions differ"));
+}
+
+#[test]
+fn script_ir_links_overloads_and_panel_resources_and_emits_compilable_rust() {
+    use devx_script_ir::{Script, Symbol};
+    use devx_unity_schema::ObjectId;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    fs::write(dir.join("canvas.json"), CANVAS).unwrap();
+    fs::write(
+        dir.join("probe.json"),
+        include_str!("../../../fixtures/reference/probe.ir.json"),
+    )
+    .unwrap();
+    let doc = report(
+        dir,
+        &["script-ir", "probe.json", "--panel", "canvas.json"],
+        0,
+    );
+    let script: Script = serde_json::from_value(doc).unwrap();
+    let field = Symbol::Field(0);
+    let owner = Symbol::Component(ObjectId::new("Canvas.unity", 3));
+    let target = Symbol::Resource(ObjectId::new("Canvas.unity", 2));
+    let links = |from: &Symbol, to: &Symbol| {
+        script
+            .neighbors(from)
+            .any(|l| &l.from == from && &l.to == to)
+    };
+    assert!(links(&field, &owner));
+    assert!(links(&owner, &target));
+    for destination in [
+        &field,
+        &Symbol::Method(9),
+        &Symbol::Method(11),
+        &Symbol::Api("GameObject.SetActive".into()),
+    ] {
+        assert!(links(&Symbol::Method(7), destination), "{destination:?}");
+    }
+    assert!(links(&Symbol::Method(9), &field));
+    assert!(
+        script
+            .diagnostics
+            .iter()
+            .any(|msg| msg.contains("Method 9"))
+    );
+    assert!(
+        !script
+            .diagnostics
+            .iter()
+            .any(|msg| msg.contains("Method 11"))
+    );
+    for (view, expected) in [("csharp", &script.csharp), ("pseudo-c", &script.pseudo_c)] {
+        let source = cli(dir, &["script-ir", "probe.json", "--view", view], 0);
+        assert_eq!(
+            String::from_utf8(source.stdout).unwrap().trim_end(),
+            expected
+        );
+    }
+    cli(dir, &["script-ir", "probe.json", "--view", "missing"], 1);
+    let rust = cli(dir, &["script-ir", "probe.json", "--view", "rust"], 0);
+    let source = String::from_utf8(rust.stdout).unwrap();
+    assert!(source.contains("UNVERIFIED scaffold"));
+    assert_eq!(
+        source.matches("todo!(\"UNVERIFIED\")").count(),
+        script.methods.len()
+    );
+    assert!(source.contains(": f32,") && source.contains(": Option<()>,"));
+    fs::write(dir.join("probe.rs"), source).unwrap();
+    let compiled = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+        .current_dir(dir)
+        .args([
+            "--edition=2024",
+            "--crate-type=lib",
+            "--emit=metadata",
+            "probe.rs",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "{}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+}
