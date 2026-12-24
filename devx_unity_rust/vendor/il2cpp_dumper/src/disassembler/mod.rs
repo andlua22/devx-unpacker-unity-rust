@@ -1054,6 +1054,13 @@ impl Disassembler {
             }
         }
 
+        // A listing that stops at the cap must not pass for the whole method.
+        if insn_count == max_instructions && total_bytes < bytes.len() {
+            buf.push_str(&format!(
+                "{indent}\t\t// cut after {insn_count} instructions; {} bytes not shown (--max-insns)\n",
+                bytes.len() - total_bytes
+            ));
+        }
         buf.push_str(&format!("{indent}\t\t*/\n"));
         (buf, insn_count, total_bytes)
     }
@@ -2934,6 +2941,23 @@ mod tests {
             "expected x0 ADRP+ADD annotation even after ADRP x1 interleaved:\n{formatted}"
         );
         assert!(formatted.contains("epilogue") || formatted.contains("CFG:"));
+    }
+
+    #[test]
+    fn a_listing_cut_at_the_instruction_cap_says_so() {
+        // Three times `ret`.
+        let code = 0xD65F_03C0u32.to_le_bytes().repeat(3);
+        let dis = Disassembler::new(Architecture::Arm64);
+        let list = |cap| {
+            dis.format_method_body(&code, 0x1000, cap, "", None, true, true, true, false)
+        };
+        assert!(
+            list(2).contains("cut after 2 instructions; 4 bytes not shown"),
+            "{}",
+            list(2)
+        );
+        assert!(!list(3).contains("cut after"), "{}", list(3));
+        assert!(!list(16).contains("cut after"), "{}", list(16));
     }
 
     #[test]
