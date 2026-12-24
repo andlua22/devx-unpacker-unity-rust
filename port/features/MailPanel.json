@@ -139,5 +139,6 @@
     "plugin": "MailPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782"
 }

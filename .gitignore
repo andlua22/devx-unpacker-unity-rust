@@ -20,6 +20,9 @@ target/
 /memory/
 /.gemini/
 
+# Previous panel files kept by `devx_cli port install`
+/port/.backup/
+
 # Binary packages, Unity bundles & extracted media artifacts
 *.apk
 *.aab

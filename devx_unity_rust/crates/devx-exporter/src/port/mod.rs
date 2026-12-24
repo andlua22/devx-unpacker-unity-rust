@@ -3,6 +3,7 @@
 //! names, addresses and hashes only, never recovered code.
 
 pub mod brief;
+pub mod install;
 pub mod plan;
 pub mod scaffold;
 
@@ -124,6 +125,9 @@ pub struct Feature {
     pub checks: Vec<Check>,
     #[serde(default)]
     pub unknowns: Vec<String>,
+    /// SHA-256 of the panel JSON `port install` last left in the game.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub installed_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub blocked: String,
 }
@@ -310,6 +314,7 @@ mod tests {
             },
             checks: Vec::new(),
             unknowns: Vec::new(),
+            installed_sha256: None,
             blocked: String::new(),
         }
     }

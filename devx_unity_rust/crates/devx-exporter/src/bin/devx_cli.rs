@@ -45,6 +45,7 @@ Usage:
   devx_cli script-index query <input> (--callees <m> | --callers <m> | --refs <Class.Method> | --readers <Class.field> | --writers <Class.field> | --strings <substr>) [--cache <dir>]
   devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
   devx_cli port brief <id> <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--max-bytes <N>]
+  devx_cli port install <id> <input> --game <dir> [--dir <ledger>] [--dry-run] [--accept-removed]
   devx_cli port scaffold <id> <input> --game <dir> [--dir <ledger>]
   devx_cli port (next | status | show <id> | done <id> | block <id> --note <reason>) [--dir <ledger>]
   devx_cli validate <assets_dir> [--strict]
@@ -2131,13 +2132,16 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
         "--note",
         "--max-bytes",
     ];
-    let pos = positional_args(args, &flags, &[]);
+    let pos = positional_args(args, &flags, &["--dry-run", "--accept-removed"]);
     let root = PathBuf::from(flag_value(args, "--dir")?.unwrap_or_else(|| "port".into()));
     let ledger = Ledger::new(&root);
     let io = |e: std::io::Error| e.to_string();
     match pos.as_slice() {
         [action, input] if action.as_str() == "plan" => port_plan(args, &ledger, input),
         [action, id, input] if action.as_str() == "brief" => port_brief(args, &ledger, id, input),
+        [action, id, input] if action.as_str() == "install" => {
+            port_install(args, &ledger, &root, id, input)
+        }
         [action, id, input] if action.as_str() == "scaffold" => {
             port_scaffold(args, &ledger, id, input)
         }
@@ -2188,7 +2192,7 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
             ledger.save(&feature).map_err(io)?;
             Ok(())
         }
-        _ => Err("port requires `plan <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+        _ => Err("port requires `plan <input>`, `install <id> <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
     }
 }
 
@@ -2255,6 +2259,106 @@ fn port_brief(
     print!("{text}");
     if feature.status == port::Status::Todo {
         feature.status = port::Status::Briefed;
+        ledger.save(&feature).map_err(io)?;
+    }
+    Ok(())
+}
+
+fn port_install(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    root: &Path,
+    id: &str,
+    input: &str,
+) -> Result<(), String> {
+    use devx_exporter::{index_cache, port, port::install};
+    // More than any name filter matches, so truncation is worth reporting.
+    const PANELS: usize = 64;
+    let io = |e: std::io::Error| e.to_string();
+    let mut feature = ledger.load(id).map_err(io)?;
+    let game =
+        PathBuf::from(flag_value(args, "--game")?.ok_or("port install requires --game <dir>")?);
+    let read = |e: std::io::Error| format!("{input}: {e}");
+    let sha = index_cache::file_digest(Path::new(input)).map_err(read)?;
+    if sha != feature.source.apk_sha256 {
+        return Err(format!(
+            "{input} is not the file {id} was planned from; run port plan"
+        ));
+    }
+    let cache = match flag_value(args, "--cache")? {
+        Some(dir) => PathBuf::from(dir),
+        None => index_cache::default_root().map_err(|e| e.to_string())?,
+    };
+    let fresh = index_cache::directory_of(&cache, &sha)
+        .map_err(read)?
+        .join("install")
+        .join(id);
+    if fresh.exists() {
+        std::fs::remove_dir_all(&fresh).map_err(io)?;
+    }
+    let opts = BevyExportOptions {
+        ui_panel_filters: vec![id.to_owned()],
+        max_scenes: 0,
+        max_characters: 0,
+        max_props: 0,
+        max_audio: 0,
+        max_fonts: 0,
+        max_ui_sprites: 0,
+        max_ui_panels: PANELS,
+        assets_only: true,
+        ..Default::default()
+    };
+    let mut ws = load_path_with_options(input, WorkspaceLoadOptions::default())
+        .map_err(|e| e.to_string())?;
+    let exported = export_bevy_project(&mut ws, &fresh, &opts).map_err(|e| e.to_string())?;
+    if exported.manifest.ui_panels.len() >= PANELS {
+        eprintln!("warning: the export stopped at {PANELS} panels; {id} may be missing");
+    }
+    for warning in exported.warnings.iter().filter(|w| w.contains(id)) {
+        eprintln!("warning: {warning}");
+    }
+    let assets = fresh.join("assets");
+    if !assets.join(format!("ui_panels/{id}.json")).is_file() {
+        return Err(format!("the export has no panel named {id}"));
+    }
+    let options = install::Options {
+        dry_run: has_flag(args, "--dry-run"),
+        accept_removed: has_flag(args, "--accept-removed"),
+    };
+    let report = install::install(
+        &assets,
+        &game.join("assets"),
+        &root.join(".backup").join(id),
+        id,
+        options,
+    )?;
+    for (label, list) in [
+        ("added", &report.added_nodes),
+        ("removed", &report.removed_nodes),
+        ("removed and bound", &report.removed_bound),
+        ("moved", &report.moved_nodes),
+        ("binding", &report.changed_bindings),
+        ("new image", &report.new_images),
+    ] {
+        for item in list.iter().take(20) {
+            println!("{label}: {item}");
+        }
+        if list.len() > 20 {
+            println!("{label}: and {} more", list.len() - 20);
+        }
+    }
+    let verdict = match (report.changed, options.dry_run) {
+        (false, _) => "no changes",
+        (true, true) => "would change (dry run, nothing written)",
+        (true, false) if report.new_panel => "installed",
+        (true, false) => "updated",
+    };
+    println!("{id}: {verdict}; {} images reused", report.reused_images);
+    if !options.dry_run {
+        feature.installed_sha256 = Some(report.installed_sha256);
+        if feature.status < port::Status::Installed {
+            feature.status = port::Status::Installed;
+        }
         ledger.save(&feature).map_err(io)?;
     }
     Ok(())

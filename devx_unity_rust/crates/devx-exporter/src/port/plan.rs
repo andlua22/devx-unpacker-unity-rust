@@ -205,6 +205,7 @@ pub fn plan(
             },
             checks: Vec::new(),
             unknowns: Vec::new(),
+            installed_sha256: None,
             blocked: String::new(),
         });
         let old = std::mem::take(&mut feature.source.methods);

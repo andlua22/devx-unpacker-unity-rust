@@ -313,6 +313,7 @@ mod tests {
             },
             checks: Vec::new(),
             unknowns: Vec::new(),
+            installed_sha256: None,
             blocked: String::new(),
         };
         let slot = |field: &str, slot| SlotField {
