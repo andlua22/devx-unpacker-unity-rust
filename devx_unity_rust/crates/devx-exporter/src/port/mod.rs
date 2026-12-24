@@ -4,6 +4,7 @@
 
 pub mod brief;
 pub mod plan;
+pub mod scaffold;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};

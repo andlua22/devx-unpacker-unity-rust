@@ -2,7 +2,7 @@
   "id": "AnnouncePanel",
   "kind": "panel",
   "title": "AnnouncePanel",
-  "status": "installed",
+  "status": "scaffolded",
   "priority": 2012,
   "deps": [],
   "source": {

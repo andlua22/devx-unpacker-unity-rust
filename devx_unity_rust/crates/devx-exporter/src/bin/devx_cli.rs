@@ -45,6 +45,7 @@ Usage:
   devx_cli script-index query <input> (--callees <m> | --callers <m> | --refs <Class.Method> | --readers <Class.field> | --writers <Class.field> | --strings <substr>) [--cache <dir>]
   devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
   devx_cli port brief <id> <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--max-bytes <N>]
+  devx_cli port scaffold <id> <input> --game <dir> [--dir <ledger>]
   devx_cli port (next | status | show <id> | done <id> | block <id> --note <reason>) [--dir <ledger>]
   devx_cli validate <assets_dir> [--strict]
   devx_cli coverage <assets_dir>
@@ -2137,6 +2138,9 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
     match pos.as_slice() {
         [action, input] if action.as_str() == "plan" => port_plan(args, &ledger, input),
         [action, id, input] if action.as_str() == "brief" => port_brief(args, &ledger, id, input),
+        [action, id, input] if action.as_str() == "scaffold" => {
+            port_scaffold(args, &ledger, id, input)
+        }
         [action] if action.as_str() == "next" => {
             let all = ledger.load_all().map_err(io)?;
             let feature = port::next(&all).ok_or("nothing is left that can be started")?;
@@ -2184,7 +2188,7 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
             ledger.save(&feature).map_err(io)?;
             Ok(())
         }
-        _ => Err("port requires `plan <input>`, `brief <id> <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+        _ => Err("port requires `plan <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
     }
 }
 
@@ -2253,6 +2257,95 @@ fn port_brief(
         feature.status = port::Status::Briefed;
         ledger.save(&feature).map_err(io)?;
     }
+    Ok(())
+}
+
+/// Rust source as rustfmt lays it out, or unchanged without rustfmt.
+fn formatted(source: String) -> String {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let run = || -> std::io::Result<Option<String>> {
+        let mut child = Command::new("rustfmt")
+            .args(["--edition", "2024", "--emit", "stdout"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(source.as_bytes())?;
+        }
+        let out = child.wait_with_output()?;
+        Ok(out
+            .status
+            .success()
+            .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
+    };
+    match run() {
+        Ok(Some(text)) => text,
+        _ => source,
+    }
+}
+
+fn port_scaffold(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    id: &str,
+    input: &str,
+) -> Result<(), String> {
+    use devx_exporter::{index_cache, port, port::scaffold};
+    let io = |e: std::io::Error| e.to_string();
+    let mut feature = ledger.load(id).map_err(io)?;
+    let game =
+        PathBuf::from(flag_value(args, "--game")?.ok_or("port scaffold requires --game <dir>")?);
+    let panel_file = game.join("assets/ui_panels").join(format!("{id}.json"));
+    let panel = std::fs::read(&panel_file)
+        .map_err(|e| format!("{}: {e} (install the panel first)", panel_file.display()))?;
+    let panel =
+        serde_json::from_slice(&panel).map_err(|e| format!("{}: {e}", panel_file.display()))?;
+    let read = |e: std::io::Error| format!("{input}: {e}");
+    if index_cache::file_digest(Path::new(input)).map_err(read)? != feature.source.apk_sha256 {
+        return Err(format!(
+            "{input} is not the file {id} was planned from; run port plan"
+        ));
+    }
+    let report = load_il2cpp_report(input)?;
+    let ty = report
+        .type_named(&feature.source.class)
+        .ok_or_else(|| format!("no type `{}` in {input}", feature.source.class))?;
+    let mut script = report
+        .script_ir(ty.type_def_index)
+        .map_err(|e| e.to_string())?;
+    script.bind_panel(&panel);
+
+    let dir = game.join("src/ported");
+    let put = |name: String, text: String| {
+        let path = dir.join(name);
+        std::fs::write(&path, formatted(text)).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    std::fs::create_dir_all(&dir).map_err(io)?;
+    let module = scaffold::module_name(&feature).to_owned();
+    put(
+        format!("{module}_gen.rs"),
+        scaffold::generated(&feature, &script),
+    )?;
+    let by_hand = format!("{module}.rs");
+    if !dir.join(&by_hand).exists() {
+        put(by_hand, scaffold::plugin(&feature, &script))?;
+    }
+    // Every panel with a generated file belongs to the plugin list.
+    let mut panels = std::collections::BTreeMap::new();
+    for other in ledger.load_all().map_err(io)?.values() {
+        let name = scaffold::module_name(other);
+        if dir.join(format!("{name}_gen.rs")).is_file() {
+            panels.insert(name.to_owned(), other.target.plugin.clone());
+        }
+    }
+    put("mod.rs".to_owned(), scaffold::module_list(&panels))?;
+    if feature.status < port::Status::Scaffolded {
+        feature.status = port::Status::Scaffolded;
+        ledger.save(&feature).map_err(io)?;
+    }
+    println!("{}", dir.join(format!("{module}.rs")).display());
     Ok(())
 }
 

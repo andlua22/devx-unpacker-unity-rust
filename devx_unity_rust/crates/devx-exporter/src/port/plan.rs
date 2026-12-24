@@ -74,7 +74,7 @@ fn file_safe(name: &str) -> String {
         .collect()
 }
 
-fn snake(id: &str) -> String {
+pub(super) fn snake(id: &str) -> String {
     let chars: Vec<char> = id.chars().collect();
     let mut out = String::new();
     for (i, &c) in chars.iter().enumerate() {

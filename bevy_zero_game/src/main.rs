@@ -26,6 +26,7 @@ mod monster_controller;
 mod net;
 mod optics;
 mod player_controller;
+mod ported;
 mod res_mgr;
 mod role_mgr;
 mod scene_objects;
@@ -467,6 +468,7 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
         graphics::GraphicsPlugin,
         settings::SettingsPlugin,
         boss_vehicles::BossVehiclesPlugin,
+        ported::PortedPlugin,
     ))
     .add_plugins((
         player_controller::PlayerControllerPlugin,
