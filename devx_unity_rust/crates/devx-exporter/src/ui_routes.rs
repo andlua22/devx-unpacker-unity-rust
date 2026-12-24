@@ -53,11 +53,7 @@ fn is_component(report: &Il2CppDumpReport, ty: &Il2CppRecoveredType) -> bool {
         if parent.rsplit('.').next() == Some("MonoBehaviour") {
             return true;
         }
-        let Some(next) = report
-            .type_lookup
-            .get(parent)
-            .and_then(|index| report.types.iter().find(|t| t.type_def_index == *index))
-        else {
+        let Some(next) = report.type_named(parent) else {
             break;
         };
         parent = &next.parent;
@@ -85,15 +81,17 @@ pub fn ui_routes(
         .filter(|t| is_component(report, t))
         .collect();
     types.sort_by(|a, b| a.full_name.cmp(&b.full_name));
-    let mut members: HashMap<usize, HashMap<String, (u64, usize)>> = HashMap::new();
+    // type -> name -> its body, or `None` when overloads share the name.
+    let mut members: HashMap<usize, HashMap<String, Option<(u64, usize)>>> = HashMap::new();
     let mut out = UiRoutes {
         limitations: [
             "opens: panels the callback's own body references; its branches decide which, \
              and panels opened through another method are not followed.",
             "sends: only message classes whose metadata slot is named; slots this binary \
              holds already initialised are not, so an empty list means unknown (IL-1).",
-            "routes: listeners read from ARM64 registrations in components of one assembly; \
-             prefab-serialised UnityEvent calls are not included.",
+            "routes: registrations in the ARM64 of components of one assembly. Not \
+             prefab-serialised calls or ones made inside lambdas; a target of `unknown` \
+             is a parameter, local or created object, such as a list cell.",
         ],
         ..Default::default()
     };
@@ -124,28 +122,37 @@ pub fn ui_routes(
                 opens: BTreeSet::new(),
                 sends: BTreeSet::new(),
             };
-            if let Some((owner, method)) = handler.callback.rsplit_once('.')
+            let own = handler.method_index.and_then(|index| {
+                let method = script.methods.iter().find(|m| m.index == index)?;
+                Some((method.rva, method.body_size))
+            });
+            let mut body = own;
+            if body.is_none()
+                && let Some((owner, method)) = handler.callback.rsplit_once('.')
                 && let Some(&index) = by_dotted.get(owner)
+                && index != ty.type_def_index
             {
                 if let std::collections::hash_map::Entry::Vacant(entry) = members.entry(index) {
-                    let found = report.list_type_methods(index).map_err(|e| e.to_string())?;
-                    entry.insert(
+                    let mut found = HashMap::new();
+                    for m in report.list_type_methods(index).map_err(|e| e.to_string())? {
                         found
-                            .into_iter()
-                            .map(|m| (m.name, (m.rva, m.body_size)))
-                            .collect(),
-                    );
+                            .entry(m.name)
+                            .and_modify(|body| *body = None)
+                            .or_insert(Some((m.rva, m.body_size)));
+                    }
+                    entry.insert(found);
                 }
-                if let Some(&(rva, size)) = members[&index].get(method)
-                    && rva != 0
-                    && size != 0
-                {
-                    let listing = report
-                        .method_listing(rva, size)
-                        .map_err(|e| e.to_string())?;
-                    read_references(&listing, &mut route.opens, &mut route.sends);
-                    route.rva = Some(rva);
-                }
+                body = members[&index].get(method).copied().flatten();
+            }
+            if let Some((rva, size)) = body
+                && rva != 0
+                && size != 0
+            {
+                let listing = report
+                    .method_listing(rva, size)
+                    .map_err(|e| e.to_string())?;
+                read_references(&listing, &mut route.opens, &mut route.sends);
+                route.rva = Some(rva);
             }
             out.routes += 1;
             out.resolved_callbacks += usize::from(route.rva.is_some());

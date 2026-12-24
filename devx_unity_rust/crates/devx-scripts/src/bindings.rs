@@ -1,37 +1,61 @@
 //! Reads what a controller method wires up, from its ARM64 listing: which
 //! `GameObjectData` slot each field is filled from, and which method each
-//! button listener calls. A linear walk: setup methods are straight-line code
-//! whose branches only skip to a common exit.
+//! button listener calls.
+//!
+//! The walk follows the control flow: a value survives a join only when every
+//! path agrees on it, so what two branches disagree about stays unknown.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-/// Where a listened-to object came from.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Source {
+/// Where a listened-to object was reached from.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Root {
     /// Instance field of the controller, by offset.
     Field(u64),
     /// Root `GameObjectData` slot that no field holds.
     Slot(usize),
+    /// A parameter, a local, a new or looked-up object.
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Step {
+    /// The member at this offset of the object so far.
+    Member(u64),
+    /// A member reached through its property.
+    Named(&'static str),
+    /// `GetComponent<T>` on the same object; empty when `T` is not named.
+    Component(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Source {
+    pub root: Root,
+    pub steps: Vec<Step>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Assigned to the member at this offset of the named listener class
-    /// (`onClick` of `ClickListener`, `onDown` of `DownUpListener`...).
-    Member(String, u64),
+    /// The member at this offset of a `<name>Listener` class.
+    Listener(String, u64),
+    /// The member at this offset of the source object itself.
+    Member(u64),
     /// Passed to `AddListener`.
     AddListener,
 }
 
 #[derive(Debug, Default)]
 pub struct Setup {
-    /// slot -> (field offset, component type when one was taken from the slot).
+    /// (slot, field offset) -> component taken from the slot's object, if one
+    /// was; empty when its type is not named.
     pub slots: BTreeMap<(usize, u64), Option<String>>,
     /// (source, event, callback as its `MethodInfo` label names it).
     pub handlers: Vec<(Source, Event, String)>,
+    /// Offsets of `this` read (`false`) or written (`true`).
+    pub accesses: BTreeSet<(u64, bool)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Value {
     This,
     SelfObject,
@@ -40,27 +64,29 @@ enum Value {
     Imm(u64),
     Slot(usize, Option<String>),
     Field(u64),
-    /// A member read from the object a field holds, or from `Data`.
-    Member(Box<Value>),
+    Step(Box<Value>, Step),
     Method(String),
     /// What `<class>Listener.Get` returned for a source.
-    Listener(String, Source),
-    /// Any other call result, told apart by number.
-    Result(u32),
+    Listener(String, Box<Source>),
+    /// Any other call result, told apart by the address of its call.
+    Result(u64),
     /// A value plus a constant, left by `ADD` or a writeback address.
     Offset(Box<Value>, u64),
+    /// Read at this offset of an object the walk does not know.
+    Cell(u64),
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 struct State {
     registers: HashMap<u8, Value>,
     stack: HashMap<u64, Value>,
     /// Field offset -> what this method last stored there.
     fields: HashMap<u64, Value>,
-    delegates: HashMap<u32, String>,
-    results: u32,
-    /// Offsets of `this` read (`false`) or written (`true`).
-    accesses: BTreeSet<(u64, bool)>,
+    /// Delegate object -> the method it was built on; empty when paths differ.
+    delegates: BTreeMap<u64, String>,
+    /// Offset in an unknown object -> the delegate last stored there: the
+    /// static cache C# keeps for a lambda.
+    cached: BTreeMap<u64, u64>,
 }
 
 const SP: u8 = 31;
@@ -94,6 +120,18 @@ fn address(text: &str) -> Option<(u8, u64)> {
     }
 }
 
+/// `$+0x5a7f9c` relative to the instruction at `from`.
+pub(crate) fn branch_target(from: u64, operand: &str) -> Option<u64> {
+    let relative = operand.trim().strip_prefix('$')?;
+    let (sign, hex) = relative.split_at_checked(1)?;
+    let distance = u64::from_str_radix(hex.strip_prefix("0x")?, 16).ok()?;
+    match sign {
+        "+" => from.checked_add(distance),
+        "-" => from.checked_sub(distance),
+        _ => None,
+    }
+}
+
 /// Splits operands at top-level commas.
 fn operands(text: &str) -> Vec<&str> {
     let (mut parts, mut depth, mut start) = (Vec::new(), 0, 0);
@@ -119,7 +157,50 @@ fn generic_argument(label: &str) -> Option<String> {
     (argument != "object").then(|| argument.to_owned())
 }
 
+/// Keeps the entries both maps agree on.
+fn agreed<K: std::hash::Hash + Eq + Clone, V: Clone + PartialEq>(
+    a: &HashMap<K, V>,
+    b: &HashMap<K, V>,
+) -> HashMap<K, V> {
+    a.iter()
+        .filter(|(key, value)| b.get(key) == Some(value))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
 impl State {
+    fn join(&self, other: &Self) -> Self {
+        let mut delegates = self.delegates.clone();
+        for (id, callback) in &other.delegates {
+            let held = delegates.entry(*id).or_insert_with(|| callback.clone());
+            if held != callback {
+                held.clear();
+            }
+        }
+        let mut cached = self.cached.clone();
+        cached.extend(other.cached.iter().map(|(offset, id)| (*offset, *id)));
+        let mut registers = agreed(&self.registers, &other.registers);
+        // `cache ?? (cache = new ...)`: one path reads the cell, the other
+        // built the delegate and stored it there.
+        for (a, b) in [(self, other), (other, self)] {
+            for (register, value) in &a.registers {
+                if let Value::Cell(offset) = value
+                    && let Some(Value::Result(id)) = b.registers.get(register)
+                    && b.cached.get(offset) == Some(id)
+                {
+                    registers.insert(*register, Value::Result(*id));
+                }
+            }
+        }
+        Self {
+            registers,
+            stack: agreed(&self.stack, &other.stack),
+            fields: agreed(&self.fields, &other.fields),
+            delegates,
+            cached,
+        }
+    }
+
     fn get(&self, register: u8) -> Option<&Value> {
         self.registers.get(&register)
     }
@@ -129,14 +210,6 @@ impl State {
             Some(value) => self.registers.insert(register, value),
             None => self.registers.remove(&register),
         };
-    }
-
-    /// An epilogue pops callee-saved registers this walk never saw pushed with
-    /// a known value. The code after it is another path, where they still hold.
-    fn restore(&mut self, register: u8, value: Option<Value>, from: &str) {
-        if value.is_some() || register < 19 || !from.starts_with("[sp") {
-            self.set(register, value);
-        }
     }
 
     /// The value a register points into, and how far.
@@ -159,26 +232,35 @@ impl State {
         }
     }
 
-    fn load(&mut self, base: u8, offset: u64) -> Option<Value> {
+    fn load(&mut self, base: u8, offset: u64, setup: &mut Setup) -> Option<Value> {
         if base == SP {
             return self.stack.get(&offset).cloned();
         }
-        let (value, offset) = self.pointer(base, offset)?;
-        match &value {
+        let Some((value, offset)) = self.pointer(base, offset) else {
+            return Some(self.cell(offset));
+        };
+        match value {
             Value::This => {
-                self.accesses.insert((offset, false));
+                setup.accesses.insert((offset, false));
                 Some(Value::Field(offset))
             }
             // `*method_info_cell` is still that method.
-            Value::Method(label) if offset == 0 => Some(Value::Method(label.clone())),
-            Value::Data | Value::Slot(..) | Value::Field(_) | Value::Member(_) => {
-                Some(Value::Member(Box::new(match self.held(&value) {
+            Value::Method(label) if offset == 0 => Some(Value::Method(label)),
+            Value::Data | Value::Slot(..) | Value::Field(_) | Value::Step(..) => {
+                let object = match self.held(&value) {
                     Value::Data => Value::Data,
-                    _ => value.clone(),
-                })))
+                    _ => value,
+                };
+                Some(Value::Step(Box::new(object), Step::Member(offset)))
             }
-            _ => None,
+            _ => Some(self.cell(offset)),
         }
+    }
+
+    fn cell(&self, offset: u64) -> Value {
+        self.cached
+            .get(&offset)
+            .map_or(Value::Cell(offset), |id| Value::Result(*id))
     }
 
     /// What a field holds, when this method filled it.
@@ -197,50 +279,75 @@ impl State {
             };
             return;
         }
-        let Some((target, offset)) = self.pointer(base, offset) else {
+        let target = self.pointer(base, offset);
+        if let Some(Value::Result(id)) = value
+            && self.delegates.contains_key(&id)
+            && !matches!(&target, Some((Value::This | Value::Listener(..), _)))
+        {
+            self.cached.insert(offset, id);
+        }
+        let Some((target, offset)) = target else {
             return;
         };
-        match (Some(target), value) {
-            (Some(Value::This), value) => {
-                self.accesses.insert((offset, true));
-                let Some(value) = value.map(|v| self.held(&v)) else {
-                    self.fields.remove(&offset);
-                    return;
-                };
-                if let Value::Slot(slot, component) = &value {
-                    setup.slots.insert((*slot, offset), component.clone());
-                }
-                self.fields.insert(offset, value);
+        if target == Value::This {
+            setup.accesses.insert((offset, true));
+            let Some(value) = value.map(|v| self.held(&v)) else {
+                self.fields.remove(&offset);
+                return;
+            };
+            if let Value::Slot(slot, component) = &value {
+                setup.slots.insert((*slot, offset), component.clone());
             }
-            (Some(Value::Listener(class, source)), Some(Value::Result(id))) => {
-                if let Some(callback) = self.delegates.get(&id) {
-                    let event = Event::Member(class, offset);
-                    setup.handlers.push((source, event, callback.clone()));
-                }
+            self.fields.insert(offset, value);
+            return;
+        }
+        let Some(Value::Result(id)) = value else {
+            return;
+        };
+        let Some(callback) = self.delegates.get(&id).filter(|c| !c.is_empty()) else {
+            return;
+        };
+        let (source, event) = match target {
+            Value::Listener(class, source) => (*source, Event::Listener(class, offset)),
+            // Only an object with a known origin: a closure field is no listener.
+            object @ (Value::Slot(..) | Value::Field(_) | Value::Step(..)) => {
+                (self.source(&object), Event::Member(offset))
             }
-            _ => {}
+            _ => return,
+        };
+        // A listener class is one by name, whatever object it was asked for.
+        if source.root != Root::Unknown || matches!(event, Event::Listener(..)) {
+            setup.handlers.push((source, event, callback.clone()));
         }
     }
 
     /// The field or slot an object was reached from.
-    fn source(&self, value: &Value) -> Option<Source> {
+    fn source(&self, value: &Value) -> Source {
+        let plain = |root| Source {
+            root,
+            steps: Vec::new(),
+        };
         match value {
-            Value::Field(offset) => Some(Source::Field(*offset)),
-            Value::Member(of) => self.source(of),
-            Value::Listener(_, source) => Some(source.clone()),
-            Value::Slot(slot, _) => Some(
+            Value::Field(offset) => plain(Root::Field(*offset)),
+            Value::Step(of, step) => {
+                let mut source = self.source(of);
+                source.steps.push(step.clone());
+                source
+            }
+            Value::Listener(_, source) => (**source).clone(),
+            Value::Slot(slot, _) => plain(
                 self.fields
                     .iter()
                     .filter(|(_, held)| matches!(held, Value::Slot(other, None) if other == slot))
                     .map(|(offset, _)| *offset)
                     .min()
-                    .map_or(Source::Slot(*slot), Source::Field),
+                    .map_or(Root::Slot(*slot), Root::Field),
             ),
-            _ => None,
+            _ => plain(Root::Unknown),
         }
     }
 
-    fn call(&mut self, callee: &str, setup: &mut Setup) {
+    fn call(&mut self, callee: &str, at: u64, setup: &mut Setup) {
         let arguments: Vec<Option<Value>> = (0..8).map(|r| self.get(r).cloned()).collect();
         let first = arguments[0].clone();
         let method = arguments.iter().skip(1).find_map(|a| match a {
@@ -256,18 +363,25 @@ impl State {
             };
         } else if name.starts_with("GetComponent") || name.starts_with("AddComponent") {
             let component = method.as_deref().and_then(generic_argument);
-            result = match first.map(|v| self.held(&v)) {
-                Some(Value::This | Value::SelfObject)
+            result = match first.as_ref().map(|v| (self.held(v), v)) {
+                Some((Value::This | Value::SelfObject, _))
                     if component.as_deref().is_none_or(|c| c == "GameObjectData") =>
                 {
                     Some(Value::Data)
                 }
-                Some(Value::Slot(slot, _)) => Some(Value::Slot(slot, component)),
+                Some((Value::Slot(slot, _), _)) => {
+                    Some(Value::Slot(slot, Some(component.unwrap_or_default())))
+                }
+                Some((_, object @ (Value::Field(_) | Value::Step(..)))) => Some(Value::Step(
+                    Box::new(object.clone()),
+                    Step::Component(component.unwrap_or_default()),
+                )),
                 _ => None,
             };
         } else if name == "get_Item" {
-            if let (Some(Value::Member(of)), Some(Value::Imm(index))) = (&first, &arguments[1])
-                && matches!(self.held(of), Value::Data)
+            if let (Some(Value::Step(of, Step::Member(_))), Some(Value::Imm(index))) =
+                (&first, &arguments[1])
+                && self.held(of) == Value::Data
             {
                 result = Some(Value::Slot(*index as usize, None));
             }
@@ -275,53 +389,65 @@ impl State {
             .strip_suffix(".Get")
             .filter(|class| class.ends_with("Listener"))
         {
-            result = first
-                .and_then(|v| self.source(&v))
-                .map(|source| Value::Listener(class.to_owned(), source));
-        } else if matches!(name, "get_onClick" | "get_onValueChanged" | "get_onEndEdit") {
-            result = first;
+            let source = first.map(|v| self.source(&v)).unwrap_or(Source {
+                root: Root::Unknown,
+                steps: Vec::new(),
+            });
+            result = Some(Value::Listener(class.to_owned(), Box::new(source)));
+        } else if let Some(property) = ["onClick", "onValueChanged", "onEndEdit"]
+            .into_iter()
+            .find(|property| name.strip_prefix("get_") == Some(property))
+        {
+            result = first.map(|v| Value::Step(Box::new(v), Step::Named(property)));
         } else if callee == "Delegate.Combine" {
             result = arguments[1].clone();
+        } else if callee.contains("ClassCast") || callee.contains("castclass") {
+            result = first;
         } else if callee.ends_with("..ctor") {
             if let (Some(Value::Result(id)), Some(Value::Method(label))) = (first, &arguments[2]) {
                 self.delegates.insert(id, label.clone());
             }
         } else if name == "AddListener"
             && let Some(Value::Result(id)) = arguments[1]
-            && let Some(callback) = self.delegates.get(&id).cloned()
-            && let Some(source) = first.and_then(|v| self.source(&v))
+            && let Some(callback) = self.delegates.get(&id).filter(|c| !c.is_empty())
         {
-            setup.handlers.push((source, Event::AddListener, callback));
+            let source = first.map(|v| self.source(&v)).unwrap_or(Source {
+                root: Root::Unknown,
+                steps: Vec::new(),
+            });
+            setup
+                .handlers
+                .push((source, Event::AddListener, callback.clone()));
         }
         self.clobber();
-        let result = result.unwrap_or_else(|| {
-            self.results += 1;
-            Value::Result(self.results)
-        });
-        self.registers.insert(0, result);
+        self.registers
+            .insert(0, result.unwrap_or(Value::Result(at)));
     }
 
-    /// Drops what a call or a jump does not preserve.
+    /// Drops what a call does not preserve.
     fn clobber(&mut self) {
         self.registers.retain(|register, _| *register >= 19);
     }
 
-    fn step(&mut self, instruction: &str, comment: &str, setup: &mut Setup) {
-        let (mnemonic, rest) = instruction.split_once(' ').unwrap_or((instruction, ""));
+    fn step(&mut self, line: &Line, setup: &mut Setup) {
+        let (mnemonic, rest) = line
+            .instruction
+            .split_once(' ')
+            .unwrap_or((line.instruction, ""));
         let parts = operands(rest);
+        let comment = line.comment;
         let callee = comment
             .strip_prefix("CALL → ")
             .or_else(|| comment.strip_prefix("TAIL CALL → "));
         match mnemonic {
-            "BL" | "BLR" => self.call(callee.unwrap_or(""), setup),
-            "B" | "BR" | "RET" => {
+            "BL" | "BLR" => self.call(callee.unwrap_or(""), line.address, setup),
+            "B" => {
                 if let Some(callee) = callee {
-                    self.call(callee, setup);
+                    self.call(callee, line.address, setup);
                 }
-                self.clobber();
             }
             "STR" | "STUR" => {
-                if let [source, target] = parts[..]
+                if let [source, target, ..] = parts[..]
                     && let Some((base, offset)) = address(target)
                 {
                     let value = register(source).and_then(|r| self.get(r).cloned());
@@ -330,7 +456,7 @@ impl State {
                 }
             }
             "STP" => {
-                if let [a, b, target] = parts[..]
+                if let [a, b, target, ..] = parts[..]
                     && let Some((base, offset)) = address(target)
                 {
                     for (source, offset) in [(a, offset), (b, offset + 8)] {
@@ -340,16 +466,17 @@ impl State {
                     self.write_back(target);
                 }
             }
-            "CMP" | "CMN" | "TST" | "CBZ" | "CBNZ" | "TBZ" | "TBNZ" => {}
+            "CMP" | "CMN" | "TST" | "CBZ" | "CBNZ" | "TBZ" | "TBNZ" | "BR" | "RET" => {}
             m if m.starts_with("B.") || m.starts_with("ST") => {}
             "LDP" => {
                 if let [a, b, from, ..] = parts[..] {
                     let at = address(from);
-                    for (dest, step) in [(a, 0), (b, 8)] {
+                    let values = [0, 8].map(|step| {
+                        at.and_then(|(base, offset)| self.load(base, offset + step, setup))
+                    });
+                    for (dest, value) in [a, b].into_iter().zip(values) {
                         if let Some(dest) = register(dest) {
-                            let value =
-                                at.and_then(|(base, offset)| self.load(base, offset + step));
-                            self.restore(dest, value, from);
+                            self.set(dest, value);
                         }
                     }
                     self.write_back(from);
@@ -364,9 +491,11 @@ impl State {
                     ("MOV", [source]) => immediate(source)
                         .map(Value::Imm)
                         .or_else(|| register(source).and_then(|r| self.get(r).cloned())),
-                    ("LDR" | "LDUR", [from]) => match comment.strip_prefix("method: ") {
+                    ("LDR" | "LDUR", [from, ..]) => match comment.strip_prefix("method: ") {
                         Some(label) => Some(Value::Method(label.to_owned())),
-                        None => address(from).and_then(|(base, offset)| self.load(base, offset)),
+                        None => {
+                            address(from).and_then(|(base, offset)| self.load(base, offset, setup))
+                        }
                     },
                     ("ADD", [source, by]) => register(source)
                         .zip(immediate(by))
@@ -375,66 +504,202 @@ impl State {
                         .map(|(value, by)| Value::Offset(Box::new(value), by)),
                     _ => None,
                 };
-                match parts.get(1) {
-                    Some(from) if mnemonic.starts_with("LD") => {
-                        self.restore(dest, value, from);
-                        self.write_back(from);
-                    }
-                    _ => self.set(dest, value),
+                self.set(dest, value);
+                if let Some(from) = parts.get(1).filter(|_| mnemonic.starts_with("LD")) {
+                    self.write_back(from);
                 }
             }
         }
     }
 }
 
-/// The instruction lines of a listing: address, instruction, comment.
-pub(crate) fn instructions(listing: &str) -> impl Iterator<Item = (u64, &str, &str)> {
+pub(crate) struct Line<'a> {
+    pub address: u64,
+    pub instruction: &'a str,
+    pub comment: &'a str,
+}
+
+/// The instruction lines of a listing: `0x…:  MNEMONIC ops  // note`.
+pub(crate) fn instructions(listing: &str) -> impl Iterator<Item = Line<'_>> {
     listing.lines().filter_map(|line| {
         let (head, body) = line.split_once(": ")?;
         let address = u64::from_str_radix(head.trim_start().strip_prefix("0x")?, 16).ok()?;
         let (instruction, comment) = body.split_once("//").unwrap_or((body, ""));
-        Some((address, instruction.trim(), comment.trim()))
+        Some(Line {
+            address,
+            instruction: instruction.trim(),
+            comment: comment.trim(),
+        })
     })
 }
 
-fn walk(listing: &str, instance: bool, setup: &mut Setup) -> State {
-    let mut state = State::default();
-    if instance {
-        state.registers.insert(0, Value::This);
-    }
-    for (_, instruction, comment) in instructions(listing) {
-        state.step(instruction, comment, setup);
-    }
-    state
+/// How control leaves an instruction.
+enum Flow {
+    Next,
+    Jump(Option<u64>),
+    Branch(Option<u64>),
+    /// An indirect jump: a switch table.
+    Table,
+    Stop,
 }
 
-/// Walks an instance method's ARM64 listing (`0x…:  MNEMONIC ops  // note`).
-/// `setup` collects across methods of one class.
+fn flow(line: &Line) -> Flow {
+    let (mnemonic, rest) = line
+        .instruction
+        .split_once(' ')
+        .unwrap_or((line.instruction, ""));
+    let target = || branch_target(line.address, rest.rsplit(',').next().unwrap_or(rest));
+    match mnemonic {
+        "B" if line.comment.starts_with("TAIL CALL") => Flow::Stop,
+        "B" => Flow::Jump(target()),
+        "CBZ" | "CBNZ" | "TBZ" | "TBNZ" => Flow::Branch(target()),
+        m if m.starts_with("B.") => Flow::Branch(target()),
+        "BR" => Flow::Table,
+        "RET" => Flow::Stop,
+        "BL" if line.comment.contains("Raise") => Flow::Stop,
+        _ => Flow::Next,
+    }
+}
+
+fn walk(listing: &str, instance: bool, setup: &mut Setup) {
+    let lines: Vec<Line> = instructions(listing).collect();
+    if lines.is_empty() {
+        return;
+    }
+    let index_of: HashMap<u64, usize> = lines
+        .iter()
+        .enumerate()
+        .map(|(i, line)| (line.address, i))
+        .collect();
+    let targets: BTreeSet<u64> = lines
+        .iter()
+        .filter_map(|line| match flow(line) {
+            Flow::Jump(target) | Flow::Branch(target) => target,
+            _ => None,
+        })
+        .collect();
+    // A null or bounds check jumps to a call that raises and never returns. The
+    // runtime helpers have no name, so the jump to it is what tells.
+    let leaves = |line: &Line| match flow(line) {
+        Flow::Next
+            if targets.contains(&line.address) && line.comment.starts_with("CALL → sub_") =>
+        {
+            Flow::Stop
+        }
+        other => other,
+    };
+    let mut starts = BTreeSet::from([0]);
+    for (i, line) in lines.iter().enumerate() {
+        match leaves(line) {
+            Flow::Next => continue,
+            Flow::Jump(target) | Flow::Branch(target) => {
+                starts.extend(target.and_then(|t| index_of.get(&t)));
+            }
+            Flow::Table | Flow::Stop => {}
+        }
+        if i + 1 < lines.len() {
+            starts.insert(i + 1);
+        }
+    }
+    let starts: Vec<usize> = starts.into_iter().collect();
+    let block_at = |index: usize| starts.binary_search(&index).ok();
+    let body = |block: usize| {
+        let end = starts.get(block + 1).copied().unwrap_or(lines.len());
+        &lines[starts[block]..end]
+    };
+    let mut tables = Vec::new();
+    let mut successors: Vec<Vec<usize>> = (0..starts.len())
+        .map(|block| {
+            let Some(last) = body(block).last() else {
+                return Vec::new();
+            };
+            let next = (block + 1 < starts.len()).then_some(block + 1);
+            let to = |target: Option<u64>| {
+                target
+                    .and_then(|t| index_of.get(&t))
+                    .and_then(|&i| block_at(i))
+            };
+            match leaves(last) {
+                Flow::Next => next.into_iter().collect(),
+                Flow::Jump(target) => to(target).into_iter().collect(),
+                Flow::Branch(target) => to(target).into_iter().chain(next).collect(),
+                Flow::Table => {
+                    tables.push(block);
+                    Vec::new()
+                }
+                Flow::Stop => Vec::new(),
+            }
+        })
+        .collect();
+    // A switch table's targets are the blocks nothing else leads to.
+    let reached: BTreeSet<usize> = successors.iter().flatten().copied().collect();
+    let orphans: Vec<usize> = (1..starts.len()).filter(|b| !reached.contains(b)).collect();
+    for block in tables {
+        successors[block].clone_from(&orphans);
+    }
+
+    let mut entry = State::default();
+    if instance {
+        entry.registers.insert(0, Value::This);
+    }
+    let mut inputs: Vec<Option<State>> = vec![None; starts.len()];
+    inputs[0] = Some(entry);
+    let mut work = BTreeSet::from([0]);
+    while let Some(block) = work.pop_first() {
+        let Some(mut state) = inputs[block].clone() else {
+            continue;
+        };
+        let mut scratch = Setup::default();
+        for line in body(block) {
+            state.step(line, &mut scratch);
+        }
+        for &next in &successors[block] {
+            let joined = match &inputs[next] {
+                Some(held) => held.join(&state),
+                None => state.clone(),
+            };
+            if inputs[next].as_ref() != Some(&joined) {
+                inputs[next] = Some(joined);
+                work.insert(next);
+            }
+        }
+    }
+    // Only the settled states may record anything.
+    for (block, input) in inputs.into_iter().enumerate() {
+        if let Some(mut state) = input {
+            for line in body(block) {
+                state.step(line, setup);
+            }
+        }
+    }
+}
+
+/// Walks an instance method's ARM64 listing. `setup` collects across methods
+/// of one class.
 pub fn read_setup(listing: &str, setup: &mut Setup) {
     walk(listing, true, setup);
 }
 
 /// Offsets an instance method reads (`false`) and writes (`true`) on `this`.
 pub fn field_accesses(listing: &str) -> BTreeSet<(u64, bool)> {
-    walk(listing, true, &mut Setup::default()).accesses
+    let mut setup = Setup::default();
+    walk(listing, true, &mut setup);
+    setup.accesses
 }
 
 /// Panels a method's metadata references can open (`ViewMgr.Show*View<T>`) and
 /// the client messages (`gs.….C<Name>`) it constructs.
 pub fn read_references(listing: &str, opens: &mut BTreeSet<String>, sends: &mut BTreeSet<String>) {
-    for line in listing.lines() {
-        let Some((_, comment)) = line.split_once("// ") else {
-            continue;
-        };
-        let comment = comment.trim();
-        if let Some(method) = comment.strip_prefix("method: ") {
+    for line in instructions(listing) {
+        if let Some(method) = line.comment.strip_prefix("method: ") {
             let shows = ["ViewMgr.ShowView<", "ViewMgr.ShowTopView<"]
                 .iter()
                 .any(|prefix| method.starts_with(prefix) || method.contains(&format!(".{prefix}")));
             if let Some(panel) = shows.then(|| generic_argument(method)).flatten() {
                 opens.insert(panel);
             }
-        } else if let Some(name) = comment
+        } else if let Some(name) = line
+            .comment
             .strip_prefix("type: typeof(")
             .and_then(|rest| rest.strip_suffix(')'))
             .filter(|name| name.starts_with("gs."))
@@ -451,72 +716,75 @@ pub fn read_references(listing: &str, opens: &mut BTreeSet<String>, sends: &mut 
 mod tests {
     use super::*;
 
-    const AWAKE: &str = "\
-0x1000:  MOV x19, x0
-0x1004:  TBZ w0, #0x0, $+0x8
-0x1004:  LDP x19, x30, [sp, #0x30]
-0x1004:  B $+0x40  // TAIL CALL → Wrapper.Run
-0x1004:  MOV x0, x19
-0x1004:  BL $+0x10  // CALL → Component.get_gameObject
-0x1008:  BL $+0x10  // CALL → GameObject.GetComponent<object>
-0x100c:  MOV x20, x0
-0x1010:  LDR x0, [x0, #0x18]
-0x1014:  MOV w1, wzr
-0x1018:  BL $+0x10  // CALL → List<object>.get_Item
-0x101c:  BL $+0x10  // CALL → GameObject.get_gameObject
-0x1020:  STR x0, [x19, #0x50]
-0x1024:  LDR x8, [x23, #0x4f8]  // method: UnityEngine.GameObject.GetComponent<Text>()
-0x1028:  LDR x1, [x8]
-0x102c:  BL $+0x10  // CALL → GameObject.GetComponent<object>
-0x1030:  STR x0, [x19, #0x58]
-0x1034:  LDR x0, [x20, #0x18]!
-0x1038:  LDR x0, [x20]
-0x1038:  MOV w1, #0x2
-0x103c:  BL $+0x10  // CALL → List<object>.get_Item
-0x1040:  STR x0, [x19, #0x60]
-0x1044:  LDR x0, [x19, #0x60]
-0x1048:  LDR x1, [x21]
-0x104c:  BL $+0x10  // CALL → UIEventListener.Get
-0x1050:  MOV x20, x0
-0x1054:  BL $-0x10  // CALL → IL2CPP_Box
-0x1058:  LDR x8, [x8, #0x4b0]  // method: SC.UI.MailPanel.OnGetReward()
-0x105c:  MOV x1, x19
-0x1060:  MOV x21, x0
-0x1064:  LDR x2, [x8]
-0x1068:  BL $+0x10  // CALL → VoidDelegate..ctor
-0x106c:  STR x21, [x20, #0x20]
-0x1070:  LDR x0, [x19, #0x78]
-0x1074:  BL $-0x10  // CALL → IL2CPP_Box
-0x1078:  MOV x22, x0
-0x107c:  LDR x2, [x9]  // method: SC.UI.MailPanel.OnChanged()
-0x1080:  BL $+0x10  // CALL → UnityAction<string>..ctor
-0x1084:  LDR x0, [x19, #0x58]
-0x1088:  LDR x0, [x0, #0x100]
-0x108c:  MOV x1, x22
-0x1090:  BL $+0x10  // CALL → UnityEvent.AddListener
-";
+    /// Numbers the instructions from 0x1000, so branch offsets can be counted
+    /// in lines: `$+0x8` is two lines down.
+    fn listing(lines: &[&str]) -> String {
+        lines
+            .iter()
+            .enumerate()
+            .map(|(i, line)| format!("0x{:x}:  {line}\n", 0x1000 + 4 * i))
+            .collect()
+    }
 
-    #[test]
-    fn references_name_opened_panels_and_client_messages() {
-        let (mut opens, mut sends) = (BTreeSet::new(), BTreeSet::new());
-        read_references(
-            "0x1:  LDR x0, [x0]  // method: ViewMgr.ShowView<MailPanel>()
-0x2:  LDR x0, [x0]  // method: ViewMgr.ShowView<object>()
-0x3:  LDR x0, [x0]  // method: ViewMgr.IsShow<BagPanel>()
-0x4:  LDR x0, [x0]  // type: typeof(gs.mail.CGetMail)
-0x5:  LDR x0, [x0]  // type: typeof(gs.mail.SMailList)
-0x6:  LDR x0, [x0]  // type: typeof(System.CLSCompliantAttribute)",
-            &mut opens,
-            &mut sends,
-        );
-        assert_eq!(opens.into_iter().collect::<Vec<_>>(), ["MailPanel"]);
-        assert_eq!(sends.into_iter().collect::<Vec<_>>(), ["gs.mail.CGetMail"]);
+    fn read(lines: &[&str]) -> Setup {
+        let mut setup = Setup::default();
+        read_setup(&listing(lines), &mut setup);
+        setup
+    }
+
+    fn at(root: Root, steps: &[Step]) -> Source {
+        Source {
+            root,
+            steps: steps.to_vec(),
+        }
+    }
+
+    fn method(name: &str) -> String {
+        format!("SC.UI.MailPanel.{name}()")
+    }
+
+    /// `x22 = new delegate(this, <method>)`.
+    fn delegate(name: &str) -> [String; 6] {
+        [
+            "BL $-0x10  // CALL → IL2CPP_Box".to_owned(),
+            "MOV x22, x0".to_owned(),
+            format!("LDR x2, [x9]  // method: {}", method(name)),
+            "MOV x1, x19".to_owned(),
+            "BL $+0x10  // CALL → VoidDelegate..ctor".to_owned(),
+            "NOP".to_owned(),
+        ]
     }
 
     #[test]
     fn slots_and_listeners_are_read_from_a_setup_listing() {
-        let mut setup = Setup::default();
-        read_setup(AWAKE, &mut setup);
+        let built = delegate("OnGetReward");
+        let mut lines = vec![
+            "STP x19, x30, [sp, #0x30]",
+            "MOV x19, x0",
+            "BL $+0x10  // CALL → Component.get_gameObject",
+            "BL $+0x10  // CALL → GameObject.GetComponent<object>",
+            "MOV x20, x0",
+            "LDR x0, [x0, #0x18]",
+            "MOV w1, wzr",
+            "BL $+0x10  // CALL → List<object>.get_Item",
+            "BL $+0x10  // CALL → GameObject.get_gameObject",
+            "STR x0, [x19, #0x50]",
+            "LDR x8, [x23, #0x4f8]  // method: UnityEngine.GameObject.GetComponent<Text>()",
+            "LDR x1, [x8]",
+            "BL $+0x10  // CALL → GameObject.GetComponent<object>",
+            "STR x0, [x19, #0x58]",
+            "LDR x0, [x20, #0x18]!",
+            "LDR x0, [x20]",
+            "MOV w1, #0x2",
+            "BL $+0x10  // CALL → List<object>.get_Item",
+            "STR x0, [x19, #0x60]",
+            "LDR x0, [x19, #0x60]",
+            "BL $+0x10  // CALL → ClickListener.Get",
+            "MOV x20, x0",
+        ];
+        lines.extend(built.iter().map(String::as_str));
+        lines.push("STR x22, [x20, #0x20]");
+        let setup = read(&lines);
         assert_eq!(
             setup.slots.into_iter().collect::<Vec<_>>(),
             [
@@ -525,17 +793,150 @@ mod tests {
                 ((2, 0x60), None),
             ]
         );
-        let method = |name: &str| format!("SC.UI.MailPanel.{name}()");
+        assert_eq!(
+            setup.handlers,
+            [(
+                at(Root::Field(0x60), &[]),
+                Event::Listener("ClickListener".to_owned(), 0x20),
+                method("OnGetReward")
+            )]
+        );
+    }
+
+    #[test]
+    fn a_listener_on_a_member_names_the_member_not_its_holder() {
+        let built = delegate("OnClean");
+        let mut lines = vec![
+            "MOV x19, x0",
+            "LDR x8, [x19, #0x70]",
+            "LDR x0, [x8, #0x28]",
+            "BL $+0x10  // CALL → ClickListener.Get",
+            "MOV x20, x0",
+        ];
+        lines.extend(built.iter().map(String::as_str));
+        lines.extend([
+            "STR x22, [x20, #0x18]",
+            // `m_radio.GetComponent<Toggle>().onValueChanged.AddListener`
+            "LDR x0, [x19, #0x78]",
+            "LDR x1, [x9]  // method: UnityEngine.GameObject.GetComponent<Toggle>()",
+            "BL $+0x10  // CALL → GameObject.GetComponent<object>",
+            "BL $+0x10  // CALL → Toggle.get_onValueChanged",
+            "MOV x1, x22",
+            "BL $+0x10  // CALL → UnityEvent.AddListener",
+        ]);
+        // x22 is callee saved, so the delegate is still there for AddListener.
+        let setup = read(&lines);
         assert_eq!(
             setup.handlers,
             [
                 (
-                    Source::Field(0x60),
-                    Event::Member("UIEventListener".to_owned(), 0x20),
-                    method("OnGetReward")
+                    at(Root::Field(0x70), &[Step::Member(0x28)]),
+                    Event::Listener("ClickListener".to_owned(), 0x18),
+                    method("OnClean")
                 ),
-                (Source::Field(0x58), Event::AddListener, method("OnChanged")),
+                (
+                    at(
+                        Root::Field(0x78),
+                        &[
+                            Step::Component("Toggle".to_owned()),
+                            Step::Named("onValueChanged")
+                        ]
+                    ),
+                    Event::AddListener,
+                    method("OnClean")
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn a_register_two_paths_disagree_on_names_no_target() {
+        let built = delegate("OnDrag");
+        let mut lines = vec![
+            "MOV x19, x0",
+            "LDR x23, [x19, #0x50]",
+            "CBZ x8, $+0xc",
+            // Only this side path reloads x23, and it leaves the method.
+            "LDR x23, [x19, #0x58]",
+            "B $+0x200  // TAIL CALL → Wrapper.Run",
+            "MOV x0, x23",
+            "BL $+0x10  // CALL → ClickListener.Get",
+            "MOV x20, x0",
+        ];
+        lines.extend(built.iter().map(String::as_str));
+        lines.push("STR x22, [x20, #0x18]");
+        let setup = read(&lines);
+        assert_eq!(setup.handlers.len(), 1);
+        assert_eq!(setup.handlers[0].0, at(Root::Field(0x50), &[]));
+
+        // Both paths reach the use with a different field: unknown, not a guess.
+        lines[4] = "NOP";
+        let setup = read(&lines);
+        assert_eq!(setup.handlers[0].0, at(Root::Unknown, &[]));
+    }
+
+    #[test]
+    fn a_lambda_read_from_its_static_cache_is_the_one_built_there() {
+        let built = delegate("OnCached");
+        let mut lines = vec![
+            "MOV x19, x0",
+            "LDR x20, [x19, #0x50]",
+            "MOV x0, x20",
+            "BL $+0x10  // CALL → ClickListener.Get",
+            "MOV x20, x0",
+            "LDR x22, [x8, #0x10]",
+            "CBNZ x22, $+0x20",
+        ];
+        lines.extend(built.iter().map(String::as_str));
+        lines.push("STR x22, [x8, #0x10]");
+        lines.push("STR x22, [x20, #0x18]");
+        let setup = read(&lines);
+        assert_eq!(
+            setup.handlers,
+            [(
+                at(Root::Field(0x50), &[]),
+                Event::Listener("ClickListener".to_owned(), 0x18),
+                method("OnCached")
+            )]
+        );
+    }
+
+    #[test]
+    fn a_landing_pad_that_raises_does_not_flow_into_the_next_block() {
+        let setup = read(&[
+            "MOV x19, x0",
+            "BL $+0x10  // CALL → Component.get_gameObject",
+            "BL $+0x10  // CALL → GameObject.GetComponent<object>",
+            "LDR x20, [x0, #0x18]!",
+            "B $+0x8",
+            // The landing pad: textually before the code that follows the jump.
+            "BL $-0x10  // CALL → sub_D9C7DC",
+            "MOV w1, wzr",
+            "MOV x0, x20",
+            "BL $+0x10  // CALL → List<object>.get_Item",
+            "STR x0, [x19, #0x50]",
+            "MOV x20, x8",
+            "CBZ x0, $-0x18",
+        ]);
+        assert_eq!(setup.slots.len(), 1);
+    }
+
+    #[test]
+    fn references_name_opened_panels_and_client_messages() {
+        let (mut opens, mut sends) = (BTreeSet::new(), BTreeSet::new());
+        read_references(
+            &listing(&[
+                "LDR x0, [x0]  // method: ViewMgr.ShowView<MailPanel>()",
+                "LDR x0, [x0]  // method: ViewMgr.ShowView<object>()",
+                "LDR x0, [x0]  // method: ViewMgr.IsShow<BagPanel>()",
+                "LDR x0, [x0]  // type: typeof(gs.mail.CGetMail)",
+                "LDR x0, [x0]  // type: typeof(gs.mail.SMailList)",
+                "LDR x0, [x0]  // type: typeof(System.CLSCompliantAttribute)",
+            ]),
+            &mut opens,
+            &mut sends,
+        );
+        assert_eq!(opens.into_iter().collect::<Vec<_>>(), ["MailPanel"]);
+        assert_eq!(sends.into_iter().collect::<Vec<_>>(), ["gs.mail.CGetMail"]);
     }
 }

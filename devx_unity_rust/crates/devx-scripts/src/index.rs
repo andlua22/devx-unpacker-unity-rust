@@ -1,7 +1,7 @@
 //! A whole-binary index: exact direct calls, and the strings, types, method
 //! references and `this` fields each method body uses. Read from ARM64.
 
-use crate::bindings::{field_accesses, instructions};
+use crate::bindings::{branch_target, field_accesses, instructions};
 use crate::il2cpp::{Il2CppDumpReport, Il2CppRecoveredType};
 use crate::{ScriptError, ScriptResult};
 use std::collections::{BTreeMap, BTreeSet};
@@ -44,18 +44,6 @@ pub struct ScriptIndex {
     pub uses: BTreeSet<(u64, UseKind, String)>,
 }
 
-/// `$+0x5a7f9c` relative to the instruction at `from`.
-fn branch_target(from: u64, operand: &str) -> Option<u64> {
-    let relative = operand.trim().strip_prefix('$')?;
-    let (sign, hex) = relative.split_at_checked(1)?;
-    let distance = u64::from_str_radix(hex.strip_prefix("0x")?, 16).ok()?;
-    match sign {
-        "+" => from.checked_add(distance),
-        "-" => from.checked_sub(distance),
-        _ => None,
-    }
-}
-
 fn escape(text: &str) -> String {
     text.replace('\\', "\\\\")
         .replace('\t', "\\t")
@@ -87,7 +75,8 @@ impl ScriptIndex {
     /// entry points; a branch to anything else is a runtime helper.
     fn add_body(&mut self, rva: u64, size: usize, listing: &str, starts: &BTreeSet<u64>) {
         let own = rva..rva + size as u64;
-        for (address, instruction, comment) in instructions(listing) {
+        for line in instructions(listing) {
+            let (address, instruction, comment) = (line.address, line.instruction, line.comment);
             if let Some((mnemonic @ ("BL" | "B"), operand)) = instruction.split_once(' ')
                 && let Some(target) = branch_target(address, operand)
                 && starts.contains(&target)
@@ -150,7 +139,8 @@ impl ScriptIndex {
             for (offset, write) in field_accesses(&listing) {
                 if let Some((declaring, field)) = report.field_at(ty, offset) {
                     let kind = if write { UseKind::Write } else { UseKind::Read };
-                    let name = format!("{}.{field}", declaring.full_name.replace('/', "."));
+                    let class = declaring.full_name.replace('/', ".");
+                    let name = format!("{class}.{}", field.name);
                     index.uses.insert((rva, kind, name));
                 }
             }

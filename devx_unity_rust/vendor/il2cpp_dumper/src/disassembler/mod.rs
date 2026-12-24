@@ -1,4 +1,5 @@
 mod arm;
+pub use arm::inline_erratum_veneers;
 mod x86;
 
 use std::collections::{BTreeMap, HashMap, HashSet};

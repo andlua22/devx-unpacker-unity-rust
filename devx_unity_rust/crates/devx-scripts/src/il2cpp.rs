@@ -309,6 +309,20 @@ impl Il2CppDumpReport {
                 type_lookup.entry(name).or_insert(*only);
             }
         }
+        // A field's declared type is written without its namespace: resolve
+        // such a name when one type in the whole binary carries it.
+        let mut short: HashMap<&str, Option<usize>> = HashMap::new();
+        for (idx, ty) in types.iter().enumerate() {
+            short
+                .entry(ty.name.as_str())
+                .and_modify(|only| *only = None)
+                .or_insert(Some(idx));
+        }
+        for (name, only) in short {
+            if let Some(idx) = only {
+                type_lookup.entry(name.to_owned()).or_insert(idx);
+            }
+        }
 
         Ok(Self {
             binary_path: binary_path.to_owned(),
@@ -784,7 +798,7 @@ impl Il2CppDumpReport {
         td: &Il2CppRecoveredType,
         script: &mut devx_script_ir::Script,
     ) -> ScriptResult<()> {
-        use crate::bindings::{Event, Setup, Source, read_setup};
+        use crate::bindings::{Setup, read_setup};
         if !self.arch.eq_ignore_ascii_case("arm64") {
             return Ok(());
         }
@@ -798,15 +812,16 @@ impl Il2CppDumpReport {
                 &mut setup,
             );
         }
-        let field_name = |ty: &Il2CppRecoveredType, offset: u64| {
-            self.field_at(ty, offset).map(|(_, name)| name.to_owned())
-        };
         for ((slot, offset), component) in &setup.slots {
-            match field_name(td, *offset) {
-                Some(field) => script.controller.push(devx_script_ir::SlotField {
+            match self.field_at(td, *offset) {
+                Some((_, field)) => script.controller.push(devx_script_ir::SlotField {
                     slot: *slot,
-                    field,
-                    component: component.clone(),
+                    field: field.name.clone(),
+                    // The `T` of an unnamed `GetComponent<T>` is what the field holds.
+                    component: component.as_ref().map(|named| match named.as_str() {
+                        "" => field.type_name.clone(),
+                        _ => named.clone(),
+                    }),
                     evidence: "ARM64 assignment".into(),
                 }),
                 None => script.diagnostics.push(format!(
@@ -815,31 +830,16 @@ impl Il2CppDumpReport {
             }
         }
         for (source, event, callback) in setup.handlers {
-            let target = match source {
-                Source::Field(offset) => {
-                    field_name(td, offset).unwrap_or_else(|| format!("field at {offset:#x}"))
-                }
-                Source::Slot(slot) => format!("GameObjects[{slot}]"),
-            };
-            let event = match event {
-                Event::Member(class, offset) => self
-                    .type_named(&class)
-                    .and_then(|ty| field_name(ty, offset))
-                    .unwrap_or_else(|| format!("{class} member at {offset:#x}")),
-                Event::AddListener => "AddListener".into(),
-            };
+            let (target, event, delegate) = self.name_listener(td, &source, event);
             let callback = callback.trim_end_matches("()").to_owned();
-            let own = callback
+            let method_index = callback
                 .strip_prefix(&td.full_name.replace('/', "."))
-                .and_then(|rest| rest.strip_prefix('.'));
+                .and_then(|rest| rest.strip_prefix('.'))
+                .map(|name| self.pick_overload(&script.methods, name, &delegate))
+                .transpose()?
+                .flatten();
             let handler = devx_script_ir::Handler {
-                method_index: own.and_then(|name| {
-                    script
-                        .methods
-                        .iter()
-                        .find(|m| m.name == name)
-                        .map(|m| m.index)
-                }),
+                method_index,
                 target,
                 event,
                 callback,
@@ -852,12 +852,118 @@ impl Il2CppDumpReport {
         Ok(())
     }
 
+    /// Names a registration as `(field.member, event, delegate type)`. A path
+    /// with a member metadata does not declare is `unknown`, never its holder.
+    fn name_listener(
+        &self,
+        td: &Il2CppRecoveredType,
+        source: &crate::bindings::Source,
+        event: crate::bindings::Event,
+    ) -> (String, String, String) {
+        use crate::bindings::{Event, Root, Step};
+        let member = |class: &str, offset: u64| {
+            let (_, field) = self.field_at(self.type_named(class)?, offset)?;
+            Some((field.name.clone(), field.type_name.clone()))
+        };
+        // The path as (name, declared type) from the root on.
+        let mut path: Vec<(String, String)> = Vec::new();
+        let mut known = true;
+        match &source.root {
+            Root::Field(offset) => match self.field_at(td, *offset) {
+                Some((_, field)) => path.push((field.name.clone(), field.type_name.clone())),
+                None => known = false,
+            },
+            Root::Slot(slot) => path.push((format!("GameObjects[{slot}]"), String::new())),
+            Root::Unknown => known = false,
+        }
+        for step in &source.steps {
+            if !known {
+                break;
+            }
+            match step {
+                Step::Member(offset) => {
+                    match path.last().and_then(|(_, class)| member(class, *offset)) {
+                        Some(found) => path.push(found),
+                        None => known = false,
+                    }
+                }
+                Step::Named(name) => path.push(((*name).to_owned(), String::new())),
+                Step::Component(class) => {
+                    if let Some(last) = path.last_mut() {
+                        last.1.clone_from(class);
+                    }
+                }
+            }
+        }
+        let join = |path: &[(String, String)]| {
+            path.iter()
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+                .join(".")
+        };
+        let mut target = if known {
+            join(&path)
+        } else {
+            "unknown".to_owned()
+        };
+        let (event, delegate) = match event {
+            Event::Listener(class, offset) => member(&class, offset)
+                .unwrap_or_else(|| (format!("{class} member at {offset:#x}"), String::new())),
+            Event::Member(offset) => path
+                .last()
+                .filter(|_| known)
+                .and_then(|(_, class)| member(class, offset))
+                .unwrap_or_else(|| (format!("member at {offset:#x}"), String::new())),
+            // `x.onSomething.AddListener` listens to `onSomething` of `x`.
+            Event::AddListener => match path.split_last() {
+                Some((last, holder)) if known && !holder.is_empty() => {
+                    target = join(holder);
+                    (last.0.clone(), String::new())
+                }
+                _ => ("AddListener".to_owned(), String::new()),
+            },
+        };
+        (target, event, delegate)
+    }
+
+    /// The method named `name` a delegate of type `delegate` can hold: the only
+    /// one of that name, or the only one taking what `Invoke` passes.
+    fn pick_overload(
+        &self,
+        methods: &[devx_script_ir::Method],
+        name: &str,
+        delegate: &str,
+    ) -> ScriptResult<Option<usize>> {
+        let named: Vec<_> = methods.iter().filter(|m| m.name == name).collect();
+        if let [only] = named[..] {
+            return Ok(Some(only.index));
+        }
+        let Some(delegate) = self.type_named(delegate) else {
+            return Ok(None);
+        };
+        let Some(invoke) = self
+            .list_type_methods(delegate.type_def_index)?
+            .into_iter()
+            .find(|m| m.name == "Invoke")
+        else {
+            return Ok(None);
+        };
+        let passed = parameter_types(&invoke.signature);
+        let mut taking = named
+            .iter()
+            .filter(|m| parameter_types(&m.signature) == passed);
+        Ok(match (taking.next(), taking.next()) {
+            (Some(only), None) => Some(only.index),
+            _ => None,
+        })
+    }
+
     /// The instance field at `offset` of `ty`, and the class that declares it.
     pub(crate) fn field_at<'a>(
         &'a self,
         ty: &'a Il2CppRecoveredType,
         offset: u64,
-    ) -> Option<(&'a Il2CppRecoveredType, &'a str)> {
+    ) -> Option<(&'a Il2CppRecoveredType, &'a Il2CppRecoveredField)> {
         let mut ty = Some(ty);
         // Bounded so a damaged parent chain cannot loop.
         for _ in 0..16 {
@@ -867,17 +973,47 @@ impl Il2CppDumpReport {
                 .iter()
                 .find(|f| !f.is_static && f.offset >= 0 && f.offset as u64 == offset);
             if let Some(field) = found {
-                return Some((current, &field.name));
+                return Some((current, field));
             }
             ty = self.type_named(&current.parent);
         }
         None
     }
 
-    fn type_named(&self, name: &str) -> Option<&Il2CppRecoveredType> {
-        let index = *self.type_lookup.get(name)?;
-        self.types.iter().find(|t| t.type_def_index == index)
+    /// The type a full, nested or unambiguous short name refers to.
+    pub fn type_named(&self, name: &str) -> Option<&Il2CppRecoveredType> {
+        // `type_lookup` holds positions in `types`, not `TypeDef` indices.
+        let index = *self.type_lookup.get(name).or_else(|| {
+            // A nested type is declared as `Outer.Inner` and listed as `Outer/Inner`.
+            let (outer, inner) = name.rsplit_once('.')?;
+            self.type_lookup.get(&format!("{outer}/{inner}"))
+        })?;
+        self.types.get(index)
     }
+}
+
+/// The parameter types of a `ret Name(T a, U b)` signature.
+fn parameter_types(signature: &str) -> Vec<&str> {
+    let inside = signature
+        .split_once('(')
+        .and_then(|(_, rest)| rest.rsplit_once(')'))
+        .map_or("", |(inside, _)| inside);
+    let (mut types, mut depth, mut start) = (Vec::new(), 0, 0);
+    for (i, c) in inside.char_indices().chain([(inside.len(), ',')]) {
+        match c {
+            '<' | '[' => depth += 1,
+            '>' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                let parameter = inside[start..i].trim();
+                if !parameter.is_empty() {
+                    types.push(parameter.rsplit_once(' ').map_or(parameter, |p| p.0));
+                }
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    types
 }
 
 /// `Namespace.Outer/Inner`: the short name of a nested type is rarely unique.

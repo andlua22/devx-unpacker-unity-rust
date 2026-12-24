@@ -575,10 +575,15 @@ impl LoadedIl2CppSession {
             clean_rva
         };
         let file_offset = self.il2cpp.map_vatr(va).unwrap_or(clean_rva);
-        let bytes = self
+        let mut bytes = self
             .il2cpp
             .read_bytes_at_rva(clean_rva, body_size)
             .ok_or_else(|| Error::Other(format!("RVA 0x{rva:X} is not mapped to readable bytes")))?;
+        if arch == Architecture::Arm64 {
+            crate::disassembler::inline_erratum_veneers(&mut bytes, clean_rva, |stub| {
+                self.il2cpp.read_bytes_at_rva(stub, 8)?.try_into().ok()
+            });
+        }
 
         let is_arm = matches!(arch, Architecture::Arm64 | Architecture::Arm32);
         let is_arm64 = matches!(arch, Architecture::Arm64);

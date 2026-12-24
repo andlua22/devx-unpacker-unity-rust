@@ -1360,3 +1360,58 @@ fn extract_arm64_constant_op(insn: &A64Instruction, address: u64) -> Option<Cons
         },
     }
 }
+
+/// Puts back the loads and stores a linker moved out to work around Cortex-A53
+/// erratum 843419: the site holds `B stub`, the stub holds the instruction and
+/// `B site+4`. Run on a method's bytes, it shows the code the compiler wrote.
+pub fn inline_erratum_veneers(bytes: &mut [u8], base: u64, read: impl Fn(u64) -> Option<[u8; 8]>) {
+    let branch_target = |word: u32, at: u64| {
+        (word & 0xFC00_0000 == 0x1400_0000).then(|| {
+            // Sign-extends the 26-bit word offset.
+            let words = (word << 6) as i32 >> 6;
+            at.wrapping_add_signed(i64::from(words) * 4)
+        })
+    };
+    let end = base + bytes.len() as u64;
+    for (index, chunk) in bytes.chunks_exact_mut(4).enumerate() {
+        let at = base + index as u64 * 4;
+        let word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        let Some(stub) = branch_target(word, at).filter(|t| !(base..end).contains(t)) else {
+            continue;
+        };
+        let Some([a, b, c, d, e, f, g, h]) = read(stub) else {
+            continue;
+        };
+        let moved = u32::from_le_bytes([a, b, c, d]);
+        let back = u32::from_le_bytes([e, f, g, h]);
+        // Only a load or store with an unsigned offset is ever moved; anything
+        // else followed by a return branch is ordinary code.
+        if moved & 0x3B00_0000 == 0x3900_0000 && branch_target(back, stub + 4) == Some(at + 4) {
+            chunk.copy_from_slice(&moved.to_le_bytes());
+        }
+    }
+}
+
+#[cfg(test)]
+mod veneer_tests {
+    use super::inline_erratum_veneers;
+
+    #[test]
+    fn a_moved_load_returns_to_its_site() {
+        let word = |w: u32| w.to_le_bytes();
+        // 0x1000: B 0x2000; 0x1004: B 0x3000 (an ordinary tail call).
+        let mut code = [word(0x1400_0400), word(0x1400_07FF)].concat();
+        let stubs = |at: u64| {
+            let pair = match at {
+                // LDR x0, [x1, #8]; B 0x1004
+                0x2000 => [word(0xF940_0420), word(0x17FF_FC00)],
+                // MOV x0, #0; B elsewhere
+                0x3000 => [word(0xD280_0000), word(0x1400_0001)],
+                _ => return None,
+            };
+            <[u8; 8]>::try_from(pair.concat()).ok()
+        };
+        inline_erratum_veneers(&mut code, 0x1000, stubs);
+        assert_eq!(code, [word(0xF940_0420), word(0x1400_07FF)].concat());
+    }
+}
