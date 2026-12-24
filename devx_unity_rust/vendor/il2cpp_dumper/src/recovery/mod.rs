@@ -1511,6 +1511,7 @@ impl RecoveryContext {
                 literals,
                 method_spec_index_by_addr: HashMap::new(),
                 method_def_by_addr: HashMap::new(),
+                method_spec_ptr_index_by_addr: HashMap::new(),
                 specs_by_body_rva: HashMap::new(),
                 specs_by_index: HashMap::new(),
                 object_new: Vec::new(),
@@ -2063,6 +2064,11 @@ impl RecoveryContext {
         }
         let mut aliased = 0usize;
         for (&slot, &target) in &il2cpp.got_relative_relocations {
+            if let Some(&spec) = self.maps.method_spec_index_by_addr.get(&il2cpp.get_rva(target)) {
+                self.maps
+                    .method_spec_ptr_index_by_addr
+                    .insert(il2cpp.get_rva(slot), spec);
+            }
             let idx = self.maps.literal_index_by_addr.get(&il2cpp.get_rva(target)).copied();
             if let Some(idx) = idx {
                 self.maps
@@ -4643,6 +4649,7 @@ impl RecoveryContext {
         // value, and the raw dump then hands that version the receiver's place
         // (`frenchSort.Update()` for a `bool` parameter). Fixing the alias is the
         // prerequisite; until then, aligning is the lesser error.
+        resolve::pin_generic_calls(&mut ssa_out.insns, &self.maps);
         let aligned = locals::align_call_arguments(
             &mut ssa_out.insns,
             &table,

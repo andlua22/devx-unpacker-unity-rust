@@ -47,6 +47,10 @@ pub struct ResolveMaps {
     /// metadata-usage slot address → method definition (MethodDef usages):
     /// what a delegate constructor loads to name its target.
     pub method_def_by_addr: HashMap<u64, MethodRef>,
+    /// Address of a POINTER TO a MethodRef slot → the same `MethodSpec` index,
+    /// for builds that load the slot address from the GOT first. Kept apart
+    /// from `method_spec_index_by_addr`: the pointer is not itself the value.
+    pub method_spec_ptr_index_by_addr: HashMap<u64, u32>,
     /// generic body RVA → every instantiation compiled to that address, as
     /// `(spec index, instantiated ref)`, in ascending spec-index order.
     /// One address carries many entries exactly when IL2CPP shared the body;
@@ -637,12 +641,17 @@ const CALL_ARG_WINDOW: usize = 40;
 ///    Immediate(0x266b80)` — a body shared by FIVE instantiations — with
 ///    `Local(1354)` never read again in the whole function.
 pub(super) fn spec_loaded_by_call(insns: &[Insn], at: usize, maps: &ResolveMaps) -> Option<u32> {
-    let by_addr = &maps.method_spec_index_by_addr;
-    if by_addr.is_empty() {
+    if maps.method_spec_index_by_addr.is_empty() {
         return None;
     }
+    let spec_at = |addr: u64| {
+        maps.method_spec_index_by_addr
+            .get(&addr)
+            .or_else(|| maps.method_spec_ptr_index_by_addr.get(&addr))
+            .copied()
+    };
     let lo = at.saturating_sub(CALL_ARG_WINDOW);
-    if let Some(spec) = spec_loaded_through_args(insns, at, lo, by_addr) {
+    if let Some(spec) = spec_loaded_through_args(insns, at, lo, &spec_at) {
         return Some(spec);
     }
     // (2) the load that is carried untouched into the call.
@@ -664,7 +673,7 @@ pub(super) fn spec_loaded_by_call(insns: &[Insn], at: usize, maps: &ResolveMaps)
         let Some(addr) = absolute_address(insns, k, src) else {
             continue;
         };
-        let Some(&spec) = by_addr.get(&addr) else {
+        let Some(spec) = spec_at(addr) else {
             continue;
         };
         if insns[k + 1..at].iter().any(|n| n.use_locals().contains(&d)) {
@@ -680,7 +689,7 @@ fn spec_loaded_through_args(
     insns: &[Insn],
     at: usize,
     lo: usize,
-    by_addr: &HashMap<u64, u32>,
+    spec_at: &dyn Fn(u64) -> Option<u32>,
 ) -> Option<u32> {
     // locals the call's arguments come from, closed over the instructions that
     // define them (backwards, so a definition is always reached before a use)
@@ -730,7 +739,7 @@ fn spec_loaded_through_args(
         match page_uses {
             // A complete address in the instruction itself.
             None => {
-                if let Some(&spec) = by_addr.get(&addr) {
+                if let Some(spec) = spec_at(addr) {
                     return Some(spec);
                 }
             }
@@ -741,7 +750,7 @@ fn spec_loaded_through_args(
                     if !feeds_call(j) {
                         continue;
                     }
-                    if let Some(&spec) = by_addr.get(&addr.wrapping_add(off as u64)) {
+                    if let Some(spec) = spec_at(addr.wrapping_add(off as u64)) {
                         return Some(spec);
                     }
                 }
@@ -787,6 +796,121 @@ fn absolute_address(insns: &[Insn], at: usize, src: &Operand) -> Option<u64> {
     }
 }
 
+/// The instantiation of a shared generic body that the call at `at` passes,
+/// when the `MethodInfo` it loads says which one.
+fn pinned_instantiation(insns: &[Insn], at: usize, target: u64, maps: &ResolveMaps) -> Option<MethodRef> {
+    // Listed only when several instantiations have their own code pointer; a
+    // body with just the `<object>` one is known through `methods_by_rva`.
+    let cands = maps.specs_by_body_rva.get(&target).map_or(&[][..], Vec::as_slice);
+    let body = maps.methods_by_rva.get(&target);
+    if cands.is_empty() && body.is_none() {
+        return None;
+    }
+    let spec = body
+        .and_then(|definition| spec_of_hidden_argument(insns, at, definition, maps))
+        .or_else(|| spec_loaded_by_call(insns, at, maps))?;
+    if let Some((_, m)) = cands.iter().find(|(idx, _)| *idx == spec) {
+        return Some(m.clone());
+    }
+    // The slot names a spec the POINTER table does not index — every
+    // instantiation in `specs_by_body_rva` got here through a pointer, so a
+    // spec without one cannot be among them even when its code IS this address.
+    // `method_definition_index` is the link that survives: only accept the
+    // spec when the called address already carries that same definition, which
+    // is what keeps an unrelated `MethodInfo` load standing next to the call
+    // from answering for it.
+    let m = maps.specs_by_index.get(&spec)?;
+    cands
+        .iter()
+        .map(|(_, c)| c)
+        .chain(body)
+        .any(|c| c.method_index == m.method_index)
+        .then(|| m.clone())
+}
+
+/// The spec in the hidden `MethodInfo` argument itself, the register after the
+/// declared parameters, followed back through its definitions however far away
+/// they are (a slot held in a callee-saved register is loaded once, up front).
+fn spec_of_hidden_argument(
+    insns: &[Insn],
+    at: usize,
+    definition: &MethodRef,
+    maps: &ResolveMaps,
+) -> Option<u32> {
+    let sig = &definition.sig;
+    let position =
+        usize::from(!sig.is_static) + sig.params.iter().filter(|p| !p.is_float()).count();
+    if position >= 8 {
+        return None;
+    }
+    let spec_at = |addr: u64| {
+        maps.method_spec_index_by_addr
+            .get(&addr)
+            .or_else(|| maps.method_spec_ptr_index_by_addr.get(&addr))
+            .copied()
+    };
+    // The ARM64 dump is `[target, result, x0 … x7]`; a void call has no result.
+    let first = if matches!(insns[at].op, Op::Call) { 2 } else { 1 };
+    let mut value = insns[at].operands.get(first + position)?;
+    // Bounded: an SSA chain is acyclic, but nothing longer than this is a load.
+    for _ in 0..8 {
+        let Operand::Local(v) = value else {
+            return None;
+        };
+        let def = &insns[ssa_def_of(insns, at, *v)?];
+        if !matches!(def.op, Op::Move) {
+            return None;
+        }
+        value = match def.operands.get(1)? {
+            copy @ Operand::Local(_) => copy,
+            Operand::Immediate(addr) => return spec_at(*addr as u64),
+            Operand::Memory {
+                base,
+                index: None,
+                addend,
+                ..
+            } => {
+                let Operand::Local(b) = base.as_ref() else {
+                    return None;
+                };
+                let page = ssa_def_of(insns, at, *b)
+                    .and_then(|k| insns[k].operands.get(1));
+                match page {
+                    // `[page + offset]` names the cell that is read.
+                    Some(Operand::Immediate(page)) => {
+                        return spec_at((*page as u64).wrapping_add(*addend as u64));
+                    }
+                    // `[pointer]` reads through an address loaded earlier.
+                    _ if *addend == 0 => base.as_ref(),
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        };
+    }
+    None
+}
+
+/// Names shared generic calls before argument alignment. Alignment embeds a
+/// `Method` operand from the address alone, which drops the address that
+/// [`resolve_call_targets`] needs to pin the instantiation.
+pub fn pin_generic_calls(insns: &mut [Insn], maps: &ResolveMaps) -> usize {
+    let mut pinned = 0;
+    for i in 0..insns.len() {
+        if !matches!(insns[i].op, Op::Call | Op::CallVoid) {
+            continue;
+        }
+        let Some(Operand::Immediate(target)) = insns[i].operands.first().cloned() else {
+            continue;
+        };
+        if let Some(m) = pinned_instantiation(insns, i, target as u64, maps) {
+            insns[i].operands[0] = Operand::Method(m);
+            pinned += 1;
+        }
+    }
+    pinned
+}
+
 /// Pass 1 of call resolution: a direct call's immediate target → the managed
 /// method it names.
 ///
@@ -810,32 +934,8 @@ fn resolve_call_targets(insns: &mut [Insn], maps: &ResolveMaps, stats: &mut Reso
                 // Shared generic body: `methods_by_rva` holds the canonical
                 // instantiation. Where the call site loads the `MethodInfo` it
                 // is passing, that is not a tie-break — it is the answer.
-                maps.specs_by_body_rva
-                    .get(&(target as u64))
-                    .and_then(|cands| {
-                        let spec = spec_loaded_by_call(insns, i, maps)?;
-                        if let Some((_, m)) = cands.iter().find(|(idx, _)| *idx == spec) {
-                            return Some(m.clone());
-                        }
-                        // The slot names a spec the POINTER table does not
-                        // index — every instantiation in `specs_by_body_rva`
-                        // got here through a pointer, so a spec without one
-                        // cannot be among them even when its code IS this
-                        // address. `method_definition_index` is the link that
-                        // survives: only accept the spec when the called
-                        // address already carries that same definition, which
-                        // is what keeps an unrelated `MethodInfo` load standing
-                        // next to the call from answering for it.
-                        let m = maps.specs_by_index.get(&spec)?;
-                        cands
-                            .iter()
-                            .any(|(_, c)| c.method_index == m.method_index)
-                            .then(|| m.clone())
-                    })
-                    .map(|m| {
-                        stats.generic_bodies_pinned += 1;
-                        m
-                    })
+                pinned_instantiation(insns, i, target as u64, maps)
+                    .inspect(|_| stats.generic_bodies_pinned += 1)
                     .unwrap_or(default)
             }
             None => {
@@ -8566,3 +8666,79 @@ mod indirect_target_tests {
     }
 }
 
+#[cfg(test)]
+mod generic_pinning_tests {
+    use super::*;
+
+    fn method(name: &str, method_index: u32) -> MethodRef {
+        MethodRef {
+            image_index: 0,
+            type_def_index: 7,
+            method_index,
+            name: name.into(),
+            declaring_namespace: String::new(),
+            declaring_type_name: "ViewMgr".into(),
+            assembly: String::new(),
+            sig: MethodSigInfo {
+                ret: ManagedType::Unknown,
+                params: vec![],
+                is_static: true,
+            },
+        }
+    }
+
+    /// `ldr x9, [got]; ldr x7, [x9]; bl shared` — the slot's address comes out
+    /// of the GOT, so only the pointer alias connects the call to its spec.
+    #[test]
+    fn a_shared_call_is_pinned_through_a_got_pointer() {
+        let insns = [
+            Insn::new(Op::Move, vec![Operand::Local(1), Operand::Immediate(0x27eb098)], 0),
+            Insn::new(
+                Op::Move,
+                vec![
+                    Operand::Local(2),
+                    Operand::Memory {
+                        base: Box::new(Operand::Local(1)),
+                        index: None,
+                        scale: 8,
+                        addend: 0,
+                        width: 0,
+                    },
+                ],
+                4,
+            ),
+            Insn::new(
+                Op::Call,
+                vec![Operand::Immediate(0x1000), Operand::Local(3), Operand::Local(2)],
+                8,
+            ),
+        ];
+        let mut maps = ResolveMaps::default();
+        maps.method_spec_index_by_addr.insert(0x47c5b70, 2);
+        maps.methods_by_rva.insert(0x1000, method("ShowView<object>", 5));
+        maps.specs_by_index.insert(2, method("ShowView<MainPanel>", 5));
+
+        let mut unaliased = insns.clone();
+        assert_eq!(pin_generic_calls(&mut unaliased, &maps), 0);
+
+        maps.method_spec_ptr_index_by_addr.insert(0x27eb098, 2);
+        let mut pinned = insns.clone();
+        assert_eq!(pin_generic_calls(&mut pinned, &maps), 1);
+        assert!(
+            matches!(&pinned[2].operands[0], Operand::Method(m) if m.name == "ShowView<MainPanel>"),
+            "{:?}",
+            pinned[2].operands[0]
+        );
+
+        // The slot's address may sit in a saved register, loaded long before.
+        let mut distant = insns[..2].to_vec();
+        distant.extend((0..CALL_ARG_WINDOW).map(|_| Insn::new(Op::Nop, Vec::new(), 8)));
+        distant.push(insns[2].clone());
+        assert_eq!(pin_generic_calls(&mut distant, &maps), 1);
+
+        // A spec of another method standing next to the call must not name it.
+        maps.specs_by_index.insert(2, method("HideView<MainPanel>", 6));
+        let mut other = insns.clone();
+        assert_eq!(pin_generic_calls(&mut other, &maps), 0);
+    }
+}
