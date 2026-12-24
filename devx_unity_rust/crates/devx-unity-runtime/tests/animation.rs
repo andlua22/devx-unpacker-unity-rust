@@ -212,3 +212,42 @@ fn triggers_reach_all_layers_and_a_nonlooping_target_stops_at_its_end() {
         -Vec3::X * 2.,
     );
 }
+
+#[test]
+fn completion_without_root_motion_keeps_bind_pose() {
+    let mut scene = motion();
+    scene.objects[0].transform.position = [-3., 4., 0.];
+    let component = &mut scene.objects[0].components[0];
+    component.fields["m_ApplyRootMotion"] = false.into();
+    let ctrl = component.controller.as_mut().unwrap();
+    ctrl.clips[0].as_mut().unwrap().tracks = vec![
+        turn(),
+        track(TrackProperty::Translation, vec![10., 2., 3., 10., 2., 4.]),
+    ];
+    let states = &mut ctrl.graph.state_machines[0].states;
+    states[1].leaf_clip_indices.clear();
+    let transition = &mut states[0].transitions[0];
+    transition.conditions[0].mode_label = "If (true)".into();
+    transition.conditions[0].param_name = "Go".into();
+    transition.duration = 0.5;
+    let (mut app, root, anim) = actor(&scene, 0.25);
+    let bind = *app.world().get::<Transform>(root).unwrap();
+    app.update();
+    app.world_mut()
+        .get_mut::<Animator>(anim)
+        .unwrap()
+        .state
+        .fire_trigger("Go");
+    let mut completed = false;
+    for _ in 0..8 {
+        app.update();
+        let state = &app.world().get::<Animator>(anim).unwrap().state;
+        if state.current_state_idx == 1 && state.active_transition.is_none() {
+            completed = true;
+            let pose = app.world().get::<Transform>(root).unwrap();
+            close(pose.translation, bind.translation);
+            close(pose.rotation * Vec3::Z, bind.rotation * Vec3::Z);
+        }
+    }
+    assert!(completed, "the transition never completed");
+}

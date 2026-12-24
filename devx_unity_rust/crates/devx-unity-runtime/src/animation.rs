@@ -130,6 +130,18 @@ pub fn crossings(
     end: f32,
     looping: bool,
 ) -> Vec<(f32, String)> {
+    crossings_with_clip_time(clip, start, end, looping)
+        .into_iter()
+        .map(|(absolute_time, _, method)| (absolute_time, method))
+        .collect()
+}
+
+fn crossings_with_clip_time(
+    clip: &DecodedAnimationClip,
+    start: f32,
+    end: f32,
+    looping: bool,
+) -> Vec<(f32, f32, String)> {
     let d = clip.duration_secs;
     if end == start || d <= 0. || !start.is_finite() || !end.is_finite() {
         return vec![];
@@ -143,7 +155,7 @@ pub fn crossings(
             at += ((start - at) / d).floor().mul_add(d, d)
         }
         while at > start && at <= end {
-            events.push((at * direction, name.clone()));
+            events.push((at * direction, *t, name.clone()));
             if !looping || at + d <= at {
                 break;
             }
@@ -264,7 +276,16 @@ impl Evaluation<'_> {
                 .copied()
                 .unwrap_or_else(|| self.reference(key));
             // A fade to a state without this curve returns to the underlying pose.
-            let amount = weight * total.min(1.);
+            let root_motion = Some(key.0) == self.root
+                && matches!(key.1, TrackProperty::Translation | TrackProperty::Rotation);
+            // A state without a root-motion channel contributes no delta. Normalize the
+            // participating root tracks so an empty transition target does not fade the
+            // source actor's movement toward a stationary bind pose.
+            let amount = if root_motion {
+                weight
+            } else {
+                weight * total.min(1.)
+            };
             let value = sum / total;
             let mixed = match key.1 {
                 TrackProperty::Rotation => {
@@ -350,6 +371,125 @@ impl Evaluation<'_> {
         }
     }
 
+    fn sample_transition_completion(
+        &mut self,
+        source_state_idx: usize,
+        source_start_secs: f32,
+        dt: f32,
+        state: &AnimatorSimState,
+        layer_weight: f32,
+        additive: bool,
+    ) {
+        let graph = &self.controller.graph;
+        let Some(layer) = graph.layers.get(state.layer_idx) else {
+            return;
+        };
+        let Some(machine) = graph.state_machines.get(layer.state_machine_idx) else {
+            return;
+        };
+        let Some(source) = machine.states.iter().find(|s| s.index == source_state_idx) else {
+            return;
+        };
+        let state_duration = source
+            .leaf_clip_indices
+            .first()
+            .and_then(|&index| self.controller.clips.get(index)?.as_ref())
+            .map_or(1.0, |clip| clip.duration_secs.max(1e-3));
+        let source_end_secs = source_start_secs + dt.max(0.0) * source.speed;
+        let source_local_end =
+            if source.is_loop && !(0.0..=state_duration).contains(&source_end_secs) {
+                source_end_secs.rem_euclid(state_duration)
+            } else {
+                source_end_secs.clamp(0.0, state_duration)
+            };
+        let source_interval_end = if source.is_loop {
+            source_end_secs
+        } else {
+            source_local_end
+        };
+        let mut root_pose = LayerPose::default();
+
+        for (clip_idx, clip_weight) in source.evaluate_clip_weights(&state.params) {
+            if clip_weight <= 0.0 {
+                continue;
+            }
+            let Some(Some(clip)) = self.controller.clips.get(clip_idx) else {
+                continue;
+            };
+            let clip_duration = clip.duration_secs.max(1e-3);
+            let ratio = clip_duration / state_duration;
+            let interval = Interval {
+                start: source_start_secs * ratio,
+                end: source_interval_end * ratio,
+                time: source_local_end * ratio,
+                duration: clip_duration,
+                loops: if source.is_loop {
+                    ((source_end_secs - source_local_end) / state_duration).round() as i32
+                } else {
+                    0
+                },
+            };
+
+            if source.speed.abs() > 1e-6 {
+                for (time, clip_time, method) in
+                    crossings_with_clip_time(clip, interval.start, interval.end, source.is_loop)
+                {
+                    let elapsed = (time - interval.start) / (ratio * source.speed);
+                    self.events.push((
+                        elapsed,
+                        AnimationEvent {
+                            owner: self.owner,
+                            clip: clip_idx,
+                            time: clip_time,
+                            method,
+                        },
+                    ));
+                }
+            }
+
+            // Without root motion these tracks are ordinary poses; a per-frame delta
+            // written as a pose would move the actor to the delta itself.
+            if self.root != Some(self.owner) {
+                continue;
+            }
+            let mut root = RootTracks::default();
+            for track in &clip.tracks {
+                if self.targets.get(&track.path_hash) != Some(&self.owner) {
+                    continue;
+                }
+                match track.property {
+                    TrackProperty::Translation => root.position = Some(track),
+                    TrackProperty::Rotation => root.rotation = Some(track),
+                    TrackProperty::Scale => {}
+                }
+            }
+            if root.position.is_some() || root.rotation.is_some() {
+                let delta = root.delta(interval);
+                if root.position.is_some() {
+                    root_pose.add(
+                        (self.owner, TrackProperty::Translation),
+                        Vec3::from(delta.translation).extend(0.0),
+                        clip_weight,
+                    );
+                }
+                if root.rotation.is_some() {
+                    root_pose.add(
+                        (self.owner, TrackProperty::Rotation),
+                        vector(delta.rotation),
+                        clip_weight,
+                    );
+                }
+            }
+        }
+
+        // Preserve any root channel authored by the destination. A source channel
+        // absent from that state still receives its final outgoing delta.
+        root_pose
+            .0
+            .retain(|channel, _| !self.pose.contains_key(channel));
+        self.blend(root_pose, layer_weight.clamp(0.0, 1.0), additive);
+    }
+
     fn advance(
         &mut self,
         state: &mut AnimatorSimState,
@@ -427,14 +567,16 @@ impl Evaluation<'_> {
                     duration: d,
                     loops: ((end - time) / length).round() as i32,
                 };
-                for (t, method) in crossings(clip, interval.start, interval.end, s.is_loop) {
+                for (t, clip_time, method) in
+                    crossings_with_clip_time(clip, interval.start, interval.end, s.is_loop)
+                {
                     let elapsed = (t - interval.start) / (ratio * s.speed);
                     self.events.push((
                         elapsed,
                         AnimationEvent {
                             owner: self.owner,
                             clip: i,
-                            time: t,
+                            time: clip_time,
                             method,
                         },
                     ));
@@ -443,6 +585,12 @@ impl Evaluation<'_> {
             }
         }
         self.blend(pose, weight.clamp(0., 1.), additive);
+        if let Some(transition) = old.2
+            && step.transition_target_idx.is_none()
+            && step.current_state_idx == transition.target_state_idx
+        {
+            self.sample_transition_completion(old.0, old.1, dt, state, weight, additive);
+        }
         Some(step)
     }
 

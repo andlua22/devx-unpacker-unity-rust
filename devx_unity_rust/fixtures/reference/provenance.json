@@ -1,0 +1,45 @@
+{
+  "captured_on": "2026-12-24",
+  "editor": {
+    "version": "2021.3.23f1",
+    "revision": "213b516bf396",
+    "platform": "Linux x86_64"
+  },
+  "inputs": {
+    "Assets/Probe.cs": "664a4f1260288fea8139e2b1e8aa3f584ef757b53297e18443cbf709aef51cfb",
+    "Assets/PlaybackProbe.cs": "dcc38a6135e7f8b2fa888302fa25e262efa4206cfc473621b79ce9a37446dc09",
+    "Assets/Editor/DevXReference.cs": "3997123c4ada4933444dbf99df2a227940740b90b7c283676602da9cbdb4f887",
+    "Assets/Editor/EnvironmentReference.cs": "37f2b24673db2bbea5367b59ee7ca6f644dbc83fe8c0fcf21ac3abdfc0d20b40",
+    "Assets/Editor/WorldReference.cs": "e999e2a3eefc4f7da90533f00b9230d18ba00c88013536a2f10519692b721458",
+    "Packages/manifest.json": "85b1d2ad80deeabe7790c640d2cbb0ae07ac4741c7df500596ec6b8bc53af585",
+    "ProjectSettings/ProjectVersion.txt": "4fad8b133f0bc057165e13d9d941bb1aedeeef704e5c15f67d5bb7afe5b71b13"
+  },
+  "references": {
+    "editor.txt": "675af305b5c0ba3d1bc1cccd1af1711362f4e9caacc0d042741cdcef40cbd766",
+    "lifecycle.json": "4b72ede429e9e997a464516c63156af9e7bdd290926f9273c040e530cd1e6d4c",
+    "motion.json": "989a23cc897f832e663692606d4f420e6c784d4a7a77177931062652c45bbc2f",
+    "playback.json": "95944b933f4ef2ef1107df8ab425100facb9002e6e0428e70a2d85f6890a97d4",
+    "world.json": "5b03a328b21210c85ec5c8d732e087251f7b9a4e45cdfa4b5b2e872c70f69a97",
+    "environment.json": "53ff5395fac24202ae0bd123d9d1dfb35c8fb889d4f8aa4505ade7666e2f0459",
+    "canvas-1280.png": "137a6952092d86ca476bc0ebeafbc9c897a4103a7ce9edf3c1c3dcdafb04e60b",
+    "canvas-1920.png": "a6884758566ddfa38a899a811bdb92fbb948b8c7d27d83018adfbe82551ef8fb",
+    "canvas-2560.png": "cbcabfa63a32b59129c8132cd692fa2360b7ba982318d404d29af33184dde5c9"
+  },
+  "verification": {
+    "original_expectations": "All seven pre-existing samples matched within the established 0.0001 JSON and zero-channel-difference image tolerances.",
+    "largest_original_trace_delta": {
+      "sample": "environment.json",
+      "field": "/height",
+      "absolute": 0.0000019073486328125
+    },
+    "physics_measurement_max_delta": 9.536743217353205e-8,
+    "unity_reference_regressions": "playback.json matched the Bevy trace within 0.0001. The other eight captured files are byte-identical to the December 15 capture.",
+    "native_ui_regressions": "4 passed, 0 failed. All three offscreen SwiftShader Vulkan captures matched the Unity geometry masks pixel for pixel.",
+    "capture_script": "Five fake-editor shell scenarios pass."
+  },
+  "limits": [
+    "Unity and Bevy routes use different NavMesh triangulations. The test compares path completeness, detour and island reachability.",
+    "The Canvas images are white-rectangle geometry masks. They do not test Unity font rasterization, textured panels or full scene compositing.",
+    "CI has not yet run against this reference update."
+  ]
+}

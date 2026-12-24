@@ -21,7 +21,10 @@ public static class DevXReference {
     }
     static void Finish() {
         if (!EditorApplication.isPlaying || !Probe.Events.Contains("OnDestroy")) return;
+        var playback = GameObject.Find("PlaybackActor")?.GetComponent<PlaybackProbe>();
+        if (playback == null || !playback.Complete) return;
         Save("lifecycle", new Trace {events = Probe.Events.ToArray()});
+        Save("playback", playback.Result());
         EditorApplication.Exit(0);
     }
     static void Save(string name, object value) => File.WriteAllText(Path.Combine(Output,name+".json"), JsonUtility.ToJson(value,true));
@@ -44,7 +47,23 @@ public static class DevXReference {
         var actor = new GameObject("Actor");
         var clip = new AnimationClip {name="Slide"};
         AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("",typeof(Transform),"m_LocalPosition.x"), AnimationCurve.Linear(0,0,1,2));
+        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("",typeof(Transform),"m_LocalRotation.x"), AnimationCurve.Linear(0,0,1,0));
+        // Key each capture instant so Unity component curves and Bevy slerp share the same sampled poses.
+        var rotationTimes = new[]{0f,0.25f,0.5f,0.75f,1f};
+        var yKeys = new Keyframe[rotationTimes.Length];
+        var wKeys = new Keyframe[rotationTimes.Length];
+        for (int i=0;i<rotationTimes.Length;i++) {
+            float halfAngle = rotationTimes[i] * Mathf.PI * 0.25f;
+            yKeys[i] = new Keyframe(rotationTimes[i],Mathf.Sin(halfAngle));
+            wKeys[i] = new Keyframe(rotationTimes[i],Mathf.Cos(halfAngle));
+        }
+        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("",typeof(Transform),"m_LocalRotation.y"), new AnimationCurve(yKeys));
+        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("",typeof(Transform),"m_LocalRotation.z"), AnimationCurve.Linear(0,0,1,0));
+        AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve("",typeof(Transform),"m_LocalRotation.w"), new AnimationCurve(wKeys));
         AnimationUtility.SetAnimationEvents(clip,new[]{new AnimationEvent {time=0.25f,functionName="Step"}});
+        var clipSettings = AnimationUtility.GetAnimationClipSettings(clip);
+        clipSettings.loopTime = true;
+        AnimationUtility.SetAnimationClipSettings(clip, clipSettings);
         AssetDatabase.CreateAsset(clip,"Assets/Slide.anim");
         var controller = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath("Assets/Movement.controller");
         controller.AddParameter("Speed", AnimatorControllerParameterType.Float);
@@ -89,7 +108,17 @@ public static class DevXReference {
             UnityEngine.Object.DestroyImmediate(image);
         }
         AssetDatabase.SaveAssets();
-        EditorSceneManager.OpenScene("Assets/Lifecycle.unity");
+        scene = EditorSceneManager.OpenScene("Assets/Lifecycle.unity");
+        var playbackActor = new GameObject("PlaybackActor");
+        var playbackAnimator = playbackActor.AddComponent<Animator>();
+        playbackAnimator.runtimeAnimatorController = controller;
+        playbackAnimator.avatar = AvatarBuilder.BuildGenericAvatar(playbackActor, playbackActor.name);
+        if (!playbackAnimator.avatar.isValid)
+            throw new InvalidOperationException("Could not build a Generic Avatar for root motion");
+        playbackAnimator.applyRootMotion = true;
+        playbackAnimator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        playbackActor.AddComponent<PlaybackProbe>().Configure(playbackAnimator);
+        EditorSceneManager.SaveScene(scene,"Assets/Lifecycle.unity");
         EditorApplication.EnterPlaymode();
     }
 }

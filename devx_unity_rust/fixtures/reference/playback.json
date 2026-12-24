@@ -1,0 +1,161 @@
+{
+    "samples": [
+        {
+            "frame": 1,
+            "time": 0.25,
+            "stateTime": 0.25,
+            "transitionTime": 0.0,
+            "state": "Slide",
+            "nextState": "none",
+            "inTransition": false,
+            "position": [
+                -0.5,
+                0.0,
+                0.0
+            ],
+            "rotation": [
+                0.0,
+                -0.19509035348892213,
+                0.0,
+                0.9807853698730469
+            ],
+            "events": [
+                {
+                    "method": "Step",
+                    "time": 0.25
+                }
+            ]
+        },
+        {
+            "frame": 2,
+            "time": 0.5,
+            "stateTime": 0.5,
+            "transitionTime": 0.0,
+            "state": "Slide",
+            "nextState": "none",
+            "inTransition": false,
+            "position": [
+                -1.0,
+                0.0,
+                -6.51925802230835e-9
+            ],
+            "rotation": [
+                0.0,
+                -0.3826834559440613,
+                0.0,
+                0.9238795638084412
+            ],
+            "events": []
+        },
+        {
+            "frame": 3,
+            "time": 0.75,
+            "stateTime": 0.75,
+            "transitionTime": 0.0,
+            "state": "Slide",
+            "nextState": "Rest",
+            "inTransition": true,
+            "position": [
+                -1.5,
+                0.0,
+                8.381903171539307e-9
+            ],
+            "rotation": [
+                0.0,
+                -0.5555702447891235,
+                0.0,
+                0.8314695954322815
+            ],
+            "events": []
+        },
+        {
+            "frame": 4,
+            "time": 1.0,
+            "stateTime": 1.0,
+            "transitionTime": 0.5,
+            "state": "Slide",
+            "nextState": "Rest",
+            "inTransition": true,
+            "position": [
+                -2.0,
+                0.0,
+                8.381903171539307e-9
+            ],
+            "rotation": [
+                0.0,
+                -0.7071068286895752,
+                0.0,
+                0.7071068286895752
+            ],
+            "events": []
+        },
+        {
+            "frame": 5,
+            "time": 1.25,
+            "stateTime": 0.5,
+            "transitionTime": 0.0,
+            "state": "Rest",
+            "nextState": "none",
+            "inTransition": false,
+            "position": [
+                -2.0,
+                0.0,
+                -0.5000000596046448
+            ],
+            "rotation": [
+                0.0,
+                -0.8314695954322815,
+                0.0,
+                0.5555702447891235
+            ],
+            "events": [
+                {
+                    "method": "Step",
+                    "time": 0.25
+                }
+            ]
+        },
+        {
+            "frame": 6,
+            "time": 1.5,
+            "stateTime": 0.75,
+            "transitionTime": 0.0,
+            "state": "Rest",
+            "nextState": "none",
+            "inTransition": false,
+            "position": [
+                -2.0,
+                0.0,
+                -0.5000000596046448
+            ],
+            "rotation": [
+                0.0,
+                -0.8314695954322815,
+                0.0,
+                0.5555702447891235
+            ],
+            "events": []
+        },
+        {
+            "frame": 7,
+            "time": 1.75,
+            "stateTime": 1.0,
+            "transitionTime": 0.0,
+            "state": "Rest",
+            "nextState": "none",
+            "inTransition": false,
+            "position": [
+                -2.0,
+                0.0,
+                -0.5000000596046448
+            ],
+            "rotation": [
+                0.0,
+                -0.8314695954322815,
+                0.0,
+                0.5555702447891235
+            ],
+            "events": []
+        }
+    ]
+}

@@ -16,6 +16,8 @@ for argument in "$@"; do
     esac
 done
 
+bash "$root/scripts/test-capture-unity-reference.sh"
+
 if [[ -n "${DEVX_REFERENCE_DIR:-}" ]]; then
     DEVX_REFERENCE_DIR=$(cd "$DEVX_REFERENCE_DIR" && pwd)
     export DEVX_REFERENCE_DIR
@@ -32,7 +34,7 @@ showcase="$DEVX_REGRESSION_DIR/showcase-regression"
 actual="$DEVX_REGRESSION_DIR/reference-actual"
 reports="$DEVX_REGRESSION_DIR/reports"
 mkdir "$reports"
-samples=(lifecycle.json motion.json world.json environment.json canvas-1280.png canvas-1920.png canvas-2560.png)
+samples=(lifecycle.json motion.json playback.json world.json environment.json canvas-1280.png canvas-1920.png canvas-2560.png)
 {
     if [[ -s "$DEVX_REFERENCE_DIR/editor.txt" ]]; then
         printf 'Reference editor %s\n' "$(cat "$DEVX_REFERENCE_DIR/editor.txt")"

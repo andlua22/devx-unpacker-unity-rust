@@ -1,8 +1,16 @@
 {
-  "position": [-4.0, 4.0, 4.0],
-  "active": false,
-  "pose": [-0.5, -1.0, -1.5],
-  "transitionDuration": 0.5,
-  "speedThreshold": 1.0,
-  "eventTime": 0.25
+    "position": [
+        -4.0,
+        4.0,
+        4.0
+    ],
+    "pose": [
+        -0.5,
+        -1.0,
+        -1.5
+    ],
+    "eventTime": 0.25,
+    "transitionDuration": 0.5,
+    "speedThreshold": 1.0,
+    "active": false
 }

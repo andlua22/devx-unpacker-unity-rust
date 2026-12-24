@@ -7,6 +7,7 @@ on:
       - 'bevy_zero_game/**'
       - 'scripts/test-unity-importer.sh'
       - 'scripts/capture-unity-reference.sh'
+      - 'scripts/test-capture-unity-reference.sh'
       - '.github/workflows/unity-importer.yml'
   pull_request:
     paths:
@@ -14,6 +15,7 @@ on:
       - 'bevy_zero_game/**'
       - 'scripts/test-unity-importer.sh'
       - 'scripts/capture-unity-reference.sh'
+      - 'scripts/test-capture-unity-reference.sh'
       - '.github/workflows/unity-importer.yml'
   workflow_dispatch:
 
