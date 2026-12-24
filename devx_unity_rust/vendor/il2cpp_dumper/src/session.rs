@@ -403,6 +403,35 @@ impl LoadedIl2CppSession {
         )
     }
 
+    /// Targets of a `BL` that is some function's last instruction. Such a call
+    /// cannot return, which is how the unnamed raise helpers are told apart from
+    /// the ones that do (class init, boxing, casts). ARM64 only.
+    pub fn noreturn_targets(&mut self) -> std::collections::BTreeSet<u64> {
+        let mut targets = std::collections::BTreeSet::new();
+        if self.il2cpp.detect_architecture() != Architecture::Arm64 {
+            return targets;
+        }
+        for pair in self.il2cpp.build_sorted_method_addresses().windows(2) {
+            let Some(last) = pair[1].checked_sub(4).filter(|at| *at >= pair[0]) else {
+                continue;
+            };
+            let Some(Ok(bytes)) = self
+                .il2cpp
+                .read_bytes_at_rva(last, 4)
+                .map(<[u8; 4]>::try_from)
+            else {
+                continue;
+            };
+            let word = u32::from_le_bytes(bytes);
+            if word & 0xFC00_0000 == 0x9400_0000 {
+                // Sign-extends the 26-bit word offset.
+                let words = (word << 6) as i32 >> 6;
+                targets.insert(last.wrapping_add_signed(i64::from(words) * 4));
+            }
+        }
+        targets
+    }
+
     /// Lists all methods declared on `type_def_index` with RVAs, VAs, file offsets, and byte bounds.
     pub fn list_type_methods(&mut self, type_def_index: usize) -> Result<Vec<Il2CppMethodEntry>> {
         let td = self

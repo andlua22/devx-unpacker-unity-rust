@@ -9,10 +9,10 @@ pub use il2cpp_dumper::session::{
     DisassembledMethodReport, Il2CppDisasmOptions, Il2CppMethodEntry,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 const IL2CPP_METADATA_MAGIC: u32 = 0xFAB1_1BAF;
 
@@ -78,6 +78,7 @@ pub struct Il2CppDumpReport {
     pub types: Vec<Il2CppRecoveredType>,
     pub type_lookup: HashMap<String, usize>,
     pub session: Arc<Il2CppSessionHolder>,
+    noreturn: OnceLock<BTreeSet<u64>>,
 }
 
 /// Write mode options exposed by `devx-scripts` for IL2CPP directory exports.
@@ -311,8 +312,13 @@ impl Il2CppDumpReport {
         }
         // A field's declared type is written without its namespace: resolve
         // such a name when one type in the whole binary carries it.
+        // UIElements repeats uGUI's names (`Toggle`, `Slider`) and game
+        // scripts do not use it, so it does not make a short name ambiguous.
         let mut short: HashMap<&str, Option<usize>> = HashMap::new();
         for (idx, ty) in types.iter().enumerate() {
+            if ty.namespace.starts_with("UnityEngine.UIElements") {
+                continue;
+            }
             short
                 .entry(ty.name.as_str())
                 .and_modify(|only| *only = None)
@@ -339,6 +345,7 @@ impl Il2CppDumpReport {
             types,
             type_lookup,
             session: Arc::new(Il2CppSessionHolder(Mutex::new(session))),
+            noreturn: OnceLock::new(),
         })
     }
 
@@ -432,6 +439,15 @@ impl Il2CppDumpReport {
         guard
             .format_types_pseudo_c(type_def_indices)
             .map_err(|e| ScriptError::InvalidIl2Cpp(e.to_string()))
+    }
+
+    /// Runtime helpers that only raise, found once per report.
+    pub(crate) fn noreturn(&self) -> ScriptResult<&BTreeSet<u64>> {
+        if let Some(found) = self.noreturn.get() {
+            return Ok(found);
+        }
+        let found = self.lock_session()?.noreturn_targets();
+        Ok(self.noreturn.get_or_init(|| found))
     }
 
     /// Lists all methods declared on `type_def_index` along with RVAs, VAs, offsets, and signatures.
@@ -809,6 +825,7 @@ impl Il2CppDumpReport {
             }
             read_setup(
                 &self.method_listing(method.rva, method.body_size)?,
+                self.noreturn()?,
                 &mut setup,
             );
         }

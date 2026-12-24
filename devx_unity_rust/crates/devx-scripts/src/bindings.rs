@@ -72,9 +72,28 @@ enum Value {
     Result(u64),
     /// A value plus a constant, left by `ADD` or a writeback address.
     Offset(Box<Value>, u64),
-    /// Read at this offset of an object the walk does not know.
-    Cell(u64),
+    /// The metadata slot of a class, the class itself and its static fields.
+    ClassSlot(String),
+    Class(String),
+    Statics(String),
+    /// Read from a cache owner, by owner and offset.
+    Cell(String, u64),
 }
+
+impl Value {
+    /// The objects whose fields are known to cache a delegate: a class's
+    /// static fields, and a closure this method created.
+    fn cache_owner(&self) -> Option<String> {
+        match self {
+            Value::Statics(class) => Some(class.clone()),
+            Value::Result(call) => Some(format!("#{call:X}")),
+            _ => None,
+        }
+    }
+}
+
+/// Where `static_fields` sits in `Il2CppClass`.
+const STATIC_FIELDS: u64 = 0xb8;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct State {
@@ -84,9 +103,9 @@ struct State {
     fields: HashMap<u64, Value>,
     /// Delegate object -> the method it was built on; empty when paths differ.
     delegates: BTreeMap<u64, String>,
-    /// Offset in an unknown object -> the delegate last stored there: the
-    /// static cache C# keeps for a lambda.
-    cached: BTreeMap<u64, u64>,
+    /// (owner, offset) -> the delegate last stored there: the cache C# keeps
+    /// for a lambda.
+    cached: BTreeMap<(String, u64), u64>,
 }
 
 const SP: u8 = 31;
@@ -178,15 +197,15 @@ impl State {
             }
         }
         let mut cached = self.cached.clone();
-        cached.extend(other.cached.iter().map(|(offset, id)| (*offset, *id)));
+        cached.extend(other.cached.iter().map(|(field, id)| (field.clone(), *id)));
         let mut registers = agreed(&self.registers, &other.registers);
         // `cache ?? (cache = new ...)`: one path reads the cell, the other
         // built the delegate and stored it there.
         for (a, b) in [(self, other), (other, self)] {
             for (register, value) in &a.registers {
-                if let Value::Cell(offset) = value
+                if let Value::Cell(class, offset) = value
                     && let Some(Value::Result(id)) = b.registers.get(register)
-                    && b.cached.get(offset) == Some(id)
+                    && b.cached.get(&(class.clone(), *offset)) == Some(id)
                 {
                     registers.insert(*register, Value::Result(*id));
                 }
@@ -236,10 +255,18 @@ impl State {
         if base == SP {
             return self.stack.get(&offset).cloned();
         }
-        let Some((value, offset)) = self.pointer(base, offset) else {
-            return Some(self.cell(offset));
-        };
+        let (value, offset) = self.pointer(base, offset)?;
         match value {
+            Value::ClassSlot(class) if offset == 0 => Some(Value::Class(class)),
+            Value::Class(class) if offset == STATIC_FIELDS => Some(Value::Statics(class)),
+            owner @ (Value::Statics(_) | Value::Result(_)) => {
+                let owner = owner.cache_owner()?;
+                Some(
+                    self.cached
+                        .get(&(owner.clone(), offset))
+                        .map_or(Value::Cell(owner, offset), |id| Value::Result(*id)),
+                )
+            }
             Value::This => {
                 setup.accesses.insert((offset, false));
                 Some(Value::Field(offset))
@@ -253,14 +280,8 @@ impl State {
                 };
                 Some(Value::Step(Box::new(object), Step::Member(offset)))
             }
-            _ => Some(self.cell(offset)),
+            _ => None,
         }
-    }
-
-    fn cell(&self, offset: u64) -> Value {
-        self.cached
-            .get(&offset)
-            .map_or(Value::Cell(offset), |id| Value::Result(*id))
     }
 
     /// What a field holds, when this method filled it.
@@ -280,15 +301,14 @@ impl State {
             return;
         }
         let target = self.pointer(base, offset);
-        if let Some(Value::Result(id)) = value
-            && self.delegates.contains_key(&id)
-            && !matches!(&target, Some((Value::This | Value::Listener(..), _)))
-        {
-            self.cached.insert(offset, id);
-        }
         let Some((target, offset)) = target else {
             return;
         };
+        if let (Some(owner), Some(Value::Result(id))) = (target.cache_owner(), &value)
+            && self.delegates.contains_key(id)
+        {
+            self.cached.insert((owner, offset), *id);
+        }
         if target == Value::This {
             setup.accesses.insert((offset, true));
             let Some(value) = value.map(|v| self.held(&v)) else {
@@ -491,12 +511,18 @@ impl State {
                     ("MOV", [source]) => immediate(source)
                         .map(Value::Imm)
                         .or_else(|| register(source).and_then(|r| self.get(r).cloned())),
-                    ("LDR" | "LDUR", [from, ..]) => match comment.strip_prefix("method: ") {
-                        Some(label) => Some(Value::Method(label.to_owned())),
-                        None => {
+                    ("LDR" | "LDUR", [from, ..]) => {
+                        if let Some(label) = comment.strip_prefix("method: ") {
+                            Some(Value::Method(label.to_owned()))
+                        } else if let Some(class) = comment
+                            .strip_prefix("type: typeof(")
+                            .and_then(|rest| rest.strip_suffix(')'))
+                        {
+                            Some(Value::ClassSlot(class.to_owned()))
+                        } else {
                             address(from).and_then(|(base, offset)| self.load(base, offset, setup))
                         }
-                    },
+                    }
                     ("ADD", [source, by]) => register(source)
                         .zip(immediate(by))
                         .filter(|(r, _)| *r != SP)
@@ -561,7 +587,8 @@ fn flow(line: &Line) -> Flow {
     }
 }
 
-fn walk(listing: &str, instance: bool, setup: &mut Setup) {
+/// `noreturn` holds the runtime helpers that only raise; most have no name.
+fn walk(listing: &str, noreturn: &BTreeSet<u64>, instance: bool, setup: &mut Setup) {
     let lines: Vec<Line> = instructions(listing).collect();
     if lines.is_empty() {
         return;
@@ -571,18 +598,13 @@ fn walk(listing: &str, instance: bool, setup: &mut Setup) {
         .enumerate()
         .map(|(i, line)| (line.address, i))
         .collect();
-    let targets: BTreeSet<u64> = lines
-        .iter()
-        .filter_map(|line| match flow(line) {
-            Flow::Jump(target) | Flow::Branch(target) => target,
-            _ => None,
-        })
-        .collect();
-    // A null or bounds check jumps to a call that raises and never returns. The
-    // runtime helpers have no name, so the jump to it is what tells.
     let leaves = |line: &Line| match flow(line) {
         Flow::Next
-            if targets.contains(&line.address) && line.comment.starts_with("CALL → sub_") =>
+            if line
+                .instruction
+                .strip_prefix("BL ")
+                .and_then(|operand| branch_target(line.address, operand))
+                .is_some_and(|target| noreturn.contains(&target)) =>
         {
             Flow::Stop
         }
@@ -676,14 +698,14 @@ fn walk(listing: &str, instance: bool, setup: &mut Setup) {
 
 /// Walks an instance method's ARM64 listing. `setup` collects across methods
 /// of one class.
-pub fn read_setup(listing: &str, setup: &mut Setup) {
-    walk(listing, true, setup);
+pub fn read_setup(listing: &str, noreturn: &BTreeSet<u64>, setup: &mut Setup) {
+    walk(listing, noreturn, true, setup);
 }
 
 /// Offsets an instance method reads (`false`) and writes (`true`) on `this`.
-pub fn field_accesses(listing: &str) -> BTreeSet<(u64, bool)> {
+pub fn field_accesses(listing: &str, noreturn: &BTreeSet<u64>) -> BTreeSet<(u64, bool)> {
     let mut setup = Setup::default();
-    walk(listing, true, &mut setup);
+    walk(listing, noreturn, true, &mut setup);
     setup.accesses
 }
 
@@ -733,7 +755,12 @@ mod tests {
 
     fn read(lines: &[&str]) -> Setup {
         let mut setup = Setup::default();
-        read_setup(&listing(lines), &mut setup);
+        // The one helper the tests call that does not return.
+        read_setup(
+            &listing(lines),
+            &BTreeSet::from([0x1014 - 0x100]),
+            &mut setup,
+        );
         setup
     }
 
@@ -889,12 +916,22 @@ mod tests {
             "MOV x0, x20",
             "BL $+0x10  // CALL → ClickListener.Get",
             "MOV x20, x0",
+            "LDR x23, [x23, #0xbf8]  // type: typeof(A.<>c)",
+            "LDR x0, [x23]",
+            "LDR x8, [x0, #0xb8]",
             "LDR x22, [x8, #0x10]",
-            "CBNZ x22, $+0x20",
+            "CBNZ x22, $+0x2c",
         ];
         lines.extend(built.iter().map(String::as_str));
+        lines.push("LDR x8, [x23]");
+        lines.push("LDR x8, [x8, #0xb8]");
         lines.push("STR x22, [x8, #0x10]");
         lines.push("STR x22, [x20, #0x18]");
+        // The same offset in some other object is not the cache.
+        lines.push("LDR x9, [x9]");
+        lines.push("LDR x1, [x9, #0x10]");
+        lines.push("STR x1, [x19, #0x58]");
+        lines.push("STR x1, [x20, #0x20]");
         let setup = read(&lines);
         assert_eq!(
             setup.handlers,
@@ -907,6 +944,27 @@ mod tests {
     }
 
     #[test]
+    fn a_lambda_cached_in_a_closure_is_the_one_built_there() {
+        let built = delegate("OnPick");
+        let mut lines = vec![
+            "MOV x19, x0",
+            "BL $-0x10  // CALL → IL2CPP_ObjectNew",
+            "MOV x21, x0",
+            "LDR x0, [x19, #0x50]",
+            "BL $+0x10  // CALL → ClickListener.Get",
+            "MOV x20, x0",
+            "LDR x22, [x21, #0x28]",
+            "CBNZ x22, $+0x20",
+        ];
+        lines.extend(built.iter().map(String::as_str));
+        lines.push("STR x22, [x21, #0x28]");
+        lines.push("STR x22, [x20, #0x18]");
+        let setup = read(&lines);
+        assert_eq!(setup.handlers.len(), 1);
+        assert_eq!(setup.handlers[0].2, method("OnPick"));
+    }
+
+    #[test]
     fn a_landing_pad_that_raises_does_not_flow_into_the_next_block() {
         let setup = read(&[
             "MOV x19, x0",
@@ -915,7 +973,7 @@ mod tests {
             "LDR x20, [x0, #0x18]!",
             "B $+0x8",
             // The landing pad: textually before the code that follows the jump.
-            "BL $-0x10  // CALL → sub_D9C7DC",
+            "BL $-0x100  // CALL → sub_D9C7DC",
             "MOV w1, wzr",
             "MOV x0, x20",
             "BL $+0x10  // CALL → List<object>.get_Item",

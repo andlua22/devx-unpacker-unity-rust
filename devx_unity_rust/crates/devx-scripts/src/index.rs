@@ -136,7 +136,7 @@ impl ScriptIndex {
             if !instance {
                 continue;
             }
-            for (offset, write) in field_accesses(&listing) {
+            for (offset, write) in field_accesses(&listing, report.noreturn()?) {
                 if let Some((declaring, field)) = report.field_at(ty, offset) {
                     let kind = if write { UseKind::Write } else { UseKind::Read };
                     let class = declaring.full_name.replace('/', ".");
