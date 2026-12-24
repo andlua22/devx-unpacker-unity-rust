@@ -687,17 +687,22 @@ pub fn field_accesses(listing: &str) -> BTreeSet<(u64, bool)> {
     setup.accesses
 }
 
-/// Panels a method's metadata references can open (`ViewMgr.Show*View<T>`) and
-/// the client messages (`gs.….C<Name>`) it constructs.
+/// The panel a method reference opens: `ViewMgr.Show…View<T>` or `JumpToView<T>`.
+pub fn opened_panel(method: &str) -> Option<String> {
+    let (name, _) = method.split_once('<')?;
+    let called = name.rsplit_once('.').is_some_and(|(class, called)| {
+        class.rsplit('.').next() == Some("ViewMgr")
+            && (called.starts_with("Show") && called.ends_with("View") || called == "JumpToView")
+    });
+    called.then(|| generic_argument(method)).flatten()
+}
+
+/// Panels a method's metadata references can open and the client messages
+/// (`gs.….C<Name>`) it constructs.
 pub fn read_references(listing: &str, opens: &mut BTreeSet<String>, sends: &mut BTreeSet<String>) {
     for line in instructions(listing) {
         if let Some(method) = line.comment.strip_prefix("method: ") {
-            let shows = ["ViewMgr.ShowView<", "ViewMgr.ShowTopView<"]
-                .iter()
-                .any(|prefix| method.starts_with(prefix) || method.contains(&format!(".{prefix}")));
-            if let Some(panel) = shows.then(|| generic_argument(method)).flatten() {
-                opens.insert(panel);
-            }
+            opens.extend(opened_panel(method));
         } else if let Some(name) = line
             .comment
             .strip_prefix("type: typeof(")
@@ -929,6 +934,9 @@ mod tests {
                 "LDR x0, [x0]  // method: ViewMgr.ShowView<MailPanel>()",
                 "LDR x0, [x0]  // method: ViewMgr.ShowView<object>()",
                 "LDR x0, [x0]  // method: ViewMgr.IsShow<BagPanel>()",
+                "LDR x0, [x0]  // method: SC.UI.ViewMgr.ShowSingleView<HelpPanel>()",
+                "LDR x0, [x0]  // method: ViewMgr.JumpToView<TeamPanel>()",
+                "LDR x0, [x0]  // method: ViewMgr.HideView<StorePanel>()",
                 "LDR x0, [x0]  // type: typeof(gs.mail.CGetMail)",
                 "LDR x0, [x0]  // type: typeof(gs.mail.SMailList)",
                 "LDR x0, [x0]  // type: typeof(System.CLSCompliantAttribute)",
@@ -936,7 +944,10 @@ mod tests {
             &mut opens,
             &mut sends,
         );
-        assert_eq!(opens.into_iter().collect::<Vec<_>>(), ["MailPanel"]);
+        assert_eq!(
+            opens.into_iter().collect::<Vec<_>>(),
+            ["HelpPanel", "MailPanel", "TeamPanel"]
+        );
         assert_eq!(sends.into_iter().collect::<Vec<_>>(), ["gs.mail.CGetMail"]);
     }
 }
