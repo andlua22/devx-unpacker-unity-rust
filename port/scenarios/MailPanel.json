@@ -1,0 +1,11 @@
+{
+  "steps": [
+    {"wait_state": "LoginLobby"},
+    {"goto": "MainLobby"},
+    "wait_ready",
+    {"open": "MailPanel"},
+    "wait_ready",
+    {"assert_slots": "MailPanel"},
+    {"capture": "MailPanel"}
+  ]
+}

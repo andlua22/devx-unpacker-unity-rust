@@ -2143,7 +2143,7 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
             port_install(args, &ledger, &root, id, input)
         }
         [action, id, input] if action.as_str() == "scaffold" => {
-            port_scaffold(args, &ledger, id, input)
+            port_scaffold(args, &ledger, &root, id, input)
         }
         [action] if action.as_str() == "next" => {
             let all = ledger.load_all().map_err(io)?;
@@ -2393,6 +2393,7 @@ fn formatted(source: String) -> String {
 fn port_scaffold(
     args: &[String],
     ledger: &devx_exporter::port::Ledger,
+    root: &Path,
     id: &str,
     input: &str,
 ) -> Result<(), String> {
@@ -2445,6 +2446,11 @@ fn port_scaffold(
         }
     }
     put("mod.rs".to_owned(), scaffold::module_list(&panels))?;
+    let scenario = root.join("scenarios").join(format!("{id}.json"));
+    if !scenario.exists() {
+        std::fs::create_dir_all(root.join("scenarios")).map_err(io)?;
+        std::fs::write(&scenario, scaffold::scenario(id)).map_err(io)?;
+    }
     if feature.status < port::Status::Scaffolded {
         feature.status = port::Status::Scaffolded;
         ledger.save(&feature).map_err(io)?;

@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"wait_state": "LoginLobby"},
+    "wait_ready",
+    {"open": "AnnouncePanel"},
+    "wait_ready",
+    {"assert_slots": "AnnouncePanel"},
+    {"capture": "AnnouncePanel"}
+  ]
+}

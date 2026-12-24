@@ -221,8 +221,29 @@ fn main() {
         .map(PathBuf::from);
     let disable_audio = args.iter().any(|a| a == "--no-audio")
         || std::env::var("BEVY_NO_AUDIO").is_ok_and(|v| v == "1");
+    let value_of = |flag: &str| {
+        args.iter()
+            .position(|a| a == flag)
+            .and_then(|pos| args.get(pos + 1))
+            .map(PathBuf::from)
+    };
+    let scenario = if args.iter().any(|a| a == "--smoke-scenario") {
+        let loaded = match (value_of("--smoke-scenario"), value_of("--out")) {
+            (Some(file), Some(out)) => smoke_scenario::Run::load(&file, out),
+            _ => Err("--smoke-scenario <file.json> needs --out <dir>".to_owned()),
+        };
+        match loaded {
+            Ok(run) => Some(run),
+            Err(error) => {
+                eprintln!("[smoke] {error}");
+                std::process::exit(1);
+            }
+        }
+    } else {
+        None
+    };
 
-    run_client(smoke_dir, disable_audio);
+    run_client(smoke_dir, disable_audio, scenario);
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -388,7 +409,11 @@ fn probe_audio_output_ready(timeout: std::time::Duration) -> bool {
     false
 }
 
-fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
+fn run_client(
+    smoke_dir: Option<PathBuf>,
+    disable_audio: bool,
+    scenario: Option<smoke_scenario::Run>,
+) {
     // Native terrain glTF material deserialization exceeds Rust's default 2 MiB worker
     // stack. Initialize the asset I/O pool before DefaultPlugins, keeping Bevy's usual
     // quarter-core allocation (one to four workers) and a bounded 8 MiB stack per worker.
@@ -415,6 +440,11 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
     let default_plugins = DefaultPlugins
         .set(bevy::log::LogPlugin {
             filter: "info,wgpu=error,naga=warn,sctk_adwaita=error,calloop=error".to_owned(),
+            custom_layer: if scenario.is_some() {
+                smoke_scenario::error_layer
+            } else {
+                |_| None
+            },
             ..default()
         })
         .set(AssetPlugin {
@@ -424,7 +454,7 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
         .set(WindowPlugin {
             primary_window: Some(Window {
                 title: format!("{} — Pure Bevy 0.20 (100P Net)", manifest.project_name),
-                mode: if smoke_dir.is_some() {
+                mode: if smoke_dir.is_some() || scenario.is_some() {
                     bevy::window::WindowMode::Windowed
                 } else {
                     bevy::window::WindowMode::BorderlessFullscreen(
@@ -490,6 +520,10 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
 
     if !audio_ready {
         app.insert_resource(audio_mgr::AudioManager::scan_assets_audio().with_output_enabled(false));
+    }
+
+    if let Some(run) = scenario {
+        smoke_scenario::install(&mut app, run);
     }
 
     if let Some(dir) = smoke_dir {
@@ -593,6 +627,7 @@ fn run_client(smoke_dir: Option<PathBuf>, disable_audio: bool) {
 }
 
 mod smoke_pose;
+mod smoke_scenario;
 mod smoke_terrain;
 
 impl SmokeCaptureConfig {

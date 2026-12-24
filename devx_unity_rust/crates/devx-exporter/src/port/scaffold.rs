@@ -258,6 +258,24 @@ pub fn plugin(feature: &Feature, script: &Script) -> String {
     out
 }
 
+/// What `port verify` plays for a panel until someone edits it.
+pub fn scenario(id: &str) -> String {
+    format!(
+        r#"{{
+  "steps": [
+    {{"wait_state": "LoginLobby"}},
+    {{"goto": "MainLobby"}},
+    "wait_ready",
+    {{"open": "{id}"}},
+    "wait_ready",
+    {{"assert_slots": "{id}"}},
+    {{"capture": "{id}"}}
+  ]
+}}
+"#
+    )
+}
+
 /// `mod.rs`: the modules of every scaffolded panel and the plugin that adds them.
 pub fn module_list(panels: &BTreeMap<String, String>) -> String {
     let mut out = String::from(GENERATED);
