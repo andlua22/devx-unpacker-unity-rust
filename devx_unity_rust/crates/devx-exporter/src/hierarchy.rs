@@ -621,6 +621,55 @@ pub fn collect_loaded_animation_clips(workspace: &UnityWorkspaceData) -> Vec<Ass
     clips
 }
 
+/// The clips that `export-glb` puts into its model. Without clip filters and animation bundles
+/// that is every loaded clip. Otherwise it is one clip for each name, and the filters (lowercase,
+/// `=name` for an exact one) apply to the clips of animation bundles: the files that
+/// `from_anim_bundle` names, and those with `animationbundle` in their path.
+pub fn select_animation_clips(
+    workspace: &UnityWorkspaceData,
+    filters: &[String],
+    has_anim_bundles: bool,
+    from_anim_bundle: impl Fn(usize) -> bool,
+) -> Vec<AssetRef> {
+    if filters.is_empty() && !has_anim_bundles {
+        return collect_loaded_animation_clips(workspace);
+    }
+    let mut filtered = Vec::new();
+    let mut seen_names = std::collections::HashSet::new();
+    for clip_ref in collect_loaded_animation_clips(workspace) {
+        let Some(file) = workspace.files.get(clip_ref.file_index) else {
+            continue;
+        };
+        let is_anim_source = from_anim_bundle(clip_ref.file_index)
+            || file.virtual_path.to_ascii_lowercase().contains("animationbundle");
+        let clip_name_low = file
+            .file
+            .objects
+            .iter()
+            .find(|o| o.path_id == clip_ref.path_id)
+            .and_then(|o| devx_unity_io::read_object(file, o).ok())
+            .and_then(|obj| obj.name().map(|n| n.trim().to_ascii_lowercase()))
+            .unwrap_or_default();
+        if is_anim_source && !filters.is_empty() {
+            let matched = filters.iter().any(|pat| {
+                if let Some(exact) = pat.strip_prefix('=') {
+                    clip_name_low == exact
+                } else {
+                    clip_name_low.contains(pat.as_str())
+                }
+            });
+            if !matched {
+                continue;
+            }
+        }
+        if !clip_name_low.is_empty() && !seen_names.insert(clip_name_low) {
+            continue;
+        }
+        filtered.push(clip_ref);
+    }
+    filtered
+}
+
 /// Exports every matching hierarchy group in `workspace` as a `.glb` inside `out_dir`,
 /// writing a `hierarchies.json` report alongside the files.
 pub fn export_all_hierarchies(

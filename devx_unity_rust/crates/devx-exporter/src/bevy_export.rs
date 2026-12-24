@@ -119,6 +119,8 @@ fn cap_reason(option: &str, cap: Option<usize>) -> String {
     format!("cap: {option}={} reached", cap.unwrap_or_default())
 }
 
+pub(crate) mod clips;
+
 pub use devx_unity_schema::{BevyExportManifest, BevyGlbEntry, BevyMediaEntry, BevyUiPanelEntry};
 use devx_unity_schema::{Loss, ObjectId, SCHEMA_VERSION};
 
@@ -201,7 +203,151 @@ pub fn export_bevy_project(
         std::fs::create_dir_all(d)?;
     }
     let mut names = Names::new(&assets_dir, &workspace.root_path)?;
+    let Extracted {
+        manifest,
+        mut warnings,
+        discovered_groups,
+    } = extract_assets(workspace, &mut names, &assets_dir, opts, None)?;
 
+    // Every file of the run now gets its name, in place of the token it was written under.
+    // Nothing in the output changes before the commit.
+    let (mut resolution, mut commit) = names.finish(
+        previous.assets(),
+        &legacy_owners(existing.as_ref(), &previous),
+        Unowned::Similar,
+    )?;
+    let manifest = final_manifest(&manifest, &resolution)?;
+    previous.follow_moves(&resolution.moved);
+
+    // Write (or merge in `--assets-only` mode) `assets/manifest.json`.
+    let manifest_path = assets_dir.join("manifest.json");
+    let manifest_text = if opts.assets_only && manifest_path.is_file() {
+        merge_manifest(&manifest_path, &manifest, &resolution)?
+    } else {
+        serde_json::to_string_pretty(&manifest)
+            .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?
+    };
+    commit.put("manifest.json", manifest_text.as_bytes())?;
+    follow_moves_in_documents(&mut commit, &mut resolution)?;
+
+    for loss in &workspace.load_losses {
+        losses::push(loss.clone());
+    }
+    // In `--assets-only` mode the manifest also names what earlier runs exported.
+    let written_manifest = if opts.assets_only {
+        serde_json::from_str(&manifest_text)
+            .map_err(|e| ExportError::Yaml(format!("invalid merged manifest: {e}")))?
+    } else {
+        manifest.clone()
+    };
+    let mut record = scope.finish();
+    for (output, objects) in std::mem::take(&mut record.written) {
+        let into = record.written.entry(resolution.path(&output)).or_default();
+        for (file, ids) in objects {
+            into.entry(file).or_default().extend(ids);
+        }
+    }
+    let input = export_ledger::Input {
+        inventory: export_ledger::Inventory::of(workspace, |_| true),
+        transform: &export_ledger::transforms_in(workspace),
+        holds: &export_ledger::holds_in(workspace),
+    };
+    let settled = export_ledger::settle(
+        &input,
+        &assets_dir,
+        previous,
+        record,
+        &written_manifest,
+        resolution.assets,
+        &mut commit,
+    )?;
+    commit.commit()?;
+    // Bevy crate files, which follow from the manifest.
+    if !opts.assets_only {
+        write_bevy_project_files(out_dir, &manifest)?;
+    }
+
+    write_validation(&assets_dir, warnings.clone())?;
+    Ok(BevyExportReport {
+        output_dir: out_dir.to_path_buf(),
+        manifest,
+        warnings: std::mem::take(&mut warnings),
+        losses: settled.losses,
+        object_counts: settled.object_counts,
+        discovered_groups,
+    })
+}
+
+/// Writes `validation.json` for what is in `assets_dir`.
+pub(crate) fn write_validation(assets_dir: &Path, warnings: Vec<String>) -> ExportResult<()> {
+    let mut audit = devx_validation::audit(assets_dir).map_err(ExportError::Yaml)?;
+    audit.export_warnings = warnings;
+    write_atomic(&assets_dir.join("validation.json"), &serde_json::to_vec_pretty(&audit)
+        .map_err(|e|ExportError::Yaml(e.to_string()))?)?;
+    Ok(())
+}
+
+/// The files of a workspace that one pipeline job exports. The others are there to resolve
+/// references.
+#[derive(Debug, Default)]
+pub(crate) struct Scope {
+    /// Files whose objects the job exports and accounts for.
+    pub primary: HashSet<usize>,
+    /// Files loaded only for what the primary ones may take from them by name.
+    pub context: HashSet<usize>,
+    /// Another job has hierarchies that are not built into the player, so the built-in ones
+    /// are skipped here, as a run over all files would.
+    pub skip_internal: bool,
+    /// The animation clips that the models take, as decided over the jobs of all bundles.
+    /// Without it they are picked among the loaded files.
+    pub clips: Option<clips::JobClips>,
+}
+
+fn in_scope(scope: Option<&Scope>, file_index: usize) -> bool {
+    scope.is_none_or(|scope| scope.primary.contains(&file_index))
+}
+
+/// What a run has made, before any of it has its name.
+pub(crate) struct Extracted {
+    pub manifest: BevyExportManifest,
+    pub warnings: Vec<String>,
+    pub discovered_groups: usize,
+}
+
+fn unity_version_of(workspace: &UnityWorkspaceData) -> String {
+    workspace
+        .files
+        .iter()
+        .map(|f| f.file.unity_version.clone())
+        .find(|v| !v.is_empty() && !v.starts_with("0."))
+        .unwrap_or_else(|| "2021.3.0f1".to_owned())
+}
+
+/// The options of a model, before what its category changes.
+fn base_glb_options(workspace: &UnityWorkspaceData, opts: &BevyExportOptions) -> GltfSceneOptions {
+    GltfSceneOptions {
+        include_textures: true,
+        include_materials: true,
+        include_skinning: true,
+        include_animations: true,
+        fallback_unity_version: unity_version_of(workspace),
+        max_texture_dim: opts.max_texture_dim,
+        zero_root_transform: false,
+        skip_secondary_lods: true,
+        ..Default::default()
+    }
+}
+
+/// Writes every asset of `workspace`, or of the primary files of `scope`, under the tokens of
+/// `names`. A [`losses::LossScope`] has to be open around it.
+pub(crate) fn extract_assets(
+    workspace: &mut UnityWorkspaceData,
+    names: &mut Names,
+    assets_dir: &Path,
+    opts: &BevyExportOptions,
+    scope: Option<&Scope>,
+) -> ExportResult<Extracted> {
+    let scenes_dir = assets_dir.join("scenes");
     let mut warnings = Vec::new();
     let mut loaded_bundle_paths = HashSet::new();
 
@@ -375,39 +521,26 @@ pub fn export_bevy_project(
         }
     }
 
-    let unity_version = workspace
-        .files
-        .iter()
-        .map(|f| f.file.unity_version.clone())
-        .find(|v| !v.is_empty() && !v.starts_with("0."))
-        .unwrap_or_else(|| "2021.3.0f1".to_owned());
+    let unity_version = unity_version_of(workspace);
 
     let scene_tex_dir = scenes_dir.join("textures");
     std::fs::create_dir_all(&scene_tex_dir)?;
     let shared_scene_tex_cache: SharedExternalTextureCache = Arc::new(Mutex::new(HashMap::new()));
 
-    let base_glb_opts = GltfSceneOptions {
-        include_textures: true,
-        include_materials: true,
-        include_skinning: true,
-        include_animations: true,
-        fallback_unity_version: unity_version.clone(),
-        max_texture_dim: opts.max_texture_dim,
-        zero_root_transform: false,
-        skip_secondary_lods: true,
-        ..Default::default()
-    };
+    let base_glb_opts = base_glb_options(workspace, opts);
 
+    let planned = scope.and_then(|scope| scope.clips.as_ref());
     let (male_clips, female_clips, generic_clips) =
-        if opts.max_characters != Some(0) || !opts.anim_filters.is_empty() {
+        if let Some(planned) = planned {
+            planned.lists(workspace)
+        } else if takes_showcase_clips(opts) {
             let collect = |gender| collect_role_animation_clips(workspace, &opts.anim_filters, gender);
             let (male, male_dropped) = collect(RoleClipGender::Male);
             let (female, female_dropped) = collect(RoleClipGender::Female);
             let (generic, generic_dropped) = collect(RoleClipGender::Generic);
             // A clip that one list keeps is reported as picked, whatever the others say.
             for &clip in male.iter().chain(&female).chain(&generic) {
-                let reason = "filter: picked as a showcase animation, but no exported model takes it";
-                hint(workspace, clip, losses::HINT_PICK - 1, reason);
+                hint(workspace, clip, losses::HINT_PICK - 1, UNTAKEN_CLIP);
             }
             for (clip, reason) in male_dropped.into_iter().chain(female_dropped).chain(generic_dropped) {
                 hint(workspace, clip, losses::HINT_PICK, reason);
@@ -417,11 +550,15 @@ pub fn export_bevy_project(
             (Vec::new(), Vec::new(), Vec::new())
         };
     let (mut groups, mut runtime_groups) = discover_groups(workspace, None, true);
+    for list in [&mut groups, &mut runtime_groups] {
+        list.retain(|g| g.roots.first().is_some_and(|r| in_scope(scope, r.file_index)));
+    }
     let discovered_groups = groups.len() + runtime_groups.len();
     groups.sort_by_key(|g| group_priority_key(workspace, &g.source_bundle, &g.stem, &g.roots, opts));
-    let has_non_internal_groups = groups
-        .iter()
-        .any(|g| !g.source_bundle.to_ascii_lowercase().contains("bin/data/"));
+    let has_non_internal_groups = scope.is_some_and(|scope| scope.skip_internal)
+        || groups
+            .iter()
+            .any(|g| !g.source_bundle.to_ascii_lowercase().contains("bin/data/"));
 
     let mut manifest = BevyExportManifest {
         schema_version: SCHEMA_VERSION,
@@ -433,14 +570,16 @@ pub fn export_bevy_project(
     // Give scene AudioSources stable references to clips selected by this export.
     export_audio_assets(
         workspace,
-        &mut names,
+        names,
         opts.max_audio,
         &opts.audio_filters,
         &mut manifest,
         &mut warnings,
     );
 
-    let assigned_clips = if opts.all {
+    let assigned_clips = if let Some(planned) = planned {
+        planned.assigned(workspace, &groups)
+    } else if opts.all {
         assign_leftover_clips(
             workspace,
             &groups,
@@ -448,6 +587,7 @@ pub fn export_bevy_project(
             [&male_clips, &female_clips, &generic_clips],
             opts,
             &base_glb_opts,
+            scope,
         )
     } else {
         HashMap::new()
@@ -520,7 +660,7 @@ pub fn export_bevy_project(
                     mark_scene_clips(workspace, &path, &scene);
                     Some(path)
                 };
-                if let Some(owner) = root_owner(&mut names, workspace, &group.roots, &stem) {
+                if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
                     let companions: &[&str] = if hierarchy.is_some() { &["unity.json"] } else { &[] };
                     names.claim(&token, &stem, owner, companions);
                 }
@@ -597,7 +737,7 @@ pub fn export_bevy_project(
         let path = token.path.clone();
         std::fs::write(&token.file, serde_json::to_vec(&scene)
             .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
-        if let Some(owner) = root_owner(&mut names, workspace, &group.roots, &stem) {
+        if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
             names.claim(&token, &stem, owner, &[]);
         }
         mark_scene_clips(workspace, &path, &scene);
@@ -613,15 +753,14 @@ pub fn export_bevy_project(
     }
 
     // 4. Extract fonts (`class_id == 128`).
-    export_font_assets(workspace, &mut names, opts.max_fonts, &mut manifest, &mut warnings);
+    export_font_assets(workspace, names, opts.max_fonts, &mut manifest, &mut warnings);
 
     // 5. Extract UI sprites (`class_id == 213` -> PNG, fallback `Texture2D` from UI bundles).
     export_ui_sprite_assets(
         workspace,
-        &mut names,
-        opts.max_ui_sprites,
-        &opts.ui_sprite_filters,
-        opts.preserve_sprite_bundle_subdir,
+        names,
+        opts,
+        scope,
         &mut manifest,
         &mut warnings,
     );
@@ -629,75 +768,16 @@ pub fn export_bevy_project(
     // 6. Extract Unity uGUI panel layouts (`assets/ui_panels/*.json` + referenced sprites).
     export_ui_panel_assets(
         workspace,
-        &mut names,
+        names,
         opts,
+        scope,
         &mut manifest,
         &mut warnings,
     );
 
-    // Every file of the run now gets its name, in place of the token it was written under.
-    // Nothing in the output changes before the commit.
-    let (mut resolution, mut commit) = names.finish(
-        previous.assets(),
-        &legacy_owners(existing.as_ref(), &previous),
-        Unowned::Similar,
-    )?;
-    let manifest = final_manifest(&manifest, &resolution)?;
-    previous.follow_moves(&resolution.moved);
-
-    // Write (or merge in `--assets-only` mode) `assets/manifest.json`.
-    let manifest_path = assets_dir.join("manifest.json");
-    let manifest_text = if opts.assets_only && manifest_path.is_file() {
-        merge_manifest(&manifest_path, &manifest, &resolution)?
-    } else {
-        serde_json::to_string_pretty(&manifest)
-            .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?
-    };
-    commit.put("manifest.json", manifest_text.as_bytes())?;
-    follow_moves_in_documents(&mut commit, &mut resolution)?;
-
-    for loss in &workspace.load_losses {
-        losses::push(loss.clone());
-    }
-    // In `--assets-only` mode the manifest also names what earlier runs exported.
-    let written_manifest = if opts.assets_only {
-        serde_json::from_str(&manifest_text)
-            .map_err(|e| ExportError::Yaml(format!("invalid merged manifest: {e}")))?
-    } else {
-        manifest.clone()
-    };
-    let mut record = scope.finish();
-    for (output, objects) in std::mem::take(&mut record.written) {
-        let into = record.written.entry(resolution.path(&output)).or_default();
-        for (file, ids) in objects {
-            into.entry(file).or_default().extend(ids);
-        }
-    }
-    let settled = export_ledger::settle(
-        workspace,
-        &assets_dir,
-        previous,
-        record,
-        &written_manifest,
-        resolution.assets,
-        &mut commit,
-    )?;
-    commit.commit()?;
-    // Bevy crate files, which follow from the manifest.
-    if !opts.assets_only {
-        write_bevy_project_files(out_dir, &manifest)?;
-    }
-
-    let mut audit = devx_validation::audit(&assets_dir).map_err(ExportError::Yaml)?;
-    audit.export_warnings = warnings.clone();
-    write_atomic(&assets_dir.join("validation.json"), &serde_json::to_vec_pretty(&audit)
-        .map_err(|e|ExportError::Yaml(e.to_string()))?)?;
-    Ok(BevyExportReport {
-        output_dir: out_dir.to_path_buf(),
+    Ok(Extracted {
         manifest,
         warnings,
-        losses: settled.losses,
-        object_counts: settled.object_counts,
         discovered_groups,
     })
 }
@@ -762,7 +842,7 @@ fn legacy_owners(
 }
 
 /// The manifest of this run with its final names.
-fn final_manifest(
+pub(crate) fn final_manifest(
     manifest: &BevyExportManifest,
     resolution: &Resolution,
 ) -> ExportResult<BevyExportManifest> {
@@ -1090,7 +1170,7 @@ fn is_ui_button_clip_name(name_low: &str) -> bool {
         || name_low.contains("leaderboard")
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum RoleClipGender {
     Generic,
     Male,
@@ -1234,6 +1314,126 @@ fn role_clip_priority(name_low: &str, cpath_low: &str, gender: RoleClipGender) -
     None
 }
 
+/// Showcase clips are picked from the files of animations first and those of UI last.
+fn showcase_tier(path_low: &str) -> u8 {
+    if path_low.contains("anim/") || path_low.contains("partanim/") {
+        0
+    } else if path_low.contains("role/animationbundle") || path_low.contains("partskinmesh/") {
+        1
+    } else if path_low.contains("role/") {
+        2
+    } else if path_low.contains("panel")
+        || path_low.contains("/ui")
+        || path_low.contains("uiatlas")
+        || path_low == "resources.assets"
+    {
+        4
+    } else {
+        3
+    }
+}
+
+/// What the showcase list of one gender makes of a clip.
+enum Showcase {
+    Dropped(&'static str),
+    Candidate {
+        priority: u8,
+        of_anim_bundle: bool,
+        name: String,
+    },
+}
+
+/// `None` for a clip that is not for the gender, or cannot be read.
+fn showcase_of(
+    loaded: &devx_unity_io::LoadedAssetFile,
+    info: &unity_asset_binary::asset::ObjectInfo,
+    anim_filters: &[String],
+    gender: RoleClipGender,
+) -> Option<Showcase> {
+    let path_low = loaded.virtual_path.to_ascii_lowercase();
+    let is_role_anim_bundle = path_low.contains("role/animationbundle")
+        || path_low.contains("role/role.ab")
+        || (path_low.contains("animationbundle") && !anim_filters.is_empty());
+    let is_ui_bundle = (!is_role_anim_bundle && path_low.contains("animationbundle"))
+        || path_low.contains("panel")
+        || path_low.contains("/ui/")
+        || path_low.starts_with("ui/")
+        || path_low.contains("uiatlas")
+        || path_low == "resources.assets";
+    if is_ui_bundle {
+        let reason = "filter: clips of UI bundles are not showcase animations";
+        return Some(Showcase::Dropped(reason));
+    }
+    let obj = read_object(loaded, info).ok()?;
+    let name_low = obj.name().unwrap_or_default().trim().to_ascii_lowercase();
+    if name_low.is_empty() || is_ui_button_clip_name(&name_low) {
+        let reason = "filter: an unnamed or UI button clip is not a showcase animation";
+        return Some(Showcase::Dropped(reason));
+    }
+    let cpath_low = loaded
+        .bundle_container_paths
+        .get(&info.path_id)
+        .map(|p| p.to_ascii_lowercase())
+        .unwrap_or_default();
+    if !clip_matches_role_gender(&name_low, &cpath_low, gender) {
+        return None;
+    }
+    let explicit_hit = anim_filters.iter().any(|filter| {
+        if let Some(exact) = filter.trim().strip_prefix('=') {
+            name_low.eq_ignore_ascii_case(exact)
+        } else {
+            matches_filter_pattern(&name_low, filter)
+                || (!cpath_low.is_empty() && matches_filter_pattern(&cpath_low, filter))
+        }
+    });
+    let priority = if explicit_hit {
+        0
+    } else if let Some(p) = role_clip_priority(&name_low, &cpath_low, gender) {
+        p
+    } else if !is_role_anim_bundle {
+        3
+    } else {
+        return Some(Showcase::Dropped("filter: not picked as a showcase animation"));
+    };
+    Some(Showcase::Candidate {
+        priority,
+        of_anim_bundle: is_role_anim_bundle,
+        name: name_low,
+    })
+}
+
+/// One clip for each name, up to the limit, of candidates that are given in the order of
+/// their files. Each is its priority, whether it is of an animation bundle, its name and the
+/// clip.
+fn rank_showcase<T>(
+    mut ranked_candidates: Vec<(u8, bool, String, T)>,
+    mut dropped: Vec<(T, &'static str)>,
+) -> (Vec<T>, Vec<(T, &'static str)>) {
+    const MAX_SHOWCASE_CLIPS: usize = 80;
+    const MAX_ANIMATIONBUNDLE_CLIPS: usize = 64;
+    ranked_candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
+    let mut clips = Vec::new();
+    let mut seen_names = HashSet::new();
+    let mut bundle_added = 0usize;
+    for (_, is_role_anim_bundle, name_low, clip) in ranked_candidates {
+        if clips.len() >= MAX_SHOWCASE_CLIPS
+            || (is_role_anim_bundle && bundle_added >= MAX_ANIMATIONBUNDLE_CLIPS)
+        {
+            dropped.push((clip, "cap: over the showcase clip limit (80, 64 from animation bundles)"));
+            continue;
+        }
+        if !seen_names.insert(name_low) {
+            dropped.push((clip, "filter: another clip with the same name was chosen"));
+            continue;
+        }
+        clips.push(clip);
+        if is_role_anim_bundle {
+            bundle_added += 1;
+        }
+    }
+    (clips, dropped)
+}
+
 fn collect_role_animation_clips(
     workspace: &UnityWorkspaceData,
     anim_filters: &[String],
@@ -1242,118 +1442,25 @@ fn collect_role_animation_clips(
     let mut file_order: Vec<usize> = (0..workspace.files.len()).collect();
     file_order.sort_by_key(|&idx| {
         let low = workspace.files[idx].virtual_path.to_ascii_lowercase();
-        let tier = if low.contains("anim/") || low.contains("partanim/") {
-            0u8
-        } else if low.contains("role/animationbundle") || low.contains("partskinmesh/") {
-            1u8
-        } else if low.contains("role/") {
-            2u8
-        } else if low.contains("panel")
-            || low.contains("/ui")
-            || low.contains("uiatlas")
-            || low == "resources.assets"
-        {
-            4u8
-        } else {
-            3u8
-        };
-        (tier, idx)
+        (showcase_tier(&low), idx)
     });
 
-    let mut ranked_candidates: Vec<(u8, bool, String, AssetRef)> = Vec::new();
+    let mut ranked_candidates = Vec::new();
     let mut dropped = Vec::new();
-    const MAX_SHOWCASE_CLIPS: usize = 80;
-    const MAX_ANIMATIONBUNDLE_CLIPS: usize = 64;
-
     for file_index in file_order {
         let loaded = &workspace.files[file_index];
-        let path_low = loaded.virtual_path.to_ascii_lowercase();
-        let is_role_anim_bundle = path_low.contains("role/animationbundle")
-            || path_low.contains("role/role.ab")
-            || (path_low.contains("animationbundle") && !anim_filters.is_empty());
-        let is_ui_bundle = (!is_role_anim_bundle && path_low.contains("animationbundle"))
-            || path_low.contains("panel")
-            || path_low.contains("/ui/")
-            || path_low.starts_with("ui/")
-            || path_low.contains("uiatlas")
-            || path_low == "resources.assets";
-        for info in &loaded.file.objects {
-            if info.type_id != 74 {
-                continue;
-            }
+        for info in loaded.file.objects.iter().filter(|info| info.type_id == 74) {
             let clip = AssetRef { file_index, path_id: info.path_id };
-            if is_ui_bundle {
-                dropped.push((clip, "filter: clips of UI bundles are not showcase animations"));
-                continue;
-            }
-            let Ok(obj) = read_object(loaded, info) else {
-                continue;
-            };
-            let name_low = obj.name().unwrap_or_default().trim().to_ascii_lowercase();
-            if name_low.is_empty() || is_ui_button_clip_name(&name_low) {
-                let reason = "filter: an unnamed or UI button clip is not a showcase animation";
-                dropped.push((clip, reason));
-                continue;
-            }
-            let cpath_low = loaded
-                .bundle_container_paths
-                .get(&info.path_id)
-                .map(|p| p.to_ascii_lowercase())
-                .unwrap_or_default();
-            if !clip_matches_role_gender(&name_low, &cpath_low, gender) {
-                continue;
-            }
-            let explicit_hit = anim_filters.iter().any(|filter| {
-                if let Some(exact) = filter.trim().strip_prefix('=') {
-                    name_low.eq_ignore_ascii_case(exact)
-                } else {
-                    matches_filter_pattern(&name_low, filter)
-                        || (!cpath_low.is_empty() && matches_filter_pattern(&cpath_low, filter))
+            match showcase_of(loaded, info, anim_filters, gender) {
+                None => {}
+                Some(Showcase::Dropped(reason)) => dropped.push((clip, reason)),
+                Some(Showcase::Candidate { priority, of_anim_bundle, name }) => {
+                    ranked_candidates.push((priority, of_anim_bundle, name, clip));
                 }
-            });
-            let prio = if explicit_hit {
-                0u8
-            } else if let Some(p) = role_clip_priority(&name_low, &cpath_low, gender) {
-                p
-            } else if !is_role_anim_bundle {
-                3u8
-            } else {
-                dropped.push((clip, "filter: not picked as a showcase animation"));
-                continue;
-            };
-            ranked_candidates.push((
-                prio,
-                is_role_anim_bundle,
-                name_low,
-                AssetRef {
-                    file_index,
-                    path_id: info.path_id,
-                },
-            ));
+            }
         }
     }
-
-    ranked_candidates.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.2.cmp(&b.2)));
-    let mut clips = Vec::new();
-    let mut seen_names = HashSet::new();
-    let mut bundle_added = 0usize;
-    for (_, is_role_anim_bundle, name_low, aref) in ranked_candidates {
-        if clips.len() >= MAX_SHOWCASE_CLIPS
-            || (is_role_anim_bundle && bundle_added >= MAX_ANIMATIONBUNDLE_CLIPS)
-        {
-            dropped.push((aref, "cap: over the showcase clip limit (80, 64 from animation bundles)"));
-            continue;
-        }
-        if !seen_names.insert(name_low) {
-            dropped.push((aref, "filter: another clip with the same name was chosen"));
-            continue;
-        }
-        clips.push(aref);
-        if is_role_anim_bundle {
-            bundle_added += 1;
-        }
-    }
-    (clips, dropped)
+    rank_showcase(ranked_candidates, dropped)
 }
 
 /// Why no model is built for a group that has something to draw.
@@ -1382,6 +1489,10 @@ fn group_skip_reason(
         GlbCategory::Prop if !matched(&opts.prop_filters) => Some("filter: no --prop filter matches"),
         _ => None,
     }
+}
+
+fn takes_showcase_clips(opts: &BevyExportOptions) -> bool {
+    opts.max_characters != Some(0) || !opts.anim_filters.is_empty()
 }
 
 /// The showcase clip list that a model takes. Buildings, props and weapons take none.
@@ -1415,6 +1526,47 @@ fn showcase_gender(
     )
 }
 
+const UNBOUND_CLIP: &str = "filter: it binds to no node below the root of an exported model";
+const UNTAKEN_CLIP: &str = "filter: picked as a showcase animation, but no exported model takes it";
+
+enum Picked<I> {
+    /// A model that it binds to takes it from a showcase list.
+    Listed,
+    Model(I),
+    Unbound,
+}
+
+/// The model that gets a loose clip. Each model is its index, gender, the number of tracks of
+/// the clip that bind to it, and the number of loose clips it has.
+fn pick_model<I>(
+    models: impl Iterator<Item = (I, Option<RoleClipGender>, usize, usize)>,
+    name_low: &str,
+    cpath_low: &str,
+    listed: impl Fn(RoleClipGender) -> bool,
+) -> Picked<I> {
+    // Its own gender first, then the most bound tracks, then a model that takes showcase
+    // clips, then the model with the fewest of these.
+    let mut best = None;
+    let mut taken = false;
+    for (index, gender, bound, load) in models {
+        if bound == 0 {
+            continue;
+        }
+        taken |= gender.is_some_and(&listed);
+        let wanted = gender.unwrap_or(RoleClipGender::Generic);
+        let fits = clip_matches_role_gender(name_low, cpath_low, wanted);
+        let score = (fits, bound, gender.is_some(), std::cmp::Reverse(load));
+        if best.as_ref().is_none_or(|(old, _)| score > *old) {
+            best = Some((score, index));
+        }
+    }
+    match best {
+        _ if taken => Picked::Listed,
+        Some((_, index)) => Picked::Model(index),
+        None => Picked::Unbound,
+    }
+}
+
 /// `--all`: every clip that no showcase list gets onto a model goes to one model, the one whose
 /// nodes it binds to best. Giving each clip to every model would multiply the output by the
 /// number of models. Returns the clips by group index.
@@ -1425,6 +1577,7 @@ fn assign_leftover_clips(
     showcase: [&[AssetRef]; 3],
     opts: &BevyExportOptions,
     glb_opts: &GltfSceneOptions,
+    scope: Option<&Scope>,
 ) -> HashMap<usize, Vec<AssetRef>> {
     let [male, female, generic] = showcase.map(|list| list.iter().copied().collect::<HashSet<_>>());
     let listed = |gender| match gender {
@@ -1453,6 +1606,10 @@ fn assign_leftover_clips(
 
     let mut assigned: HashMap<usize, Vec<AssetRef>> = HashMap::new();
     for (file_index, loaded) in workspace.files.iter().enumerate() {
+        // A context file is there for its showcase clips; its other clips are another job's.
+        if scope.is_some_and(|scope| scope.context.contains(&file_index)) {
+            continue;
+        }
         for info in loaded.file.objects.iter().filter(|info| info.type_id == 74) {
             let clip = AssetRef { file_index, path_id: info.path_id };
             let lose = |reason: String| {
@@ -1479,32 +1636,15 @@ fn assign_leftover_clips(
                 .get(&info.path_id)
                 .map(|p| p.to_ascii_lowercase())
                 .unwrap_or_default();
-            // Its own gender first, then the most bound tracks, then a model that takes showcase
-            // clips, then the model with the fewest of these.
-            let mut best = None;
-            let mut taken = false;
-            for (index, gender, targets) in &models {
-                let bound = targets.bound_tracks(&decoded);
-                if bound == 0 {
-                    continue;
-                }
-                taken |= gender.is_some_and(|gender| listed(gender).contains(&clip));
-                let wanted = gender.unwrap_or(RoleClipGender::Generic);
-                let fits = clip_matches_role_gender(&name_low, &cpath_low, wanted);
+            let candidates = models.iter().map(|(index, gender, targets)| {
                 let load = assigned.get(index).map_or(0, Vec::len);
-                let score = (fits, bound, gender.is_some(), std::cmp::Reverse(load));
-                if best.is_none_or(|(old, _)| score > old) {
-                    best = Some((score, *index));
-                }
-            }
-            if taken {
-                continue;
-            }
-            if let Some((_, index)) = best {
-                assigned.entry(index).or_default().push(clip);
-            } else {
-                let reason = "filter: it binds to no node below the root of an exported model";
-                hint(workspace, clip, losses::HINT_PICK - 2, reason);
+                (*index, *gender, targets.bound_tracks(&decoded), load)
+            });
+            let listed = |gender| listed(gender).contains(&clip);
+            match pick_model(candidates, &name_low, &cpath_low, listed) {
+                Picked::Listed => {}
+                Picked::Model(index) => assigned.entry(index).or_default().push(clip),
+                Picked::Unbound => hint(workspace, clip, losses::HINT_PICK - 2, UNBOUND_CLIP),
             }
         }
     }
@@ -1986,12 +2126,14 @@ fn export_font_assets(
 fn export_ui_sprite_assets(
     workspace: &UnityWorkspaceData,
     names: &mut Names,
-    limit: Option<usize>,
-    ui_sprite_filters: &[String],
-    preserve_bundle_subdir: bool,
+    opts: &BevyExportOptions,
+    scope: Option<&Scope>,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
+    let limit = opts.max_ui_sprites;
+    let ui_sprite_filters = opts.ui_sprite_filters.as_slice();
+    let preserve_bundle_subdir = opts.preserve_sprite_bundle_subdir;
     let tpk = shared_tpk_registry();
     let mut tex_cache: HashMap<(usize, i64), DecodedImage> = HashMap::new();
     // Names of the sprites in `ui/`; a raw texture of the same name is left out.
@@ -1999,7 +2141,7 @@ fn export_ui_sprite_assets(
     let mut files_with_sprites = HashSet::new();
     let mut exported_rel_paths = HashSet::new();
 
-    let file_order: Vec<usize> = if ui_sprite_filters.is_empty() {
+    let mut file_order: Vec<usize> = if ui_sprite_filters.is_empty() {
         ordered_file_indices(workspace, &["icon", "uiatlas", "/ui"])
     } else {
         let mut order = Vec::with_capacity(workspace.files.len());
@@ -2021,6 +2163,7 @@ fn export_ui_sprite_assets(
         }
         order
     };
+    file_order.retain(|&index| in_scope(scope, index));
 
     for file_index in file_order.iter().copied() {
         let loaded = &workspace.files[file_index];
@@ -2226,6 +2369,7 @@ fn export_ui_panel_assets(
     workspace: &UnityWorkspaceData,
     names: &mut Names,
     opts: &BevyExportOptions,
+    scope: Option<&Scope>,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
@@ -2242,6 +2386,9 @@ fn export_ui_panel_assets(
     // Collect candidate root GameObjects from loaded UI/panel bundles or Canvases.
     let mut candidate_roots: Vec<(bool, usize, AssetRef, bool)> = Vec::new();
     for (file_index, loaded) in workspace.files.iter().enumerate() {
+        if !in_scope(scope, file_index) {
+            continue;
+        }
         let low = loaded.virtual_path.to_ascii_lowercase();
         let bundle_stem = derive_bundle_stem(&loaded.virtual_path, file_index).to_ascii_lowercase();
         let exact_bundle_hit = !opts.ui_panel_filters.is_empty()
@@ -2572,7 +2719,7 @@ fn sanitize_package_name(raw: &str) -> String {
     s
 }
 
-fn write_bevy_project_files(out_dir: &Path, manifest: &BevyExportManifest) -> ExportResult<()> {
+pub(crate) fn write_bevy_project_files(out_dir: &Path, manifest: &BevyExportManifest) -> ExportResult<()> {
     let src_dir = out_dir.join("src");
     std::fs::create_dir_all(&src_dir)?;
 

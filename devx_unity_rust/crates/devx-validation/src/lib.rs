@@ -4,7 +4,10 @@ use devx_unity_schema::{
     scene::{self, ComponentData, Scene},
     ui::{UiGraphic, UiPanelDoc},
 };
-use serde::{Serialize, de::DeserializeOwned};
+use serde::{
+    Serialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -41,6 +44,12 @@ fn json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     serde_json::from_slice(&data).map_err(|e| format!("{}: {e}", path.display()))
 }
+/// As [`json`], but without holding the text: a scene hierarchy can be hundreds of megabytes.
+fn streamed<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
+    let file = fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    serde_json::from_reader(std::io::BufReader::new(file))
+        .map_err(|e| format!("{}: {e}", path.display()))
+}
 impl Audit {
     pub fn failed(&self) -> bool {
         !self.missing_files.is_empty() || !self.errors.is_empty()
@@ -69,7 +78,7 @@ impl Audit {
         }
         Some(file)
     }
-    fn component(&mut self, file: &str, c: &ComponentData) {
+    fn component<F>(&mut self, file: &str, c: &ComponentData<F>) {
         if let Some(category) = scene::subsystem(&c.kind) {
             *self.coverage.by_subsystem.entry(category).or_default() += 1;
             if c.kind == "Animator"
@@ -90,7 +99,7 @@ impl Audit {
         let Some(file) = self.file(root, path) else {
             return;
         };
-        match json::<Scene>(&file) {
+        match streamed::<Scene<IgnoredAny>>(&file) {
             Err(e) => self.errors.push(e),
             Ok(scene) => {
                 if let Err(e) = scene.check() {

@@ -8,8 +8,8 @@ use devx_exporter::cdn_download::{
     CdnDownloadMode, CdnDownloadOptions, execute_cdn_download, plan_cdn_download,
 };
 use devx_exporter::hierarchy::{
-    HierarchyExportFormat, collect_loaded_animation_clips, derive_bundle_stem,
-    discover_hierarchy_groups, export_all_hierarchies_with_format, export_hierarchy_with_format,
+    HierarchyExportFormat, derive_bundle_stem, discover_hierarchy_groups,
+    export_all_hierarchies_with_format, export_hierarchy_with_format, select_animation_clips,
 };
 use devx_exporter::prefab::{
     PrefabExportOptions, export_prefab_to_dir, export_prefab_unitypackage,
@@ -52,6 +52,9 @@ Usage:
   devx_cli port accept <id> --game <dir> [--dir <ledger>]
   devx_cli port scaffold <id> <input> --game <dir> [--dir <ledger>]
   devx_cli port (next | status | show <id> | done <id> | block <id> --note <reason>) [--dir <ledger>]
+  devx_cli pipeline run --profile <file> --out <dir> [--jobs <N>] [--max-memory-mb <M>] [--replace-profile]
+  devx_cli pipeline run --resume --out <dir> [--profile <file>] [--jobs <N>] [--max-memory-mb <M>] [--replace-profile]
+  devx_cli pipeline status --out <dir>
   devx_cli validate <assets_dir> [--strict]
   devx_cli coverage <assets_dir>
   devx_cli diff <expected> <actual> [--tolerance <absolute>]
@@ -87,6 +90,7 @@ fn main() -> ExitCode {
         "ui-routes" => cmd_ui_routes(&args[1..]),
         "script-index" => cmd_script_index(&args[1..]),
         "port" => cmd_port(&args[1..]),
+        "pipeline" => cmd_pipeline(&args[1..]),
         "validate" | "coverage" | "diff" => cmd_report(&args),
         "inspect" => cmd_inspect(&args[1..]),
         "extract-ab" => cmd_extract_ab(&args[1..]),
@@ -195,6 +199,161 @@ fn expand_pipe_filters(filters: &[String]) -> Vec<String> {
         }
     }
     out
+}
+
+fn cmd_pipeline(args: &[String]) -> Result<(), String> {
+    use devx_exporter::pipeline::{self, RunOptions, Runner};
+    let values = ["--profile", "--out", "--jobs", "--max-memory-mb"];
+    let flags = ["--resume", "--replace-profile"];
+    let pos = positional_args(args, &values, &flags);
+    let text = |e: pipeline::PipelineError| e.to_string();
+    // A job of a run, started by it. The pipe to the run closes when the run ends or is
+    // killed, and then the job has nothing to work for.
+    if let [action, spec] = pos.as_slice()
+        && action == "job"
+    {
+        std::thread::spawn(|| {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            std::process::exit(3);
+        });
+        return pipeline::run_job(Path::new(spec)).map_err(text);
+    }
+    let [action] = pos.as_slice() else {
+        return Err("pipeline requires `run` or `status`".into());
+    };
+    if let Some(unknown) = unknown_option(args, &values, &flags) {
+        return Err(format!("unknown option `{unknown}`"));
+    }
+    let out = flag_value(args, "--out")?.ok_or("pipeline requires --out <dir>")?;
+    let number = |flag: &str, default: u64| -> Result<u64, String> {
+        match flag_value(args, flag)? {
+            None => Ok(default),
+            Some(value) => value
+                .parse()
+                .ok()
+                .filter(|&n| n > 0)
+                .ok_or_else(|| format!("invalid {flag} value `{value}`")),
+        }
+    };
+    match action.as_str() {
+        "run" => {
+            let exe = env::current_exe().map_err(|e| e.to_string())?;
+            let options = RunOptions {
+                profile: flag_value(args, "--profile")?.map(PathBuf::from),
+                out: PathBuf::from(&out),
+                jobs: usize::try_from(number("--jobs", 2)?).map_err(|e| e.to_string())?,
+                max_memory_mb: number("--max-memory-mb", 4096)?,
+                resume: has_flag(args, "--resume"),
+                replace_profile: has_flag(args, "--replace-profile"),
+                runner: Runner::Process(vec![exe.into(), "pipeline".into(), "job".into()]),
+            };
+            let started = Instant::now();
+            let report = pipeline::run(&options, &mut |line| println!("{line}")).map_err(text)?;
+            if report.surveys > 0 {
+                println!(
+                    "clip surveys: {} | {} cached",
+                    report.surveys, report.surveys_cached
+                );
+            }
+            println!(
+                "jobs: {} | {} cached | {} exported | {} failed in {:.2?}",
+                report.planned,
+                report.cached,
+                report.exported,
+                report.failed.len(),
+                started.elapsed()
+            );
+            let synced = &report.synced;
+            if report.held {
+                println!("published: nothing; {out} is as the last publish left it");
+            } else {
+                println!(
+                    "published: {} files | {} written | {} stale removed -> {out}",
+                    synced.files, synced.written, synced.removed
+                );
+            }
+            println!(
+                "memory: {} MB at most sampled while jobs ran, {} MB for one job, \
+                 {} MB for this process (limit {} MB)",
+                report.usage.peak_total >> 20,
+                report.usage.peak_job >> 20,
+                report.usage.peak_self >> 20,
+                options.max_memory_mb
+            );
+            if report.usage.peak_self >> 20 > options.max_memory_mb {
+                eprintln!("  warn: planning or publishing alone took more than the limit");
+            }
+            for path in synced.kept.iter().take(10) {
+                eprintln!("  kept: {path} is stale, but has changed since it was published");
+            }
+            for warning in report.warnings.iter().take(10) {
+                eprintln!("  warn: {warning}");
+            }
+            for (what, reason) in report.failed.iter().take(20) {
+                eprintln!("  failed: {what}: {reason}");
+            }
+            if report.failed.len() > 20 {
+                eprintln!("  and {} more: see `pipeline status`", report.failed.len() - 20);
+            }
+            if report.failed.is_empty() {
+                Ok(())
+            } else {
+                let published = if report.held {
+                    "nothing was published"
+                } else {
+                    "what the other jobs made was published"
+                };
+                let replace = if options.replace_profile {
+                    " --replace-profile"
+                } else {
+                    ""
+                };
+                Err(format!(
+                    "{} failure(s); {published}. Run again with --resume{replace}",
+                    report.failed.len()
+                ))
+            }
+        }
+        "status" => {
+            let status = pipeline::status(Path::new(&out)).map_err(text)?;
+            let state = match status.running {
+                Some(pid) => format!("running (process {pid})"),
+                None if status.complete => "complete".to_owned(),
+                None => "unfinished; --resume goes on".to_owned(),
+            };
+            println!("profile: {}\nstate: {state}", status.profile.display());
+            for (name, step) in &status.steps {
+                println!(
+                    "  {name}: {} jobs | {} done | {} failed | {} pending",
+                    step.planned,
+                    step.done,
+                    step.failed,
+                    step.planned - step.done - step.failed
+                );
+            }
+            println!(
+                "published: {} files, {} of them changed or gone",
+                status.published,
+                status.changed.len()
+            );
+            for (what, reason) in status.failed.iter().take(20) {
+                println!("  failed: {what}: {reason}");
+            }
+            for path in status.changed.iter().take(10) {
+                println!("  changed: {path}");
+            }
+            Ok(())
+        }
+        other => Err(format!("unknown pipeline action `{other}`")),
+    }
+}
+
+/// The first `--option` that is neither in `value_flags` nor in `bool_flags`.
+fn unknown_option<'a>(args: &'a [String], value_flags: &[&str], bool_flags: &[&str]) -> Option<&'a str> {
+    let known = |a: &str| value_flags.contains(&a) || bool_flags.contains(&a);
+    args.iter()
+        .map(String::as_str)
+        .find(|a| a.starts_with("--") && !known(a))
 }
 
 fn cmd_inspect(args: &[String]) -> Result<(), String> {
@@ -647,44 +806,12 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
         );
     }
 
-    let extra_clips = if anim_clip_filters.is_empty() && anim_bundles.is_empty() {
-        collect_loaded_animation_clips(&ws)
-    } else {
-        let mut filtered = Vec::new();
-        let mut seen_names = std::collections::HashSet::new();
-        for clip_ref in collect_loaded_animation_clips(&ws) {
-            let Some(file) = ws.files.get(clip_ref.file_index) else {
-                continue;
-            };
-            let is_anim_source = clip_ref.file_index >= pre_anim_files
-                || file.virtual_path.to_ascii_lowercase().contains("animationbundle");
-            let clip_name_low = file
-                .file
-                .objects
-                .iter()
-                .find(|o| o.path_id == clip_ref.path_id)
-                .and_then(|o| read_object(file, o).ok())
-                .and_then(|obj| obj.name().map(|n| n.trim().to_ascii_lowercase()))
-                .unwrap_or_default();
-            if is_anim_source && !anim_clip_filters.is_empty() {
-                let matched = anim_clip_filters.iter().any(|pat| {
-                    if let Some(exact) = pat.strip_prefix('=') {
-                        clip_name_low == exact
-                    } else {
-                        clip_name_low.contains(pat.as_str())
-                    }
-                });
-                if !matched {
-                    continue;
-                }
-            }
-            if !clip_name_low.is_empty() && !seen_names.insert(clip_name_low) {
-                continue;
-            }
-            filtered.push(clip_ref);
-        }
-        filtered
-    };
+    let extra_clips = select_animation_clips(
+        &ws,
+        &anim_clip_filters,
+        !anim_bundles.is_empty(),
+        |file_index| file_index >= pre_anim_files,
+    );
     let opts = GltfSceneOptions {
         max_texture_dim: max_tex,
         zero_root_transform: has_flag(args, "--zero-root"),

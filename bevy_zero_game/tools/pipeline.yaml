@@ -1,0 +1,158 @@
+# The devx_cli work of the import_*.py scripts in this directory, as one resumable run:
+#
+#   devx_cli pipeline run --profile bevy_zero_game/tools/pipeline.yaml --out <new dir> --resume
+#
+# Leave out --resume the first time. The output mirrors bevy_zero_game/assets, but the run does
+# not write there: what the scripts do after devx_cli (patching and grounding GLBs, parsing .oc
+# tables, editing manifest.json) is not covered, so their results would be lost.
+#
+# Paths are relative to this file. `bundles` are parts of bundle paths.
+
+steps:
+  # import_arena_equipment.py. The script also puts the three models into manifest props.
+  - name: arena-equipment
+    input: ../../test/lite4.0.apk
+    bundles:
+      - assets/model/wq_tiechui_10001.ab
+      - assets/model/wq_tuzhishouqiang_1.ab
+      - assets/model/wq_vss_1_10001.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
+  - name: arena-scopes
+    input: ../../test/lite4.0.apk
+    bundles: [assets/icon/jing_zhunxing.ab]
+    out: ui/scopes
+    unpack: {class: Sprite, tex: png, pick: {sibei_720.png: sibei_720.png, babei_720.png: babei_720.png}}
+  - name: gun-sight
+    input: ../../test/uiatlas
+    bundles: [gun_sight.ab]
+    out: ui/scopes
+    unpack: {class: Sprite, tex: png, pick: {sight_vss.png: sight_vss.png}}
+
+  # import_cdn_maps.py: two panel backgrounds and the landmarks. Its GLB patching is not covered.
+  - name: map-backgrounds
+    input: ../../test/lite4.0.apk
+    bundles: [assets/texture/warchoiceconfirmpanel_3.ab, assets/texture/com_jidi_01.ab]
+    out: ui
+    unpack:
+      class: Texture2D
+      tex: png
+      pick:
+        WarChoiceConfirmPanel_3.png: WarChoiceConfirmPanel_map5.png
+        com_jidi_01.png: WarChoiceConfirmPanel_jidi.png
+  - name: landmarks
+    input: ../../test/sceneprefab
+    bundles:
+      - building_airport_zhijitai_01.ab
+      - building_gangkouqujianzhu_001.ab
+      - building_ximatou.ab
+      - building_hedianzhanqujianzhu_001.ab
+      - building_huagongchangnew_01.ab
+      - building_huagongchangqujianzhu_002.ab
+      - building_huojianqujianzhu_003.ab
+      - building_xinfangkongdongjudian_01.ab
+      - building_dalianyouji_01.ab
+      - building_yuanyouqujianzhu_001.ab
+      - building_yuanyouqujianzhu_002.ab
+      - building_yuanyouqujianzhu_004.ab
+      - building_jiangdongdaqiao.ab
+      - project_feiji_03.ab
+      - project_motor_01.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 1024}
+
+  # import_cdn_vehicles.py. Its material and node patching is not covered.
+  - name: vehicles
+    input: ../../test/model
+    bundles:
+      - hanma.ab
+      - car_jiaoche_1.ab
+      - car_lianfahuojianche_01.ab
+      - car_huracanpaoche_01_haiwai.ab
+      - car_huracanpaoche_02.ab
+      - car_huracanpaoche_03_haiwai.ab
+      - car_xingkongpaoche_1.ab
+      - car_dianjingkuanghuansuv_01.ab
+      - car_kuanglongtk_01.ab
+      - car_legaotk_01.ab
+      - car_baihutank_01.ab
+      - car_jixieguofengtk.ab
+      - car_jixiegongditanke_01.ab
+      - car_longaojiuzhoutanke_01.ab
+      - car_shuangshengsonggetanke_01.ab
+      - plane_wuzhuangzsj_01.ab
+      - plane_xiaoniaozsj_01.ab
+      - moto_saiche.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 1024}
+
+  # import_role_animations.py.
+  - name: role-animations
+    input: ../../test/lite4.0.apk
+    bundles: [assets/role/man_clothes_chushijuese_01.ab]
+    with: [assets/role/animationbundle.ab, assets/role/role.ab, assets/anim/]
+    out: models
+    glb: {skeleton_only: true, zero_root: true, root_name: RoleAnimRoot, file: role_animations}
+
+  # import_sceneinfo_world.py exports the prefabs that the .oc tables place, which a profile
+  # cannot know, so these take every prefab of the APK. Placement, bounds and GLB
+  # post-processing are not covered, nor are the extra bundles of test/sceneprefab.
+  - name: world-buildings
+    input: ../../test/lite4.0.apk
+    bundles:
+      - assets/sceneprefab/building
+      - assets/sceneprefab/buliding
+      - assets/sceneprefab/buding
+      - assets/sceneprefab/buiding
+      - assets/sceneprefab/yingdi
+      - assets/sceneprefab/jichang
+    out: world_prefabs
+    glb: {skip_secondary_lods: true, max_tex: 512}
+  - name: world-props
+    input: ../../test/lite4.0.apk
+    bundles: [assets/sceneprefab/]
+    except:
+      - assets/sceneprefab/building
+      - assets/sceneprefab/buliding
+      - assets/sceneprefab/buding
+      - assets/sceneprefab/buiding
+      - assets/sceneprefab/yingdi
+      - assets/sceneprefab/jichang
+    out: world_prefabs
+    glb: {skip_secondary_lods: true, max_tex: 256}
+
+  # import_map_art.py, from the two cached editions. Downloading them (download-cdn), the .oc
+  # tables, the pins and the JSON it writes are not covered.
+  - name: map-art-lite
+    input: ../../test/map_art/lite
+    bundles: [texture/map_map]
+    out: map_art/lite
+    unpack: {class: Texture2D, tex: png}
+  - name: map-art-full
+    input: ../../test/map_art/full
+    bundles: [texture/map_map]
+    out: map_art/full
+    unpack: {class: Texture2D, tex: png}
+  - name: map-marks-lite
+    input: ../../test/map_art/lite
+    bundles: [markers/icon/mapmarks.ab]
+    out: map_art/lite/markers
+    unpack: {class: Sprite, tex: png}
+  - name: map-marks-full
+    input: ../../test/map_art/full
+    bundles: [markers/icon/mapmarks.ab]
+    out: map_art/full/markers
+    unpack: {class: Sprite, tex: png}
+
+  # import_native_map_terrain.py takes a CDN cache that it downloads itself (--download); there
+  # is none in the repository. With one, the export is this step:
+  #
+  # - name: native-terrain
+  #   input: <cache>
+  #   bundles: [scene/i-, scene/m-]
+  #   bevy:
+  #     scenes: [scene/i-, scene/m-]
+  #     disable: [chars, props, audio, fonts, ui_sprites, ui_panels]
+
+  # import_heightfield_maps.py has no devx_cli export to take over: it downloads from the CDN
+  # and builds terrain from trees and .oc files itself.

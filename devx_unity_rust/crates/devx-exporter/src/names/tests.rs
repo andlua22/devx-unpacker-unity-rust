@@ -1174,3 +1174,43 @@ fn an_unpacked_asset_cannot_take_the_name_of_the_record() {
     unpack.add("../escape.txt", b"x", "a.assets", 1).unwrap();
     assert_eq!(unpack.finish().unwrap(), [inner.join("escape.txt")]);
 }
+
+/// Gives one, seven or all of the bytes asked for in turn.
+struct Trickle<'a>(&'a [u8], usize);
+
+impl std::io::Read for Trickle<'_> {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        self.1 += 1;
+        let most = [1, 7, usize::MAX][self.1 % 3];
+        let len = most.min(into.len()).min(self.0.len());
+        into[..len].copy_from_slice(&self.0[..len]);
+        self.0 = &self.0[len..];
+        Ok(len)
+    }
+}
+
+#[test]
+fn tokens_are_replaced_in_a_stream_as_in_a_text() {
+    let tokens: HashMap<String, String> = [("~run-1~", "one"), ("~run-23~", "a longer name")]
+        .map(|(token, stem)| (token.to_owned(), stem.to_owned()))
+        .into();
+    let odd = "~run-1~ ~~ ~run-2~run-23~ ~run-4~ é~run-1~~run-1~ ~run-1 ~";
+    // Across the end of a block, at every place in a token.
+    let long: String = (0..10)
+        .map(|at| "x".repeat((1 << 16) - at) + "~run-23~")
+        .collect();
+    for text in ["", "~", "~run-1~", odd, &long, &"~run-1~y".repeat(30_000)] {
+        for trickled in [false, true] {
+            let mut out = Vec::new();
+            if trickled {
+                stream_tokens(Trickle(text.as_bytes(), 0), &tokens, &mut out).unwrap();
+            } else {
+                stream_tokens(text.as_bytes(), &tokens, &mut out).unwrap();
+            }
+            assert!(out == replace_tokens(text, &tokens).as_bytes());
+        }
+        let mut out = Vec::new();
+        stream_tokens(text.as_bytes(), &HashMap::new(), &mut out).unwrap();
+        assert!(out == text.as_bytes());
+    }
+}

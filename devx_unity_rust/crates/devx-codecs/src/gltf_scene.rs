@@ -212,9 +212,11 @@ pub fn export_hierarchy_to_gltf_files(
 }
 
 /// The nodes an animation track can address on the model of some roots.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ClipTargets {
-    hashes: HashMap<u32, usize>,
-    paths: HashMap<String, usize>,
+    // Ordered, so that what is written of them is the same every time.
+    hashes: std::collections::BTreeMap<u32, usize>,
+    paths: std::collections::BTreeMap<String, usize>,
     root: usize,
     draws: bool,
 }
@@ -242,18 +244,27 @@ impl ClipTargets {
         ctx.index_avatars_if_none();
         let (hashes, paths) = ctx.build_node_path_maps(&top_nodes);
         let root = top_nodes.first().map_or(0, |index: &json::Index<json::Node>| index.value());
+        let (hashes, paths) = (hashes.into_iter().collect(), paths.into_iter().collect());
         Ok(Self { hashes, paths, root, draws: ctx.draws })
     }
 
     /// How many tracks of `clip` address a node below the root. A track of the root itself
     /// binds to every model, so it does not tell one model from another.
     pub fn bound_tracks(&self, clip: &DecodedAnimationClip) -> usize {
-        clip.tracks
-            .iter()
-            .filter(|track| !track.times.is_empty())
-            .filter_map(|track| {
-                let by_path = || self.paths.get(track.path_name.as_ref()?);
-                self.hashes.get(&track.path_hash).or_else(by_path)
+        self.bound(
+            clip.tracks
+                .iter()
+                .filter(|track| !track.times.is_empty())
+                .map(|track| (track.path_hash, track.path_name.as_deref())),
+        )
+    }
+
+    /// [`Self::bound_tracks`] of the path hash and path of every track that has keys.
+    pub fn bound<'a>(&self, tracks: impl Iterator<Item = (u32, Option<&'a str>)>) -> usize {
+        tracks
+            .filter_map(|(hash, path)| {
+                let by_path = || self.paths.get(path?);
+                self.hashes.get(&hash).or_else(by_path)
             })
             .filter(|&&node| node != self.root)
             .count()

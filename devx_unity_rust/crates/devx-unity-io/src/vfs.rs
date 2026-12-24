@@ -385,7 +385,10 @@ fn load_directory(root: &Path, workspace: &mut UnityWorkspaceData) -> IoResult<(
     let mut split_groups: BTreeMap<PathBuf, Vec<(usize, PathBuf)>> = BTreeMap::new();
     let mut regular_files: Vec<PathBuf> = Vec::new();
 
-    for entry in WalkDir::new(root).follow_links(false).into_iter().flatten() {
+    // In the order of the names, not of the file system: where two files provide the same name,
+    // and where an export has to choose among equals, the order decides.
+    let walk = WalkDir::new(root).follow_links(false).sort_by_file_name();
+    for entry in walk.into_iter().flatten() {
         if !entry.file_type().is_file() {
             continue;
         }

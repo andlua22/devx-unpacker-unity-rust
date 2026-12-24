@@ -32,21 +32,25 @@ pub struct Controller {
 fn enabled() -> bool {
     true
 }
+/// `F` is what is kept of the serialized fields, which hold most of a large hierarchy. A reader
+/// that does not look at them takes [`serde::de::IgnoredAny`].
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct ComponentData {
+#[serde(bound(deserialize = "F: Deserialize<'de> + Default"))]
+pub struct ComponentData<F = Value> {
     pub id: ObjectId,
     pub kind: String,
     #[serde(default = "enabled")]
     pub enabled: bool,
     #[serde(default)]
-    pub fields: Value,
+    pub fields: F,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub controller: Option<Controller>,
     #[serde(default, flatten)]
     pub extensions: BTreeMap<String, Value>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct GameObjectData {
+#[serde(bound(deserialize = "F: Deserialize<'de> + Default"))]
+pub struct GameObjectData<F = Value> {
     pub id: ObjectId,
     pub name: String,
     #[serde(default)]
@@ -56,7 +60,7 @@ pub struct GameObjectData {
     #[serde(default)]
     pub transform: LocalTransform,
     #[serde(default)]
-    pub components: Vec<ComponentData>,
+    pub components: Vec<ComponentData<F>>,
 }
 /// An optional, supplied triangulation in Unity world space. Adjacent faces share
 /// indices. Separate layers can overlap in XZ without creating a connection.
@@ -105,11 +109,12 @@ impl NavMeshData {
     }
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Scene {
+#[serde(bound(deserialize = "F: Deserialize<'de> + Default"))]
+pub struct Scene<F = Value> {
     #[serde(default = "legacy_version", deserialize_with = "read_version")]
     pub schema_version: u32,
     pub name: String,
-    pub objects: Vec<GameObjectData>,
+    pub objects: Vec<GameObjectData<F>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nav_mesh: Option<NavMeshData>,
     #[serde(default)]
@@ -117,7 +122,7 @@ pub struct Scene {
     #[serde(default, flatten)]
     pub extensions: BTreeMap<String, Value>,
 }
-impl Scene {
+impl<F> Scene<F> {
     /// Reject invalid graphs before mutating a world. Linear traversal apart from map lookups.
     pub fn check(&self) -> Result<(), String> {
         self.check_hierarchy()?;

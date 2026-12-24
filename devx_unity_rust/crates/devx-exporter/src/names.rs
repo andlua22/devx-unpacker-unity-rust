@@ -21,8 +21,10 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 mod commit;
+mod portable;
 
 pub(crate) use commit::{Commit, recover};
+pub(crate) use portable::{Portable, retoken_text};
 use commit::{JOURNAL, Staging};
 
 /// The record of an unpack directory, which has no manifest.
@@ -276,7 +278,7 @@ fn digest_of(bytes: &[u8]) -> String {
 }
 
 fn file_digest(path: &Path) -> io::Result<String> {
-    Ok(digest_of(&std::fs::read(path)?))
+    crate::index_cache::file_digest(path)
 }
 
 /// Replaces each token in `text`. A token is `~<run>-<number>~`, and `<run>` is made up when
@@ -300,6 +302,83 @@ fn replace_tokens(text: &str, tokens: &HashMap<String, String>) -> String {
     }
     out.push_str(rest);
     out
+}
+
+/// [`replace_tokens`] from a reader to a writer, for documents that are too large to hold twice.
+fn stream_tokens(
+    mut from: impl io::Read,
+    tokens: &HashMap<String, String>,
+    mut to: impl io::Write,
+) -> io::Result<()> {
+    let longest = tokens.keys().map(String::len).max().unwrap_or(0);
+    let mut block = vec![0; 1 << 16];
+    // Read and not written yet: at most a block and the start of a token.
+    let mut held: Vec<u8> = Vec::new();
+    loop {
+        let read = match from.read(&mut block) {
+            Ok(read) => read,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        held.extend_from_slice(&block[..read]);
+        let end = read == 0;
+        let mut at = 0;
+        while at < held.len() {
+            let rest = &held[at..];
+            let open = rest.iter().position(|&b| b == b'~').unwrap_or(rest.len());
+            to.write_all(&rest[..open])?;
+            at += open;
+            let rest = &held[at..];
+            // Whether this is a token shows within the length of the longest one.
+            if rest.is_empty() || !end && rest.len() < longest {
+                break;
+            }
+            let found = rest[1..]
+                .iter()
+                .take(longest.saturating_sub(1))
+                .position(|&b| b == b'~')
+                .and_then(|close| std::str::from_utf8(&rest[..close + 2]).ok())
+                .and_then(|token| tokens.get_key_value(token));
+            if let Some((token, stem)) = found {
+                to.write_all(stem.as_bytes())?;
+                at += token.len();
+            } else {
+                to.write_all(b"~")?;
+                at += 1;
+            }
+        }
+        held.drain(..at);
+        if end {
+            return Ok(());
+        }
+    }
+}
+
+/// Puts `tokens` into the document `file`.
+fn retoken_file(file: &Path, tokens: &HashMap<String, String>) -> io::Result<()> {
+    let mut partial = file.as_os_str().to_owned();
+    partial.push(".partial");
+    let mut out = io::BufWriter::new(std::fs::File::create(&partial)?);
+    stream_tokens(std::fs::File::open(file)?, tokens, &mut out)?;
+    io::Write::flush(&mut out)?;
+    std::fs::rename(partial, file)
+}
+
+/// The digest that `file` would have with `tokens` in it.
+fn retokened_digest(file: &Path, tokens: &HashMap<String, String>) -> io::Result<String> {
+    struct Hasher(Sha256);
+    impl io::Write for Hasher {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            self.0.update(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut hasher = Hasher(Sha256::new());
+    stream_tokens(std::fs::File::open(file)?, tokens, &mut hasher)?;
+    Ok(hex(&hasher.0.finalize()))
 }
 
 /// The files that no record owns and that new ones must not clash with, by lowercased path.
@@ -435,6 +514,10 @@ pub(crate) struct Names {
     input: PathBuf,
     staging: Staging,
     staged: Vec<Staged>,
+    /// What owners are recorded relative to: where the files end up.
+    base: PathBuf,
+    /// What makes the tokens of this run its own, if not the staging directory.
+    token_run: Option<String>,
     /// Staged files that identical content can join, by directory, stem and digest.
     shared: HashMap<(String, String, String), usize>,
     origins: HashMap<String, Origin>,
@@ -451,6 +534,8 @@ impl Names {
             input: input.to_path_buf(),
             staging: Staging::create(root)?,
             staged: Vec::new(),
+            base: root.to_path_buf(),
+            token_run: None,
             shared: HashMap::new(),
             origins: HashMap::new(),
             count: 0,
@@ -499,7 +584,7 @@ impl Names {
             key.push_str(&inner);
         }
         let found = Origin {
-            origin: relative_to(&disk, &canonical(&self.root)),
+            origin: relative_to(&disk, &canonical(&self.base)),
             inner,
             key,
             place: hex(&Sha256::digest(disk.as_os_str().as_encoded_bytes())[..8]),
@@ -540,7 +625,8 @@ impl Names {
     pub(crate) fn stage(&mut self, dir: &str, ext: &str) -> Token {
         let index = self.count;
         self.count += 1;
-        let token_stem = format!("~{}-{index}~", self.staging.unique);
+        let run = self.token_run.as_ref().unwrap_or(&self.staging.unique);
+        let token_stem = format!("~{run}-{index}~");
         Token {
             path: join(dir, &token_stem, ext),
             stem: token_stem,
@@ -743,8 +829,7 @@ impl Names {
         let mut current: Current = HashMap::new();
         for (index, staged) in self.staged.iter().enumerate() {
             let digest = if self.documents && is_json(&staged.file) {
-                let text = std::fs::read_to_string(&staged.file)?;
-                digest_of(replace_tokens(&text, &requested).as_bytes())
+                retokened_digest(&staged.file, &requested)?
             } else {
                 file_digest(&staged.file)?
             };
@@ -1145,8 +1230,7 @@ impl Names {
                 .collect();
             for (ext, file) in files {
                 if documents && is_json(file) {
-                    let text = std::fs::read_to_string(file)?;
-                    std::fs::write(file, resolution.rewrite(&text))?;
+                    retoken_file(file, &resolution.tokens)?;
                 }
                 let to = join(&group.dir, &names[i], &ext);
                 group.sha256.insert(ext, file_digest(file)?);

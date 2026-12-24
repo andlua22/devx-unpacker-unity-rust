@@ -148,50 +148,62 @@ fn fallback_reason(class_id: i32) -> &'static str {
     }
 }
 
+/// What a run had in front of it, which the written and lost objects have to add up to.
+#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+pub(crate) struct Inventory {
+    /// The swept objects: source file, path id and class id.
+    pub objects: Vec<(String, i64, i32)>,
+    /// Every file that was loaded.
+    pub files: Vec<String>,
+}
+
+impl Inventory {
+    /// The files of `workspace`, and the swept objects of those that `include` accepts.
+    pub(crate) fn of(workspace: &UnityWorkspaceData, include: impl Fn(usize) -> bool) -> Self {
+        let mut out = Self::default();
+        for (index, loaded) in workspace.files.iter().enumerate() {
+            out.files.push(loaded.virtual_path.clone());
+            if include(index) {
+                let swept = loaded.file.objects.iter().filter(|i| is_swept(i.type_id));
+                out.objects.extend(
+                    swept.map(|i| (loaded.virtual_path.clone(), i.path_id, i.type_id)),
+                );
+            }
+        }
+        out
+    }
+}
+
 /// Records every swept object that was neither written nor already recorded.
-fn sweep(workspace: &UnityWorkspaceData, record: &mut Record, written: &ObjectSet) {
+fn sweep(inventory: &Inventory, record: &mut Record, written: &ObjectSet) {
     let mut recorded = ObjectSet::new();
     for loss in &record.losses {
         add(&mut recorded, &loss.source_file, loss.path_id);
     }
-    for loaded in &workspace.files {
-        let file = loaded.virtual_path.as_str();
-        for info in loaded
-            .file
-            .objects
-            .iter()
-            .filter(|info| is_swept(info.type_id))
-        {
-            let object = (file, info.path_id);
-            if contains(written, object) || contains(&recorded, object) {
-                continue;
-            }
-            let hint = record
-                .hints
-                .get(file)
-                .and_then(|ids| ids.get(&info.path_id));
-            let reason = hint.map_or_else(|| fallback_reason(info.type_id), |(_, reason)| reason);
-            record.losses.insert(Loss {
-                source_file: file.to_owned(),
-                path_id: info.path_id,
-                class: class_name_for(info.type_id),
-                stage: "sweep".to_owned(),
-                reason: reason.to_owned(),
-            });
+    for (file, path_id, class_id) in &inventory.objects {
+        let object = (file.as_str(), *path_id);
+        if contains(written, object) || contains(&recorded, object) {
+            continue;
         }
+        let hint = record.hints.get(file).and_then(|ids| ids.get(path_id));
+        let reason = hint.map_or_else(|| fallback_reason(*class_id), |(_, reason)| reason);
+        record.losses.insert(Loss {
+            source_file: file.clone(),
+            path_id: *path_id,
+            class: class_name_for(*class_id),
+            stage: "sweep".to_owned(),
+            reason: reason.to_owned(),
+        });
     }
 }
 
 /// The objects a manifest names. A runtime scene names GameObjects, while the losses of a
 /// hierarchy are keyed on its root Transform, so both are listed.
-fn manifest_objects(workspace: &UnityWorkspaceData, manifest: &BevyExportManifest) -> ObjectSet {
+fn manifest_objects(
+    transform: &dyn Fn(&str, i64) -> Option<i64>,
+    manifest: &BevyExportManifest,
+) -> ObjectSet {
     let mut set = ObjectSet::new();
-    let files: HashMap<&str, usize> = workspace
-        .files
-        .iter()
-        .enumerate()
-        .map(|(index, file)| (file.virtual_path.as_str(), index))
-        .collect();
     let models = manifest
         .scenes
         .iter()
@@ -215,19 +227,45 @@ fn manifest_objects(workspace: &UnityWorkspaceData, manifest: &BevyExportManifes
     } in manifest.runtime_scenes.iter().flat_map(|e| &e.sources)
     {
         add(&mut set, source_file, *path_id);
-        if let Some(&file_index) = files.get(source_file.as_str())
-            && let Some(transform) = transform_of(
-                workspace,
-                AssetRef {
-                    file_index,
-                    path_id: *path_id,
-                },
-            )
-        {
+        if let Some(transform) = transform(source_file, *path_id) {
             add(&mut set, source_file, transform);
         }
     }
     set
+}
+
+/// The Transform of the GameObject `path_id` in each file of a workspace.
+pub(crate) fn transforms_in(
+    workspace: &UnityWorkspaceData,
+) -> impl Fn(&str, i64) -> Option<i64> {
+    let files: HashMap<&str, usize> = workspace
+        .files
+        .iter()
+        .enumerate()
+        .map(|(index, file)| (file.virtual_path.as_str(), index))
+        .collect();
+    move |source_file, path_id| {
+        let file_index = *files.get(source_file)?;
+        transform_of(workspace, AssetRef { file_index, path_id })
+    }
+}
+
+/// Whether a loaded file of this base name holds the object.
+pub(crate) fn holds_in(workspace: &UnityWorkspaceData) -> impl Fn(&str, i64) -> bool {
+    move |name, path_id| {
+        workspace.files.iter().any(|file| {
+            base_name(&file.virtual_path) == name
+                && file.file.objects.iter().any(|o| o.path_id == path_id)
+        })
+    }
+}
+
+/// What the ledger has to know about the input of a run.
+pub(crate) struct Input<'a> {
+    pub inventory: Inventory,
+    pub transform: &'a dyn Fn(&str, i64) -> Option<i64>,
+    /// Whether a loaded file of a base name holds an object.
+    pub holds: &'a dyn Fn(&str, i64) -> bool,
 }
 
 fn transform_of(workspace: &UnityWorkspaceData, game_object: AssetRef) -> Option<i64> {
@@ -245,7 +283,7 @@ fn transform_of(workspace: &UnityWorkspaceData, game_object: AssetRef) -> Option
 /// Completes the losses of a run, merges them with the earlier ones and puts both files into
 /// `commit`. `manifest` is the manifest as it will be written, after any merge.
 pub(crate) fn settle(
-    workspace: &UnityWorkspaceData,
+    input: &Input<'_>,
     assets_dir: &Path,
     previous: Previous,
     mut record: Record,
@@ -267,7 +305,8 @@ pub(crate) fn settle(
             into.entry(file).or_default().extend(ids);
         }
     }
-    sweep(workspace, &mut record, &written);
+    let inventory = &input.inventory;
+    sweep(inventory, &mut record, &written);
 
     // Earlier outputs that are still there and that this run did not write again.
     let mut exports = previous.exports;
@@ -283,16 +322,12 @@ pub(crate) fn settle(
         }
     }
     exports.assets = assets;
-    let loaded_now: BTreeSet<&str> = workspace
-        .files
-        .iter()
-        .map(|f| f.virtual_path.as_str())
-        .collect();
+    let loaded_now: BTreeSet<&str> = inventory.files.iter().map(String::as_str).collect();
     exports
         .loaded
         .extend(loaded_now.iter().map(|&path| path.to_owned()));
 
-    let mut exported = manifest_objects(workspace, manifest);
+    let mut exported = manifest_objects(input.transform, manifest);
     for objects in exports.outputs.values() {
         for (file, ids) in objects {
             exported.entry(file.clone()).or_default().extend(ids);
@@ -329,13 +364,7 @@ pub(crate) fn settle(
     }
     // A reference into a file that was not loaded, which now is and holds the object.
     let resolved = |loss: &Loss| {
-        loss.stage == "reference" && {
-            let name = base_name(&loss.source_file);
-            workspace.files.iter().any(|file| {
-                base_name(&file.virtual_path) == name
-                    && file.file.objects.iter().any(|o| o.path_id == loss.path_id)
-            })
-        }
+        loss.stage == "reference" && (input.holds)(&base_name(&loss.source_file), loss.path_id)
     };
     let mut recorded: BTreeSet<Loss> = previous
         .losses
@@ -362,28 +391,18 @@ pub(crate) fn settle(
     }
     let mut object_counts: BTreeMap<String, ObjectCount> = BTreeMap::new();
     let mut seen = ObjectSet::new();
-    for loaded in &workspace.files {
-        let file = loaded.virtual_path.as_str();
-        for info in loaded
-            .file
-            .objects
-            .iter()
-            .filter(|info| is_swept(info.type_id))
-        {
-            let object = (file, info.path_id);
-            if contains(&seen, object) {
-                continue;
-            }
-            add(&mut seen, file, info.path_id);
-            let count = object_counts
-                .entry(class_name_for(info.type_id))
-                .or_default();
-            count.discovered += 1;
-            if contains(&exported, object) {
-                count.written += 1;
-            } else if contains(&lost, object) {
-                count.lost += 1;
-            }
+    for (file, path_id, class_id) in &inventory.objects {
+        let object = (file.as_str(), *path_id);
+        if contains(&seen, object) {
+            continue;
+        }
+        add(&mut seen, file, *path_id);
+        let count = object_counts.entry(class_name_for(*class_id)).or_default();
+        count.discovered += 1;
+        if contains(&exported, object) {
+            count.written += 1;
+        } else if contains(&lost, object) {
+            count.lost += 1;
         }
     }
 
