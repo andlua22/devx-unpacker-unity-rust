@@ -7,6 +7,7 @@ pub mod hierarchy;
 pub mod prefab;
 pub mod repack;
 pub mod ui_canvas;
+pub mod ui_routes;
 pub mod unity_project;
 pub mod unitypackage;
 

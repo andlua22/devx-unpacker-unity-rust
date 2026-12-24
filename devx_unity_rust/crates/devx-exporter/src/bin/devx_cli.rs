@@ -40,6 +40,7 @@ fn print_usage() {
 Usage:
   devx_cli script-ir <input> [--type <name> [--asm <assembly>]] [--panel <file>]... [--view ir|pseudo-c|csharp|rust]
   devx_cli script-ir --api
+  devx_cli ui-routes <input> --panels <dir> --out <ui_routes.json> [--asm <assembly>]
   devx_cli validate <assets_dir> [--strict]
   devx_cli coverage <assets_dir>
   devx_cli diff <expected> <actual> [--tolerance <absolute>]
@@ -72,6 +73,7 @@ fn main() -> ExitCode {
 
     let res = match args[0].as_str() {
         "script-ir" => cmd_script_ir(&args[1..]),
+        "ui-routes" => cmd_ui_routes(&args[1..]),
         "validate" | "coverage" | "diff" => cmd_report(&args),
         "inspect" => cmd_inspect(&args[1..]),
         "extract-ab" => cmd_extract_ab(&args[1..]),
@@ -2092,6 +2094,41 @@ fn cmd_report(args: &[String]) -> Result<(), String> {
             return Err("validation failed".into());
         }
     }
+    Ok(())
+}
+
+fn cmd_ui_routes(args: &[String]) -> Result<(), String> {
+    let pos = positional_args(args, &["--panels", "--out", "--asm"], &[]);
+    let [input] = pos.as_slice() else {
+        return Err("ui-routes requires one input".into());
+    };
+    let dir = flag_value(args, "--panels")?.ok_or("ui-routes requires --panels <dir>")?;
+    let out = flag_value(args, "--out")?.ok_or("ui-routes requires --out <file>")?;
+    let mut panels = std::collections::BTreeMap::new();
+    for entry in std::fs::read_dir(&dir).map_err(|e| format!("{dir}: {e}"))? {
+        let path = entry.map_err(|e| format!("{dir}: {e}"))?.path();
+        if path.extension().and_then(|e| e.to_str()) != Some("json") {
+            continue;
+        }
+        let doc: devx_unity_schema::ui::UiPanelDoc = std::fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(|bytes| serde_json::from_slice(&bytes).map_err(|e| e.to_string()))
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        panels.insert(doc.name.clone(), doc);
+    }
+    let report = load_il2cpp_report(input)?;
+    let asm = flag_value(args, "--asm")?.unwrap_or_else(|| "Assembly-CSharp.dll".into());
+    let routes = devx_exporter::ui_routes::ui_routes(&report, &asm, &panels)?;
+    let json = serde_json::to_vec_pretty(&routes).map_err(|e| e.to_string())?;
+    std::fs::write(&out, json).map_err(|e| format!("{out}: {e}"))?;
+    println!(
+        "{} controllers, {} routes ({} with a body), slots: {} from ARM64, {} by name",
+        routes.controllers.len(),
+        routes.routes,
+        routes.resolved_callbacks,
+        routes.slots_from_arm64,
+        routes.slots_by_name
+    );
     Ok(())
 }
 
