@@ -45,6 +45,8 @@ pub struct DecodedBlendShape {
 #[derive(Debug, Clone)]
 pub struct DecodedMeshFull {
     pub base: DecodedMesh,
+    /// Per-vertex tangents `[x, y, z, w]`. Only compressed meshes fill this; it is empty otherwise.
+    pub tangents: Vec<[f32; 4]>,
     pub skin: Option<DecodedMeshSkin>,
     pub blend_shapes: Vec<DecodedBlendShape>,
 }
@@ -141,17 +143,28 @@ pub fn decode_mesh_full(
     );
 
     if positions.is_empty() && vcount == 0 {
-        // Fall back to compressed mesh quantized positions if present.
-        if let Some((comp_pos, comp_indices)) = try_decode_compressed_mesh(props) {
+        // Fall back to the quantized streams of a compressed mesh.
+        if let Some(comp) = try_decode_compressed_mesh(props) {
+            // Submeshes address the index buffer at its declared width, as in uncompressed meshes.
+            let is_u32 = parsed.index_format == 1;
+            let width = if is_u32 { 4 } else { 2 };
+            let index_bytes: Vec<u8> = comp
+                .indices
+                .iter()
+                .flat_map(|i| i.to_le_bytes().into_iter().take(width))
+                .collect();
+            let (indices, submeshes) =
+                decode_submeshes_and_indices(&parsed, &index_bytes, is_u32, comp.positions.len());
             return Ok(DecodedMeshFull {
                 base: finalize_decoded_mesh(
                     parsed.name,
-                    comp_pos,
-                    Vec::new(),
-                    Vec::new(),
-                    comp_indices,
-                    Vec::new(),
+                    comp.positions,
+                    comp.normals,
+                    comp.uvs,
+                    indices,
+                    submeshes,
                 ),
+                tangents: comp.tangents,
                 skin: None,
                 blend_shapes: Vec::new(),
             });
@@ -205,6 +218,7 @@ pub fn decode_mesh_full(
             indices,
             submeshes,
         ),
+        tangents: Vec::new(),
         skin,
         blend_shapes,
     })
@@ -945,33 +959,159 @@ fn decode_submeshes_and_indices(
     (all_indices, submeshes)
 }
 
+/// Geometry unpacked from `Mesh.m_CompressedMesh`. A per-vertex stream that is absent or too short
+/// to cover every vertex is left empty.
+struct CompressedGeometry {
+    positions: Vec<[f32; 3]>,
+    normals: Vec<[f32; 3]>,
+    uvs: Vec<[f32; 2]>,
+    tangents: Vec<[f32; 4]>,
+    indices: Vec<u32>,
+}
+
 fn try_decode_compressed_mesh(
     props: &indexmap::IndexMap<String, UnityValue>,
-) -> Option<(Vec<[f32; 3]>, Vec<u32>)> {
+) -> Option<CompressedGeometry> {
     let cm = props.get("m_CompressedMesh")?.as_object()?;
     let verts = unpack_packed_float_vector(cm.get("m_Vertices")?)?;
-    let tris = unpack_packed_int_vector(cm.get("m_Triangles")?)?;
-    if verts.len() < 3 || tris.len() < 3 {
+    let indices = unpack_packed_int_vector(cm.get("m_Triangles")?)?;
+    if verts.len() < 3 || indices.len() < 3 {
         return None;
     }
     let positions: Vec<[f32; 3]> = verts.as_chunks::<3>().0.to_vec();
-    Some((positions, tris))
+    let vcount = positions.len();
+    Some(CompressedGeometry {
+        normals: unpack_compressed_normals(cm, vcount).unwrap_or_default(),
+        uvs: unpack_compressed_uv0(cm, vcount).unwrap_or_default(),
+        tangents: unpack_compressed_tangents(cm, vcount).unwrap_or_default(),
+        positions,
+        indices,
+    })
 }
 
-fn unpack_packed_float_vector(val: &UnityValue) -> Option<Vec<f32>> {
-    let obj = val.as_object()?;
-    let num_items = obj.get("m_NumItems")?.as_i64()? as usize;
+/// UV channel 0. `m_UVInfo` holds four bits per channel: bit 2 marks a stored channel and bits 0-1
+/// are its dimension minus one. Stored channels follow each other in `m_UV`, so channel 0 comes
+/// first. A zero `m_UVInfo` is the older layout with two floats per vertex.
+fn unpack_compressed_uv0(
+    cm: &indexmap::IndexMap<String, UnityValue>,
+    vcount: usize,
+) -> Option<Vec<[f32; 2]>> {
+    let info = cm.get("m_UVInfo").and_then(extract_i64_field).unwrap_or(0);
+    let dim = match info {
+        0 => 2,
+        _ if info & 4 != 0 => (info & 3) as usize + 1,
+        _ => return None,
+    };
+    let values = unpack_float_prefix(cm, "m_UV", vcount * dim)?;
+    Some(
+        values
+            .chunks_exact(dim)
+            .map(|c| [c[0], c.get(1).copied().unwrap_or(0.0)])
+            .collect(),
+    )
+}
+
+/// Normals are stored as x and y, with one sign bit per vertex for z.
+fn unpack_compressed_normals(
+    cm: &indexmap::IndexMap<String, UnityValue>,
+    vcount: usize,
+) -> Option<Vec<[f32; 3]>> {
+    let xy = unpack_float_prefix(cm, "m_Normals", vcount * 2)?;
+    let signs = unpack_int_prefix(cm, "m_NormalSigns", vcount)?;
+    Some(
+        xy.as_chunks::<2>()
+            .0
+            .iter()
+            .zip(signs)
+            .map(|(&[x, y], z_sign)| rebuild_unit_vector(x, y, z_sign))
+            .collect(),
+    )
+}
+
+/// Tangents are stored like normals, with a second sign bit per vertex for the handedness `w`.
+fn unpack_compressed_tangents(
+    cm: &indexmap::IndexMap<String, UnityValue>,
+    vcount: usize,
+) -> Option<Vec<[f32; 4]>> {
+    let xy = unpack_float_prefix(cm, "m_Tangents", vcount * 2)?;
+    let signs = unpack_int_prefix(cm, "m_TangentSigns", vcount * 2)?;
+    Some(
+        xy.as_chunks::<2>()
+            .0
+            .iter()
+            .zip(signs.as_chunks::<2>().0)
+            .map(|(&[x, y], &[z_sign, w_sign])| {
+                let [x, y, z] = rebuild_unit_vector(x, y, z_sign);
+                [x, y, z, if w_sign > 0 { 1.0 } else { -1.0 }]
+            })
+            .collect(),
+    )
+}
+
+/// Restores the z of a unit vector from x and y; a zero `z_sign` makes it negative. Quantization
+/// can push x and y just outside the unit circle, where z is zero.
+fn rebuild_unit_vector(x: f32, y: f32, z_sign: u32) -> [f32; 3] {
+    let zsqr = 1.0 - x * x - y * y;
+    let [x, y, z] = if zsqr >= 0.0 {
+        [x, y, zsqr.sqrt()]
+    } else {
+        let len = x.hypot(y);
+        [x / len, y / len, 0.0]
+    };
+    [x, y, if z_sign == 0 { -z } else { z }]
+}
+
+/// The first `count` integers of the packed vector `key`, or `None` when it stores fewer. A bit
+/// width of zero stores no data and means that every item is zero.
+fn unpack_int_prefix(
+    cm: &indexmap::IndexMap<String, UnityValue>,
+    key: &str,
+    count: usize,
+) -> Option<Vec<u32>> {
+    let obj = cm.get(key)?.as_object()?;
+    let num_items = usize::try_from(obj.get("m_NumItems")?.as_i64()?).ok()?;
+    let bit_size = u8::try_from(obj.get("m_BitSize")?.as_i64()?).ok()?;
+    if num_items < count || bit_size > 32 {
+        return None;
+    }
+    if bit_size == 0 {
+        return Some(vec![0; count]);
+    }
+    let data = extract_bytes_field(obj.get("m_Data")?)?;
+    if data.len() * 8 < count * usize::from(bit_size) {
+        return None;
+    }
+    Some(unpack_bit_stream(&data, count, bit_size))
+}
+
+/// [`unpack_int_prefix`] for a quantized float vector.
+fn unpack_float_prefix(
+    cm: &indexmap::IndexMap<String, UnityValue>,
+    key: &str,
+    count: usize,
+) -> Option<Vec<f32>> {
+    let ints = unpack_int_prefix(cm, key, count)?;
+    dequantize(cm.get(key)?.as_object()?, ints)
+}
+
+fn dequantize(obj: &indexmap::IndexMap<String, UnityValue>, ints: Vec<u32>) -> Option<Vec<f32>> {
     let range = obj.get("m_Range")?.as_f64()? as f32;
     let start = obj.get("m_Start")?.as_f64()? as f32;
     let bit_size = obj.get("m_BitSize")?.as_i64()? as u8;
-    let data = extract_bytes_field(obj.get("m_Data")?)?;
-    let ints = unpack_bit_stream(&data, num_items, bit_size);
-    let max_val = ((1u64 << bit_size) - 1).max(1) as f32;
+    let max_val = ((1u64 << bit_size.min(32)) - 1).max(1) as f32;
     Some(
         ints.into_iter()
             .map(|q| start + (q as f32 / max_val) * range)
             .collect(),
     )
+}
+
+fn unpack_packed_float_vector(val: &UnityValue) -> Option<Vec<f32>> {
+    let obj = val.as_object()?;
+    let num_items = obj.get("m_NumItems")?.as_i64()? as usize;
+    let bit_size = obj.get("m_BitSize")?.as_i64()? as u8;
+    let data = extract_bytes_field(obj.get("m_Data")?)?;
+    dequantize(obj, unpack_bit_stream(&data, num_items, bit_size))
 }
 
 fn unpack_packed_int_vector(val: &UnityValue) -> Option<Vec<u32>> {
@@ -1569,6 +1709,8 @@ pub(crate) fn pack_glb(root: &json::Root, mut bin: Vec<u8>) -> CodecResult<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unity_asset_binary::asset::types::ObjectInfo;
+    use unity_asset_core::UnityClass;
 
     #[test]
     fn f16_decodes_known_values() {
@@ -1628,6 +1770,224 @@ mod tests {
         let mtl = format_mtl_material("HeroMat", [0.8, 0.2, 0.1], 1.0, 0.3, Some("tex.png"));
         assert!(mtl.contains("newmtl HeroMat"));
         assert!(mtl.contains("map_Kd tex.png"));
+    }
+
+    /// A `PackedBitVector` holding `values` at `bits` each, least significant bit first.
+    fn packed_ints(values: &[u32], bits: usize) -> indexmap::IndexMap<String, UnityValue> {
+        let mut data = vec![0u8; (values.len() * bits).div_ceil(8)];
+        for (i, value) in values.iter().enumerate() {
+            for b in 0..bits {
+                let pos = i * bits + b;
+                data[pos / 8] |= (((value >> b) & 1) as u8) << (pos % 8);
+            }
+        }
+        let mut obj = indexmap::IndexMap::new();
+        obj.insert(
+            "m_NumItems".into(),
+            UnityValue::Integer(values.len() as i64),
+        );
+        obj.insert("m_BitSize".into(), UnityValue::Integer(bits as i64));
+        obj.insert("m_Data".into(), UnityValue::Bytes(data));
+        obj
+    }
+
+    /// `values` quantized to 16 bits over `-2.0..=2.0`.
+    fn packed_floats(values: &[f32]) -> UnityValue {
+        let ints: Vec<u32> = values
+            .iter()
+            .map(|v| ((v + 2.0) / 4.0 * 65535.0).round() as u32)
+            .collect();
+        let mut obj = packed_ints(&ints, 16);
+        obj.insert("m_Range".into(), UnityValue::Float(4.0));
+        obj.insert("m_Start".into(), UnityValue::Float(-2.0));
+        UnityValue::Object(obj)
+    }
+
+    /// Four vertices, two submeshes and two UV channels, stored as a compressed mesh.
+    fn compressed_quad(uv_info: i64, uvs: &[f32]) -> DecodedMeshFull {
+        compressed_quad_from(0, uv_info, packed_floats(uvs))
+    }
+
+    /// [`compressed_quad`] with a chosen `m_IndexFormat` and `m_UV` stream.
+    fn compressed_quad_from(index_format: i64, uv_info: i64, uvs: UnityValue) -> DecodedMeshFull {
+        let normals = packed_floats(&[0.6, 0.0, 0.0, 0.6, 0.8, 0.8, 0.0, 0.0]);
+        compressed_quad_with(index_format, uv_info, uvs, normals)
+    }
+
+    /// [`compressed_quad_from`] with a chosen `m_Normals` stream.
+    fn compressed_quad_with(
+        index_format: i64,
+        uv_info: i64,
+        uvs: UnityValue,
+        normals: UnityValue,
+    ) -> DecodedMeshFull {
+        let ints = |values: &[u32], bits| UnityValue::Object(packed_ints(values, bits));
+        let mut cm = indexmap::IndexMap::new();
+        cm.insert(
+            "m_Vertices".into(),
+            packed_floats(&[0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, 0.0]),
+        );
+        cm.insert("m_UV".into(), uvs);
+        cm.insert("m_UVInfo".into(), UnityValue::Integer(uv_info));
+        cm.insert("m_Normals".into(), normals);
+        cm.insert("m_NormalSigns".into(), ints(&[1, 0, 1, 0], 1));
+        cm.insert(
+            "m_Tangents".into(),
+            packed_floats(&[0.0, 0.6, 0.6, 0.0, 0.8, 0.0, 0.0, 0.8]),
+        );
+        cm.insert("m_TangentSigns".into(), ints(&[1, 1, 0, 0, 1, 0, 0, 1], 1));
+        cm.insert("m_Triangles".into(), ints(&[0, 1, 2, 0, 2, 3], 3));
+
+        // The second submesh starts after three indices of the declared width.
+        let second_first_byte = if index_format == 1 { 12 } else { 6 };
+        let submeshes = [0, second_first_byte]
+            .into_iter()
+            .map(|first_byte| {
+                let mut sub = indexmap::IndexMap::new();
+                sub.insert("firstByte".into(), UnityValue::Integer(first_byte));
+                sub.insert("indexCount".into(), UnityValue::Integer(3));
+                sub.insert("topology".into(), UnityValue::Integer(0));
+                UnityValue::Object(sub)
+            })
+            .collect();
+        let mut vertex_data = indexmap::IndexMap::new();
+        vertex_data.insert("m_VertexCount".into(), UnityValue::Integer(0));
+
+        let mut class = UnityClass::new(43, "Mesh".into(), "0".into());
+        class.set("m_Name".into(), UnityValue::String("quad".into()));
+        class.set("m_IndexFormat".into(), UnityValue::Integer(index_format));
+        class.set("m_SubMeshes".into(), UnityValue::Array(submeshes));
+        class.set("m_VertexData".into(), UnityValue::Object(vertex_data));
+        class.set("m_CompressedMesh".into(), UnityValue::Object(cm));
+        let obj = UnityObject::from_info_and_class(ObjectInfo::new(1, 0, 0, 43, 0), class);
+        decode_mesh_full(&obj, "2021.3.1f1", &ResourceStreamStore::default()).expect("decode")
+    }
+
+    fn assert_close<const N: usize>(actual: &[[f32; N]], expected: &[[f32; N]]) {
+        assert_eq!(actual.len(), expected.len());
+        for (a, e) in actual.iter().flatten().zip(expected.iter().flatten()) {
+            assert!((a - e).abs() < 1e-3, "{actual:?} != {expected:?}");
+        }
+    }
+
+    #[test]
+    fn compressed_mesh_keeps_uvs_normals_tangents_and_submeshes() {
+        // `0x55`: two stored channels of two floats each. Only channel 0 is read.
+        let uv0 = [[0.0, 0.0], [1.5, 0.0], [1.5, 1.25], [0.0, 1.25]];
+        let mut stored: Vec<f32> = uv0.concat();
+        stored.extend([-1.0; 8]);
+        let mesh = compressed_quad(0x55, &stored);
+
+        assert_close(&mesh.base.uvs, &uv0);
+        let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+        assert_close(
+            &mesh.base.normals,
+            &[
+                [0.6, 0.0, 0.8],
+                [0.0, 0.6, -0.8],
+                [diagonal, diagonal, 0.0],
+                [0.0, 0.0, -1.0],
+            ],
+        );
+        assert_close(
+            &mesh.tangents,
+            &[
+                [0.0, 0.6, 0.8, 1.0],
+                [0.6, 0.0, -0.8, -1.0],
+                [0.8, 0.0, 0.6, -1.0],
+                [0.0, 0.8, -0.6, 1.0],
+            ],
+        );
+        assert_eq!(mesh.base.indices, [0, 1, 2, 0, 2, 3]);
+        let ranges: Vec<(u32, u32)> = mesh
+            .base
+            .submeshes
+            .iter()
+            .map(|s| (s.first_index, s.index_count))
+            .collect();
+        assert_eq!(ranges, [(0, 3), (3, 3)]);
+    }
+
+    #[test]
+    fn compressed_mesh_uv_layouts_without_info_or_channel_zero() {
+        let uv0 = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+        // No `m_UVInfo`: two floats per vertex.
+        assert_close(&compressed_quad(0, &uv0.concat()).base.uvs, &uv0);
+        // Only channel 1 is stored, and a stream too short for channel 0: both give zero UVs.
+        assert_close(
+            &compressed_quad(0x50, &uv0.concat()).base.uvs,
+            &[[0.0; 2]; 4],
+        );
+        assert_close(
+            &compressed_quad(0x5, &uv0.concat()[..6]).base.uvs,
+            &[[0.0; 2]; 4],
+        );
+    }
+
+    #[test]
+    fn compressed_mesh_with_32_bit_indices_keeps_submeshes() {
+        let mesh = compressed_quad_from(1, 0, packed_floats(&[0.0; 8]));
+
+        assert_eq!(mesh.base.indices, [0, 1, 2, 0, 2, 3]);
+        let ranges: Vec<(u32, u32)> = mesh
+            .base
+            .submeshes
+            .iter()
+            .map(|s| (s.first_index, s.index_count))
+            .collect();
+        assert_eq!(ranges, [(0, 3), (3, 3)]);
+    }
+
+    #[test]
+    fn compressed_mesh_uv_keeps_two_components_of_a_wider_channel() {
+        // `0x6`: channel 0 is stored with three floats per vertex.
+        let stored = [
+            [0.0, 0.0, -1.0],
+            [1.5, 0.0, -1.0],
+            [1.5, 1.25, -1.0],
+            [0.0, 1.25, -1.0],
+        ];
+        let mesh = compressed_quad(0x6, &stored.concat());
+
+        assert_close(
+            &mesh.base.uvs,
+            &[[0.0, 0.0], [1.5, 0.0], [1.5, 1.25], [0.0, 1.25]],
+        );
+    }
+
+    #[test]
+    fn compressed_mesh_uv_with_truncated_data_is_zero() {
+        let UnityValue::Object(mut uvs) = packed_floats(&[1.0; 8]) else {
+            unreachable!("packed_floats builds an object");
+        };
+        // `m_NumItems` still promises eight values, but `m_Data` holds only six.
+        let Some(UnityValue::Bytes(data)) = uvs.get_mut("m_Data") else {
+            unreachable!("packed_ints stores bytes");
+        };
+        data.truncate(12);
+        let mesh = compressed_quad_from(0, 0x5, UnityValue::Object(uvs));
+
+        assert_close(&mesh.base.uvs, &[[0.0; 2]; 4]);
+    }
+
+    #[test]
+    fn compressed_mesh_normals_with_zero_bit_size_follow_the_signs() {
+        // Every x and y is zero, so no data is stored: only the sign of z differs.
+        let mut normals = packed_ints(&[0; 8], 0);
+        normals.insert("m_Range".into(), UnityValue::Float(0.0));
+        normals.insert("m_Start".into(), UnityValue::Float(0.0));
+        let uvs = packed_floats(&[0.0; 8]);
+        let mesh = compressed_quad_with(0, 0, uvs, UnityValue::Object(normals));
+
+        assert_close(
+            &mesh.base.normals,
+            &[
+                [0.0, 0.0, 1.0],
+                [0.0, 0.0, -1.0],
+                [0.0, 0.0, 1.0],
+                [0.0, 0.0, -1.0],
+            ],
+        );
     }
 
     #[test]
