@@ -3,6 +3,8 @@
 
 pub mod announce_panel;
 pub mod announce_panel_gen;
+pub mod mail_panel;
+pub mod mail_panel_gen;
 pub mod runtime;
 
 use bevy::prelude::*;
@@ -13,5 +15,6 @@ impl Plugin for PortedPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(runtime::PortedRuntimePlugin);
         app.add_plugins(announce_panel::AnnouncePanelPlugin);
+        app.add_plugins(mail_panel::MailPanelPlugin);
     }
 }

@@ -2,7 +2,7 @@
   "id": "MailPanel",
   "kind": "panel",
   "title": "MailPanel",
-  "status": "installed",
+  "status": "scaffolded",
   "priority": 1024,
   "deps": [],
   "source": {
