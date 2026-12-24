@@ -754,6 +754,8 @@ pub struct ReplicatedLootDrop {
     pub stone_bonus: u16,
     pub iron_bonus: u16,
     pub bandage_bonus: u8,
+    /// Stack a player discarded, as (item id, count). Only the server holds it.
+    pub item: Option<(i32, i32)>,
     pub ttl_secs: f32,
 }
 
@@ -2914,6 +2916,7 @@ pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<Replica
             stone_bonus: preset.stone,
             iron_bonus: preset.iron,
             bandage_bonus: preset.bandages,
+            item: None,
             ttl_secs: 600.0,
         });
     }

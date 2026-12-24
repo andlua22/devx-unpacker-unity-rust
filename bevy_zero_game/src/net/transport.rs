@@ -31,7 +31,7 @@ use super::protocol::{
     LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
     NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState,
-    NetSoundBroadcast, OP_BAG_ACTION, OP_BUILD_CHILD_PART, OP_CHANGE_BUILDING_SKIN,
+    NetSoundBroadcast, BagAction, OP_BAG_ACTION, OP_BUILD_CHILD_PART, OP_CHANGE_BUILDING_SKIN,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
     PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
@@ -50,6 +50,8 @@ const STONE_ITEM_ID: i32 = 50006;
 const IRON_ITEM_ID: i32 = 50008;
 const RIFLE_AMMO_ITEM_ID: i32 = 53202;
 const BANDAGE_ITEM_ID: i32 = 55101;
+const MAX_GENERATED_DROPS: usize = 32;
+const MAX_DISCARDED_STACKS: usize = 32;
 const STARTER_RED_DOT_BLUEPRINT_ID: i32 = 57008;
 const STARTER_HELMET_BLUEPRINT_ID: i32 = 57048;
 const STARTER_RED_DOT_OPTIC_ID: i32 = 53601;
@@ -1847,30 +1849,36 @@ impl ServerWorld {
                 let p_pos = p.pos;
                 if let Some(idx) = self.loot_drops.iter().position(|d| d.id == drop_id)
                     && self.loot_drops[idx].pos.distance(p_pos) <= 5.5
+                    && let Some(picker) = self.players.get_mut(&pid)
+                    // A discarded stack stays on the ground unless the picker receives it.
+                    && self.loot_drops[idx].item.is_none_or(|(item_id, num)| {
+                        picker
+                            .inventory
+                            .add_atomic(&self.craft_catalog, &[ItemAmount { item_id, num }])
+                            .is_ok()
+                    })
                 {
-                    let drop = self.loot_drops.swap_remove(idx);
-                    if let Some(picker) = self.players.get_mut(&pid) {
-                        picker.grant(
-                            &self.craft_catalog,
-                            &[(RIFLE_AMMO_ITEM_ID, (drop.ammo_bonus) as i32)],
-                        );
-                        picker.grant(
-                            &self.craft_catalog,
-                            &[(WOOD_ITEM_ID, (u32::from(drop.wood_bonus)) as i32)],
-                        );
-                        picker.grant(
-                            &self.craft_catalog,
-                            &[(STONE_ITEM_ID, (u32::from(drop.stone_bonus)) as i32)],
-                        );
-                        picker.grant(
-                            &self.craft_catalog,
-                            &[(IRON_ITEM_ID, (u32::from(drop.iron_bonus)) as i32)],
-                        );
-                        picker.grant(
-                            &self.craft_catalog,
-                            &[(BANDAGE_ITEM_ID, i32::from(drop.bandage_bonus))],
-                        );
-                    }
+                    let drop = self.loot_drops.remove(idx);
+                    picker.grant(
+                        &self.craft_catalog,
+                        &[(RIFLE_AMMO_ITEM_ID, (drop.ammo_bonus) as i32)],
+                    );
+                    picker.grant(
+                        &self.craft_catalog,
+                        &[(WOOD_ITEM_ID, (u32::from(drop.wood_bonus)) as i32)],
+                    );
+                    picker.grant(
+                        &self.craft_catalog,
+                        &[(STONE_ITEM_ID, (u32::from(drop.stone_bonus)) as i32)],
+                    );
+                    picker.grant(
+                        &self.craft_catalog,
+                        &[(IRON_ITEM_ID, (u32::from(drop.iron_bonus)) as i32)],
+                    );
+                    picker.grant(
+                        &self.craft_catalog,
+                        &[(BANDAGE_ITEM_ID, i32::from(drop.bandage_bonus))],
+                    );
                     self.world_rev = self.world_rev.wrapping_add(1);
                 }
             }
@@ -2206,9 +2214,8 @@ impl ServerWorld {
             OP_BAG_ACTION => {
                 let item_id = target_id as i32;
                 let qty = i32::from(param_b.max(1));
-                match param_a {
-                    // 1 = Use consumable or blueprint from Bag
-                    1 => {
+                match BagAction::from_wire(param_a) {
+                    Some(BagAction::Use) => {
                         if item_id == BANDAGE_ITEM_ID || item_id == 55102 {
                             let heal = if item_id == 55102 { 45 } else { 25 };
                             if p.inventory.amount(item_id) >= 1
@@ -2224,34 +2231,29 @@ impl ServerWorld {
                                 p.thirst = (p.thirst + water).min(100.);
                                 self.world_rev = self.world_rev.wrapping_add(1);
                             }
-                        } else if self.craft_catalog.drawing(item_id).is_some() {
-                            if !p.craft_context.learned_drawings.contains(&item_id)
-                                && p.inventory.amount(item_id) >= 1
-                                && p.spend(&[(item_id, 1)])
-                            {
-                                p.craft_context.learned_drawings.insert(item_id);
-                                self.grant_battle_exp(pid, 50);
-                                self.world_rev = self.world_rev.wrapping_add(1);
-                            }
-                        } else if self
-                            .craft_catalog
-                            .item(item_id)
-                            .is_some_and(|it| it.can_use)
+                        } else if self.craft_catalog.drawing(item_id).is_some()
+                            && !p.craft_context.learned_drawings.contains(&item_id)
                             && p.inventory.amount(item_id) >= 1
                             && p.spend(&[(item_id, 1)])
                         {
+                            p.craft_context.learned_drawings.insert(item_id);
+                            self.grant_battle_exp(pid, 50);
                             self.world_rev = self.world_rev.wrapping_add(1);
                         }
+                        // Anything else has no effect here yet, so the player keeps it.
                     }
-                    // 2 = Discard / Drop item into world LootDrop sack
-                    2 => {
+                    Some(BagAction::Discard) => {
                         let drop_pos = p.pos + Vec3::new(0.8, 0.0, 0.8);
-                        if p.inventory.amount(item_id) >= qty && p.spend(&[(item_id, qty)]) {
-                            self.spawn_loot_drop(LootDropKind::DropSack, drop_pos);
+                        let stacks = self.loot_drops.iter().filter(|d| d.item.is_some()).count();
+                        if stacks < MAX_DISCARDED_STACKS
+                            && p.inventory.amount(item_id) >= qty
+                            && p.spend(&[(item_id, qty)])
+                        {
+                            self.spawn_discarded_stack(drop_pos, item_id, qty);
                             self.world_rev = self.world_rev.wrapping_add(1);
                         }
                     }
-                    _ => {}
+                    None => {}
                 }
             }
             _ => {}
@@ -2259,28 +2261,54 @@ impl ServerWorld {
     }
 
     fn spawn_loot_drop(&mut self, kind: LootDropKind, pos: Vec3) {
-        let id = self.next_drop_id.max(100);
-        self.next_drop_id = self.next_drop_id.wrapping_add(1).max(100);
-        let y = self.terrain.ground_y(pos.x, pos.z);
         let (ammo, wood, stone, iron, bandages) = match kind {
             LootDropKind::DropSack => (15, 25, 12, 8, 1),
             LootDropKind::NormalCrate => (30, 40, 20, 14, 2),
             LootDropKind::SeniorCrate => (60, 80, 50, 40, 3),
         };
-        if self.loot_drops.len() >= 32 {
-            self.loot_drops.remove(0);
-        }
-        self.loot_drops.push(ReplicatedLootDrop {
-            id,
+        self.push_loot_drop(ReplicatedLootDrop {
+            id: 0,
             kind,
-            pos: Vec3::new(pos.x, y, pos.z),
+            pos,
             ammo_bonus: ammo,
             wood_bonus: wood,
             stone_bonus: stone,
             iron_bonus: iron,
             bandage_bonus: bandages,
+            item: None,
             ttl_secs: 240.0,
         });
+    }
+
+    /// A sack holding exactly the stack a player threw away.
+    fn spawn_discarded_stack(&mut self, pos: Vec3, item_id: i32, num: i32) {
+        self.push_loot_drop(ReplicatedLootDrop {
+            id: 0,
+            kind: LootDropKind::DropSack,
+            pos,
+            ammo_bonus: 0,
+            wood_bonus: 0,
+            stone_bonus: 0,
+            iron_bonus: 0,
+            bandage_bonus: 0,
+            item: Some((item_id, num)),
+            ttl_secs: 240.0,
+        });
+    }
+
+    fn push_loot_drop(&mut self, mut drop: ReplicatedLootDrop) {
+        drop.id = self.next_drop_id.max(100);
+        self.next_drop_id = self.next_drop_id.wrapping_add(1).max(100);
+        drop.pos.y = self.terrain.ground_y(drop.pos.x, drop.pos.z);
+        // Generated loot and discarded stacks have separate room, so neither pushes the other out.
+        let generated = |d: &ReplicatedLootDrop| d.item.is_none();
+        if generated(&drop)
+            && self.loot_drops.iter().filter(|d| generated(d)).count() >= MAX_GENERATED_DROPS
+            && let Some(oldest) = self.loot_drops.iter().position(generated)
+        {
+            self.loot_drops.remove(oldest);
+        }
+        self.loot_drops.push(drop);
     }
 
     fn damage_enemy(&mut self, enemy_id: u16, dmg: u16) -> Option<(EnemyKind, Vec3)> {
@@ -3864,9 +3892,9 @@ impl NetClientState {
         }
     }
 
-    pub fn send_bag_action(&mut self, item_id: i32, action_code: u8, param: u8) {
+    pub fn send_bag_action(&mut self, item_id: i32, action: BagAction, qty: u8) {
         if item_id > 0 {
-            self.send_world_op(OP_BAG_ACTION, item_id as u32, action_code, param, Vec3::ZERO);
+            self.send_world_op(OP_BAG_ACTION, item_id as u32, action as u8, qty, Vec3::ZERO);
         }
     }
 
@@ -4239,6 +4267,7 @@ impl NetClientState {
                                 stone_bonus: 0,
                                 iron_bonus: 0,
                                 bandage_bonus: 0,
+                                item: None,
                                 ttl_secs: 0.0,
                             },
                         );
@@ -4544,6 +4573,76 @@ mod tests {
             .accept_or_reject_client(address, "Account_A".to_owned())
             .unwrap();
         (world, address, player_id)
+    }
+
+    #[test]
+    fn discarded_stacks_come_back_exactly_on_pickup() {
+        let (mut world, address, pid) = world_with_player();
+        let gun = crate::bag_mgr::STARTER_HAND_ITEMS[0];
+        for (item_id, num) in [(gun, 1_u8), (WOOD_ITEM_ID, 10), (STARTER_HIDE_HELMET_ID, 1)] {
+            let player = world.players.get_mut(&pid).unwrap();
+            player.grant(&world.craft_catalog, &[(item_id, i32::from(num))]);
+            let before = player.inventory.clone();
+            world.apply_world_op(&address, OP_BAG_ACTION, item_id as u32, BagAction::Discard as u8, num, [0.0; 3]);
+            assert_eq!(world.players[&pid].inventory.amount(item_id), before.amount(item_id) - i32::from(num));
+            let drop = world.loot_drops.last().unwrap().clone();
+            assert_eq!(drop.item, Some((item_id, i32::from(num))));
+            world.apply_world_op(&address, super::super::protocol::OP_LOOT_DROP, u32::from(drop.id), 0, 0, [0.0; 3]);
+            assert_eq!(world.players[&pid].inventory, before, "item {item_id}");
+            assert!(world.loot_drops.iter().all(|d| d.id != drop.id));
+        }
+    }
+
+    #[test]
+    fn using_a_medkit_heals_and_drops_nothing() {
+        let (mut world, address, pid) = world_with_player();
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(55102, 1)]);
+        player.hp = player.max_hp - 60;
+        let (hp, kits) = (player.hp, player.inventory.amount(55102));
+        let drops = world.loot_drops.len();
+        world.apply_world_op(&address, OP_BAG_ACTION, 55102, BagAction::Use as u8, 1, [0.0; 3]);
+        assert_eq!(world.players[&pid].hp, hp + 45);
+        assert_eq!(world.players[&pid].inventory.amount(55102), kits - 1);
+        assert_eq!(world.loot_drops.len(), drops);
+        // The old quick-slot code must no longer cost the player an item.
+        let before = world.players[&pid].inventory.clone();
+        world.apply_world_op(&address, OP_BAG_ACTION, 55102, 2, 1, [0.0; 3]);
+        assert_eq!(world.players[&pid].inventory, before);
+        assert_eq!(world.loot_drops.len(), drops);
+    }
+
+    #[test]
+    fn a_supply_without_an_effect_is_not_spent() {
+        let (mut world, address, pid) = world_with_player();
+        assert!(world.craft_catalog.item(55103).is_some_and(|item| item.can_use));
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(55103, 1)]);
+        player.hp = 1;
+        let before = player.inventory.clone();
+        world.apply_world_op(&address, OP_BAG_ACTION, 55103, BagAction::Use as u8, 1, [0.0; 3]);
+        assert_eq!(world.players[&pid].inventory, before);
+    }
+
+    #[test]
+    fn discards_and_generated_loot_never_evict_a_players_stack() {
+        let (mut world, address, pid) = world_with_player();
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(WOOD_ITEM_ID, MAX_DISCARDED_STACKS as i32 + 1)]);
+        for _ in 0..MAX_DISCARDED_STACKS {
+            world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, BagAction::Discard as u8, 1, [0.0; 3]);
+        }
+        let stacks = |world: &ServerWorld| world.loot_drops.iter().filter(|d| d.item.is_some()).map(|d| d.id).collect::<Vec<_>>();
+        let (kept, wood) = (stacks(&world), world.players[&pid].inventory.amount(WOOD_ITEM_ID));
+        assert_eq!(kept.len(), MAX_DISCARDED_STACKS);
+        // No room: the discard is refused and the item stays in the bag.
+        world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, BagAction::Discard as u8, 1, [0.0; 3]);
+        assert_eq!(world.players[&pid].inventory.amount(WOOD_ITEM_ID), wood);
+        for _ in 0..MAX_GENERATED_DROPS + 1 {
+            world.spawn_loot_drop(LootDropKind::DropSack, Vec3::ZERO);
+        }
+        assert_eq!(stacks(&world), kept);
+        assert_eq!(world.loot_drops.len(), MAX_DISCARDED_STACKS + MAX_GENERATED_DROPS);
     }
 
     #[test]
@@ -5080,7 +5179,7 @@ mod tests {
 
         // Discard 10 wood spawns a drop sack and deducts from inventory.
         let drops_before = world.loot_drops.len();
-        world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, 2, 10, [0.0; 3]);
+        world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, BagAction::Discard as u8, 10, [0.0; 3]);
         assert_eq!(world.players[&player_id].inventory.amount(WOOD_ITEM_ID), 110);
         assert_eq!(world.loot_drops.len(), drops_before + 1);
     }

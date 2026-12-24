@@ -25,7 +25,7 @@ use crate::config::{
 use crate::crafting::{CraftCatalog, CraftContext};
 use crate::effect_mgr::EffectMgr;
 use crate::net::protocol::{
-    OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
+    BagAction, OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
@@ -1417,12 +1417,12 @@ fn handle_native_battle_panel_clicks(
                 {
                     match outcome {
                         BagUseOutcome::Healed { item_id, amount } => {
-                            ctx.client.send_bag_action(item_id, 2, 1);
+                            ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                             ctx.survival.status_banner = format!("Used quick-slot supply (+{amount} HP)");
                             ctx.survival.status_banner_secs = 2.5;
                         }
                         BagUseOutcome::Consumed { item_id } => {
-                            ctx.client.send_bag_action(item_id, 2, 1);
+                            ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                             ctx.survival.status_banner = "Used quick-slot supply".to_owned();
                             ctx.survival.status_banner_secs = 2.5;
                         }
@@ -1723,7 +1723,7 @@ fn on_ingame_hud_action(
             match bag.use_selected(&ctx.configs, &ctx.craft_catalog.catalog) {
                 Some(BagUseOutcome::Healed { item_id, amount }) => {
                     ctx.client
-                        .send_bag_action(item_id, 1, amount.min(u16::from(u8::MAX)) as u8);
+                        .send_bag_action(item_id, BagAction::Use, amount.min(u16::from(u8::MAX)) as u8);
                     ctx.survival.status_banner = format!("Used medical item (+{amount} HP)");
                     ctx.survival.status_banner_secs = 3.0;
                 }
@@ -1734,12 +1734,11 @@ fn on_ingame_hud_action(
                     ctx.survival.status_banner_secs = 3.5;
                 }
                 Some(BagUseOutcome::Consumed { item_id }) => {
-                    ctx.client.send_bag_action(item_id, 1, 1);
+                    ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                     ctx.survival.status_banner = "Consumed survival supply".to_owned();
                     ctx.survival.status_banner_secs = 3.0;
                 }
-                Some(BagUseOutcome::EquippedOptic { item_id }) => {
-                    ctx.client.send_bag_action(item_id, 4, 8);
+                Some(BagUseOutcome::EquippedOptic { .. }) => {
                     ctx.survival.status_banner =
                         format!("Equipped optic ({})", bag.active_scope_label());
                     ctx.survival.status_banner_secs = 3.0;
@@ -1845,7 +1844,7 @@ fn on_ingame_hud_action(
             };
             if let Some((item_id, qty)) = bag.discard_selected() {
                 ctx.client
-                    .send_bag_action(item_id, 3, qty.clamp(1, i32::from(u8::MAX)) as u8);
+                    .send_bag_action(item_id, BagAction::Discard, qty.clamp(1, i32::from(u8::MAX)) as u8);
                 ctx.survival.status_banner = format!("Dropped item #{item_id} x{qty}");
                 ctx.survival.status_banner_secs = 2.5;
             }

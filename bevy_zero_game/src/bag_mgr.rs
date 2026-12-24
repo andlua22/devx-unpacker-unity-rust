@@ -76,6 +76,8 @@ pub struct BagMgr {
     pub max_hp_bonus: i32,
     pub equipped_optic_id: Option<i32>,
     last_inventory_snapshot: BTreeMap<i32, i32>,
+    /// Slot the last discard came from, until the server's inventory shows it.
+    discarded_from: Option<BagSelection>,
 }
 
 impl Default for BagMgr {
@@ -96,6 +98,7 @@ impl Default for BagMgr {
             max_hp_bonus: 0,
             equipped_optic_id: None,
             last_inventory_snapshot: BTreeMap::new(),
+            discarded_from: None,
         }
     }
 }
@@ -259,6 +262,17 @@ impl BagMgr {
         }
     }
 
+    /// Takes up to `to_remove` items out of one slot.
+    fn take_from(slot: &mut Option<BagItem>, to_remove: &mut i32) {
+        let Some(item) = slot else { return };
+        let taken = item.num.min(*to_remove);
+        item.num -= taken;
+        *to_remove -= taken;
+        if item.num <= 0 {
+            *slot = None;
+        }
+    }
+
     fn make_item(&mut self, item_id: i32, num: i32, configs: &GameConfigs) -> BagItem {
         let ins_id = self.next_ins_id;
         self.next_ins_id = self.next_ins_id.wrapping_add(1).max(1);
@@ -290,6 +304,13 @@ impl BagMgr {
             let want = inventory.get(&item_id).copied().unwrap_or(0).max(0);
             if have > want {
                 let mut to_remove = have - want;
+                if let Some(sel) = self.discarded_from
+                    && let Some(slot_opt) = self.slot_mut(sel)
+                    && slot_opt.as_ref().is_some_and(|it| it.item_id == item_id)
+                {
+                    Self::take_from(slot_opt, &mut to_remove);
+                    self.discarded_from = None;
+                }
                 for slot_opt in self
                     .bag_slots
                     .iter_mut()
@@ -301,16 +322,8 @@ impl BagMgr {
                     if to_remove <= 0 {
                         break;
                     }
-                    if let Some(item) = slot_opt
-                        && item.item_id == item_id
-                    {
-                        if item.num <= to_remove {
-                            to_remove -= item.num;
-                            *slot_opt = None;
-                        } else {
-                            item.num -= to_remove;
-                            to_remove = 0;
-                        }
+                    if slot_opt.as_ref().is_some_and(|it| it.item_id == item_id) {
+                        Self::take_from(slot_opt, &mut to_remove);
                     }
                 }
             }
@@ -725,7 +738,7 @@ impl BagMgr {
             });
         }
         let item_cfg = configs.item_cfgs.iter().find(|i| i.id == cur.item_id);
-        if item_cfg.is_some_and(|i| i.can_use) {
+        if item_cfg.and_then(crate::settings::nutrition).is_some() {
             return Some(BagUseOutcome::Consumed {
                 item_id: cur.item_id,
             });
@@ -737,6 +750,9 @@ impl BagMgr {
     pub fn discard_selected(&mut self) -> Option<(i32, i32)> {
         let sel = self.selected?;
         let item = self.slot(sel)?.clone();
+        // Deselect so that a second press cannot discard another stack.
+        self.discarded_from = Some(sel);
+        self.selected = None;
         Some((item.item_id, item.num.clamp(1, 255)))
     }
 
@@ -867,5 +883,19 @@ mod tests {
             bag.use_quick_slot(2, &configs, &catalog),
             Some(BagUseOutcome::Healed { item_id: 55101, .. })
         ));
+    }
+
+    #[test]
+    fn a_discard_empties_the_selected_stack() {
+        let (configs, _) = test_configs_and_catalog();
+        let mut bag = BagMgr::default();
+        bag.quick_use_slots[0] = Some(bag.make_item(55101, 10, &configs));
+        bag.bag_slots[0] = Some(bag.make_item(55101, 10, &configs));
+        bag.selected = Some(BagSelection { zone: BagZone::QuickUse, index: 0 });
+        assert_eq!(bag.discard_selected(), Some((55101, 10)));
+        assert_eq!(bag.discard_selected(), None);
+        bag.sync_from_inventory(&BTreeMap::from([(55101, 10)]), &configs);
+        assert!(bag.quick_use_slots[0].is_none());
+        assert_eq!(bag.bag_slots[0].as_ref().map(|it| it.num), Some(10));
     }
 }

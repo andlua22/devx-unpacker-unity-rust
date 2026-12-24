@@ -263,6 +263,20 @@ pub const OP_CHANGE_CAMERA_STATE: u8 = 22;
 pub const OP_SYNC_PLAYER_SEX: u8 = 23;
 pub const OP_LEARN_DRAWING: u8 = 24;
 pub const OP_BAG_ACTION: u8 = 25;
+
+/// `param_a` of [`OP_BAG_ACTION`]. Codes 2 and 4 are retired and ignored by the server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum BagAction {
+    Use = 1,
+    Discard = 3,
+}
+
+impl BagAction {
+    pub fn from_wire(code: u8) -> Option<Self> {
+        [Self::Use, Self::Discard].into_iter().find(|action| *action as u8 == code)
+    }
+}
 pub const OP_MELEE_SWING: u8 = 26;
 pub const OP_HIT_VEHICLE: u8 = 27;
 pub const OP_RESET_VEHICLE: u8 = 28;

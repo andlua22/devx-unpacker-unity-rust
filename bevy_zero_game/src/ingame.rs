@@ -33,7 +33,7 @@ use crate::config::{AssetManifest, BaseSaveData, GameConfigs, KeybindProfile, Pl
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
-    OP_HIT_VEHICLE, OP_LOOT_DROP, OP_PLACE_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
+    BagAction, OP_HIT_VEHICLE, OP_LOOT_DROP, OP_PLACE_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
@@ -992,7 +992,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.supply_cooldown = 1.5;
         let supply = (use_water.then(|| crate::settings::quick_supply(&ctx.configs, &ctx.client.inventory, true)).flatten())
             .or_else(|| use_food.then(|| crate::settings::quick_supply(&ctx.configs, &ctx.client.inventory, false)).flatten());
-        if let Some(item) = supply { ctx.client.send_bag_action(item, 1, 1); }
+        if let Some(item) = supply { ctx.client.send_bag_action(item, BagAction::Use, 1); }
     }
 
     let local_pid = ctx.client.local_player_id.unwrap_or(0);
