@@ -35,9 +35,14 @@ pub fn default_root() -> std::io::Result<PathBuf> {
 }
 
 pub fn directory(root: &Path, input: &Path) -> std::io::Result<PathBuf> {
+    directory_of(root, &file_digest(input)?)
+}
+
+/// [`directory`] for a caller that already has the input's digest.
+pub fn directory_of(root: &Path, input_sha256: &str) -> std::io::Result<PathBuf> {
     // The executable stands for the tool version: any rebuild may read differently.
     let tool = file_digest(&std::env::current_exe()?)?;
-    Ok(root.join(file_digest(input)?).join(&tool[..16]))
+    Ok(root.join(input_sha256).join(&tool[..16]))
 }
 
 /// The cached index, or `None` when this input and tool have none yet.

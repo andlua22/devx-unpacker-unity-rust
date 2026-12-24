@@ -44,6 +44,7 @@ Usage:
   devx_cli script-index build <input> [--cache <dir>]
   devx_cli script-index query <input> (--callees <m> | --callers <m> | --refs <Class.Method> | --readers <Class.field> | --writers <Class.field> | --strings <substr>) [--cache <dir>]
   devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
+  devx_cli port brief <id> <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--max-bytes <N>]
   devx_cli port (next | status | show <id> | done <id> | block <id> --note <reason>) [--dir <ledger>]
   devx_cli validate <assets_dir> [--strict]
   devx_cli coverage <assets_dir>
@@ -2121,13 +2122,21 @@ fn cached_index<R: std::borrow::Borrow<Il2CppDumpReport>>(
 
 fn cmd_port(args: &[String]) -> Result<(), String> {
     use devx_exporter::port::{self, Ledger, Status};
-    let flags = ["--game", "--dir", "--asm", "--cache", "--note"];
+    let flags = [
+        "--game",
+        "--dir",
+        "--asm",
+        "--cache",
+        "--note",
+        "--max-bytes",
+    ];
     let pos = positional_args(args, &flags, &[]);
     let root = PathBuf::from(flag_value(args, "--dir")?.unwrap_or_else(|| "port".into()));
     let ledger = Ledger::new(&root);
     let io = |e: std::io::Error| e.to_string();
     match pos.as_slice() {
         [action, input] if action.as_str() == "plan" => port_plan(args, &ledger, input),
+        [action, id, input] if action.as_str() == "brief" => port_brief(args, &ledger, id, input),
         [action] if action.as_str() == "next" => {
             let all = ledger.load_all().map_err(io)?;
             let feature = port::next(&all).ok_or("nothing is left that can be started")?;
@@ -2175,8 +2184,76 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
             ledger.save(&feature).map_err(io)?;
             Ok(())
         }
-        _ => Err("port requires `plan <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+        _ => Err("port requires `plan <input>`, `brief <id> <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
     }
+}
+
+fn port_brief(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    id: &str,
+    input: &str,
+) -> Result<(), String> {
+    use devx_exporter::{index_cache, port};
+    use sha2::{Digest, Sha256};
+    let io = |e: std::io::Error| e.to_string();
+    let mut feature = ledger.load(id).map_err(io)?;
+    let game =
+        PathBuf::from(flag_value(args, "--game")?.ok_or("port brief requires --game <dir>")?);
+    let budget = match flag_value(args, "--max-bytes")? {
+        Some(raw) => raw
+            .parse()
+            .map_err(|_| format!("invalid --max-bytes value `{raw}`"))?,
+        None => port::brief::PSEUDO_C_BYTES,
+    };
+    let apk = Path::new(input);
+    let read = |e: std::io::Error| format!("{input}: {e}");
+    let sha = index_cache::file_digest(apk).map_err(read)?;
+    if sha != feature.source.apk_sha256 {
+        return Err(format!(
+            "{input} is not the file {id} was planned from; run port plan"
+        ));
+    }
+    let cache = match flag_value(args, "--cache")? {
+        Some(dir) => PathBuf::from(dir),
+        None => index_cache::default_root().map_err(|e| e.to_string())?,
+    };
+    let dir = index_cache::directory_of(&cache, &sha).map_err(read)?;
+    let panel_file = game.join("assets/ui_panels").join(format!("{id}.json"));
+    let panel = std::fs::read(&panel_file).ok();
+    // Everything besides the APK and the tool that the text depends on.
+    let mut key = Sha256::new();
+    key.update(panel.as_deref().unwrap_or_default());
+    key.update(feature.source_sha256());
+    key.update(serde_json::to_vec(&feature.unknowns).map_err(|e| e.to_string())?);
+    key.update(budget.to_le_bytes());
+    let key: String = key.finalize()[..8]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let file = dir.join("brief").join(format!("{id}-{key}.md"));
+    let text = match std::fs::read_to_string(&file) {
+        Ok(text) => text,
+        Err(_) => {
+            let panel = panel
+                .map(|bytes| serde_json::from_slice(&bytes))
+                .transpose()
+                .map_err(|e| format!("{}: {e}", panel_file.display()))?;
+            let report = load_il2cpp_report(input)?;
+            let index = cached_index(&dir, || Ok(&report))?;
+            let text = port::brief::brief(&report, &index, &feature, panel.as_ref(), budget)?;
+            let write = |e: std::io::Error| format!("{}: {e}", file.display());
+            std::fs::create_dir_all(dir.join("brief")).map_err(write)?;
+            std::fs::write(&file, &text).map_err(write)?;
+            text
+        }
+    };
+    print!("{text}");
+    if feature.status == port::Status::Todo {
+        feature.status = port::Status::Briefed;
+        ledger.save(&feature).map_err(io)?;
+    }
+    Ok(())
 }
 
 fn port_plan(
@@ -2197,7 +2274,7 @@ fn port_plan(
     let apk = Path::new(input);
     let read = |e: std::io::Error| format!("{input}: {e}");
     let sha = index_cache::file_digest(apk).map_err(read)?;
-    let dir = index_cache::directory(&cache, apk).map_err(read)?;
+    let dir = index_cache::directory_of(&cache, &sha).map_err(read)?;
     let report = load_il2cpp_report(input)?;
     let index = cached_index(&dir, || Ok(&report))?;
     let asm = flag_value(args, "--asm")?.unwrap_or_else(|| "Assembly-CSharp.dll".into());

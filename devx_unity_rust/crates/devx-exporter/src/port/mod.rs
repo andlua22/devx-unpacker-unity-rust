@@ -2,6 +2,7 @@
 //! which methods it has, how far each is, and which checks have passed. It holds
 //! names, addresses and hashes only, never recovered code.
 
+pub mod brief;
 pub mod plan;
 
 use serde::{Deserialize, Serialize};
