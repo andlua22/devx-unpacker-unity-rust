@@ -4,6 +4,7 @@
 //! file, so that a later run does not report them lost.
 
 use crate::bevy_export::ObjectCount;
+use crate::names::{Asset, Commit};
 use crate::{ExportError, ExportResult};
 use devx_unity_io::losses::{ObjectSet, Record};
 use devx_unity_io::{UnityWorkspaceData, class_name_for};
@@ -36,6 +37,9 @@ struct Exports {
     outputs: BTreeMap<String, ObjectSet>,
     /// Files that a run has loaded.
     loaded: BTreeSet<String>,
+    /// Who each named output file belongs to.
+    #[serde(default)]
+    assets: BTreeMap<String, Asset>,
 }
 
 /// What an earlier run left behind.
@@ -60,6 +64,44 @@ impl Previous {
             losses: parse(&assets_dir.join("losses.json"))?.unwrap_or_default(),
             exports: parse(&assets_dir.join("exports.json"))?.unwrap_or_default(),
         })
+    }
+}
+
+impl Previous {
+    /// Only the names, for a full export: it replaces the rest, and does without a record that
+    /// cannot be read.
+    pub(crate) fn read_names(assets_dir: &Path) -> Self {
+        let exports: Exports = parse(&assets_dir.join("exports.json"))
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        Self {
+            losses: Vec::new(),
+            exports: Exports {
+                assets: exports.assets,
+                ..Exports::default()
+            },
+        }
+    }
+
+    pub(crate) fn assets(&self) -> &BTreeMap<String, Asset> {
+        &self.exports.assets
+    }
+
+    /// The objects that earlier runs put into each file.
+    pub(crate) fn outputs(&self) -> &BTreeMap<String, ObjectSet> {
+        &self.exports.outputs
+    }
+
+    pub(crate) fn follow_moves(&mut self, moved: &BTreeMap<String, String>) {
+        let outputs = std::mem::take(&mut self.exports.outputs);
+        for (path, objects) in outputs {
+            let path = moved.get(&path).cloned().unwrap_or(path);
+            let into = self.exports.outputs.entry(path).or_default();
+            for (file, ids) in objects {
+                into.entry(file).or_default().extend(ids);
+            }
+        }
     }
 }
 
@@ -200,14 +242,16 @@ fn transform_of(workspace: &UnityWorkspaceData, game_object: AssetRef) -> Option
         .map(|c| c.path_id)
 }
 
-/// Completes the losses of a run, merges them with the earlier ones and writes both files.
-/// `manifest` is the manifest as written, after any merge.
+/// Completes the losses of a run, merges them with the earlier ones and puts both files into
+/// `commit`. `manifest` is the manifest as it will be written, after any merge.
 pub(crate) fn settle(
     workspace: &UnityWorkspaceData,
     assets_dir: &Path,
     previous: Previous,
     mut record: Record,
     manifest: &BevyExportManifest,
+    assets: BTreeMap<String, Asset>,
+    commit: &mut Commit,
 ) -> ExportResult<Settled> {
     let mut outputs = BTreeMap::new();
     let mut written = ObjectSet::new();
@@ -218,7 +262,10 @@ pub(crate) fn settle(
         let relative = Path::new(&output)
             .strip_prefix(assets_dir)
             .map_or_else(|_| output.clone(), |p| p.to_string_lossy().into_owned());
-        outputs.insert(relative, objects);
+        let into: &mut ObjectSet = outputs.entry(relative).or_default();
+        for (file, ids) in objects {
+            into.entry(file).or_default().extend(ids);
+        }
     }
     sweep(workspace, &mut record, &written);
 
@@ -226,8 +273,16 @@ pub(crate) fn settle(
     let mut exports = previous.exports;
     exports
         .outputs
-        .retain(|path, _| assets_dir.join(path).is_file());
+        .retain(|path, _| commit.exists(path));
     exports.outputs.extend(outputs);
+    // A file that several objects share also holds those that this run did not load.
+    for (path, asset) in assets.iter().filter(|(_, asset)| asset.owners.len() > 1) {
+        let into = exports.outputs.entry(path.clone()).or_default();
+        for owner in &asset.owners {
+            add(into, &owner.source_file, owner.path_id);
+        }
+    }
+    exports.assets = assets;
     let loaded_now: BTreeSet<&str> = workspace
         .files
         .iter()
@@ -338,7 +393,7 @@ pub(crate) fn settle(
         ("exports.json", serde_json::to_vec(&exports)),
     ] {
         let bytes = bytes.map_err(|e| ExportError::Yaml(format!("{name} serialize: {e}")))?;
-        std::fs::write(assets_dir.join(name), bytes)?;
+        commit.put(name, &bytes)?;
     }
     Ok(Settled {
         losses: current,

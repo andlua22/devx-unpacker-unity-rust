@@ -2108,7 +2108,12 @@ impl<'a> GltfBuildCtx<'a> {
                     let disk_path = ext_dir.join(&fname);
                     if !disk_path.exists()
                         && let Err(e) = std::fs::create_dir_all(ext_dir)
-                            .and_then(|()| std::fs::write(&disk_path, &png_bytes))
+                            .and_then(|()| {
+                                // Renamed into place, so it is never half written.
+                                let partial = disk_path.with_extension("partial");
+                                std::fs::write(&partial, &png_bytes)?;
+                                std::fs::rename(&partial, &disk_path)
+                            })
                     {
                         self.lose(tex_ref, "Texture2D", "texture", format!("write: {rel_uri}: {e}"));
                     } else {

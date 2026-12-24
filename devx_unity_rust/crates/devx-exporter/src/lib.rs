@@ -2,6 +2,7 @@
 
 pub mod bevy_export;
 mod export_ledger;
+mod names;
 mod runtime_scene;
 pub mod cdn_download;
 pub mod hierarchy;
@@ -14,6 +15,7 @@ pub mod ui_routes;
 pub mod unity_project;
 pub mod unitypackage;
 
+use crate::names::Unpack;
 use devx_codecs::audio::decode_audio_clip;
 use devx_codecs::mesh::decode_mesh;
 use devx_codecs::shader::decode_shader;
@@ -282,12 +284,13 @@ pub fn export_single_asset(
     opts: &ExportAssetOptions,
 ) -> ExportResult<PathBuf> {
     let artifact = build_export_artifact(catalog, asset_ref, plugins, host, opts)?;
-    let full_path = unique_output_path(out_dir.join(&artifact.relative_path));
-    if let Some(parent) = full_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::write(&full_path, &artifact.bytes)?;
-    Ok(full_path)
+    let mut unpack = Unpack::open(out_dir, &catalog.workspace.root_path)?;
+    let source_file = source_file_of(catalog, asset_ref.file_index);
+    unpack.add(&artifact.relative_path, &artifact.bytes, source_file, asset_ref.path_id)?;
+    unpack.finish()?.pop().ok_or(ExportError::AssetNotFound {
+        file_index: asset_ref.file_index,
+        path_id: asset_ref.path_id,
+    })
 }
 
 /// Exports multiple assets into `out_dir`, continuing past individual decode failures and reporting them.
@@ -300,7 +303,7 @@ pub fn export_batch_directory(
     opts: &ExportAssetOptions,
     mut on_progress: impl FnMut(usize, usize),
 ) -> ExportResult<BatchExportReport> {
-    std::fs::create_dir_all(out_dir)?;
+    let mut unpack = Unpack::open(out_dir, &catalog.workspace.root_path)?;
     let mut report = BatchExportReport::default();
     let total = assets.len();
     let mut sprite_tex_cache = HashMap::new();
@@ -316,25 +319,20 @@ pub fn export_batch_directory(
             &mut sprite_tex_cache,
         )
         .and_then(|artifact| {
-            let full_path = unique_output_path(out_dir.join(&artifact.relative_path));
-            if let Some(parent) = full_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            std::fs::write(&full_path, &artifact.bytes)?;
-            Ok(full_path)
+            let source_file = source_file_of(catalog, asset_ref.file_index);
+            unpack.add(&artifact.relative_path, &artifact.bytes, source_file, asset_ref.path_id)?;
+            Ok(())
         });
-        match written {
-            Ok(path) => report.exported_files.push(path),
-            Err(err) => {
-                report.skipped += 1;
-                report.errors.push(format!(
-                    "{}:{}: {err}",
-                    asset_ref.file_index, asset_ref.path_id
-                ));
-            }
+        if let Err(err) = written {
+            report.skipped += 1;
+            report.errors.push(format!(
+                "{}:{}: {err}",
+                asset_ref.file_index, asset_ref.path_id
+            ));
         }
     }
 
+    report.exported_files = unpack.finish()?;
     Ok(report)
 }
 
@@ -353,7 +351,7 @@ pub fn decompile_shaders_to_dir(
     catalog: &AssetCatalog,
     out_dir: &Path,
 ) -> ExportResult<(usize, usize, Vec<String>)> {
-    std::fs::create_dir_all(out_dir)?;
+    let mut unpack = Unpack::open(out_dir, &catalog.workspace.root_path)?;
     let shader_refs: Vec<_> = catalog
         .entries
         .iter()
@@ -361,6 +359,7 @@ pub fn decompile_shaders_to_dir(
         .collect();
 
     struct DecompiledShaderFile {
+        asset_ref: AssetRef,
         file_name: String,
         bytes: Vec<u8>,
         subprograms: usize,
@@ -384,6 +383,7 @@ pub fn decompile_shaders_to_dir(
                 decoded.decompiled_cg_text
             };
             Ok(DecompiledShaderFile {
+                asset_ref: entry.asset_ref,
                 file_name: format!("{}_{}.shader", safe_file_stem(&entry.summary), entry.asset_ref.path_id),
                 bytes: text.into_bytes(),
                 subprograms,
@@ -397,14 +397,15 @@ pub fn decompile_shaders_to_dir(
     for res in results {
         match res {
             Ok(file) => {
-                let path = unique_output_path(out_dir.join(file.file_name));
-                std::fs::write(&path, file.bytes)?;
+                let source_file = source_file_of(catalog, file.asset_ref.file_index);
+                unpack.add(&file.file_name, &file.bytes, source_file, file.asset_ref.path_id)?;
                 written += 1;
                 subprograms += file.subprograms;
             }
             Err(err) => errors.push(err),
         }
     }
+    unpack.finish()?;
     Ok((written, subprograms, errors))
 }
 
@@ -469,30 +470,13 @@ fn normalize_container_parent(container: &str) -> Option<String> {
     }
 }
 
-fn unique_output_path(path: PathBuf) -> PathBuf {
-    if !path.exists() {
-        return path;
-    }
-    let stem = path
-        .file_stem()
-        .and_then(|s| s.to_str())
-        .unwrap_or("asset")
-        .to_owned();
-    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("");
-    let parent = path.parent().map(Path::to_path_buf).unwrap_or_default();
-
-    for idx in 1..10_000 {
-        let file_name = if ext.is_empty() {
-            format!("{stem}_{idx}")
-        } else {
-            format!("{stem}_{idx}.{ext}")
-        };
-        let candidate = parent.join(file_name);
-        if !candidate.exists() {
-            return candidate;
-        }
-    }
-    path
+/// The path of a loaded file, as the asset identity holds it.
+fn source_file_of(catalog: &AssetCatalog, file_index: usize) -> &str {
+    catalog
+        .workspace
+        .files
+        .get(file_index)
+        .map_or("", |file| file.virtual_path.as_str())
 }
 
 #[cfg(test)]

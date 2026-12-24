@@ -9,6 +9,7 @@ use crate::hierarchy::{
     sanitize_stem,
 };
 use crate::export_ledger::{self, Previous};
+use crate::names::{Commit, Legacy, Names, Owner, Resolution, Unowned, recover, write_atomic};
 use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
 use devx_codecs::animation::decode_animation_clip;
@@ -161,15 +162,25 @@ pub fn export_bevy_project(
     opts: &BevyExportOptions,
 ) -> ExportResult<BevyExportReport> {
     let assets_dir = out_dir.join("assets");
-    if opts.assets_only && assets_dir.join("manifest.json").is_file() {
-        let existing = std::fs::read(assets_dir.join("manifest.json"))?;
-        serde_json::from_slice::<BevyExportManifest>(&existing)
-            .map_err(|e| ExportError::Yaml(format!("invalid existing manifest: {e}")))?;
+    // Before anything is read: the run before this one may have stopped half way.
+    recover(&assets_dir)?;
+    // What is there already decides the names. A full export replaces the manifest, so it
+    // does without one that cannot be read.
+    let mut existing = None;
+    if assets_dir.join("manifest.json").is_file() {
+        let bytes = std::fs::read(assets_dir.join("manifest.json"))?;
+        match serde_json::from_slice::<BevyExportManifest>(&bytes) {
+            Ok(manifest) => existing = Some(manifest),
+            Err(e) if opts.assets_only => {
+                return Err(ExportError::Yaml(format!("invalid existing manifest: {e}")));
+            }
+            Err(_) => {}
+        }
     }
-    let previous = if opts.assets_only {
+    let mut previous = if opts.assets_only {
         Previous::read(&assets_dir)?
     } else {
-        Previous::default()
+        Previous::read_names(&assets_dir)
     };
     let scope = losses::LossScope::start();
     let scenes_dir = assets_dir.join("scenes");
@@ -189,6 +200,7 @@ pub fn export_bevy_project(
     ] {
         std::fs::create_dir_all(d)?;
     }
+    let mut names = Names::new(&assets_dir, &workspace.root_path)?;
 
     let mut warnings = Vec::new();
     let mut loaded_bundle_paths = HashSet::new();
@@ -421,7 +433,7 @@ pub fn export_bevy_project(
     // Give scene AudioSources stable references to clips selected by this export.
     export_audio_assets(
         workspace,
-        &audio_dir,
+        &mut names,
         opts.max_audio,
         &opts.audio_filters,
         &mut manifest,
@@ -441,41 +453,30 @@ pub fn export_bevy_project(
         HashMap::new()
     };
 
-    let mut used_glb_names = HashSet::new();
     for (group_index, group) in groups.into_iter().enumerate() {
         if let Some(reason) = group_skip_reason(workspace, &group, has_non_internal_groups, opts) {
             lose_group(workspace, &group, reason);
             continue;
         }
         let cat = classify_group(workspace, &group.source_bundle, &group.roots, opts);
-        let (target_dir, subdir, cur_len, cap, cap_name) = match cat {
+        let (subdir, cur_len, cap, cap_name) = match cat {
             GlbCategory::Scene => {
-                (&scenes_dir, "scenes", manifest.scenes.len(), opts.max_scenes, "max_scenes")
+                ("scenes", manifest.scenes.len(), opts.max_scenes, "max_scenes")
             }
             GlbCategory::Character => (
-                &models_dir,
                 "models",
                 manifest.characters.len(),
                 opts.max_characters,
                 "max_characters",
             ),
-            GlbCategory::Prop => {
-                (&models_dir, "models", manifest.props.len(), opts.max_props, "max_props")
-            }
+            GlbCategory::Prop => ("models", manifest.props.len(), opts.max_props, "max_props"),
         };
         if at_cap(cur_len, cap) {
             lose_group(workspace, &group, cap_reason(cap_name, cap));
             continue;
         }
 
-        let mut stem = sanitize_stem(&group.stem);
-        if !used_glb_names.insert((subdir, stem.clone())) {
-            let mut n = 2usize;
-            while !used_glb_names.insert((subdir, format!("{stem}_{n}"))) {
-                n += 1;
-            }
-            stem = format!("{stem}_{n}");
-        }
+        let stem = sanitize_stem(&group.stem);
 
         let mut extra_for_group: Vec<AssetRef> = match showcase_gender(workspace, &group, &stem, cat) {
             Some(RoleClipGender::Female) => female_clips.clone(),
@@ -500,35 +501,38 @@ pub fn export_bevy_project(
                 ..base_glb_opts.clone()
             }
         };
-        let out_glb = target_dir.join(format!("{stem}.glb"));
-        match export_hierarchy_glb(workspace, &group.roots, &extra_for_group, &out_glb, &glb_opts) {
+        let token = names.stage(subdir, "glb");
+        match export_hierarchy_glb(workspace, &group.roots, &extra_for_group, &token.file, &glb_opts) {
             Ok(rep) => {
                 if rep.summary.mesh_count == 0 {
-                    let _ = std::fs::remove_file(&out_glb);
                     runtime_groups.push(group);
                     continue;
                 }
-                let scene = crate::runtime_scene::extract(workspace, &group.roots, &stem,
-                    &format!("{subdir}/{stem}.glb"), &rep.summary, &manifest.audio);
+                let scene = crate::runtime_scene::extract(workspace, &group.roots, &token.stem,
+                    &token.path, &rep.summary, &manifest.audio);
                 warnings.extend(scene.warnings.iter().cloned());
                 let hierarchy = if scene.objects.is_empty() {
                     None
                 } else {
-                    let path = format!("{subdir}/{stem}.unity.json");
-                    std::fs::write(assets_dir.join(&path), serde_json::to_vec(&scene)
+                    let path = format!("{subdir}/{}.unity.json", token.stem);
+                    std::fs::write(names.companion(&token, "unity.json"), serde_json::to_vec(&scene)
                         .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
                     mark_scene_clips(workspace, &path, &scene);
                     Some(path)
                 };
-                let glb_path = format!("{subdir}/{stem}.glb");
+                if let Some(owner) = root_owner(&mut names, workspace, &group.roots, &stem) {
+                    let companions: &[&str] = if hierarchy.is_some() { &["unity.json"] } else { &[] };
+                    names.claim(&token, &stem, owner, companions);
+                }
+                let glb_path = token.path.clone();
                 for &object in rep.summary.written.iter().chain(&group.roots) {
                     mark_written(workspace, &glb_path, object);
                 }
                 let entry = BevyGlbEntry {
                     sources: group.roots.iter().map(|r| ObjectId::new(&workspace.files[r.file_index].virtual_path, r.path_id)).collect(),
                     hierarchy,
-                    name: stem.clone(),
-                    asset_path: format!("{subdir}/{stem}.glb"),
+                    name: token.stem.clone(),
+                    asset_path: token.path.clone(),
                     source_bundle: group.source_bundle,
                     node_count: rep.summary.node_count,
                     mesh_count: rep.summary.mesh_count,
@@ -546,7 +550,6 @@ pub fn export_bevy_project(
                 }
             }
             Err(err) => {
-                let _ = std::fs::remove_file(&out_glb);
                 warnings.push(format!("glb `{stem}`: {err}"));
                 if let Some(root) = group.roots.first() {
                     let file = &workspace.files[root.file_index].virtual_path;
@@ -559,7 +562,6 @@ pub fn export_bevy_project(
     }
 
     // Preserve non-visual scenes without taking slots away from the existing GLB viewer.
-    let mut runtime_names = HashSet::new();
     // A clip that is still unwritten was meant for a model that did not take it.
     for &clip in assigned_clips.values().flatten() {
         let reason = "filter: the model that it binds best was not written with it";
@@ -582,25 +584,28 @@ pub fn export_bevy_project(
             lose_group(workspace, &group, cap_reason("max_scenes", opts.max_scenes));
             continue;
         }
-        let stem = make_unique_stem(&mut runtime_names, &sanitize_stem(&group.stem));
+        let stem = sanitize_stem(&group.stem);
+        let token = names.stage("runtime", "unity.json");
         let scene = crate::runtime_scene::extract(
-            workspace, &group.roots, &stem, "", &Default::default(), &manifest.audio,
+            workspace, &group.roots, &token.stem, "", &Default::default(), &manifest.audio,
         );
         warnings.extend(scene.warnings.iter().cloned());
         if scene.objects.is_empty() {
             lose_group(workspace, &group, "decode: no GameObject resolved, so nothing was written");
             continue;
         }
-        let path = format!("runtime/{stem}.unity.json");
-        std::fs::create_dir_all(assets_dir.join("runtime"))?;
-        std::fs::write(assets_dir.join(&path), serde_json::to_vec(&scene)
+        let path = token.path.clone();
+        std::fs::write(&token.file, serde_json::to_vec(&scene)
             .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
+        if let Some(owner) = root_owner(&mut names, workspace, &group.roots, &stem) {
+            names.claim(&token, &stem, owner, &[]);
+        }
         mark_scene_clips(workspace, &path, &scene);
         for &root in &group.roots {
             mark_written(workspace, &path, root);
         }
         manifest.runtime_scenes.push(BevyMediaEntry {
-            name: stem,
+            name: token.stem.clone(),
             asset_path: path,
             kind: "unity.json".into(),
             sources: scene.objects.into_iter().filter(|o| o.parent.is_none()).map(|o| o.id).collect(),
@@ -608,12 +613,12 @@ pub fn export_bevy_project(
     }
 
     // 4. Extract fonts (`class_id == 128`).
-    export_font_assets(workspace, &fonts_dir, opts.max_fonts, &mut manifest, &mut warnings);
+    export_font_assets(workspace, &mut names, opts.max_fonts, &mut manifest, &mut warnings);
 
     // 5. Extract UI sprites (`class_id == 213` -> PNG, fallback `Texture2D` from UI bundles).
     export_ui_sprite_assets(
         workspace,
-        &ui_dir,
+        &mut names,
         opts.max_ui_sprites,
         &opts.ui_sprite_filters,
         opts.preserve_sprite_bundle_subdir,
@@ -624,41 +629,68 @@ pub fn export_bevy_project(
     // 6. Extract Unity uGUI panel layouts (`assets/ui_panels/*.json` + referenced sprites).
     export_ui_panel_assets(
         workspace,
-        &ui_dir,
-        &ui_panels_dir,
+        &mut names,
         opts,
         &mut manifest,
         &mut warnings,
     );
 
-    // Write (or merge in `--assets-only` mode) `assets/manifest.json` + optional Bevy crate files.
+    // Every file of the run now gets its name, in place of the token it was written under.
+    // Nothing in the output changes before the commit.
+    let (mut resolution, mut commit) = names.finish(
+        previous.assets(),
+        &legacy_owners(existing.as_ref(), &previous),
+        Unowned::Similar,
+    )?;
+    let manifest = final_manifest(&manifest, &resolution)?;
+    previous.follow_moves(&resolution.moved);
+
+    // Write (or merge in `--assets-only` mode) `assets/manifest.json`.
     let manifest_path = assets_dir.join("manifest.json");
-    if opts.assets_only && manifest_path.is_file() {
-        merge_and_write_manifest(&manifest_path, &manifest)?;
+    let manifest_text = if opts.assets_only && manifest_path.is_file() {
+        merge_manifest(&manifest_path, &manifest, &resolution)?
     } else {
-        let manifest_text = serde_json::to_string_pretty(&manifest)
-            .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?;
-        std::fs::write(&manifest_path, &manifest_text)?;
-    }
-    if !opts.assets_only {
-        write_bevy_project_files(out_dir, &manifest)?;
-    }
+        serde_json::to_string_pretty(&manifest)
+            .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?
+    };
+    commit.put("manifest.json", manifest_text.as_bytes())?;
+    follow_moves_in_documents(&mut commit, &mut resolution)?;
 
     for loss in &workspace.load_losses {
         losses::push(loss.clone());
     }
-    // In `--assets-only` mode the manifest on disk also names what earlier runs exported.
+    // In `--assets-only` mode the manifest also names what earlier runs exported.
     let written_manifest = if opts.assets_only {
-        serde_json::from_slice(&std::fs::read(&manifest_path)?)
+        serde_json::from_str(&manifest_text)
             .map_err(|e| ExportError::Yaml(format!("invalid merged manifest: {e}")))?
     } else {
         manifest.clone()
     };
-    let settled = export_ledger::settle(workspace, &assets_dir, previous, scope.finish(), &written_manifest)?;
+    let mut record = scope.finish();
+    for (output, objects) in std::mem::take(&mut record.written) {
+        let into = record.written.entry(resolution.path(&output)).or_default();
+        for (file, ids) in objects {
+            into.entry(file).or_default().extend(ids);
+        }
+    }
+    let settled = export_ledger::settle(
+        workspace,
+        &assets_dir,
+        previous,
+        record,
+        &written_manifest,
+        resolution.assets,
+        &mut commit,
+    )?;
+    commit.commit()?;
+    // Bevy crate files, which follow from the manifest.
+    if !opts.assets_only {
+        write_bevy_project_files(out_dir, &manifest)?;
+    }
 
     let mut audit = devx_validation::audit(&assets_dir).map_err(ExportError::Yaml)?;
     audit.export_warnings = warnings.clone();
-    std::fs::write(assets_dir.join("validation.json"),serde_json::to_vec_pretty(&audit)
+    write_atomic(&assets_dir.join("validation.json"), &serde_json::to_vec_pretty(&audit)
         .map_err(|e|ExportError::Yaml(e.to_string()))?)?;
     Ok(BevyExportReport {
         output_dir: out_dir.to_path_buf(),
@@ -668,6 +700,127 @@ pub fn export_bevy_project(
         object_counts: settled.object_counts,
         discovered_groups,
     })
+}
+
+/// The object that stands for a hierarchy group, whatever order its files were loaded in.
+fn root_owner(
+    names: &mut Names,
+    workspace: &UnityWorkspaceData,
+    roots: &[AssetRef],
+    label: &str,
+) -> Option<Owner> {
+    let (file, path_id) = roots
+        .iter()
+        .filter_map(|r| Some((&workspace.files.get(r.file_index)?.virtual_path, r.path_id)))
+        .min()?;
+    Some(names.owner(file, path_id, label))
+}
+
+/// What is known about files that are on disk but that no record owns.
+fn legacy_owners(
+    existing: Option<&BevyExportManifest>,
+    previous: &Previous,
+) -> HashMap<String, Legacy> {
+    let mut owners: HashMap<String, Legacy> = HashMap::new();
+    for (path, objects) in previous.outputs() {
+        let known = &mut owners.entry(path.clone()).or_default().objects;
+        for (file, ids) in objects {
+            known.extend(ids.iter().map(|&id| ObjectId::new(file, id)));
+        }
+    }
+    let Some(manifest) = existing else {
+        return owners;
+    };
+    let models = [
+        &manifest.scenes,
+        &manifest.characters,
+        &manifest.props,
+        &manifest.build_parts,
+        &manifest.world_props,
+    ];
+    for entry in models.into_iter().flatten() {
+        let known = owners.entry(entry.asset_path.clone()).or_default();
+        known.objects.extend(entry.sources.iter().cloned());
+        known.source_bundle = Some(entry.source_bundle.clone());
+    }
+    for entry in &manifest.ui_panels {
+        let known = owners.entry(entry.asset_path.clone()).or_default();
+        known.objects.extend(entry.sources.iter().cloned());
+        known.source_bundle = Some(entry.source_bundle.clone());
+    }
+    let media = [
+        &manifest.runtime_scenes,
+        &manifest.audio,
+        &manifest.fonts,
+        &manifest.ui_sprites,
+    ];
+    for entry in media.into_iter().flatten() {
+        let known = owners.entry(entry.asset_path.clone()).or_default();
+        known.objects.extend(entry.sources.iter().cloned());
+    }
+    owners
+}
+
+/// The manifest of this run with its final names.
+fn final_manifest(
+    manifest: &BevyExportManifest,
+    resolution: &Resolution,
+) -> ExportResult<BevyExportManifest> {
+    let invalid = |e: serde_json::Error| ExportError::Yaml(format!("manifest serialize: {e}"));
+    let text = serde_json::to_string(manifest).map_err(invalid)?;
+    let mut named: BevyExportManifest =
+        serde_json::from_str(&resolution.rewrite(&text)).map_err(invalid)?;
+    // A file that several objects share names all of them, whichever this run loaded.
+    for entry in &mut named.ui_sprites {
+        if let Some(asset) = resolution.assets.get(&entry.asset_path)
+            && asset.owners.len() > 1
+        {
+            entry.sources = asset.owners.iter().map(Owner::id).collect();
+            entry.sources.dedup();
+            if let Some(owner) = asset.owners.first()
+                && !owner.label.is_empty()
+            {
+                entry.name.clone_from(&owner.label);
+            }
+        }
+    }
+    Ok(named)
+}
+
+/// Points the documents of earlier runs at the files that this run moves.
+fn follow_moves_in_documents(commit: &mut Commit, resolution: &mut Resolution) -> ExportResult<()> {
+    if resolution.moved.is_empty() {
+        return Ok(());
+    }
+    for dir in ["scenes", "models", "runtime", "ui_panels"] {
+        for path in commit.files(dir)? {
+            // The documents of this run already have the final names.
+            if !path.ends_with(".json") || resolution.written.contains(&path) {
+                continue;
+            }
+            let text = String::from_utf8(commit.read(&path)?)
+                .map_err(|e| ExportError::Yaml(format!("{path} is not UTF-8: {e}")))?;
+            let mut changed = resolution.follow_moves(&text);
+            // A sidecar or runtime scene repeats its own name.
+            if let Some((old, _)) = resolution.moved.iter().find(|(_, new)| **new == path)
+                && let (Some(old), Some(new)) = (file_stem(old), file_stem(&path))
+            {
+                let field = |stem: &str| format!("\"name\":\"{stem}\"");
+                changed = changed.replacen(&field(&old), &field(&new), 1);
+            }
+            if changed != text {
+                resolution.rewritten(&path, text.as_bytes(), changed.as_bytes());
+                commit.put(&path, changed.as_bytes())?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The name of a file without any of its extensions.
+fn file_stem(path: &str) -> Option<String> {
+    let name = path.rsplit('/').next()?;
+    Some(name.split('.').next()?.to_owned())
 }
 
 /// Records that no export entry exists for a whole hierarchy group.
@@ -1564,13 +1717,36 @@ fn ordered_file_indices(workspace: &UnityWorkspaceData, preferred_tags: &[&str])
     order
 }
 
-fn merge_and_write_manifest(manifest_path: &Path, incoming: &BevyExportManifest) -> ExportResult<()> {
+/// The manifest at `manifest_path` with what `incoming` adds to it.
+fn merge_manifest(
+    manifest_path: &Path,
+    incoming: &BevyExportManifest,
+    resolution: &Resolution,
+) -> ExportResult<String> {
     let existing_raw = std::fs::read_to_string(manifest_path)?;
-    let mut root_val: serde_json::Value = serde_json::from_str(&existing_raw)
+    let mut root_val: serde_json::Value = serde_json::from_str(&resolution.follow_moves(&existing_raw))
         .map_err(|e| ExportError::Yaml(format!("manifest parse: {e}")))?;
     serde_json::from_value::<BevyExportManifest>(root_val.clone())
         .map_err(|e|ExportError::Yaml(format!("invalid existing manifest: {e}")))?;
     root_val["schema_version"] = SCHEMA_VERSION.into();
+    // Models and runtime scenes are named after their files.
+    for (old, new) in &resolution.moved {
+        let (Some(old), Some(stem)) = (file_stem(old), file_stem(new)) else {
+            continue;
+        };
+        let entries = root_val
+            .as_object_mut()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| !matches!(key.as_str(), "audio" | "fonts" | "ui_sprites" | "ui_panels"))
+            .filter_map(|(_, value)| value.as_array_mut())
+            .flatten();
+        for entry in entries {
+            if entry["asset_path"] == new.as_str() && entry["name"] == old.as_str() {
+                entry["name"] = stem.clone().into();
+            }
+        }
+    }
     let incoming_val = serde_json::to_value(incoming)
         .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?;
 
@@ -1622,21 +1798,18 @@ fn merge_and_write_manifest(manifest_path: &Path, incoming: &BevyExportManifest)
         }
     }
 
-    let text = serde_json::to_string_pretty(&root_val)
-        .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?;
-    std::fs::write(manifest_path, text)?;
-    Ok(())
+    serde_json::to_string_pretty(&root_val)
+        .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))
 }
 
 fn export_audio_assets(
     workspace: &UnityWorkspaceData,
-    audio_dir: &Path,
+    names: &mut Names,
     limit: Option<usize>,
     audio_filters: &[String],
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
-    let mut used = HashSet::new();
     let mut order = ordered_file_indices(workspace, &["sound/", "audio/", "bgm/", "sfx/"]);
     if !audio_filters.is_empty() {
         order.sort_by_key(|&idx| {
@@ -1733,11 +1906,9 @@ fn export_audio_assets(
                     if stem == "asset" {
                         stem = derive_bundle_stem(&loaded.virtual_path, file_index);
                     }
-                    let unique = make_unique_stem(&mut used, &stem);
-                    let fname = format!("{unique}.{ext}");
-                    match std::fs::write(audio_dir.join(&fname), &bytes) {
-                        Ok(()) => {
-                            let asset_path = format!("audio/{fname}");
+                    let owner = names.owner(&loaded.virtual_path, info.path_id, &decoded.name);
+                    match names.add("audio", &stem, ext, &bytes, owner) {
+                        Ok(asset_path) => {
                             losses::written(&asset_path, &loaded.virtual_path, info.path_id);
                             manifest.audio.push(BevyMediaEntry {
                                 sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
@@ -1746,7 +1917,7 @@ fn export_audio_assets(
                                 kind: ext.to_owned(),
                             });
                         }
-                        Err(e) => lose(format!("write: audio/{fname}: {e}")),
+                        Err(e) => lose(format!("write: audio/{stem}.{ext}: {e}")),
                     }
                 }
                 Err(e) => {
@@ -1760,12 +1931,11 @@ fn export_audio_assets(
 
 fn export_font_assets(
     workspace: &UnityWorkspaceData,
-    fonts_dir: &Path,
+    names: &mut Names,
     limit: Option<usize>,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
-    let mut used = HashSet::new();
     for loaded in &workspace.files {
         for info in &loaded.file.objects {
             if info.type_id != 128 {
@@ -1789,11 +1959,10 @@ fn export_font_assets(
                         lose(format!("decode: `{ext}` fonts are not exported"));
                         continue;
                     }
-                    let stem = make_unique_stem(&mut used, &sanitize_stem(&font.name));
-                    let fname = format!("{stem}.{ext}");
-                    match std::fs::write(fonts_dir.join(&fname), &font.data) {
-                        Ok(()) => {
-                            let asset_path = format!("fonts/{fname}");
+                    let stem = sanitize_stem(&font.name);
+                    let owner = names.owner(&loaded.virtual_path, info.path_id, &font.name);
+                    match names.add("fonts", &stem, ext, &font.data, owner) {
+                        Ok(asset_path) => {
                             losses::written(&asset_path, &loaded.virtual_path, info.path_id);
                             manifest.fonts.push(BevyMediaEntry {
                                 sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
@@ -1802,7 +1971,7 @@ fn export_font_assets(
                                 kind: ext.to_owned(),
                             });
                         }
-                        Err(e) => lose(format!("write: fonts/{fname}: {e}")),
+                        Err(e) => lose(format!("write: fonts/{stem}.{ext}: {e}")),
                     }
                 }
                 Err(e) => {
@@ -1814,31 +1983,9 @@ fn export_font_assets(
     }
 }
 
-fn find_identical_existing_ui_png(
-    dir: &Path,
-    base_stem: &str,
-    png_bytes: &[u8],
-) -> Option<String> {
-    let direct = format!("{base_stem}.png");
-    if std::fs::read(dir.join(&direct)).is_ok_and(|existing| existing == png_bytes) {
-        return Some(direct);
-    }
-    for n in 2usize..=16 {
-        let candidate = format!("{base_stem}_{n}.png");
-        let path = dir.join(&candidate);
-        if !path.is_file() {
-            break;
-        }
-        if std::fs::read(&path).is_ok_and(|existing| existing == png_bytes) {
-            return Some(candidate);
-        }
-    }
-    None
-}
-
 fn export_ui_sprite_assets(
     workspace: &UnityWorkspaceData,
-    ui_dir: &Path,
+    names: &mut Names,
     limit: Option<usize>,
     ui_sprite_filters: &[String],
     preserve_bundle_subdir: bool,
@@ -1847,8 +1994,8 @@ fn export_ui_sprite_assets(
 ) {
     let tpk = shared_tpk_registry();
     let mut tex_cache: HashMap<(usize, i64), DecodedImage> = HashMap::new();
-    let mut used = HashSet::new();
-    let mut used_by_subdir: HashMap<String, HashSet<String>> = HashMap::new();
+    // Names of the sprites in `ui/`; a raw texture of the same name is left out.
+    let mut sprite_names = HashSet::new();
     let mut files_with_sprites = HashSet::new();
     let mut exported_rel_paths = HashSet::new();
 
@@ -1937,30 +2084,22 @@ fn export_ui_sprite_assets(
                             continue;
                         }
                     };
-                    let (target_dir, rel_prefix, used_set) = if let Some(ref sub) = bundle_subdir {
-                        let d = ui_dir.join("icons").join(sub);
-                        let _ = std::fs::create_dir_all(&d);
-                        (d, format!("ui/icons/{sub}"), used_by_subdir.entry(sub.clone()).or_default())
-                    } else {
-                        (ui_dir.to_path_buf(), "ui".to_owned(), &mut used)
-                    };
+                    let dir = bundle_subdir
+                        .as_ref()
+                        .map_or_else(|| "ui".to_owned(), |sub| format!("ui/icons/{sub}"));
                     let base_stem = sanitize_stem(&sp.name);
-                    let fname = if let Some(existing_fname) = find_identical_existing_ui_png(&target_dir, &base_stem, &png) {
-                        if let Some(stem_part) = existing_fname.strip_suffix(".png") {
-                            used_set.insert(stem_part.to_owned());
-                        }
-                        existing_fname
-                    } else {
-                        let stem = make_unique_stem(used_set, &base_stem);
-                        let candidate = format!("{stem}.png");
-                        if let Err(e) = std::fs::write(target_dir.join(&candidate), &png) {
-                            lose(format!("write: {rel_prefix}/{candidate}: {e}"));
+                    let owner = names.owner(&loaded.virtual_path, info.path_id, &sp.name);
+                    let asset_path = match names.add_image(&dir, &base_stem, &png, owner) {
+                        Ok(asset_path) => asset_path,
+                        Err(e) => {
+                            lose(format!("write: {dir}/{base_stem}.png: {e}"));
                             continue;
                         }
-                        candidate
                     };
+                    if bundle_subdir.is_none() {
+                        sprite_names.insert(base_stem);
+                    }
                     files_with_sprites.insert(file_index);
-                    let asset_path = format!("{rel_prefix}/{fname}");
                     losses::written(&asset_path, &loaded.virtual_path, info.path_id);
                     hint_cut_texture(workspace, file_index, &obj);
                     if exported_rel_paths.insert(asset_path.clone()) {
@@ -2035,7 +2174,7 @@ fn export_ui_sprite_assets(
                     continue;
                 }
                 let sanitized = sanitize_stem(&name);
-                if bundle_subdir.is_none() && used.contains(&sanitized) {
+                if bundle_subdir.is_none() && sprite_names.contains(&sanitized) {
                     skip(&format!("filter: `{sanitized}` is already exported under that name"));
                     continue;
                 }
@@ -2057,28 +2196,17 @@ fn export_ui_sprite_assets(
                     lose(format!("decode: {e}"));
                 }
                 if let Ok(png) = decoded {
-                    let (target_dir, rel_prefix, used_set) = if let Some(ref sub) = bundle_subdir {
-                        let d = ui_dir.join("icons").join(sub);
-                        let _ = std::fs::create_dir_all(&d);
-                        (d, format!("ui/icons/{sub}"), used_by_subdir.entry(sub.clone()).or_default())
-                    } else {
-                        (ui_dir.to_path_buf(), "ui".to_owned(), &mut used)
-                    };
-                    let fname = if let Some(existing_fname) = find_identical_existing_ui_png(&target_dir, &sanitized, &png) {
-                        if let Some(stem_part) = existing_fname.strip_suffix(".png") {
-                            used_set.insert(stem_part.to_owned());
-                        }
-                        existing_fname
-                    } else {
-                        let stem = make_unique_stem(used_set, &sanitized);
-                        let candidate = format!("{stem}.png");
-                        if let Err(e) = std::fs::write(target_dir.join(&candidate), &png) {
-                            lose(format!("write: {rel_prefix}/{candidate}: {e}"));
+                    let dir = bundle_subdir
+                        .as_ref()
+                        .map_or_else(|| "ui".to_owned(), |sub| format!("ui/icons/{sub}"));
+                    let owner = names.owner(&loaded.virtual_path, info.path_id, &name);
+                    let asset_path = match names.add_image(&dir, &sanitized, &png, owner) {
+                        Ok(asset_path) => asset_path,
+                        Err(e) => {
+                            lose(format!("write: {dir}/{sanitized}.png: {e}"));
                             continue;
                         }
-                        candidate
                     };
-                    let asset_path = format!("{rel_prefix}/{fname}");
                     losses::written(&asset_path, &loaded.virtual_path, info.path_id);
                     if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
@@ -2096,8 +2224,7 @@ fn export_ui_sprite_assets(
 
 fn export_ui_panel_assets(
     workspace: &UnityWorkspaceData,
-    ui_dir: &Path,
-    ui_panels_dir: &Path,
+    names: &mut Names,
     opts: &BevyExportOptions,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
@@ -2242,30 +2369,7 @@ fn export_ui_panel_assets(
         lose_panel(&dropped.id, "GameObject", cap_reason("max_ui_panels", opts.max_ui_panels));
     }
 
-    let mut used_ui_stems: HashSet<String> = manifest
-        .ui_sprites
-        .iter()
-        .filter_map(|e| {
-            Path::new(&e.asset_path)
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .map(ToOwned::to_owned)
-        })
-        .collect();
-    if opts.assets_only
-        && manifest.ui_sprites.is_empty()
-        && let Some(manifest_path) = ui_dir.parent().map(|p| p.join("manifest.json"))
-        && let Ok(raw) = std::fs::read_to_string(manifest_path)
-        && let Ok(existing) = serde_json::from_str::<BevyExportManifest>(&raw)
-    {
-        for e in existing.ui_sprites {
-            if let Some(stem) = Path::new(&e.asset_path).file_stem().and_then(|s| s.to_str()) {
-                used_ui_stems.insert(stem.to_owned());
-            }
-        }
-    }
     let mut exported_tex_paths: HashMap<String, String> = HashMap::new();
-    let mut used_panel_stems: HashSet<String> = HashSet::new();
 
     for panel in panels {
         let Some(mut extracted) = extract_ui_canvas_cached(workspace, panel.root, max_nodes, &mut ui_cache)
@@ -2296,21 +2400,18 @@ fn export_ui_panel_assets(
                 }
             };
             let base_stem = sanitize_stem(&meta.name);
-            let fname = if let Some(existing) = find_identical_existing_ui_png(ui_dir, &base_stem, &png) {
-                if let Some(stem_part) = existing.strip_suffix(".png") {
-                    used_ui_stems.insert(stem_part.to_owned());
-                }
-                existing
-            } else {
-                let stem = make_unique_stem(&mut used_ui_stems, &base_stem);
-                let candidate = format!("{stem}.png");
-                if let Err(e) = std::fs::write(ui_dir.join(&candidate), &png) {
-                    lose_panel(&panel_id, "Texture2D", format!("write: ui/{candidate}: {e}"));
+            let Some(source) = workspace.files.get(meta.source_ref.file_index) else {
+                continue;
+            };
+            let owner = names.panel_owner(&source.virtual_path, meta.source_ref.path_id, &meta.name);
+            let rel = match names.add_image("ui", &base_stem, &png, owner) {
+                Ok(rel) => rel,
+                Err(e) => {
+                    let reason = format!("write: ui/{base_stem}.png: {e}");
+                    lose_panel(&panel_id, "Texture2D", reason);
                     continue;
                 }
-                candidate
             };
-            let rel = format!("ui/{fname}");
             mark_panel_texture(workspace, &rel, meta.source_ref);
             meta.asset_path = Some(rel.clone());
             exported_tex_paths.insert(meta.key.clone(), rel);
@@ -2326,23 +2427,24 @@ fn export_ui_panel_assets(
             ));
         }
 
-        let panel_stem = make_unique_stem(&mut used_panel_stems, &sanitize_stem(&doc.name));
-        let panel_fname = format!("{panel_stem}.json");
-        let panel_rel = format!("ui_panels/{panel_fname}");
-        match serde_json::to_vec_pretty(doc) {
-            Ok(bytes) => {
-                if let Err(e) = std::fs::write(ui_panels_dir.join(&panel_fname), bytes) {
-                    warnings.push(format!("ui_panel `{}` write error: {e}", doc.name));
-                    lose_panel(&panel_id, "GameObject", format!("write: {panel_rel}: {e}"));
-                    continue;
-                }
-            }
+        let panel_stem = sanitize_stem(&doc.name);
+        let owner = names.owner(&panel_id.source_file, panel_id.path_id, &doc.name);
+        let written = serde_json::to_vec_pretty(doc)
+            .map_err(|e| format!("serialize error: {e}"))
+            .and_then(|bytes| {
+                names
+                    .add("ui_panels", &panel_stem, "json", &bytes, owner)
+                    .map_err(|e| format!("write error: {e}"))
+            });
+        let panel_rel = match written {
+            Ok(path) => path,
             Err(e) => {
-                warnings.push(format!("ui_panel `{}` serialize error: {e}", doc.name));
-                lose_panel(&panel_id, "GameObject", format!("write: {panel_rel}: {e}"));
+                warnings.push(format!("ui_panel `{}` {e}", doc.name));
+                let reason = format!("write: ui_panels/{panel_stem}.json: {e}");
+                lose_panel(&panel_id, "GameObject", reason);
                 continue;
             }
-        }
+        };
 
         if doc.stats.truncated {
             let reason = "cap: the panel node limit was reached";
@@ -2450,20 +2552,6 @@ fn record_missing_panel_textures(doc: &crate::ui_canvas::UiCanvasDocument) {
             lose_panel(&id, "GameObject", reason);
         }
         stack.extend(&node.children);
-    }
-}
-
-fn make_unique_stem(used: &mut HashSet<String>, base: &str) -> String {
-    if used.insert(base.to_owned()) {
-        return base.to_owned();
-    }
-    let mut n = 2usize;
-    loop {
-        let candidate = format!("{base}_{n}");
-        if used.insert(candidate.clone()) {
-            return candidate;
-        }
-        n += 1;
     }
 }
 
@@ -4823,19 +4911,24 @@ mod tests {
 
     #[test]
     fn identical_ui_png_lookup_reuses_canonical_name_without_suffix() {
-        let dir = std::env::temp_dir().join(format!("devx_ui_dedup_{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         let sample = b"PNG_BYTES_A";
-        std::fs::write(dir.join("btn_common.png"), sample).unwrap();
-        assert_eq!(
-            find_identical_existing_ui_png(&dir, "btn_common", sample).as_deref(),
-            Some("btn_common.png")
-        );
-        assert_eq!(
-            find_identical_existing_ui_png(&dir, "btn_common", b"DIFFERENT_PNG"),
-            None
-        );
-        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(dir.path().join("ui")).unwrap();
+        std::fs::write(dir.path().join("ui/btn_common.png"), sample).unwrap();
+        let export = |png: &[u8], path_id: i64| {
+            let mut names = Names::new(dir.path(), dir.path()).unwrap();
+            let owner = names.owner("atlas.assets", path_id, "btn_common");
+            let token = names.add_image("ui", "btn_common", png, owner).unwrap();
+            let (resolution, commit) = names
+                .finish(&BTreeMap::new(), &HashMap::new(), Unowned::Similar)
+                .unwrap();
+            commit.commit().unwrap();
+            resolution.path(&token)
+        };
+        assert_eq!(export(sample, 1), "ui/btn_common.png");
+        let other = export(b"DIFFERENT_PNG", 2);
+        assert!(other.starts_with("ui/btn_common_"), "{other}");
+        assert_eq!(std::fs::read(dir.path().join("ui/btn_common.png")).unwrap(), sample);
+        assert_eq!(std::fs::read(dir.path().join(other)).unwrap(), b"DIFFERENT_PNG");
     }
 }
