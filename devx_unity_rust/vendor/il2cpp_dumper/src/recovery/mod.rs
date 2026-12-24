@@ -4649,7 +4649,9 @@ impl RecoveryContext {
         // value, and the raw dump then hands that version the receiver's place
         // (`frenchSort.Update()` for a `bool` parameter). Fixing the alias is the
         // prerequisite; until then, aligning is the lesser error.
-        resolve::pin_generic_calls(&mut ssa_out.insns, &self.maps);
+        if self.arch_is_arm64 {
+            resolve::pin_generic_calls(&mut ssa_out.insns, &self.maps);
+        }
         let aligned = locals::align_call_arguments(
             &mut ssa_out.insns,
             &table,
