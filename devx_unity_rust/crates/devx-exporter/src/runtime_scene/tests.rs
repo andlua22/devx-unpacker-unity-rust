@@ -684,3 +684,35 @@ fn type_tree_warnings_become_losses() {
     assert!(found.iter().all(|l| l.path_id == 1 && l.class == "GameObject"), "{found:?}");
     assert!(found.iter().all(|l| !l.is_cap_or_filter()), "{found:?}");
 }
+
+#[test]
+fn nothing_is_read_after_a_length_that_runs_past_the_object() {
+    let version = "2021.3.23f1".parse().unwrap();
+    let tpk = TpkTypeTreeBlob::embedded();
+    let offsets = Default::default();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+    let mut bytes = Vec::new();
+    let tree = tpk.get_typetree_node(ClassId::Mesh, &version).unwrap();
+    encode(&tree, &triangle(), &mut bytes);
+    // The length of `m_IndexBuffer`, which is followed by its six bytes.
+    let buffer = [6, 0, 0, 0, 0, 0, 1, 0, 2, 0];
+    let at = bytes.windows(10).position(|w| w == buffer).unwrap();
+    bytes[at..at + 4].copy_from_slice(&i32::MAX.to_le_bytes());
+    add(&mut file, ClassId::Mesh, vec![(1, bytes)]);
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    ingest_bytes(
+        "sample/damaged.assets",
+        file.write_vec().unwrap(),
+        ContainerKind::SerializedFile,
+        &mut workspace,
+    )
+    .unwrap();
+    workspace.finalize_indices();
+
+    let (loaded, info) = workspace.object_info(0, 1).unwrap();
+    let object = read_object(loaded, info).unwrap();
+    let fields: Vec<_> = object.typetree_warnings().iter().map(|w| &w.field).collect();
+    assert_eq!(fields, ["m_IndexBuffer"]);
+    assert!(object.get("m_SubMeshes").is_some());
+    assert!(object.get("m_VertexData").is_none());
+}

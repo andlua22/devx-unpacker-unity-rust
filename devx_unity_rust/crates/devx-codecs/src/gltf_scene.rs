@@ -335,13 +335,21 @@ fn build_gltf_scene_core<'a>(
     }
 
     // Also allow direct export of standalone Mesh roots if no Transform was resolved.
+    let mut failed_root = None;
     if root_node_indices.is_empty() {
         for r in resolve_standalone_mesh_roots(workspace, roots) {
             let uref = (r.file_index, r.path_id);
             if let Some(obj) = ctx.try_read_object(uref)
                 && obj.class_id() == 43
             {
-                let gltf_mesh = ctx.build_gltf_mesh(uref, &[], false, None)?;
+                // A mesh that fails is left out; `build_gltf_mesh` records it.
+                let gltf_mesh = match ctx.build_gltf_mesh(uref, &[], false, None) {
+                    Ok(built) => built,
+                    Err(e) => {
+                        failed_root.get_or_insert(e);
+                        continue;
+                    }
+                };
                 let mesh_name = obj.name().unwrap_or_else(|| format!("Mesh_{}", r.path_id));
                 let node_idx = ctx.push_node(json::Node {
                     name: Some(mesh_name.clone()),
@@ -354,9 +362,11 @@ fn build_gltf_scene_core<'a>(
     }
 
     if root_node_indices.is_empty() {
-        return Err(CodecError::MalformedData(
-            "no exportable GameObject, Transform, or Mesh found for selected roots".to_owned(),
-        ));
+        return Err(failed_root.unwrap_or_else(|| {
+            CodecError::MalformedData(
+                "no exportable GameObject, Transform, or Mesh found for selected roots".to_owned(),
+            )
+        }));
     }
 
     // Bind deferred skins after the entire bone node forest exists.
@@ -975,8 +985,12 @@ impl<'a> GltfBuildCtx<'a> {
                         .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Mesh"))
                     {
                         let mats = self.read_material_list(comp_ref.0, props);
-                        let built =
-                            self.build_gltf_mesh(m_ref, &mats, self.opts.include_skinning, None)?;
+                        // A mesh that fails is left out; `build_gltf_mesh` records it.
+                        let Ok(built) =
+                            self.build_gltf_mesh(m_ref, &mats, self.opts.include_skinning, None)
+                        else {
+                            continue;
+                        };
                         let bind_poses_row_major = built.bind_poses_row_major.clone();
                         self.attach_mesh_to_node(node_idx, built.mesh_idx);
 
@@ -1249,12 +1263,6 @@ impl<'a> GltfBuildCtx<'a> {
                 .map_err(|e| CodecError::MalformedData(format!("Mesh {}: {e}", mesh_ref.1)))?;
             let ver = self.unity_version_for(mesh_ref.0).to_owned();
             let decoded = decode_mesh_full(&mesh_obj, &ver, &self.workspace.streams)?;
-            // The decoder zero-fills positions it cannot read, for example from an unloaded `.resS`.
-            let positions = &decoded.base.positions;
-            if positions.len() > 1 && positions.iter().all(|p| *p == [0.0; 3]) {
-                let reason = "decode: every vertex position is zero, so the vertex data was not read";
-                self.lose(mesh_ref, "Mesh", "mesh", reason);
-            }
             let cached = self.upload_mesh_geometry(&decoded, mesh_ref)?;
             self.mesh_geo_cache.insert(mesh_ref, cached.clone());
             cached

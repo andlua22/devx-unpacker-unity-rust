@@ -134,7 +134,7 @@ pub fn decode_mesh_full(
 
     let layouts = compute_stream_layouts(&parsed.vertex_data.channels, vcount, &explicit_streams);
 
-    let mut positions = read_vec3_channel(
+    let positions = read_vec3_channel(
         &parsed.vertex_data.channels,
         pos_slot,
         vcount,
@@ -171,8 +171,12 @@ pub fn decode_mesh_full(
         }
     }
 
-    if positions.is_empty() && vcount > 0 {
-        positions.resize(vcount, [0.0, 0.0, 0.0]);
+    if positions.len() < vcount {
+        return Err(CodecError::MalformedData(format!(
+            "Mesh '{}' declares {vcount} vertices, but its vertex data holds only {} positions",
+            parsed.name,
+            positions.len()
+        )));
     }
 
     let normals = norm_slot
@@ -800,14 +804,23 @@ fn read_vec3_channel(
         if base + dim * csize > data.len() {
             break;
         }
-        let x = read_component_f32(ch.format, &data[base..]).unwrap_or(0.0);
+        // An unknown format ends the channel: the caller sees it is short, not zero.
+        let Some(x) = read_component_f32(ch.format, &data[base..]) else {
+            break;
+        };
         let y = if dim >= 2 {
-            read_component_f32(ch.format, &data[base + csize..]).unwrap_or(0.0)
+            let Some(y) = read_component_f32(ch.format, &data[base + csize..]) else {
+                break;
+            };
+            y
         } else {
             0.0
         };
         let z = if dim >= 3 {
-            read_component_f32(ch.format, &data[base + csize * 2..]).unwrap_or(0.0)
+            let Some(z) = read_component_f32(ch.format, &data[base + csize * 2..]) else {
+                break;
+            };
+            z
         } else {
             0.0
         };

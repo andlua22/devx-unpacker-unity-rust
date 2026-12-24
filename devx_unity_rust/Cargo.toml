@@ -14,7 +14,7 @@ members = [
     "crates/devx-plugins-builtin",
     "crates/devx-app",
 ]
-exclude = ["vendor/il2cpp_dumper"]
+exclude = ["vendor/il2cpp_dumper", "vendor/unity-asset-binary"]
 
 [workspace.package]
 version = "0.1.0"
@@ -63,3 +63,8 @@ unity-asset-decode = { version = "0.2.0", features = ["full"] }
 unity-asset-yaml = "0.2.0"
 walkdir = "2.5.0"
 zip = { version = "9.5.1", default-features = false, features = ["deflate", "zstd", "lzma", "bzip2"] }
+
+# 0.2.0 from crates.io, patched so that an array is limited by the bytes left in its object. Upstream
+# drops every array over 1,000,000 elements, mesh buffers included.
+[patch.crates-io]
+unity-asset-binary = { path = "vendor/unity-asset-binary" }

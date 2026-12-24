@@ -1,8 +1,10 @@
 use crate::bevy_export::{BevyExportOptions, BevyExportReport, ObjectCount, export_bevy_project};
 use crate::repack::{BundleFileEntry, build_unityfs_bundle};
+use devx_codecs::gltf_scene::export_hierarchy_to_glb;
 use crate::runtime_scene::tests::{
     assets_file, assets_file_with_externals, binary_canvas, canvas_with_buttons, renderer, triangle,
 };
+use devx_plugin_api::AssetRef;
 use devx_unity_io::{
     ContainerKind, UnityWorkspaceData, WorkspaceLoadOptions, load_path, load_path_with_options,
     vfs::ingest_bytes,
@@ -612,4 +614,154 @@ fn a_recovered_oversized_texture_is_not_damage() {
     let report = export(&mut workspace, tmp.path(), &all());
     assert_eq!(count(&report, "Texture2D"), (1, 1, 0));
     assert_eq!(saved(tmp.path()), []);
+}
+
+/// The mesh `path_id` of the only file of `workspace`, decoded.
+fn decoded(workspace: &UnityWorkspaceData, path_id: i64) -> devx_plugin_api::DecodedMesh {
+    let (loaded, info) = workspace.object_info(0, path_id).unwrap();
+    let object = devx_unity_io::read_object(loaded, info).unwrap();
+    devx_codecs::mesh::decode_mesh(&object, "2021.3.23f1", &workspace.streams).unwrap()
+}
+
+#[test]
+fn a_mesh_with_more_than_a_million_bytes_of_buffers_is_read_whole() {
+    // 1.2 MB of vertex data and 1.2 MB of 32-bit indices. The vertex data follows the indices.
+    let vertices: Vec<u8> = (0..100_000)
+        .flat_map(|i| [i as f32, (i % 2) as f32, 1.0])
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    let indices: Vec<u8> = (0..300_000_u32)
+        .flat_map(|i| (i % 100_000).to_le_bytes())
+        .collect();
+    assert_eq!((vertices.len(), indices.len()), (1_200_000, 1_200_000));
+    let mut mesh = triangle();
+    mesh["m_IndexFormat"] = 1.into();
+    mesh["m_SubMeshes"] = json!([{"indexCount": 300_000, "vertexCount": 100_000}]);
+    mesh["m_IndexBuffer"] = indices.into();
+    mesh["m_VertexData"]["m_VertexCount"] = 100_000.into();
+    mesh["m_VertexData"]["m_DataSize"] = vertices.into();
+    let mut objects = renderer(1, 20, &[]);
+    objects.push((ClassId::Mesh, 20, mesh));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+
+    assert_eq!(count(&report, "Mesh"), (1, 1, 0));
+    assert_eq!(saved(tmp.path()), []);
+    let mesh = decoded(&workspace, 20);
+    assert_eq!((mesh.positions.len(), mesh.indices.len()), (100_000, 300_000));
+    assert_eq!(mesh.positions.last(), Some(&[99_999.0, 1.0, 1.0]));
+    assert_eq!(mesh.indices.last(), Some(&99_999));
+}
+
+/// A triangle whose vertices are in a stream that nothing loaded holds.
+fn mesh_without_its_vertex_data() -> Value {
+    let mut mesh = triangle();
+    mesh["m_VertexData"]["m_DataSize"] = json!([]);
+    mesh["m_StreamData"] = json!({"path": "archive:/CAB-gone/CAB-gone.resS", "size": 36});
+    mesh
+}
+
+#[test]
+fn a_mesh_without_its_vertex_data_is_lost_instead_of_zeroed() {
+    let mesh = mesh_without_its_vertex_data();
+    let mut objects = renderer(1, 20, &[]);
+    objects.push((ClassId::Mesh, 20, mesh));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+
+    assert_eq!(count(&report, "Mesh"), (1, 0, 1));
+    let found = saved(tmp.path());
+    let lost = found.iter().find(|l| l.path_id == 20).expect("a mesh record");
+    assert_eq!(lost.stage, "mesh");
+    assert!(
+        lost.reason.starts_with("decode: ")
+            && lost.reason.contains("declares 3 vertices")
+            && !lost.is_cap_or_filter(),
+        "{lost:?}"
+    );
+}
+
+#[test]
+fn a_mesh_with_an_unknown_position_format_is_lost_instead_of_zeroed() {
+    let mut mesh = triangle();
+    mesh["m_VertexData"]["m_Channels"] = json!([{"dimension": 3, "format": 12}]);
+    let mut objects = renderer(1, 20, &[]);
+    objects.push((ClassId::Mesh, 20, mesh));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+
+    assert_eq!(count(&report, "Mesh"), (1, 0, 1));
+    let found = saved(tmp.path());
+    let lost = found.iter().find(|l| l.path_id == 20).expect("a mesh record");
+    assert_eq!(lost.stage, "mesh");
+    assert!(
+        lost.reason.starts_with("decode: ")
+            && lost.reason.contains("holds only 0 positions")
+            && !lost.is_cap_or_filter(),
+        "{lost:?}"
+    );
+}
+
+#[test]
+fn a_lost_skinned_mesh_does_not_take_its_model_with_it() {
+    // A good prop mesh on the root and a skinned child whose mesh cannot be read.
+    let mut objects = renderer(1, 20, &[]);
+    objects[1].2["m_Children"] = json!([to(11)]);
+    objects.extend(node(10, "Skin", true, 2, &[], &[12]));
+    let skin = json!({"m_GameObject": to(10), "m_Enabled": true, "m_Mesh": to(21)});
+    objects.push((ClassId::SkinnedMeshRenderer, 12, skin));
+    objects.push((ClassId::Mesh, 20, triangle()));
+    objects.push((ClassId::Mesh, 21, mesh_without_its_vertex_data()));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+
+    assert_all_accounted(&report);
+    assert_eq!(count(&report, "Mesh"), (2, 1, 1));
+    let found = saved(tmp.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].path_id, found[0].stage.as_str()), (21, "mesh"));
+    let models: Vec<_> = fs::read_dir(tmp.path().join("assets/models"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    for extension in ["glb", "json"] {
+        let written = |path: &&std::path::PathBuf| path.extension().is_some_and(|e| e == extension);
+        assert_eq!(models.iter().filter(written).count(), 1, "{models:?}");
+    }
+}
+
+#[test]
+fn a_lost_standalone_mesh_root_does_not_take_the_others_with_it() {
+    let objects = vec![
+        (ClassId::Mesh, 20, mesh_without_its_vertex_data()),
+        (ClassId::Mesh, 21, triangle()),
+    ];
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let export = |ids: &[i64]| {
+        let roots: Vec<_> = ids
+            .iter()
+            .map(|&path_id| AssetRef {
+                file_index: 0,
+                path_id,
+            })
+            .collect();
+        export_hierarchy_to_glb(&workspace, &roots, &[], &Default::default())
+    };
+
+    let (_, summary) = export(&[20, 21]).unwrap();
+    assert_eq!(summary.mesh_count, 1);
+    assert_eq!(
+        summary.written,
+        [AssetRef {
+            file_index: 0,
+            path_id: 21
+        }]
+    );
+    // With no other root, the export fails for the reason that the mesh did.
+    let error = export(&[20]).err().unwrap().to_string();
+    assert!(error.contains("declares 3 vertices"), "{error}");
 }

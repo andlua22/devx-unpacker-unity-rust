@@ -243,7 +243,7 @@ pub struct PPtrLink {
 
 /// Parses an object cleanly into [`UnityObject`] (falling back to raw bytes if needed).
 pub fn read_object(loaded: &LoadedAssetFile, info: &ObjectInfo) -> IoResult<UnityObject> {
-    let mut obj = ObjectHandle::new(&loaded.file, info)
+    let obj = ObjectHandle::new(&loaded.file, info)
         .read_with_options(TypeTreeParseOptions::default())
         .map_err(|e| {
             record_read_loss(loaded, info, "read", format!("decode: {e}"));
@@ -252,9 +252,8 @@ pub fn read_object(loaded: &LoadedAssetFile, info: &ObjectInfo) -> IoResult<Unit
                 message: e.to_string(),
             }
         })?;
-    let recovered = recover_oversized_typeless_data(&mut obj, info.type_id);
     crate::losses::read(&loaded.virtual_path, info.path_id);
-    record_type_tree_losses(loaded, info, &obj, recovered);
+    record_type_tree_losses(loaded, info, &obj);
     Ok(obj)
 }
 
@@ -266,28 +265,11 @@ fn record_read_loss(loaded: &LoadedAssetFile, info: &ObjectInfo, stage: &str, re
 }
 
 /// The lenient parser returns an object even when fields are wrong or missing.
-fn record_type_tree_losses(
-    loaded: &LoadedAssetFile,
-    info: &ObjectInfo,
-    obj: &UnityObject,
-    recovered_image: bool,
-) {
+fn record_type_tree_losses(loaded: &LoadedAssetFile, info: &ObjectInfo, obj: &UnityObject) {
     if !crate::losses::active() {
         return;
     }
     for warning in obj.typetree_warnings() {
-        // The capped image array was recovered from the raw bytes.
-        if matches!(info.type_id, 28 | 89)
-            && matches!(warning.field.as_str(), "image data" | "image_data")
-            && has_inline_image(obj)
-        {
-            continue;
-        }
-        // The parser reads `m_StreamData` from the wrong offset after the capped array. An
-        // image that is inline does not stream.
-        if recovered_image && warning.field == "m_StreamData" {
-            continue;
-        }
         let reason = format!("type-tree: field `{}`: {}", warning.field, warning.error);
         record_read_loss(loaded, info, "type-tree", reason);
     }
@@ -295,71 +277,6 @@ fn record_type_tree_losses(
         let reason = "type-tree: no type tree, so no field was parsed".to_owned();
         record_read_loss(loaded, info, "type-tree", reason);
     }
-}
-
-fn has_inline_image(obj: &UnityObject) -> bool {
-    obj.class
-        .properties()
-        .get("image data")
-        .or_else(|| obj.class.properties().get("image_data"))
-        .is_some_and(|v| match v {
-            UnityValue::Bytes(b) => !b.is_empty(),
-            UnityValue::Array(a) => !a.is_empty(),
-            _ => false,
-        })
-}
-
-/// `unity-asset-binary` caps `TypelessData` arrays at 1,000,000 bytes in lenient mode, dropping
-/// inline `"image data"` on large `Texture2D` (`28`) and `Cubemap` (`89`) objects. This helper
-/// recovers the exact inline byte slice from `obj.raw_data()` when `m_CompleteImageSize > 1_000_000`.
-fn recover_oversized_typeless_data(obj: &mut UnityObject, type_id: i32) -> bool {
-    if !matches!(type_id, 28 | 89) || has_inline_image(obj) {
-        return false;
-    }
-    let raw = obj.raw_data();
-    if raw.len() <= 1_000_000 || raw.len() < 32 {
-        return false;
-    }
-    let expected_len = obj
-        .class
-        .properties()
-        .get("m_CompleteImageSize")
-        .and_then(UnityValue::as_i64)
-        .unwrap_or(0)
-        .max(0) as usize;
-
-    let name_len = u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]) as usize;
-    let start_scan = if name_len <= 256 {
-        (4 + name_len + 3) & !3
-    } else {
-        4
-    };
-    let end_scan = raw.len().saturating_sub(4).min(512);
-    let mut matched_pos: Option<(usize, usize)> = None;
-    let mut pos = start_scan;
-    while pos + 4 <= end_scan {
-        let len = u32::from_le_bytes([raw[pos], raw[pos + 1], raw[pos + 2], raw[pos + 3]]) as usize;
-        if len > 1_000_000
-            && pos + 4 + len <= raw.len()
-            && (expected_len == 0 || len == expected_len)
-        {
-            matched_pos = Some((pos, len));
-        }
-        pos += 4;
-    }
-
-    if let Some((pos, len)) = matched_pos {
-        let payload = raw[pos + 4..pos + 4 + len].to_vec();
-        let props = obj.class.properties_mut();
-        props.insert("image data".to_owned(), UnityValue::Bytes(payload));
-        if let Some(UnityValue::Object(sd)) = props.get_mut("m_StreamData") {
-            sd.insert("offset".to_owned(), UnityValue::Integer(0));
-            sd.insert("size".to_owned(), UnityValue::Integer(0));
-            sd.insert("path".to_owned(), UnityValue::String(String::new()));
-        }
-        return true;
-    }
-    false
 }
 
 /// Resolves streamed bytes (`m_StreamData` or `m_Resource`) from [`ResourceStreamStore`]
