@@ -1260,7 +1260,7 @@ fn resolve_il2cpp_type_filters(
                 continue;
             }
             if td.full_name.eq_ignore_ascii_case(pat) || td.name.eq_ignore_ascii_case(pat) {
-                matched_for_pat.push(td.full_name.clone());
+                matched_for_pat.push(dumper_name(td));
             }
         }
         if matched_for_pat.is_empty() {
@@ -1271,7 +1271,7 @@ fn resolve_il2cpp_type_filters(
                 if td.full_name.to_ascii_lowercase().contains(&p_low)
                     || td.name.to_ascii_lowercase().contains(&p_low)
                 {
-                    matched_for_pat.push(td.full_name.clone());
+                    matched_for_pat.push(dumper_name(td));
                 }
             }
         }
@@ -1296,6 +1296,43 @@ fn resolve_il2cpp_type_filters(
         resolved.iter().take(10).collect::<Vec<_>>()
     );
     Ok(resolved)
+}
+
+/// The spelling the dumper's type filter matches: it has no `Outer/Inner` form.
+fn dumper_name(td: &Il2CppRecoveredType) -> String {
+    if td.full_name.contains('/') {
+        td.name.clone()
+    } else {
+        td.full_name.clone()
+    }
+}
+
+/// One of the types whose name is exactly `query`: the only one, or the only
+/// one that is not nested. Otherwise an error that lists them.
+fn pick_exact<'a>(
+    query: &str,
+    exact: &[&'a Il2CppRecoveredType],
+) -> Result<&'a Il2CppRecoveredType, String> {
+    let top_level: Vec<&'a Il2CppRecoveredType> = exact
+        .iter()
+        .copied()
+        .filter(|td| !td.full_name.contains('/'))
+        .collect();
+    match (exact, top_level.as_slice()) {
+        (&[only], _) | (_, &[only]) => Ok(only),
+        _ => {
+            let preview: Vec<String> = exact
+                .iter()
+                .take(12)
+                .map(|t| format!("{} ({})", t.full_name, t.assembly_name))
+                .collect();
+            Err(format!(
+                "`{query}` names {} types; use the full name, for example: {}",
+                exact.len(),
+                preview.join(", ")
+            ))
+        }
+    }
 }
 
 fn find_il2cpp_type<'a>(
@@ -1330,11 +1367,8 @@ fn find_il2cpp_type<'a>(
                     || td.name.to_ascii_lowercase() == q_lower)
         })
         .collect();
-    if exact.len() == 1 {
-        return Ok(exact[0]);
-    }
     if !exact.is_empty() {
-        return Ok(exact[0]);
+        return pick_exact(query, &exact);
     }
 
     let partial: Vec<&Il2CppRecoveredType> = report
@@ -2139,5 +2173,28 @@ public class Main : MonoBehaviour
         assert!(matches_pipe_filter("assets/role/WOMAN_HAIR_02.ab", &raw));
         assert!(matches_pipe_filter("icon/head1/man_tou_1_1.ab", &raw));
         assert!(!matches_pipe_filter("sound/bgm.ab", &raw));
+    }
+
+    #[test]
+    fn an_ambiguous_type_name_lists_its_candidates() {
+        use super::{Il2CppRecoveredType, pick_exact};
+        let named = |full_name: &str| Il2CppRecoveredType {
+            type_def_index: 0,
+            image_index: 0,
+            assembly_name: "Assembly-CSharp.dll".to_owned(),
+            namespace: String::new(),
+            name: "Handler".to_owned(),
+            full_name: full_name.to_owned(),
+            kind: "class".to_owned(),
+            is_public: true,
+            parent: String::new(),
+            fields: Vec::new(),
+            method_count: 0,
+        };
+        let (a, b, top) = (named("A/Handler"), named("B/Handler"), named("Handler"));
+        let error = pick_exact("Handler", &[&a, &b]).unwrap_err();
+        assert!(error.contains("A/Handler") && error.contains("B/Handler"), "{error}");
+        assert_eq!(pick_exact("Handler", &[&a]).unwrap().full_name, "A/Handler");
+        assert_eq!(pick_exact("Handler", &[&a, &top]).unwrap().full_name, "Handler");
     }
 }

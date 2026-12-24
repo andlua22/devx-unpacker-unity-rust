@@ -412,7 +412,9 @@ fn find_nested_cfg_type<'a>(
     let candidate = if let Some((ns, name)) = raw_name.rsplit_once('.') {
         report.find_type(&owner.assembly_name, ns, name)
     } else {
-        report.find_type(&owner.assembly_name, &owner.namespace, short)
+        report
+            .find_type(&owner.assembly_name, "", &format!("{}/{short}", owner.full_name))
+            .or_else(|| report.find_type(&owner.assembly_name, &owner.namespace, short))
     }?;
     let same_asm = candidate
         .assembly_name

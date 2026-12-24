@@ -144,6 +144,17 @@ impl Il2CppDumpReport {
         let mut types = Vec::with_capacity(session.metadata.type_defs.len());
         let mut type_lookup = HashMap::with_capacity(session.metadata.type_defs.len() * 2);
 
+        // child TypeDef → declaring TypeDef, and the nested types sharing each short name.
+        let mut outer = HashMap::new();
+        for (parent, td) in session.metadata.type_defs.iter().enumerate() {
+            let start = td.nested_types_start.max(0) as usize;
+            let count = td.nested_type_count as usize;
+            for &child in session.metadata.nested_type_indices.iter().skip(start).take(count) {
+                outer.insert(child.max(0) as usize, parent);
+            }
+        }
+        let mut nested_names: HashMap<String, Vec<usize>> = HashMap::new();
+
         for img_idx in 0..session.metadata.image_defs.len() {
             let img = session.metadata.image_defs[img_idx].clone();
             let assembly_name = session
@@ -176,11 +187,18 @@ impl Il2CppDumpReport {
                 if name.is_empty() {
                     continue;
                 }
-                let full_name = if namespace.is_empty() {
-                    name.clone()
-                } else {
-                    format!("{namespace}.{name}")
-                };
+                let full_name = qualified_name(td_idx, &outer, |tdi| {
+                    let text = |index| {
+                        session
+                            .metadata
+                            .get_string_from_index(index)
+                            .unwrap_or_default()
+                    };
+                    session.metadata.type_defs.get(tdi).map_or_else(
+                        Default::default,
+                        |td| (text(td.namespace_index), text(td.name_index)),
+                    )
+                });
 
                 let kind = if (td.flags & type_attributes::INTERFACE) != 0 {
                     "interface"
@@ -261,7 +279,9 @@ impl Il2CppDumpReport {
 
                 let idx = types.len();
                 type_lookup.entry(full_name.clone()).or_insert(idx);
-                if namespace.is_empty() {
+                if outer.contains_key(&td_idx) {
+                    nested_names.entry(name.clone()).or_default().push(idx);
+                } else if namespace.is_empty() {
                     type_lookup.entry(name.clone()).or_insert(idx);
                 }
                 let asm_key = format!("{}::{full_name}", assembly_name.to_ascii_lowercase());
@@ -280,6 +300,13 @@ impl Il2CppDumpReport {
                     fields,
                     method_count: td.method_count as usize,
                 });
+            }
+        }
+
+        // A bare nested name resolves only when nothing else could be meant.
+        for (name, indices) in nested_names {
+            if let [only] = indices.as_slice() {
+                type_lookup.entry(name).or_insert(*only);
             }
         }
 
@@ -715,9 +742,46 @@ impl Il2CppDumpReport {
     }
 }
 
+/// `Namespace.Outer/Inner`: the short name of a nested type is rarely unique.
+fn qualified_name(
+    tdi: usize,
+    outer: &HashMap<usize, usize>,
+    part: impl Fn(usize) -> (String, String),
+) -> String {
+    let (mut namespace, mut name) = part(tdi);
+    let mut current = tdi;
+    // Bounded so damaged metadata cannot loop.
+    for _ in 0..16 {
+        let Some(&parent) = outer.get(&current) else {
+            break;
+        };
+        let (parent_namespace, parent_name) = part(parent);
+        name = format!("{parent_name}/{name}");
+        namespace = parent_namespace;
+        current = parent;
+    }
+    if namespace.is_empty() {
+        name
+    } else {
+        format!("{namespace}.{name}")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nested_types_are_named_through_their_declaring_types() {
+        let names = [("SC.UI", "MailPanel"), ("", "<>c"), ("", "Handler"), ("", "Main")];
+        let part = |tdi: usize| (names[tdi].0.to_owned(), names[tdi].1.to_owned());
+        let outer = HashMap::from([(1, 0), (2, 1)]);
+        assert_eq!(qualified_name(2, &outer, part), "SC.UI.MailPanel/<>c/Handler");
+        assert_eq!(qualified_name(0, &outer, part), "SC.UI.MailPanel");
+        assert_eq!(qualified_name(3, &outer, part), "Main");
+        // A cycle in damaged metadata ends.
+        assert!(!qualified_name(1, &HashMap::from([(1, 1)]), part).is_empty());
+    }
 
     #[test]
     fn parses_synthetic_il2cpp_global_metadata() {
