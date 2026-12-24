@@ -1,0 +1,42 @@
+{
+  "id": "EffectPanel",
+  "kind": "panel",
+  "title": "EffectPanel",
+  "status": "todo",
+  "priority": 999004,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.EffectPanel",
+    "methods": [
+      {
+        "name": "onShow",
+        "rva": "0x15E9D34",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15E9E6C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15E9EB0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15E9F78",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::effect_panel",
+    "plugin": "EffectPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,120 @@
+{
+  "id": "TalentOperatePanel",
+  "kind": "panel",
+  "title": "TalentOperatePanel",
+  "status": "installed",
+  "priority": 2019,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talentoperatepanel.ab/CAB-641506b79eb6a80cdce384c220bade7f",
+    "class": "SC.UI.TalentOperatePanel",
+    "methods": [
+      {
+        "name": "GetStyleText",
+        "rva": "0x1AA167C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1AAA2AC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AAA538",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AAA588",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x1AAA840",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AABC6C",
+        "status": "todo"
+      },
+      {
+        "name": "GetRareText",
+        "rva": "0x1AABE5C",
+        "status": "todo"
+      },
+      {
+        "name": "GetSubClassText",
+        "rva": "0x1AAC108",
+        "status": "todo"
+      },
+      {
+        "name": "FillGroupItem",
+        "rva": "0x1AAC614",
+        "status": "todo"
+      },
+      {
+        "name": "OnCilckStarUp",
+        "rva": "0x1AAC82C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickEquip",
+        "rva": "0x1AAD024",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUnEquip",
+        "rva": "0x1AAD528",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTalent",
+        "rva": "0x1AAD9F4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTalent",
+        "rva": "0x1AADA40",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AADBAC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AAE60C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1AAE664",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_0.<SetData>b__0",
+        "rva": "0x1AAF698",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<FillGroupItem>b__0",
+        "rva": "0x1AAF738",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::talent_operate_panel",
+    "plugin": "TalentOperatePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

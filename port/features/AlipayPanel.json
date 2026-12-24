@@ -1,0 +1,100 @@
+{
+  "id": "AlipayPanel",
+  "kind": "panel",
+  "title": "AlipayPanel",
+  "status": "todo",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.AlipayPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x139CA28",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnState",
+        "rva": "0x139CF04",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x139CFBC",
+        "status": "todo"
+      },
+      {
+        "name": "FillListScp",
+        "rva": "0x139D2C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetAliPayGiftState",
+        "rva": "0x139D598",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x139D600",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x139D650",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x139DA04",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x139DA5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x139DA68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_3",
+        "rva": "0x139DA74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_4",
+        "rva": "0x139DB68",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_2",
+        "rva": "0x139DCE4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_5",
+        "rva": "0x139DDB0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AliPayActivityCfg",
+    "cfg.DropItemCfg",
+    "cfg.ItemCfg",
+    "cfg.PictureActivityCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::alipay_panel",
+    "plugin": "AlipayPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,89 @@
+{
+  "id": "VendingExchangePanel",
+  "kind": "panel",
+  "title": "VendingExchangePanel",
+  "status": "todo",
+  "priority": 1013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VendingExchangePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B54FB4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B55308",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B55598",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B556D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B55724",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B55890",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B55AD4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1B55B2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x1B55B38",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_3",
+        "rva": "0x1B55EC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_4",
+        "rva": "0x1B56038",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_5",
+        "rva": "0x1B560D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_2",
+        "rva": "0x1B561FC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::vending_exchange_panel",
+    "plugin": "VendingExchangePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

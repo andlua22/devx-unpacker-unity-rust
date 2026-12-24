@@ -1,0 +1,156 @@
+{
+  "id": "StealPanel",
+  "kind": "panel",
+  "title": "StealPanel",
+  "status": "todo",
+  "priority": 999026,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.StealPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A83F38",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A840CC",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1A8411C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A841E0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshOfflineRoleBagList",
+        "rva": "0x1A84918",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBagItemList",
+        "rva": "0x1A84C38",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x1A84E50",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxData",
+        "rva": "0x1A851E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1A852E0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshQuickUse",
+        "rva": "0x1A85324",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A85374",
+        "status": "todo"
+      },
+      {
+        "name": "OnPlayerDie",
+        "rva": "0x1A857A8",
+        "status": "todo"
+      },
+      {
+        "name": "SendGetOfflineRoleBag",
+        "rva": "0x1A85834",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x1A8591C",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1A85CB0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetOfflineRoleBag",
+        "rva": "0x1A85D44",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxNoposData",
+        "rva": "0x1A8606C",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x1A86168",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x1A861CC",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxItemData",
+        "rva": "0x1A86964",
+        "status": "todo"
+      },
+      {
+        "name": "GetFromZone",
+        "rva": "0x1A872B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A87384",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A8763C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1A87774",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__9.MoveNext",
+        "rva": "0x1A877A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBoxItemData>b__0",
+        "rva": "0x1A8784C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::steal_panel",
+    "plugin": "StealPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

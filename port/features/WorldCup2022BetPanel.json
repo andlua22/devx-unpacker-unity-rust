@@ -1,0 +1,169 @@
+{
+  "id": "WorldCup2022BetPanel",
+  "kind": "panel",
+  "title": "WorldCup2022BetPanel",
+  "status": "todo",
+  "priority": 1028,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WorldCup2022BetPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13B34B0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13B3984",
+        "status": "todo"
+      },
+      {
+        "name": "_GetGmt8OpenedStage",
+        "rva": "0x13B3DCC",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshStageRadioBtn",
+        "rva": "0x13B439C",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshSelectDay",
+        "rva": "0x13B4A04",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshToday",
+        "rva": "0x13B4D68",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshCoins",
+        "rva": "0x13B5430",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13B564C",
+        "status": "todo"
+      },
+      {
+        "name": "_ChangeItemRefreshCoins",
+        "rva": "0x13B59AC",
+        "status": "todo"
+      },
+      {
+        "name": "_FillGameInfoCell",
+        "rva": "0x13B5A30",
+        "status": "todo"
+      },
+      {
+        "name": "_GoBackClick",
+        "rva": "0x13B5B50",
+        "status": "todo"
+      },
+      {
+        "name": "_BuyDianquanClick",
+        "rva": "0x13B5BF8",
+        "status": "todo"
+      },
+      {
+        "name": "_BuyBoxClick",
+        "rva": "0x13B5D04",
+        "status": "todo"
+      },
+      {
+        "name": "_ShopClick",
+        "rva": "0x13B5DD8",
+        "status": "todo"
+      },
+      {
+        "name": "_RuleDescClick",
+        "rva": "0x13B60BC",
+        "status": "todo"
+      },
+      {
+        "name": "_SelectDayChanged",
+        "rva": "0x13B61A4",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowGroupGamesClick",
+        "rva": "0x13B62F4",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowEighthGamesClick",
+        "rva": "0x13B6358",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowQuarterGamesClick",
+        "rva": "0x13B6444",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowHalfGamesClick",
+        "rva": "0x13B6530",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowThirdWinnerGamesClick",
+        "rva": "0x13B661C",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowFinalGamesClick",
+        "rva": "0x13B6708",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveAllScheduleInfoByDate",
+        "rva": "0x13B67F4",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveBetScheduleInfo",
+        "rva": "0x13B6914",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveScheduleInfoByGm",
+        "rva": "0x13B6C18",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13B6DDC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13B6E2C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13B720C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ConvertShopPanel",
+      "HelpPanel",
+      "WorldCup2022BuyBoxPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.TimeLimitActivityCfg",
+    "cfg.WorldCupScheduleCfg"
+  ],
+  "target": {
+    "module": "ported::world_cup2022bet_panel",
+    "plugin": "WorldCup2022BetPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

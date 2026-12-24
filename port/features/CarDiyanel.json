@@ -1,0 +1,376 @@
+{
+  "id": "CarDiyanel",
+  "kind": "panel",
+  "title": "CarDiyanel",
+  "status": "todo",
+  "priority": 999068,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B62100",
+        "status": "todo"
+      },
+      {
+        "name": "get_IsCarMode",
+        "rva": "0x1B62724",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B62828",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B62F64",
+        "status": "todo"
+      },
+      {
+        "name": "CreateDrawToBuild",
+        "rva": "0x1B63078",
+        "status": "todo"
+      },
+      {
+        "name": "GoToBuildPanel",
+        "rva": "0x1B633A0",
+        "status": "todo"
+      },
+      {
+        "name": "GoToBuildPanel",
+        "rva": "0x1B63618",
+        "status": "todo"
+      },
+      {
+        "name": "NoSelect",
+        "rva": "0x1B639A0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B63B20",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDrawBtn",
+        "rva": "0x1B64778",
+        "status": "todo"
+      },
+      {
+        "name": "HideComponentPage",
+        "rva": "0x1B64858",
+        "status": "todo"
+      },
+      {
+        "name": "FocusOnDraw",
+        "rva": "0x1B648F0",
+        "status": "todo"
+      },
+      {
+        "name": "ExchangeDelegate",
+        "rva": "0x1B64C5C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshAllDraws",
+        "rva": "0x1B64D44",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDrawPageScroll",
+        "rva": "0x1B64DA8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLanWeiLabel",
+        "rva": "0x1B64F34",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B65220",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1B65AE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleSaveOffacialDraw",
+        "rva": "0x1B65BD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleSaveDraw",
+        "rva": "0x1B65DB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleRenameDraw",
+        "rva": "0x1B65FF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleError",
+        "rva": "0x1B66078",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleRemoveDraw",
+        "rva": "0x1B661A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleCreateDraw",
+        "rva": "0x1B664E0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDrawPageAnim",
+        "rva": "0x1B66734",
+        "status": "todo"
+      },
+      {
+        "name": "HideDrawPage",
+        "rva": "0x1B66800",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDrawPage",
+        "rva": "0x1B66B20",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeDrawTab",
+        "rva": "0x1B66C24",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDrawOfficialPageScroll",
+        "rva": "0x1B66E1C",
+        "status": "todo"
+      },
+      {
+        "name": "GetDrawCount",
+        "rva": "0x1B66FB0",
+        "status": "todo"
+      },
+      {
+        "name": "FillOfficialDrawCell",
+        "rva": "0x1B6710C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCarOfficialDrag",
+        "rva": "0x1B672C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetMechaOfficialDrag",
+        "rva": "0x1B6766C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDrawList",
+        "rva": "0x1B678E0",
+        "status": "todo"
+      },
+      {
+        "name": "FillDrawCell",
+        "rva": "0x1B67BE4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowComponentPage",
+        "rva": "0x1B68460",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshComponentList",
+        "rva": "0x1B6850C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateComponentScroll",
+        "rva": "0x1B68B6C",
+        "status": "todo"
+      },
+      {
+        "name": "FillComponentCell",
+        "rva": "0x1B68CCC",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerSelfHpChange",
+        "rva": "0x1B69040",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B690A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_0",
+        "rva": "0x1B69140",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_1",
+        "rva": "0x1B69144",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_2",
+        "rva": "0x1B69148",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_3",
+        "rva": "0x1B69154",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_4",
+        "rva": "0x1B69160",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_6",
+        "rva": "0x1B6916C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_7",
+        "rva": "0x1B69338",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_8",
+        "rva": "0x1B6933C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_10",
+        "rva": "0x1B69374",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_11",
+        "rva": "0x1B69378",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_12",
+        "rva": "0x1B69510",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__49_13",
+        "rva": "0x1B69674",
+        "status": "todo"
+      },
+      {
+        "name": "<HideDrawPage>b__71_0",
+        "rva": "0x1B69800",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__49_5",
+        "rva": "0x1B80A2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__49_9",
+        "rva": "0x1B80AC0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillDrawCell>b__80_0",
+        "rva": "0x1B80CF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass58_0.<ExchangeDelegate>b__0",
+        "rva": "0x1B80DFC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass77_0.<SetMechaOfficialDrag>b__0",
+        "rva": "0x1B80E74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass77_0.<SetMechaOfficialDrag>b__1",
+        "rva": "0x1B810D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<SetCarOfficialDrag>b__0",
+        "rva": "0x1B812EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<SetCarOfficialDrag>b__1",
+        "rva": "0x1B81434",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_0.<FillDrawCell>b__1",
+        "rva": "0x1B81610",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_1.<FillDrawCell>b__2",
+        "rva": "0x1B816EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_1.<FillDrawCell>b__5",
+        "rva": "0x1B817AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_1.<FillDrawCell>b__3",
+        "rva": "0x1B81888",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_1.<FillDrawCell>b__4",
+        "rva": "0x1B81974",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass86_0.<FillComponentCell>b__0",
+        "rva": "0x1B81F28",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CarDiyBuildPanel",
+      "CarDiyComponentInfoPanel",
+      "CarDiyInfoanel",
+      "CarDiySavePanel",
+      "CarDiyTuZhianel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AssembledMechaComCfg",
+    "cfg.AssembledMechaOfficialDrawCfg",
+    "cfg.AssembledMechaUnlockDrawCfg",
+    "cfg.AssembledOfficialDrawCfg",
+    "cfg.AssembledUnlockDrawCfg",
+    "cfg.AssembledVehicleComCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::car_diyanel",
+    "plugin": "CarDiyanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,124 @@
+{
+  "id": "CommunityWebPanel",
+  "kind": "panel",
+  "title": "CommunityWebPanel",
+  "status": "todo",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityWebPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16646AC",
+        "status": "todo"
+      },
+      {
+        "name": "InitTypeList",
+        "rva": "0x166485C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1664A2C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1664A7C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowContent",
+        "rva": "0x1664C04",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1664E2C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1664E90",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnScp",
+        "rva": "0x1664EDC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnScp",
+        "rva": "0x1665194",
+        "status": "todo"
+      },
+      {
+        "name": "SetContentScp",
+        "rva": "0x1665300",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateContentScp",
+        "rva": "0x1665584",
+        "status": "todo"
+      },
+      {
+        "name": "Search",
+        "rva": "0x166566C",
+        "status": "todo"
+      },
+      {
+        "name": "Next",
+        "rva": "0x1665958",
+        "status": "todo"
+      },
+      {
+        "name": "MoveTo",
+        "rva": "0x1665A84",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1665B58",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1665DD0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x1665EF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x1665F04",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<SetBtnScp>b__0",
+        "rva": "0x1665F48",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<SetContentScp>b__0",
+        "rva": "0x1666038",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.OpenServerHandBookCfg"
+  ],
+  "target": {
+    "module": "ported::community_web_panel",
+    "plugin": "CommunityWebPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

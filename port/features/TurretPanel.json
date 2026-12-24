@@ -1,0 +1,312 @@
+{
+  "id": "TurretPanel",
+  "kind": "panel",
+  "title": "TurretPanel",
+  "status": "todo",
+  "priority": 999057,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TurretPanel",
+    "methods": [
+      {
+        "name": "get_Data",
+        "rva": "0x1B2C488",
+        "status": "todo"
+      },
+      {
+        "name": "set_Data",
+        "rva": "0x1B2C490",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B2C498",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B2CAF4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSelect",
+        "rva": "0x1B2CB44",
+        "status": "todo"
+      },
+      {
+        "name": "SetTurretBulles",
+        "rva": "0x1B2CB8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnter",
+        "rva": "0x1B2CEEC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectIndex",
+        "rva": "0x1B2CF50",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemSelect",
+        "rva": "0x1B2D010",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1B2D130",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B2D180",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshIsOpen",
+        "rva": "0x1B2D938",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshData",
+        "rva": "0x1B2D9B4",
+        "status": "todo"
+      },
+      {
+        "name": "GetDrawPanelItems",
+        "rva": "0x1B2DC88",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x1B2DE88",
+        "status": "todo"
+      },
+      {
+        "name": "SetTurretInfo",
+        "rva": "0x1B2E0D4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBullets",
+        "rva": "0x1B2E1F8",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x1B2E280",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x1B2E2E8",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x1B2E534",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFromBagZone",
+        "rva": "0x1B2EC9C",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBullet",
+        "rva": "0x1B2ED54",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDrag",
+        "rva": "0x1B2EE60",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFromBullletZone",
+        "rva": "0x1B2EF04",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1B2F088",
+        "status": "todo"
+      },
+      {
+        "name": "GetClipItemId",
+        "rva": "0x1B2F0F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x1B2F154",
+        "status": "todo"
+      },
+      {
+        "name": "SetIcon",
+        "rva": "0x1B2F228",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragMask",
+        "rva": "0x1B2F34C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x1B2F514",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellData",
+        "rva": "0x1B2F5E8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B2F814",
+        "status": "todo"
+      },
+      {
+        "name": "SBuildingStatusChangeHandle",
+        "rva": "0x1B2FD18",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickAllBullet",
+        "rva": "0x1B2FD74",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPermissions",
+        "rva": "0x1B2FDCC",
+        "status": "todo"
+      },
+      {
+        "name": "IsFillClip",
+        "rva": "0x1B2FE24",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBullet",
+        "rva": "0x1B2FFBC",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1B3024C",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1B3053C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B306B8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B30EB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_0",
+        "rva": "0x1B30FF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_1",
+        "rva": "0x1B31004",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_2",
+        "rva": "0x1B310BC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_3",
+        "rva": "0x1B31174",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_7",
+        "rva": "0x1B31220",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_9",
+        "rva": "0x1B31224",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__4",
+        "rva": "0x1B3124C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__5",
+        "rva": "0x1B3133C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__6",
+        "rva": "0x1B31364",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__8",
+        "rva": "0x1B3143C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__0",
+        "rva": "0x1B31504",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__1",
+        "rva": "0x1B31528",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__2",
+        "rva": "0x1B315F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__3",
+        "rva": "0x1B31624",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__4",
+        "rva": "0x1B3163C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__5",
+        "rva": "0x1B316BC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::turret_panel",
+    "plugin": "TurretPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

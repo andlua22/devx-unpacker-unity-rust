@@ -1,0 +1,104 @@
+{
+  "id": "ShoppingBattleLevelPanel",
+  "kind": "panel",
+  "title": "ShoppingBattleLevelPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ShoppingBattleLevelPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A40970",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A40B18",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A40C2C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshData",
+        "rva": "0x1A40D7C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A414DC",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1A41618",
+        "status": "todo"
+      },
+      {
+        "name": "OnLevelChange",
+        "rva": "0x1A4189C",
+        "status": "todo"
+      },
+      {
+        "name": "AddPropertyToDropList",
+        "rva": "0x1A41910",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A41CCC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A41EEC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1A41F54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x1A42030",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x1A42050",
+        "status": "todo"
+      },
+      {
+        "name": "<CloseImpl>b__8_0",
+        "rva": "0x1A42134",
+        "status": "todo"
+      },
+      {
+        "name": "<Update>b__11_0",
+        "rva": "0x1A42154",
+        "status": "todo"
+      },
+      {
+        "name": "<RefreshData>b__13_0",
+        "rva": "0x1A42174",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BattleLevelCfg"
+  ],
+  "target": {
+    "module": "ported::shopping_battle_level_panel",
+    "plugin": "ShoppingBattleLevelPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

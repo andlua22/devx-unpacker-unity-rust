@@ -1,0 +1,165 @@
+{
+  "id": "CommunityItemPanel",
+  "kind": "panel",
+  "title": "CommunityItemPanel",
+  "status": "todo",
+  "priority": 999028,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityItemPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16497E0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1649D08",
+        "status": "todo"
+      },
+      {
+        "name": "SetPanel",
+        "rva": "0x1649EAC",
+        "status": "todo"
+      },
+      {
+        "name": "InitIconTypeList",
+        "rva": "0x164A400",
+        "status": "todo"
+      },
+      {
+        "name": "SetIconScp",
+        "rva": "0x164A768",
+        "status": "todo"
+      },
+      {
+        "name": "SetIconInItemCfgScp",
+        "rva": "0x164A9B4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateIconInItemcfgScp",
+        "rva": "0x164ABE8",
+        "status": "todo"
+      },
+      {
+        "name": "SetTxtScp",
+        "rva": "0x164AD08",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateIconScp",
+        "rva": "0x164AEEC",
+        "status": "todo"
+      },
+      {
+        "name": "Change",
+        "rva": "0x164B010",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x164B648",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAllIcon",
+        "rva": "0x164B6AC",
+        "status": "todo"
+      },
+      {
+        "name": "SetIconTypeScp",
+        "rva": "0x164BA08",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateIconTypeScp",
+        "rva": "0x164BCC0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x164BE2C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x164BE7C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x164C3DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x164C4A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x164C4AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x164C4B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x164C4C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_4",
+        "rva": "0x164C4D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_5",
+        "rva": "0x164C5C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_6",
+        "rva": "0x164C74C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<SetIconScp>b__0",
+        "rva": "0x164C79C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<SetIconInItemCfgScp>b__0",
+        "rva": "0x164C86C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<SetTxtScp>b__0",
+        "rva": "0x164C908",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<SetIconTypeScp>b__0",
+        "rva": "0x164CA18",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ChangeIconCfg",
+    "cfg.FieldCfg"
+  ],
+  "target": {
+    "module": "ported::community_item_panel",
+    "plugin": "CommunityItemPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

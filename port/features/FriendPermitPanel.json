@@ -1,0 +1,139 @@
+{
+  "id": "FriendPermitPanel",
+  "kind": "panel",
+  "title": "FriendPermitPanel",
+  "status": "todo",
+  "priority": 999023,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FriendPermitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x171ED9C",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowCheckBox",
+        "rva": "0x171F088",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x171F290",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLingDiGuiBtn",
+        "rva": "0x171F8CC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeLingDiGui",
+        "rva": "0x171FDC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFriendInfo",
+        "rva": "0x171FFF4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x1720054",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGivePermit",
+        "rva": "0x1720514",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRoleList",
+        "rva": "0x172057C",
+        "status": "todo"
+      },
+      {
+        "name": "FillCareCell",
+        "rva": "0x1720AE8",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendCell",
+        "rva": "0x1720F50",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1721390",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x172163C",
+        "status": "todo"
+      },
+      {
+        "name": "SortRoleInfo",
+        "rva": "0x1721688",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17219EC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1721A3C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1721FF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x17220F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x1722104",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x172210C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<UpdateLingDiGuiBtn>b__0",
+        "rva": "0x1722134",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillFriendCell>b__0",
+        "rva": "0x1722154",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillFriendCell>b__1",
+        "rva": "0x1722374",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BuildPart"
+  ],
+  "target": {
+    "module": "ported::friend_permit_panel",
+    "plugin": "FriendPermitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

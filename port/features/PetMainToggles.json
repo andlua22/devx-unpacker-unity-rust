@@ -1,0 +1,42 @@
+{
+  "id": "PetMainToggles",
+  "kind": "panel",
+  "title": "PetMainToggles",
+  "status": "todo",
+  "priority": 999004,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetMainToggles",
+    "methods": [
+      {
+        "name": "CloseImpl",
+        "rva": "0x1901410",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1901460",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19014D0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19016FC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::pet_main_toggles",
+    "plugin": "PetMainTogglesPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

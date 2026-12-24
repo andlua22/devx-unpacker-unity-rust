@@ -1,0 +1,77 @@
+{
+  "id": "CommunitySavePanel",
+  "kind": "panel",
+  "title": "CommunitySavePanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunitySavePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x165EB34",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x165ED3C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x165ED8C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x165F094",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x165F1D8",
+        "status": "todo"
+      },
+      {
+        "name": "AddConf",
+        "rva": "0x165F224",
+        "status": "todo"
+      },
+      {
+        "name": "SaveConf",
+        "rva": "0x165F274",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x165F84C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x165F9E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x165FA3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x165FA48",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::community_save_panel",
+    "plugin": "CommunitySavePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

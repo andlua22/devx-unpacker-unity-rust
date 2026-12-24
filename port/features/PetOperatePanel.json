@@ -1,0 +1,253 @@
+{
+  "id": "PetOperatePanel",
+  "kind": "panel",
+  "title": "PetOperatePanel",
+  "status": "todo",
+  "priority": 999045,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetOperatePanel",
+    "methods": [
+      {
+        "name": "get_MSelf",
+        "rva": "0x190290C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x19029A8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19032A8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19033D0",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x1903564",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1903614",
+        "status": "todo"
+      },
+      {
+        "name": "SetCarOpBtn",
+        "rva": "0x190381C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtn",
+        "rva": "0x1903B0C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMyPet",
+        "rva": "0x1904890",
+        "status": "todo"
+      },
+      {
+        "name": "ClearExtraButtonBind",
+        "rva": "0x1904FB0",
+        "status": "todo"
+      },
+      {
+        "name": "BindCarExtraButton",
+        "rva": "0x1905140",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x1905640",
+        "status": "todo"
+      },
+      {
+        "name": "GetCarOpBtnIndex",
+        "rva": "0x19057CC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCarOpKeycodeTxt",
+        "rva": "0x1905894",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x1905AA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDriveCar",
+        "rva": "0x1905BAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickJump",
+        "rva": "0x1905ED4",
+        "status": "todo"
+      },
+      {
+        "name": "OnLongPressUp",
+        "rva": "0x1906130",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFeed",
+        "rva": "0x190638C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInteract",
+        "rva": "0x19065E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFireballSkill",
+        "rva": "0x1906900",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRescue",
+        "rva": "0x1906AC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSwitchType",
+        "rva": "0x1906BEC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAutoRunImage",
+        "rva": "0x1906CF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMyPet",
+        "rva": "0x1906EE4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickShow",
+        "rva": "0x19070DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHide",
+        "rva": "0x19071B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSummon",
+        "rva": "0x190729C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1907790",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1908104",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x190815C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x1908268",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x1908384",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_3",
+        "rva": "0x19086A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_4",
+        "rva": "0x190870C",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_0",
+        "rva": "0x1908770",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_1",
+        "rva": "0x1908778",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_2",
+        "rva": "0x1908780",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_3",
+        "rva": "0x1908788",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_4",
+        "rva": "0x1908790",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_5",
+        "rva": "0x1908798",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_6",
+        "rva": "0x19087A0",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_7",
+        "rva": "0x19087A8",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__16_8",
+        "rva": "0x19087B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<OnClickSummon>b__0",
+        "rva": "0x19087D8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "PetFeedPanel",
+      "PetNaviPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.PetCfg",
+    "cfg.PetQualityCfg"
+  ],
+  "target": {
+    "module": "ported::pet_operate_panel",
+    "plugin": "PetOperatePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

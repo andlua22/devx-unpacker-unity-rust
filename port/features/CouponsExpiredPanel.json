@@ -1,0 +1,74 @@
+{
+  "id": "CouponsExpiredPanel",
+  "kind": "panel",
+  "title": "CouponsExpiredPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CouponsExpiredPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1864370",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18644D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetScp",
+        "rva": "0x18648C0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1864D98",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1864DFC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1864E48",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1864E98",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18650AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x186514C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x1865158",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::coupons_expired_panel",
+    "plugin": "CouponsExpiredPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

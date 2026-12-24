@@ -1,0 +1,249 @@
+{
+  "id": "GuidePanel",
+  "kind": "panel",
+  "title": "GuidePanel",
+  "status": "todo",
+  "priority": 999045,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GuidePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1775D44",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17766A4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17766E8",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x1776BCC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBloodChange",
+        "rva": "0x1776C84",
+        "status": "todo"
+      },
+      {
+        "name": "StepInCurStep",
+        "rva": "0x1776DC8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateProtectTime",
+        "rva": "0x17774A0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLastSpecialStep",
+        "rva": "0x1777670",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSpecialStepFinish",
+        "rva": "0x1777794",
+        "status": "todo"
+      },
+      {
+        "name": "SetPicTextGuide",
+        "rva": "0x1777904",
+        "status": "todo"
+      },
+      {
+        "name": "HideNoviceDes",
+        "rva": "0x1777BD0",
+        "status": "todo"
+      },
+      {
+        "name": "EffectShowOrHide",
+        "rva": "0x1777C84",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1777D90",
+        "status": "todo"
+      },
+      {
+        "name": "GuideTotalFinish",
+        "rva": "0x1778200",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1778314",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelectEffectPos",
+        "rva": "0x17783B0",
+        "status": "todo"
+      },
+      {
+        "name": "NextFrameExecute",
+        "rva": "0x17789D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetArrowText",
+        "rva": "0x1778A74",
+        "status": "todo"
+      },
+      {
+        "name": "SetPicGuide",
+        "rva": "0x1778DF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnViewShowSetEffectPos",
+        "rva": "0x1779000",
+        "status": "todo"
+      },
+      {
+        "name": "HidePicTextParent",
+        "rva": "0x1779224",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x17792CC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeLocalYPos",
+        "rva": "0x1779704",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeLocalXPos",
+        "rva": "0x177978C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCanvasEnable",
+        "rva": "0x1779814",
+        "status": "todo"
+      },
+      {
+        "name": "HideEffect",
+        "rva": "0x17799A0",
+        "status": "todo"
+      },
+      {
+        "name": "RevertEffect",
+        "rva": "0x1779B0C",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x1779C58",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCustomPicGuide",
+        "rva": "0x1779CBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnCustomPicGuidePageChanged",
+        "rva": "0x177A104",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x177A350",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x177AA7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_0",
+        "rva": "0x177AC48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_1",
+        "rva": "0x177ADA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_2",
+        "rva": "0x177AE04",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_3",
+        "rva": "0x177AF24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_5",
+        "rva": "0x177AFB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_6",
+        "rva": "0x177B010",
+        "status": "todo"
+      },
+      {
+        "name": "<StepInCurStep>b__39_0",
+        "rva": "0x177B090",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__20_4",
+        "rva": "0x177C130",
+        "status": "todo"
+      },
+      {
+        "name": "<HideNoviceDes>d__35.MoveNext",
+        "rva": "0x177C160",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__37.MoveNext",
+        "rva": "0x177C46C",
+        "status": "todo"
+      },
+      {
+        "name": "<NextFrameExecute>d__40.MoveNext",
+        "rva": "0x177C594",
+        "status": "todo"
+      },
+      {
+        "name": "<HidePicTextParent>d__46.MoveNext",
+        "rva": "0x177C668",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass59_0.<ShowCustomPicGuide>b__0",
+        "rva": "0x177C7AC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.GuideCfg"
+  ],
+  "target": {
+    "module": "ported::guide_panel",
+    "plugin": "GuidePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

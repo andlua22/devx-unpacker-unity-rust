@@ -1,0 +1,339 @@
+{
+  "id": "HeadkdomPanel",
+  "kind": "panel",
+  "title": "HeadkdomPanel",
+  "status": "todo",
+  "priority": 999062,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.HeadkdomPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x177CFE0",
+        "status": "todo"
+      },
+      {
+        "name": "InitEffectIDSet",
+        "rva": "0x177D284",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x177D3F8",
+        "status": "todo"
+      },
+      {
+        "name": "InitRootRadioBtn",
+        "rva": "0x177D718",
+        "status": "todo"
+      },
+      {
+        "name": "InitTopBtn2",
+        "rva": "0x177DA38",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x177DD00",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x177DD50",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllCfgList",
+        "rva": "0x177E17C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTimeText",
+        "rva": "0x177E918",
+        "status": "todo"
+      },
+      {
+        "name": "outTimeJudge",
+        "rva": "0x177E9B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetRootData",
+        "rva": "0x177EA50",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x177EF6C",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadKDate",
+        "rva": "0x177F2B0",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurrentEquipHeadK",
+        "rva": "0x177F604",
+        "status": "todo"
+      },
+      {
+        "name": "SetLeftNewIcon",
+        "rva": "0x177FED0",
+        "status": "todo"
+      },
+      {
+        "name": "RadionBtnActivitySelf",
+        "rva": "0x1782930",
+        "status": "todo"
+      },
+      {
+        "name": "SetCBData",
+        "rva": "0x1782C94",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurrentCB",
+        "rva": "0x1783074",
+        "status": "todo"
+      },
+      {
+        "name": "SetBgData",
+        "rva": "0x1783790",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurrentMainBg",
+        "rva": "0x1783B70",
+        "status": "todo"
+      },
+      {
+        "name": "SetFirstVehicle",
+        "rva": "0x17841B8",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadIDInfo",
+        "rva": "0x1784690",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurHeadAdavtar",
+        "rva": "0x1784798",
+        "status": "todo"
+      },
+      {
+        "name": "SetAll",
+        "rva": "0x1784AA0",
+        "status": "todo"
+      },
+      {
+        "name": "SetNativeSize",
+        "rva": "0x1784B9C",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadAScp",
+        "rva": "0x1784BF4",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllScp",
+        "rva": "0x17851F8",
+        "status": "todo"
+      },
+      {
+        "name": "LoadEffect",
+        "rva": "0x1785B8C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellSelect",
+        "rva": "0x1785D84",
+        "status": "todo"
+      },
+      {
+        "name": "intTimeToString",
+        "rva": "0x178655C",
+        "status": "todo"
+      },
+      {
+        "name": "UseHeadK",
+        "rva": "0x178689C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnText",
+        "rva": "0x1786A10",
+        "status": "todo"
+      },
+      {
+        "name": "UseHeadA",
+        "rva": "0x1786D4C",
+        "status": "todo"
+      },
+      {
+        "name": "GetDay",
+        "rva": "0x1786E64",
+        "status": "todo"
+      },
+      {
+        "name": "GetHour",
+        "rva": "0x1786F18",
+        "status": "todo"
+      },
+      {
+        "name": "GetMinute",
+        "rva": "0x1787030",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnEquipHeadK",
+        "rva": "0x1787160",
+        "status": "todo"
+      },
+      {
+        "name": "SetCBScp",
+        "rva": "0x17879E0",
+        "status": "todo"
+      },
+      {
+        "name": "SetBgScp",
+        "rva": "0x17880F0",
+        "status": "todo"
+      },
+      {
+        "name": "SetVehicleScp",
+        "rva": "0x1788818",
+        "status": "todo"
+      },
+      {
+        "name": "SetAssembledVehicleData",
+        "rva": "0x1788E84",
+        "status": "todo"
+      },
+      {
+        "name": "SetVehicleData",
+        "rva": "0x178920C",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllVehicle",
+        "rva": "0x17893A4",
+        "status": "todo"
+      },
+      {
+        "name": "InitRareDrawing",
+        "rva": "0x178982C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetRareDrawing",
+        "rva": "0x1789C80",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1789CDC",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1789F78",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x178A214",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x178A4B0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x178AD24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__35_0",
+        "rva": "0x178B1FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<InitRootRadioBtn>b__0",
+        "rva": "0x178B228",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<InitRadioBtn>b__0",
+        "rva": "0x178B258",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<InitTopBtn2>b__0",
+        "rva": "0x178B2DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass48_0.<SetHeadAScp>b__0",
+        "rva": "0x178B344",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass49_0.<SetAllScp>b__0",
+        "rva": "0x178B938",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateTimeText>d__55.MoveNext",
+        "rva": "0x178C3CC",
+        "status": "todo"
+      },
+      {
+        "name": "<outTimeJudge>d__58.MoveNext",
+        "rva": "0x178C608",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass69_0.<LoadEffect>b__0",
+        "rva": "0x178D0F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass71_0.<SetCBScp>b__0",
+        "rva": "0x178D68C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass75_0.<SetBgScp>b__0",
+        "rva": "0x178DFF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass79_0.<SetVehicleScp>b__0",
+        "rva": "0x178E88C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ChatBubbleCfg",
+    "cfg.EffectCfg",
+    "cfg.ItemCfg",
+    "cfg.MainBgCfg",
+    "cfg.RoleHeadCfg",
+    "cfg.RoleHeadFrameCfg"
+  ],
+  "target": {
+    "module": "ported::headkdom_panel",
+    "plugin": "HeadkdomPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

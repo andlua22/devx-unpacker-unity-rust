@@ -1,0 +1,296 @@
+{
+  "id": "EstablishPanel",
+  "kind": "panel",
+  "title": "EstablishPanel",
+  "status": "installed",
+  "priority": 2052,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/establishpanel.ab/CAB-f0abbee1ec4da275696f2c7a66d89dc2",
+    "class": "SC.UI.EstablishPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16CF550",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16CFD34",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickReturn",
+        "rva": "0x16CFD84",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOk",
+        "rva": "0x16CFEFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragHero",
+        "rva": "0x16CFFC4",
+        "status": "todo"
+      },
+      {
+        "name": "CheckName",
+        "rva": "0x16D0174",
+        "status": "todo"
+      },
+      {
+        "name": "ContainSpecialCharacter",
+        "rva": "0x16D05E8",
+        "status": "todo"
+      },
+      {
+        "name": "LengthString",
+        "rva": "0x16D06C4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16D0788",
+        "status": "todo"
+      },
+      {
+        "name": "SendCRecommendName",
+        "rva": "0x16D0D24",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeSex",
+        "rva": "0x16D0DC4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPlayerRole",
+        "rva": "0x16D0F78",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRecommendName",
+        "rva": "0x16D1100",
+        "status": "todo"
+      },
+      {
+        "name": "InitName",
+        "rva": "0x16D11A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLoginFinish",
+        "rva": "0x16D12D8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16D16EC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x16D192C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRandomName",
+        "rva": "0x16D19D8",
+        "status": "todo"
+      },
+      {
+        "name": "FixName",
+        "rva": "0x16D1A88",
+        "status": "todo"
+      },
+      {
+        "name": "ReRandomName",
+        "rva": "0x16D1B10",
+        "status": "todo"
+      },
+      {
+        "name": "InitRoles",
+        "rva": "0x16D1F4C",
+        "status": "todo"
+      },
+      {
+        "name": "InitCurrentSkinDic",
+        "rva": "0x16D2178",
+        "status": "todo"
+      },
+      {
+        "name": "InitHair",
+        "rva": "0x16D23A8",
+        "status": "todo"
+      },
+      {
+        "name": "InitColor",
+        "rva": "0x16D24B0",
+        "status": "todo"
+      },
+      {
+        "name": "InitHeroSkin",
+        "rva": "0x16D2504",
+        "status": "todo"
+      },
+      {
+        "name": "InitSkinColor",
+        "rva": "0x16D25E4",
+        "status": "todo"
+      },
+      {
+        "name": "InitHairColor",
+        "rva": "0x16D2B84",
+        "status": "todo"
+      },
+      {
+        "name": "get_AniStr",
+        "rva": "0x16D3354",
+        "status": "todo"
+      },
+      {
+        "name": "InitRoleCallBack",
+        "rva": "0x16D33A0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRoles",
+        "rva": "0x16D35D8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRoleCallBack",
+        "rva": "0x16D3698",
+        "status": "todo"
+      },
+      {
+        "name": "InitHeadCallBack",
+        "rva": "0x16D37C0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateHairs",
+        "rva": "0x16D3A20",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateHeadCallBack",
+        "rva": "0x16D3AE0",
+        "status": "todo"
+      },
+      {
+        "name": "PutIdOnlyOneType",
+        "rva": "0x16D3C24",
+        "status": "todo"
+      },
+      {
+        "name": "GetAniStr",
+        "rva": "0x16D3E5C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16D3EFC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16D46D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_0",
+        "rva": "0x16D48C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_1",
+        "rva": "0x16D48CC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_2",
+        "rva": "0x16D48D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_3",
+        "rva": "0x16D48E0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_4",
+        "rva": "0x16D4978",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickOk>b__19_0",
+        "rva": "0x16D4B8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<onInit>b__5",
+        "rva": "0x16D65B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_1.<onInit>b__6",
+        "rva": "0x16D665C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<OnClickOk>b__2",
+        "rva": "0x16D6704",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnClickOk>b__19_1",
+        "rva": "0x16D6C4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass47_0.<InitSkinColor>b__0",
+        "rva": "0x16D6CBC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass48_1.<InitHairColor>b__0",
+        "rva": "0x16D6DF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass50_0.<InitRoleCallBack>b__0",
+        "rva": "0x16D6F98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass57_0.<InitHeadCallBack>b__0",
+        "rva": "0x16D7154",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LoginPanel",
+      "ZhuanJuHuaPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.EstablishRole",
+    "cfg.ItemCfg",
+    "cfg.MultiLanguageNameCfg",
+    "cfg.Name1Cfg",
+    "cfg.Name2Cfg",
+    "cfg.Name3Cfg",
+    "cfg.Name4Cfg",
+    "cfg.Name5Cfg",
+    "cfg.SkinColorCfg"
+  ],
+  "target": {
+    "module": "ported::establish_panel",
+    "plugin": "EstablishPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

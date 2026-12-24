@@ -1,0 +1,151 @@
+{
+  "id": "CommunityAutoRecruitPanel",
+  "kind": "panel",
+  "title": "CommunityAutoRecruitPanel",
+  "status": "todo",
+  "priority": 999025,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityAutoRecruitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1604418",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1604938",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInfo",
+        "rva": "0x1604B54",
+        "status": "todo"
+      },
+      {
+        "name": "GetServerInfos",
+        "rva": "0x16051D8",
+        "status": "todo"
+      },
+      {
+        "name": "FillServerInfo",
+        "rva": "0x16054F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBack",
+        "rva": "0x160586C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16058D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickStart",
+        "rva": "0x16059FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickStop",
+        "rva": "0x16060D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetInfo",
+        "rva": "0x1606260",
+        "status": "todo"
+      },
+      {
+        "name": "OnParmValueChange",
+        "rva": "0x1606470",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1606564",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16065B4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1606A30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_1",
+        "rva": "0x1606B30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_2",
+        "rva": "0x1606B3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_3",
+        "rva": "0x1606B48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_4",
+        "rva": "0x1606B54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_5",
+        "rva": "0x1606BD0",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickStop>b__25_0",
+        "rva": "0x1606C40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_0",
+        "rva": "0x1606D48",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnClickStart>b__23_1",
+        "rva": "0x1606E04",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<FillServerInfo>b__0",
+        "rva": "0x1607104",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<OnClickStart>b__0",
+        "rva": "0x160712C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_1.<OnClickStart>b__2",
+        "rva": "0x1607580",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::community_auto_recruit_panel",
+    "plugin": "CommunityAutoRecruitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

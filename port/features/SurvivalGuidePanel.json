@@ -1,0 +1,202 @@
+{
+  "id": "SurvivalGuidePanel",
+  "kind": "panel",
+  "title": "SurvivalGuidePanel",
+  "status": "todo",
+  "priority": 999034,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SurvivalGuidePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A95B40",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A960A0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A960F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBaseTaskRed",
+        "rva": "0x1A96784",
+        "status": "todo"
+      },
+      {
+        "name": "ShowContentByTab",
+        "rva": "0x1A96990",
+        "status": "todo"
+      },
+      {
+        "name": "SetCuteNewIntroduction",
+        "rva": "0x1A978B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnHideUI",
+        "rva": "0x1A97A1C",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1A97A6C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBaseTask",
+        "rva": "0x1A97AD0",
+        "status": "todo"
+      },
+      {
+        "name": "GetDefaultSelectIndex",
+        "rva": "0x1A99420",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateSelect",
+        "rva": "0x1A99668",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSelectTaskContent",
+        "rva": "0x1A997C8",
+        "status": "todo"
+      },
+      {
+        "name": "Jump2Task",
+        "rva": "0x1A99C24",
+        "status": "todo"
+      },
+      {
+        "name": "SetDataIndex",
+        "rva": "0x1A99C74",
+        "status": "todo"
+      },
+      {
+        "name": "RfConsumeContent",
+        "rva": "0x1A99CCC",
+        "status": "todo"
+      },
+      {
+        "name": "GetRefreshTaskConsumeNum",
+        "rva": "0x1A99FEC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A9A1CC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1A9A6D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetDataPage",
+        "rva": "0x1A9A714",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A9A77C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A9AE34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x1A9AF00",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x1A9AF0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_2",
+        "rva": "0x1A9AF14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_3",
+        "rva": "0x1A9AF1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_4",
+        "rva": "0x1A9AF24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_5",
+        "rva": "0x1A9AF2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_6",
+        "rva": "0x1A9AF34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_7",
+        "rva": "0x1A9B670",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_8",
+        "rva": "0x1A9B738",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_10",
+        "rva": "0x1A9BD7C",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowContentByTab>b__17_0",
+        "rva": "0x1A9BE50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<onInit>b__9",
+        "rva": "0x1A9BF74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<ShowBaseTask>b__0",
+        "rva": "0x1A9C048",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BaseUpgradePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseTaskBarCfg",
+    "cfg.BaseTaskRfConsumeCfg",
+    "cfg.BaseUpgradeCfg",
+    "cfg.HelpInfoCfg",
+    "cfg.SurvivalManual",
+    "cfg.TaskAwardRateCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::survival_guide_panel",
+    "plugin": "SurvivalGuidePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

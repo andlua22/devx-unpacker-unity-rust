@@ -1,0 +1,136 @@
+{
+  "id": "SpecialweaponsPanel",
+  "kind": "panel",
+  "title": "SpecialweaponsPanel",
+  "status": "todo",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SpecialweaponsPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A8127C",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x1A81744",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A81960",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A819B8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1A81C18",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllInfo",
+        "rva": "0x1A81D44",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurLevelInfo",
+        "rva": "0x1A81D9C",
+        "status": "todo"
+      },
+      {
+        "name": "SetNextLevelInfo",
+        "rva": "0x1A82038",
+        "status": "todo"
+      },
+      {
+        "name": "SetNeedItemInfo",
+        "rva": "0x1A821C8",
+        "status": "todo"
+      },
+      {
+        "name": "SetDesInfo",
+        "rva": "0x1A82650",
+        "status": "todo"
+      },
+      {
+        "name": "LoadWeapon",
+        "rva": "0x1A82804",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A829D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrag",
+        "rva": "0x1A82D68",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDrag",
+        "rva": "0x1A82F00",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpgradeClick",
+        "rva": "0x1A830B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpgradeSuccess",
+        "rva": "0x1A83370",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1A833B8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A83498",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A83CAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x1A83DA0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_1",
+        "rva": "0x1A83E40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<InitRadioBtn>b__0",
+        "rva": "0x1A83F0C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseWeaponHouseCfg"
+  ],
+  "target": {
+    "module": "ported::specialweapons_panel",
+    "plugin": "SpecialweaponsPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

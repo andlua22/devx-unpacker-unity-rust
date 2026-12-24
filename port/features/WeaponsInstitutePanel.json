@@ -1,0 +1,446 @@
+{
+  "id": "WeaponsInstitutePanel",
+  "kind": "panel",
+  "title": "WeaponsInstitutePanel",
+  "status": "installed",
+  "priority": 1080,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/weaponsinstitutepanel.ab/CAB-543b39cb278df1ca5ac7cabe05e652d0",
+    "class": "SC.UI.WeaponsInstitutePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A5F67C",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x1A601B0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A60418",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllWeaponTypeList",
+        "rva": "0x1A60A40",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllRoleTypeList",
+        "rva": "0x1A60EE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1A612C8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A614C4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1A61B30",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A61C10",
+        "status": "todo"
+      },
+      {
+        "name": "SetBg",
+        "rva": "0x1A61C60",
+        "status": "todo"
+      },
+      {
+        "name": "SetDate",
+        "rva": "0x1A61D34",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x1A61DD8",
+        "status": "todo"
+      },
+      {
+        "name": "SetWeaponInfo",
+        "rva": "0x1A61EA0",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleInfo",
+        "rva": "0x1A61F60",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshInUseDelegate",
+        "rva": "0x1A62020",
+        "status": "todo"
+      },
+      {
+        "name": "OnToggleValueChange",
+        "rva": "0x1A620F8",
+        "status": "todo"
+      },
+      {
+        "name": "SetSkinInfo",
+        "rva": "0x1A62154",
+        "status": "todo"
+      },
+      {
+        "name": "OnRoleToggleValueChange",
+        "rva": "0x1A629D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleSkinInfo",
+        "rva": "0x1A62A34",
+        "status": "todo"
+      },
+      {
+        "name": "InitSkinPage",
+        "rva": "0x1A62E7C",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseScp",
+        "rva": "0x1A62EDC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateItemInfo",
+        "rva": "0x1A63160",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSkinScp",
+        "rva": "0x1A63DFC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScpCell",
+        "rva": "0x1A64400",
+        "status": "todo"
+      },
+      {
+        "name": "GetCfgCount",
+        "rva": "0x1A64744",
+        "status": "todo"
+      },
+      {
+        "name": "ShowModelByLv",
+        "rva": "0x1A64904",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateButton",
+        "rva": "0x1A653A4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnState",
+        "rva": "0x1A65B14",
+        "status": "todo"
+      },
+      {
+        "name": "LoadWeapon",
+        "rva": "0x1A65E54",
+        "status": "todo"
+      },
+      {
+        "name": "GetHeadCfg",
+        "rva": "0x1A65FB0",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrag",
+        "rva": "0x1A6614C",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDrag",
+        "rva": "0x1A662E8",
+        "status": "todo"
+      },
+      {
+        "name": "IsMaterialEnough",
+        "rva": "0x1A664A0",
+        "status": "todo"
+      },
+      {
+        "name": "GetUpgradeMaterial",
+        "rva": "0x1A6665C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMaterial",
+        "rva": "0x1A66784",
+        "status": "todo"
+      },
+      {
+        "name": "GetMaterialCount",
+        "rva": "0x1A668A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1A66A3C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateButton2",
+        "rva": "0x1A66D70",
+        "status": "todo"
+      },
+      {
+        "name": "LoopEF",
+        "rva": "0x1A67464",
+        "status": "todo"
+      },
+      {
+        "name": "LoopEffectActiveSelf",
+        "rva": "0x1A674F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnLvUp",
+        "rva": "0x1A675CC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRoleItemInfo",
+        "rva": "0x1A6762C",
+        "status": "todo"
+      },
+      {
+        "name": "InitRoleSkinPage",
+        "rva": "0x1A68264",
+        "status": "todo"
+      },
+      {
+        "name": "InitRoleChooseScp",
+        "rva": "0x1A682D0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoleSkinScp",
+        "rva": "0x1A684AC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRoleScpCell",
+        "rva": "0x1A68738",
+        "status": "todo"
+      },
+      {
+        "name": "GetLevelCount",
+        "rva": "0x1A68874",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoleModelByLv",
+        "rva": "0x1A68A34",
+        "status": "todo"
+      },
+      {
+        "name": "GetRoleUpgradeMaterial",
+        "rva": "0x1A693DC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPeiFangModel",
+        "rva": "0x1A69504",
+        "status": "todo"
+      },
+      {
+        "name": "DelayPlayIdelAnia",
+        "rva": "0x1A69670",
+        "status": "todo"
+      },
+      {
+        "name": "ModelComplete",
+        "rva": "0x1A69830",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1A69934",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A69A30",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A6A6B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_0",
+        "rva": "0x1A6A960",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_4",
+        "rva": "0x1A6A96C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_5",
+        "rva": "0x1A6A9EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_6",
+        "rva": "0x1A6AA6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_7",
+        "rva": "0x1A6AB68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_8",
+        "rva": "0x1A6B324",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_9",
+        "rva": "0x1A6B3B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_1",
+        "rva": "0x1A6B4D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_2",
+        "rva": "0x1A6B59C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_3",
+        "rva": "0x1A6B668",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass51_0.<InitRadioBtn>b__0",
+        "rva": "0x1A6B6D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass60_0.<InitChooseScp>b__0",
+        "rva": "0x1A6B70C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass63_0.<ShowSkinScp>b__0",
+        "rva": "0x1A6B8AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass67_1.<UpdateItemInfo>b__0",
+        "rva": "0x1A6BAEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass67_1.<UpdateItemInfo>b__1",
+        "rva": "0x1A6BB50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass69_0.<ShowModelByLv>b__0",
+        "rva": "0x1A6BBB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_0.<UpdateMaterial>b__0",
+        "rva": "0x1A6BE58",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_1.<UpdateMaterial>b__1",
+        "rva": "0x1A6C1E0",
+        "status": "todo"
+      },
+      {
+        "name": "<LoopEffectActiveSelf>d__83.MoveNext",
+        "rva": "0x1A6C2C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass87_0.<InitRoleChooseScp>b__0",
+        "rva": "0x1A6C42C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass90_0.<ShowRoleSkinScp>b__0",
+        "rva": "0x1A6C528",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_1.<UpdateRoleItemInfo>b__0",
+        "rva": "0x1A6C5D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_1.<UpdateRoleItemInfo>b__1",
+        "rva": "0x1A6C634",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass99_0.<DelayPlayIdelAnia>b__0",
+        "rva": "0x1A6C698",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass101_0.<ShowPeiFangModel>b__0",
+        "rva": "0x1A6C6CC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestPanel",
+      "ChestSplitPanel",
+      "GashaponPanel",
+      "HelpPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ActionCfg",
+    "cfg.DrawingCfg",
+    "cfg.EffectCfg",
+    "cfg.EquipSuitSkinCfg",
+    "cfg.GsStoreItemJumpCfg",
+    "cfg.GunCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.KillBroadcastCfg",
+    "cfg.KillEffectCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleHeadCfg",
+    "cfg.RoleSkinUpgradeCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.SkinUpgradeAttribute",
+    "cfg.SkinUpgradeCfg"
+  ],
+  "target": {
+    "module": "ported::weapons_institute_panel",
+    "plugin": "WeaponsInstitutePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

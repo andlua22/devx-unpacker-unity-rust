@@ -1,0 +1,47 @@
+{
+  "id": "SettingPopupPanel",
+  "kind": "panel",
+  "title": "SettingPopupPanel",
+  "status": "todo",
+  "priority": 999005,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SettingPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19CBAF4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19CBC00",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19CBC50",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19CBDA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x19CBDF8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::setting_popup_panel",
+    "plugin": "SettingPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

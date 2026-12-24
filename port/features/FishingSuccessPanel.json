@@ -1,0 +1,84 @@
+{
+  "id": "FishingSuccessPanel",
+  "kind": "panel",
+  "title": "FishingSuccessPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FishingSuccessPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1539BE4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1539D74",
+        "status": "todo"
+      },
+      {
+        "name": "ShowModel",
+        "rva": "0x1539EB0",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrag",
+        "rva": "0x153A158",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x153A3C0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x153A558",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x153A5B0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x153A690",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x153A6E0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x153A958",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x153A9B8",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowModel>b__8_0",
+        "rva": "0x153A9C4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fishing_success_panel",
+    "plugin": "FishingSuccessPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

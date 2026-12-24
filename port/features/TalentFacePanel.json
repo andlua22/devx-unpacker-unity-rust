@@ -1,0 +1,70 @@
+{
+  "id": "TalentFacePanel",
+  "kind": "panel",
+  "title": "TalentFacePanel",
+  "status": "installed",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talentfacepanel.ab/CAB-b0246c786373951d69a9677d93a53088",
+    "class": "SC.UI.TalentFacePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AA2CDC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AA2E1C",
+        "status": "todo"
+      },
+      {
+        "name": "FillContentCell",
+        "rva": "0x1AA3114",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AA322C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AA3360",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x1AA33AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnScrollPageChanged",
+        "rva": "0x1AA3410",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AA36A0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AA3B18",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FeatureGuideCfg"
+  ],
+  "target": {
+    "module": "ported::talent_face_panel",
+    "plugin": "TalentFacePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

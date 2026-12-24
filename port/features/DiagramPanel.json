@@ -1,0 +1,213 @@
+{
+  "id": "DiagramPanel",
+  "kind": "panel",
+  "title": "DiagramPanel",
+  "status": "todo",
+  "priority": 999037,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DiagramPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19887E8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1988B80",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1988BD0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshProficiency",
+        "rva": "0x1988F44",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchTabBtn",
+        "rva": "0x19894C4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x198955C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTabBtn",
+        "rva": "0x19898B4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshGearPrints",
+        "rva": "0x1989B74",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDetailView",
+        "rva": "0x1989F08",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllList",
+        "rva": "0x198A14C",
+        "status": "todo"
+      },
+      {
+        "name": "IsGearPrintsLearned",
+        "rva": "0x198A3CC",
+        "status": "todo"
+      },
+      {
+        "name": "InitCellItem",
+        "rva": "0x198A4F8",
+        "status": "todo"
+      },
+      {
+        "name": "CheckManufacturability",
+        "rva": "0x198AD80",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellItem",
+        "rva": "0x198B6F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellItem_LockState",
+        "rva": "0x198B97C",
+        "status": "todo"
+      },
+      {
+        "name": "GetReduceNumForBase",
+        "rva": "0x198BC2C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnInfo",
+        "rva": "0x198BFB8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateConditions",
+        "rva": "0x198C2E0",
+        "status": "todo"
+      },
+      {
+        "name": "UBI",
+        "rva": "0x198CB60",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickStart",
+        "rva": "0x198CCAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCancel",
+        "rva": "0x198D064",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickGet",
+        "rva": "0x198D16C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetItem",
+        "rva": "0x198D274",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCancelDevelopment",
+        "rva": "0x198D588",
+        "status": "todo"
+      },
+      {
+        "name": "OnSDevelopmentWorkbenchInfo",
+        "rva": "0x198D6C8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x198D7A8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x198D9C8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x198DF18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x198E1FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x198E208",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_2",
+        "rva": "0x198E214",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_3",
+        "rva": "0x198E220",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_4",
+        "rva": "0x198E22C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_5",
+        "rva": "0x198E230",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_6",
+        "rva": "0x198E234",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateDetailView>b__25_0",
+        "rva": "0x198E238",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_1.<InitCellItem>b__0",
+        "rva": "0x198E27C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BaseUpgradeCfg",
+    "cfg.DrawingCfg",
+    "cfg.ItemCfg",
+    "cfg.NewDevelopmentCfg",
+    "cfg.WorkbenchProficiencyCfg"
+  ],
+  "target": {
+    "module": "ported::diagram_panel",
+    "plugin": "DiagramPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

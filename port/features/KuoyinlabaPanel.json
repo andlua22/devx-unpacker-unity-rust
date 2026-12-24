@@ -1,0 +1,79 @@
+{
+  "id": "KuoyinlabaPanel",
+  "kind": "panel",
+  "title": "KuoyinlabaPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.KuoyinlabaPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x14FAC68",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14FAED4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14FAF24",
+        "status": "todo"
+      },
+      {
+        "name": "SetConsumeInfo",
+        "rva": "0x14FB048",
+        "status": "todo"
+      },
+      {
+        "name": "SetTitleText",
+        "rva": "0x14FB2D4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14FB3BC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x14FB414",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBack",
+        "rva": "0x14FB460",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x14FB4C4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14FB76C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14FBBF4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::kuoyinlaba_panel",
+    "plugin": "KuoyinlabaPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

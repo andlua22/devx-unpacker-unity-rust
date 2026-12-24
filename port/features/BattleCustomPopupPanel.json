@@ -1,0 +1,77 @@
+{
+  "id": "BattleCustomPopupPanel",
+  "kind": "panel",
+  "title": "BattleCustomPopupPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleCustomPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19B6FD8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19B7178",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19B71C8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShow",
+        "rva": "0x19B72E8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19B73F0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19B74E8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19B7534",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19B7730",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x19B7788",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x19B7794",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_2",
+        "rva": "0x19B787C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_custom_popup_panel",
+    "plugin": "BattleCustomPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

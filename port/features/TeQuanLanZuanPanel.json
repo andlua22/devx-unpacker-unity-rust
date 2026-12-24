@@ -1,0 +1,177 @@
+{
+  "id": "TeQuanLanZuanPanel",
+  "kind": "panel",
+  "title": "TeQuanLanZuanPanel",
+  "status": "installed",
+  "priority": 1030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/tequanlanzuanpanel.ab/CAB-3b10be2621fe41381174cb903d3bba35",
+    "class": "SC.UI.TeQuanLanZuanPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AE4610",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AE4D04",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AE4D54",
+        "status": "todo"
+      },
+      {
+        "name": "SetNewerGiftInfo",
+        "rva": "0x1AE5090",
+        "status": "todo"
+      },
+      {
+        "name": "SetYearGiftInfo",
+        "rva": "0x1AE55D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetHaoHuaGiftInfo",
+        "rva": "0x1AE5B20",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllBtnState",
+        "rva": "0x1AE6068",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AE6824",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1AE6954",
+        "status": "todo"
+      },
+      {
+        "name": "SetDailyGiftScp",
+        "rva": "0x1AE6998",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAllBtn",
+        "rva": "0x1AE73DC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AE74D0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AE7D18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1AE7E3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_6",
+        "rva": "0x1AE7E48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_7",
+        "rva": "0x1AE7EA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_9",
+        "rva": "0x1AE7F08",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_10",
+        "rva": "0x1AE7F68",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_1",
+        "rva": "0x1AE805C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_2",
+        "rva": "0x1AE8160",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_3",
+        "rva": "0x1AE8230",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_4",
+        "rva": "0x1AE8300",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_5",
+        "rva": "0x1AE83CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_8",
+        "rva": "0x1AE8498",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_11",
+        "rva": "0x1AE8564",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetDailyGiftScp>b__7_0",
+        "rva": "0x1AE8718",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_1.<SetDailyGiftScp>b__1",
+        "rva": "0x1AE87E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_1.<SetNewerGiftInfo>b__0",
+        "rva": "0x1AE890C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_1.<SetYearGiftInfo>b__0",
+        "rva": "0x1AE8A34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_1.<SetHaoHuaGiftInfo>b__0",
+        "rva": "0x1AE8B5C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BlueDiamondGiftCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::te_quan_lan_zuan_panel",
+    "plugin": "TeQuanLanZuanPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

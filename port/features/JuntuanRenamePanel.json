@@ -1,0 +1,81 @@
+{
+  "id": "JuntuanRenamePanel",
+  "kind": "panel",
+  "title": "JuntuanRenamePanel",
+  "status": "todo",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.JuntuanRenamePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B47EBC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B48140",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B48190",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChangeName",
+        "rva": "0x1B48364",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B48434",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B485D0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B48614",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B48788",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_0.<onInit>b__0",
+        "rva": "0x1B48808",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_0.<onInit>b__1",
+        "rva": "0x1B48828",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_0.<onInit>b__2",
+        "rva": "0x1B48898",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::juntuan_rename_panel",
+    "plugin": "JuntuanRenamePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

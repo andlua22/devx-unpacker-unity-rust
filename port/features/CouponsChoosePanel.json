@@ -1,0 +1,107 @@
+{
+  "id": "CouponsChoosePanel",
+  "kind": "panel",
+  "title": "CouponsChoosePanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CouponsChoosePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A2B54C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A2B738",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1A2B788",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A2B84C",
+        "status": "todo"
+      },
+      {
+        "name": "GetTotalNum",
+        "rva": "0x1A2BF00",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRightBottom",
+        "rva": "0x1A2C0E4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A2C514",
+        "status": "todo"
+      },
+      {
+        "name": "FillTicketCell",
+        "rva": "0x1A2C594",
+        "status": "todo"
+      },
+      {
+        "name": "GetTicketMoneyType",
+        "rva": "0x1A2D1F0",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1A2D2C8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A2D3F0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A2D708",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x1A2D760",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x1A2D76C",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__8.MoveNext",
+        "rva": "0x1A2D798",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<FillTicketCell>b__0",
+        "rva": "0x1A2D894",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.DiscountTicketCfg",
+    "cfg.FullReductionTicketCfg",
+    "cfg.ItemCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::coupons_choose_panel",
+    "plugin": "CouponsChoosePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

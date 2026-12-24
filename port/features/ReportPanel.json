@@ -1,0 +1,162 @@
+{
+  "id": "ReportPanel",
+  "kind": "panel",
+  "title": "ReportPanel",
+  "status": "todo",
+  "priority": 3028,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ReportPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19A2024",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelect",
+        "rva": "0x19A27DC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19A284C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19A289C",
+        "status": "todo"
+      },
+      {
+        "name": "GetReportList",
+        "rva": "0x19A2E78",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFindRoleNameById",
+        "rva": "0x19A3318",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x19A33B0",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateSelected",
+        "rva": "0x19A3724",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19A3850",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19A3B24",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFindRoleIdByCompetitionName",
+        "rva": "0x19A3B70",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19A3C80",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19A40D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__0",
+        "rva": "0x19A419C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__1",
+        "rva": "0x19A41BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__2",
+        "rva": "0x19A41DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__3",
+        "rva": "0x19A41FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__4",
+        "rva": "0x19A421C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__5",
+        "rva": "0x19A423C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__6",
+        "rva": "0x19A425C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__7",
+        "rva": "0x19A427C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__8",
+        "rva": "0x19A429C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__9",
+        "rva": "0x19A42BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__10",
+        "rva": "0x19A42DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__11",
+        "rva": "0x19A4628",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__12",
+        "rva": "0x19A46B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<FillCell>b__0",
+        "rva": "0x19A4970",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<GetReportList>b__28_0",
+        "rva": "0x19A4A94",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::report_panel",
+    "plugin": "ReportPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

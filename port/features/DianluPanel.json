@@ -1,0 +1,442 @@
+{
+  "id": "DianluPanel",
+  "kind": "panel",
+  "title": "DianluPanel",
+  "status": "todo",
+  "priority": 999082,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DianluPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16B3C98",
+        "status": "todo"
+      },
+      {
+        "name": "NewEnergyInit",
+        "rva": "0x16B43B8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowConfirmBtn",
+        "rva": "0x16B47C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeSuccess",
+        "rva": "0x16B4860",
+        "status": "todo"
+      },
+      {
+        "name": "ClickRadioBtn",
+        "rva": "0x16B4958",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLinkPage",
+        "rva": "0x16B49C0",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x16B4A78",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16B4B14",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x16B589C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSelectInfo",
+        "rva": "0x16B5B58",
+        "status": "todo"
+      },
+      {
+        "name": "NewEnergyShow",
+        "rva": "0x16B5C08",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16B61EC",
+        "status": "todo"
+      },
+      {
+        "name": "StopCountdown",
+        "rva": "0x16B6C64",
+        "status": "todo"
+      },
+      {
+        "name": "NewEnergyHide",
+        "rva": "0x16B6CB0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRequestSwitchCountDown",
+        "rva": "0x16B6F64",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDelayTime",
+        "rva": "0x16B6FCC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSetSwitchCountDown",
+        "rva": "0x16B70E0",
+        "status": "todo"
+      },
+      {
+        "name": "StartCountdown",
+        "rva": "0x16B7148",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x16B71AC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDelayTime",
+        "rva": "0x16B72A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChangeBuildingName",
+        "rva": "0x16B73AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSwitchStateChange",
+        "rva": "0x16B7490",
+        "status": "todo"
+      },
+      {
+        "name": "IsLinkPageShow",
+        "rva": "0x16B7500",
+        "status": "todo"
+      },
+      {
+        "name": "FillSelectInfo",
+        "rva": "0x16B7550",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetFuel",
+        "rva": "0x16B82A8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFuelPanel",
+        "rva": "0x16B852C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDesc",
+        "rva": "0x16B8674",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAddFuel",
+        "rva": "0x16B8F1C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateFuelInfo",
+        "rva": "0x16B91A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnTreeRefresh",
+        "rva": "0x16B9448",
+        "status": "todo"
+      },
+      {
+        "name": "OnDisConnect",
+        "rva": "0x16B94B0",
+        "status": "todo"
+      },
+      {
+        "name": "RebuildCanConnectDic",
+        "rva": "0x16B9608",
+        "status": "todo"
+      },
+      {
+        "name": "OnConnect",
+        "rva": "0x16BA254",
+        "status": "todo"
+      },
+      {
+        "name": "FillFuelCell",
+        "rva": "0x16BA41C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMaterialCanAdd",
+        "rva": "0x16BA6E0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagMaterialCell",
+        "rva": "0x16BABC0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLinkPage",
+        "rva": "0x16BAE9C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLinkPanel",
+        "rva": "0x16BAF98",
+        "status": "todo"
+      },
+      {
+        "name": "GetSuitableFunctionType",
+        "rva": "0x16BB10C",
+        "status": "todo"
+      },
+      {
+        "name": "FillCanLinkCell",
+        "rva": "0x16BB1B8",
+        "status": "todo"
+      },
+      {
+        "name": "CanConnect",
+        "rva": "0x16BB698",
+        "status": "todo"
+      },
+      {
+        "name": "NotOverTreeStratum",
+        "rva": "0x16BB8EC",
+        "status": "todo"
+      },
+      {
+        "name": "GetFirstInsIdAndStratumByLastInsId",
+        "rva": "0x16BBCE4",
+        "status": "todo"
+      },
+      {
+        "name": "OnAddElectricElement",
+        "rva": "0x16BBE5C",
+        "status": "todo"
+      },
+      {
+        "name": "OnConnectElectricElement",
+        "rva": "0x16BBFC4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16BC048",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeUI",
+        "rva": "0x16BC098",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTab",
+        "rva": "0x16BC598",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateEnergeticShieldInfo",
+        "rva": "0x16BC714",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEnergeticShieldPanel",
+        "rva": "0x16BC894",
+        "status": "todo"
+      },
+      {
+        "name": "FillEquipmentCell",
+        "rva": "0x16BCB00",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateEnergyFacilityInfoDelegate",
+        "rva": "0x16BCE74",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEnergyFacilityInfoPanel",
+        "rva": "0x16BD038",
+        "status": "todo"
+      },
+      {
+        "name": "FillUseMaterialCell",
+        "rva": "0x16BD188",
+        "status": "todo"
+      },
+      {
+        "name": "ShowEnergyMaterialCanAdd",
+        "rva": "0x16BD49C",
+        "status": "todo"
+      },
+      {
+        "name": "FillEnergyMaterial",
+        "rva": "0x16BD888",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateEnergyWallInfo",
+        "rva": "0x16BDB64",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16BDFA0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16BED54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_0",
+        "rva": "0x16BEF54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_1",
+        "rva": "0x16BF2A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_2",
+        "rva": "0x16BF57C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_3",
+        "rva": "0x16BF7F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_4",
+        "rva": "0x16BF948",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_5",
+        "rva": "0x16BF950",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_6",
+        "rva": "0x16BF958",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_7",
+        "rva": "0x16BF960",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_8",
+        "rva": "0x16BF968",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_9",
+        "rva": "0x16BF970",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_10",
+        "rva": "0x16BF97C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_11",
+        "rva": "0x16BFA1C",
+        "status": "todo"
+      },
+      {
+        "name": "<FillBagMaterialCell>b__57_0",
+        "rva": "0x16BFABC",
+        "status": "todo"
+      },
+      {
+        "name": "<FillEquipmentCell>b__85_0",
+        "rva": "0x16BFD50",
+        "status": "todo"
+      },
+      {
+        "name": "<FillEquipmentCell>b__85_1",
+        "rva": "0x16BFE34",
+        "status": "todo"
+      },
+      {
+        "name": "<FillEnergyMaterial>b__93_0",
+        "rva": "0x16BFF18",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__25.MoveNext",
+        "rva": "0x16C1208",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass54_0.<FillFuelCell>b__0",
+        "rva": "0x16C12C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass57_0.<FillBagMaterialCell>b__1",
+        "rva": "0x16C12F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass65_0.<FillCanLinkCell>b__0",
+        "rva": "0x16C1754",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<NewEnergyInit>b__0",
+        "rva": "0x16C1944",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass90_0.<FillUseMaterialCell>b__0",
+        "rva": "0x16C19AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillEnergyMaterial>b__1",
+        "rva": "0x16C19DC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ElectricAddItemPanel",
+      "EnergyEquipmentPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BatteryCapacityCfg",
+    "cfg.BuildPart",
+    "cfg.CircuitryCfg",
+    "cfg.EnergyFacilityMaterialCfg",
+    "cfg.ItemCfg",
+    "cfg.PowerCfg"
+  ],
+  "target": {
+    "module": "ported::dianlu_panel",
+    "plugin": "DianluPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,99 @@
+{
+  "id": "CommunityRecordPanel",
+  "kind": "panel",
+  "title": "CommunityRecordPanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityRecordPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x165A5C8",
+        "status": "todo"
+      },
+      {
+        "name": "GetFirePowerMapId",
+        "rva": "0x165A6DC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x165A7E4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x165A834",
+        "status": "todo"
+      },
+      {
+        "name": "SetRecordData",
+        "rva": "0x165AA08",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x165AD38",
+        "status": "todo"
+      },
+      {
+        "name": "SetScp",
+        "rva": "0x165AEE8",
+        "status": "todo"
+      },
+      {
+        "name": "SaveSuccessHandle",
+        "rva": "0x165B5D8",
+        "status": "todo"
+      },
+      {
+        "name": "AddOrDeleteConfRecord",
+        "rva": "0x165B6F0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x165B738",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x165B784",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x165B998",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x165B9F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetScp>b__0",
+        "rva": "0x165BA2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetScp>b__1",
+        "rva": "0x165BD08",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.CommunityCfg"
+  ],
+  "target": {
+    "module": "ported::community_record_panel",
+    "plugin": "CommunityRecordPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

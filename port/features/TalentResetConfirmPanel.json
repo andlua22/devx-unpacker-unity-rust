@@ -1,0 +1,82 @@
+{
+  "id": "TalentResetConfirmPanel",
+  "kind": "panel",
+  "title": "TalentResetConfirmPanel",
+  "status": "installed",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talentresetconfirmpanel.ab/CAB-ab4feb957b0a203151206a78bfff4797",
+    "class": "SC.UI.TalentResetConfirmPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AB8340",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AB850C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AB855C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AB8A2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLeft",
+        "rva": "0x1AB8A90",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickLeft>g__ImmediatelyBuy|5_0",
+        "rva": "0x1AB8DB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRight",
+        "rva": "0x1AB8E9C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AB9234",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AB95A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x1AB95F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<OnClickRight>b__0",
+        "rva": "0x1AB9624",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.GsStoreItemJumpCfg",
+    "cfg.ItemCfg",
+    "cfg.TalentResetCfg"
+  ],
+  "target": {
+    "module": "ported::talent_reset_confirm_panel",
+    "plugin": "TalentResetConfirmPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,152 @@
+{
+  "id": "LuckyBagPanel",
+  "kind": "panel",
+  "title": "LuckyBagPanel",
+  "status": "todo",
+  "priority": 999025,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LuckyBagPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13ECCB0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13ECEAC",
+        "status": "todo"
+      },
+      {
+        "name": "SetContent",
+        "rva": "0x13ED2A8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13EDFF0",
+        "status": "todo"
+      },
+      {
+        "name": "SetBuyText",
+        "rva": "0x13EE318",
+        "status": "todo"
+      },
+      {
+        "name": "SetRewardItemCell",
+        "rva": "0x13EE444",
+        "status": "todo"
+      },
+      {
+        "name": "GetMoneyNum",
+        "rva": "0x13EED6C",
+        "status": "todo"
+      },
+      {
+        "name": "GetSingleCount",
+        "rva": "0x13EF02C",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenCloseActivity",
+        "rva": "0x13EF0F0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPanel",
+        "rva": "0x13EF214",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13EF25C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13EF2AC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13EF728",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x13EF788",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__8_1",
+        "rva": "0x13EF820",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__0",
+        "rva": "0x13EF8EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__1",
+        "rva": "0x13EF9E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__2",
+        "rva": "0x13EFA90",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__3",
+        "rva": "0x13EFAD0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__4",
+        "rva": "0x13EFB28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__5",
+        "rva": "0x13EFB64",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<SetContent>b__6",
+        "rva": "0x13F0080",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetRewardItemCell>b__0",
+        "rva": "0x13F0170",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetRewardItemCell>b__2",
+        "rva": "0x13F04D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetRewardItemCell>b__1",
+        "rva": "0x13F05BC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ExchangeItemCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::lucky_bag_panel",
+    "plugin": "LuckyBagPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

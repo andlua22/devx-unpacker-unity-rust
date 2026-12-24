@@ -5,6 +5,7 @@ mod runtime_scene;
 pub mod cdn_download;
 pub mod hierarchy;
 pub mod index_cache;
+pub mod port;
 pub mod prefab;
 pub mod repack;
 pub mod ui_canvas;

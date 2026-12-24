@@ -1,0 +1,80 @@
+{
+  "id": "WarehouseUpConfirmPanel",
+  "kind": "panel",
+  "title": "WarehouseUpConfirmPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WarehouseUpConfirmPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B0AB94",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B0AD60",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B0B160",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B0B1C4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B0B210",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLeft",
+        "rva": "0x1B0B260",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickLeft>g__ImmediatelyBuy|7_0",
+        "rva": "0x1B0B588",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRight",
+        "rva": "0x1B0B66C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B0B8F0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B0BC5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1B0BCB4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.TransferWarehouseCfg"
+  ],
+  "target": {
+    "module": "ported::warehouse_up_confirm_panel",
+    "plugin": "WarehouseUpConfirmPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

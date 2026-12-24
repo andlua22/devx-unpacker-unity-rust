@@ -1,0 +1,131 @@
+{
+  "id": "BagSplitPanel",
+  "kind": "panel",
+  "title": "BagSplitPanel",
+  "status": "todo",
+  "priority": 3021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BagSplitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x143889C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1438D54",
+        "status": "todo"
+      },
+      {
+        "name": "CalVehicleCanAddNum",
+        "rva": "0x14394E8",
+        "status": "todo"
+      },
+      {
+        "name": "SplitItemSucess",
+        "rva": "0x14395F0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1439640",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x143976C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickYingHuo",
+        "rva": "0x14397B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLingDiGui",
+        "rva": "0x1439A14",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOneToMulti",
+        "rva": "0x1439AC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickJiaYou",
+        "rva": "0x1439FF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTransport",
+        "rva": "0x143A140",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x143A1F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x143A384",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x143A420",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x143A4B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x143A538",
+        "status": "todo"
+      },
+      {
+        "name": "SetTransCost",
+        "rva": "0x143A64C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x143A8BC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x143A920",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x143A970",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x143ADEC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BaseFirePowerTransportCfg",
+    "cfg.BaseFirePowerTransportTypeCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::bag_split_panel",
+    "plugin": "BagSplitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

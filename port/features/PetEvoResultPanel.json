@@ -1,0 +1,100 @@
+{
+  "id": "PetEvoResultPanel",
+  "kind": "panel",
+  "title": "PetEvoResultPanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetEvoResultPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18EFEDC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18F01D0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPetCombine",
+        "rva": "0x18F0670",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPetCommon",
+        "rva": "0x18F0B84",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18F0FE8",
+        "status": "todo"
+      },
+      {
+        "name": "IsUpgradeProp",
+        "rva": "0x18F1238",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18F1410",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18F1460",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18F1BD8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x18F1D20",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x18F1EC8",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowPetCombine>b__5_0",
+        "rva": "0x18F1ED4",
+        "status": "todo"
+      },
+      {
+        "name": "Data.CreateInstance",
+        "rva": "0x18F2184",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_0.<ShowPetCombine>b__1",
+        "rva": "0x18F2230",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowPetCommon>b__6_0",
+        "rva": "0x18F22AC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.PetCfg",
+    "cfg.PetGeneCfg"
+  ],
+  "target": {
+    "module": "ported::pet_evo_result_panel",
+    "plugin": "PetEvoResultPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,98 @@
+{
+  "id": "RewardPanel",
+  "kind": "panel",
+  "title": "RewardPanel",
+  "status": "installed",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/rewardpanel.ab/CAB-5fae6d7ed8571e50f682633dce37c438",
+    "class": "SC.UI.RewardPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1793AD8",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1793BB8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1793C7C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1793CC0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItem",
+        "rva": "0x1793DF0",
+        "status": "todo"
+      },
+      {
+        "name": "Animation",
+        "rva": "0x17942E0",
+        "status": "todo"
+      },
+      {
+        "name": "FillRewardItemCell",
+        "rva": "0x1794378",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOk",
+        "rva": "0x1794590",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17946B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17947B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x179480C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1794B5C",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__2.MoveNext",
+        "rva": "0x1794C28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillRewardItemCell>b__0",
+        "rva": "0x1794D24",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::reward_panel",
+    "plugin": "RewardPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

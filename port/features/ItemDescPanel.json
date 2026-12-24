@@ -1,0 +1,111 @@
+{
+  "id": "ItemDescPanel",
+  "kind": "panel",
+  "title": "ItemDescPanel",
+  "status": "todo",
+  "priority": 999017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "ItemDescPanel",
+    "methods": [
+      {
+        "name": "get_Canvas",
+        "rva": "0x1D9F2BC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1D9F3B4",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x1D9F594",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1D9F5F8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItemDescPanel",
+        "rva": "0x1D9F96C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDescPanel",
+        "rva": "0x1D9FA30",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWordDescPanel",
+        "rva": "0x1D9FB2C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroDescPanel",
+        "rva": "0x1D9FB84",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDescPanel",
+        "rva": "0x1D9FBDC",
+        "status": "todo"
+      },
+      {
+        "name": "HideItemDescPanel",
+        "rva": "0x1D9FCF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1D9FD80",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1D9FDD8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1D9FE60",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1D9FEA4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1DA008C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x1DA0194",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x1DA01A0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ItemDescPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::item_desc_panel",
+    "plugin": "ItemDescPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

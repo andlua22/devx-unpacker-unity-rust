@@ -1,0 +1,68 @@
+{
+  "id": "FacePanel",
+  "kind": "panel",
+  "title": "FacePanel",
+  "status": "installed",
+  "priority": 1009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/facepanel.ab/CAB-7dd74ea9f94d9cf6de937877ce7099c0",
+    "class": "SC.UI.FacePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13E90A8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13E92F4",
+        "status": "todo"
+      },
+      {
+        "name": "FillContentCell",
+        "rva": "0x13E95E0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13E9944",
+        "status": "todo"
+      },
+      {
+        "name": "Close",
+        "rva": "0x13E9C18",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13E9C7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13E9CD4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13EA0D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<FillContentCell>b__0",
+        "rva": "0x13EA198",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::face_panel",
+    "plugin": "FacePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

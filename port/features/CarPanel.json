@@ -1,0 +1,179 @@
+{
+  "id": "CarPanel",
+  "kind": "panel",
+  "title": "CarPanel",
+  "status": "installed",
+  "priority": 999030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/carpanel.ab/CAB-bb34031e6d46844e88e7b4ba0964fd92",
+    "class": "SC.UI.CarPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1542BC0",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1542CEC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1542DB0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshVehicleCanAddFuel",
+        "rva": "0x154334C",
+        "status": "todo"
+      },
+      {
+        "name": "GetExpendStr",
+        "rva": "0x1543478",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagScroll",
+        "rva": "0x1543780",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFuelScroll",
+        "rva": "0x1543908",
+        "status": "todo"
+      },
+      {
+        "name": "CalKilometerConsumeCount",
+        "rva": "0x15439E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnCarFuelChange",
+        "rva": "0x1543AD4",
+        "status": "todo"
+      },
+      {
+        "name": "FillFuelCell",
+        "rva": "0x1543C58",
+        "status": "todo"
+      },
+      {
+        "name": "SendGetFuelMsg",
+        "rva": "0x1543FC4",
+        "status": "todo"
+      },
+      {
+        "name": "SendAddFuelMsg",
+        "rva": "0x1544098",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1544184",
+        "status": "todo"
+      },
+      {
+        "name": "OnFarCar",
+        "rva": "0x1544588",
+        "status": "todo"
+      },
+      {
+        "name": "OnFuelChange",
+        "rva": "0x15445D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1544638",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateBagItem",
+        "rva": "0x154469C",
+        "status": "todo"
+      },
+      {
+        "name": "MeetCondition",
+        "rva": "0x1544ADC",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagCell",
+        "rva": "0x1544B88",
+        "status": "todo"
+      },
+      {
+        "name": "get_AiJiaShaJiaSha",
+        "rva": "0x1544F94",
+        "status": "todo"
+      },
+      {
+        "name": "set_AiJiaShaJiaSha",
+        "rva": "0x1544F9C",
+        "status": "todo"
+      },
+      {
+        "name": "JiaYou",
+        "rva": "0x1544FA4",
+        "status": "todo"
+      },
+      {
+        "name": "CalCanAddNum",
+        "rva": "0x1545300",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15455C8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1545618",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x154591C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1545AA4",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__8.MoveNext",
+        "rva": "0x1545AD4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<FillFuelCell>b__0",
+        "rva": "0x1545BD0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBagCell>b__0",
+        "rva": "0x1545D34",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.VehicleCfg",
+    "cfg.VehicleFuelCfg"
+  ],
+  "target": {
+    "module": "ported::car_panel",
+    "plugin": "CarPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

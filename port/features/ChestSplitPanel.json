@@ -1,0 +1,96 @@
+{
+  "id": "ChestSplitPanel",
+  "kind": "panel",
+  "title": "ChestSplitPanel",
+  "status": "todo",
+  "priority": 2014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ChestSplitPanel",
+    "methods": [
+      {
+        "name": "get_IsLobby",
+        "rva": "0x15C1F2C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15C1F8C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15C227C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15C2310",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15C28CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x15C2938",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x15C2AEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x15C2B9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x15C2C34",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15C2D6C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15C30B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x15C3110",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x15C316C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_2",
+        "rva": "0x15C3850",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::chest_split_panel",
+    "plugin": "ChestSplitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

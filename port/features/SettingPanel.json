@@ -1,0 +1,108 @@
+{
+  "id": "SettingPanel",
+  "kind": "panel",
+  "title": "SettingPanel",
+  "status": "installed",
+  "priority": 1017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/settingpanel.ab/CAB-1346eee59ba22e1081bb30226b640401",
+    "class": "SC.UI.SettingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19C6554",
+        "status": "todo"
+      },
+      {
+        "name": "RegistDelegate",
+        "rva": "0x19C6FF0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19C7144",
+        "status": "todo"
+      },
+      {
+        "name": "SetPage",
+        "rva": "0x19C7494",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x19C7644",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19C7900",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19C7DB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x19C7E00",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19C7EA4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19C865C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x19C87C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x19C87CC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x19C87F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x19C8818",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_4",
+        "rva": "0x19C8820",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_5",
+        "rva": "0x19C8A44",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_6",
+        "rva": "0x19C8A68",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::setting_panel",
+    "plugin": "SettingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

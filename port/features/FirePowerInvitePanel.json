@@ -1,0 +1,82 @@
+{
+  "id": "FirePowerInvitePanel",
+  "kind": "panel",
+  "title": "FirePowerInvitePanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerInvitePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16E6328",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16E6468",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16E64B8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16E67D0",
+        "status": "todo"
+      },
+      {
+        "name": "onCloseBtnClick",
+        "rva": "0x16E696C",
+        "status": "todo"
+      },
+      {
+        "name": "onCancelAllClick",
+        "rva": "0x16E6A14",
+        "status": "todo"
+      },
+      {
+        "name": "showCell",
+        "rva": "0x16E6BCC",
+        "status": "todo"
+      },
+      {
+        "name": "beInvitedCallback",
+        "rva": "0x16E6F20",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16E7190",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16E73A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<showCell>b__0",
+        "rva": "0x16E741C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<showCell>b__1",
+        "rva": "0x16E77D0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fire_power_invite_panel",
+    "plugin": "FirePowerInvitePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

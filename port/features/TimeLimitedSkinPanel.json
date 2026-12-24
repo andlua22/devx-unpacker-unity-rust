@@ -1,0 +1,169 @@
+{
+  "id": "TimeLimitedSkinPanel",
+  "kind": "panel",
+  "title": "TimeLimitedSkinPanel",
+  "status": "todo",
+  "priority": 999027,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TimeLimitedSkinPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17BDA10",
+        "status": "todo"
+      },
+      {
+        "name": "InitTotleReward",
+        "rva": "0x17BDD70",
+        "status": "todo"
+      },
+      {
+        "name": "StartCountDown",
+        "rva": "0x17BE740",
+        "status": "todo"
+      },
+      {
+        "name": "GetCountDownTime",
+        "rva": "0x17BE804",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17BEB0C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTotleProgress",
+        "rva": "0x17BF3C0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowScrollView",
+        "rva": "0x17BFB94",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x17BFF7C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScorllView",
+        "rva": "0x17C0178",
+        "status": "todo"
+      },
+      {
+        "name": "ShowScrollViewAndBar",
+        "rva": "0x17C02E8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17C033C",
+        "status": "todo"
+      },
+      {
+        "name": "InitTaskItem",
+        "rva": "0x17C0664",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanBuy",
+        "rva": "0x17C1430",
+        "status": "todo"
+      },
+      {
+        "name": "SortTask",
+        "rva": "0x17C16FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17C19E0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17C1A30",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17C1F60",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_0",
+        "rva": "0x17C206C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_1",
+        "rva": "0x17C2104",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_2",
+        "rva": "0x17C23C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_3",
+        "rva": "0x17C242C",
+        "status": "todo"
+      },
+      {
+        "name": "<StartCountDown>d__16.MoveNext",
+        "rva": "0x17C2528",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<UpdateTotleProgress>b__0",
+        "rva": "0x17C2758",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_1.<UpdateTotleProgress>b__1",
+        "rva": "0x17C2910",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_1.<UpdateTotleProgress>b__2",
+        "rva": "0x17C292C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<InitTaskItem>b__0",
+        "rva": "0x17C2948",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_1.<InitTaskItem>b__1",
+        "rva": "0x17C2B8C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.ExchangeItemCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.TaskCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::time_limited_skin_panel",
+    "plugin": "TimeLimitedSkinPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

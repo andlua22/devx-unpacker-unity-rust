@@ -1,0 +1,67 @@
+{
+  "id": "SettlePanel",
+  "kind": "panel",
+  "title": "SettlePanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SettlePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1540EAC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1540EF0",
+        "status": "todo"
+      },
+      {
+        "name": "FillHead",
+        "rva": "0x15413CC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1541678",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15416D0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1541714",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15417B8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1541A00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__2_0",
+        "rva": "0x1541AEC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::settle_panel",
+    "plugin": "SettlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

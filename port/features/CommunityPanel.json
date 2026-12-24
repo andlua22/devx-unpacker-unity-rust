@@ -1,0 +1,92 @@
+{
+  "id": "CommunityPanel",
+  "kind": "panel",
+  "title": "CommunityPanel",
+  "status": "todo",
+  "priority": 2013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16578EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetItemEffect",
+        "rva": "0x1657AB4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1657B64",
+        "status": "todo"
+      },
+      {
+        "name": "CreateCell",
+        "rva": "0x1658264",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1658468",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16585AC",
+        "status": "todo"
+      },
+      {
+        "name": "BuyCommunityServer",
+        "rva": "0x16585FC",
+        "status": "todo"
+      },
+      {
+        "name": "ButCommunityFirepowerServer",
+        "rva": "0x1658A98",
+        "status": "todo"
+      },
+      {
+        "name": "BuyCommunityByDoCharge",
+        "rva": "0x1658F34",
+        "status": "todo"
+      },
+      {
+        "name": "GetNewServer",
+        "rva": "0x1659264",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16592B4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1659544",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x165959C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CommunityBuyPanel",
+      "CommunityInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CommunityShowContentCfg"
+  ],
+  "target": {
+    "module": "ported::community_panel",
+    "plugin": "CommunityPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

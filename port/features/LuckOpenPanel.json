@@ -1,0 +1,136 @@
+{
+  "id": "LuckOpenPanel",
+  "kind": "panel",
+  "title": "LuckOpenPanel",
+  "status": "todo",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LuckOpenPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B0BCE8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B0BE88",
+        "status": "todo"
+      },
+      {
+        "name": "OpenLuckTurntableType",
+        "rva": "0x1B0BED8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfConsum",
+        "rva": "0x1B0CD38",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B0D3E8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLuckTurnOpen",
+        "rva": "0x1B0DA7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenLuckTurn",
+        "rva": "0x1B0E104",
+        "status": "todo"
+      },
+      {
+        "name": "GetAwardItemInfos",
+        "rva": "0x1B0E1EC",
+        "status": "todo"
+      },
+      {
+        "name": "PlayTenOpenAnimation",
+        "rva": "0x1B0E688",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAwardSound",
+        "rva": "0x1B0E9AC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B0EAA4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B0EEC4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B0EF10",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B0F20C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x1B0F270",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x1B0F27C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_2",
+        "rva": "0x1B0F284",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayTenOpenAnimation>b__14_2",
+        "rva": "0x1B0F28C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_0.<OpenLuckTurntableType>b__0",
+        "rva": "0x1B1031C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<PlayTenOpenAnimation>b__0",
+        "rva": "0x1B1040C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<PlayTenOpenAnimation>b__1",
+        "rva": "0x1B1055C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RouletteActivityInfoCfg",
+    "cfg.RouletteLotteryInfoCfg",
+    "cfg.ShopTreasureInfoCfg",
+    "cfg.TreasureInfoCfgLotteryInfoCfg"
+  ],
+  "target": {
+    "module": "ported::luck_open_panel",
+    "plugin": "LuckOpenPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

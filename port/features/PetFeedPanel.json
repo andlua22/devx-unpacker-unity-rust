@@ -1,0 +1,115 @@
+{
+  "id": "PetFeedPanel",
+  "kind": "panel",
+  "title": "PetFeedPanel",
+  "status": "todo",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetFeedPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18F3078",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18F32C0",
+        "status": "todo"
+      },
+      {
+        "name": "Refresh",
+        "rva": "0x18F356C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18F40C4",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerPetChange",
+        "rva": "0x18F42BC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeEnhance",
+        "rva": "0x18F4354",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18F43B8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18F4408",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18F48E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x18F49D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_1",
+        "rva": "0x18F49E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_2",
+        "rva": "0x18F4E78",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_3",
+        "rva": "0x18F4E80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<Refresh>b__0",
+        "rva": "0x18F4EA8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<Refresh>b__1",
+        "rva": "0x18F5294",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<Refresh>b__3",
+        "rva": "0x18F52C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_1.<Refresh>b__4",
+        "rva": "0x18F55DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<Refresh>b__13_2",
+        "rva": "0x18F5790",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.PetCfg"
+  ],
+  "target": {
+    "module": "ported::pet_feed_panel",
+    "plugin": "PetFeedPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

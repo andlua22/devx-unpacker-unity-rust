@@ -1,0 +1,76 @@
+{
+  "id": "CompetitionRecruitPanel",
+  "kind": "panel",
+  "title": "CompetitionRecruitPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetitionRecruitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x168F55C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x168F69C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x168FCEC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x168FED4",
+        "status": "todo"
+      },
+      {
+        "name": "_CloseBtnClick",
+        "rva": "0x168FF20",
+        "status": "todo"
+      },
+      {
+        "name": "_ConfirmBtnClick",
+        "rva": "0x168FFC8",
+        "status": "todo"
+      },
+      {
+        "name": "_SPublicMsg",
+        "rva": "0x1690488",
+        "status": "todo"
+      },
+      {
+        "name": "_OnItemChange",
+        "rva": "0x16907B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x169092C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1690B04",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::competition_recruit_panel",
+    "plugin": "CompetitionRecruitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

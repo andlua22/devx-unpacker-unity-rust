@@ -1,0 +1,153 @@
+{
+  "id": "MessageBoxPanel",
+  "kind": "panel",
+  "title": "MessageBoxPanel",
+  "status": "installed",
+  "priority": 999026,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/messageboxpanel.ab/CAB-a631017c94aef5195a6950d66770bdf3",
+    "class": "SC.UI.MessageBoxPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18D4F9C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x18D51E4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18D5228",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x18D5460",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18D54C4",
+        "status": "todo"
+      },
+      {
+        "name": "Reset",
+        "rva": "0x18D5564",
+        "status": "todo"
+      },
+      {
+        "name": "IsNeedHide",
+        "rva": "0x18D5614",
+        "status": "todo"
+      },
+      {
+        "name": "IsNeedHide",
+        "rva": "0x18D569C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowConfirm",
+        "rva": "0x18D56E8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowConfirm",
+        "rva": "0x18D5A5C",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x18D5E60",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x18D61F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBack",
+        "rva": "0x18D6610",
+        "status": "todo"
+      },
+      {
+        "name": "hideAnim",
+        "rva": "0x18D6704",
+        "status": "todo"
+      },
+      {
+        "name": "showAnim",
+        "rva": "0x18D67C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOk",
+        "rva": "0x18D688C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18D6980",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18D6A10",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18D6C54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x18D6D14",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowConfirm>b__0",
+        "rva": "0x18D6D50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<ShowConfirm>b__0",
+        "rva": "0x18D6D6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<Show>b__0",
+        "rva": "0x18D6D88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<Show>b__0",
+        "rva": "0x18D6DA4",
+        "status": "todo"
+      },
+      {
+        "name": "<hideAnim>d__22.MoveNext",
+        "rva": "0x18D6DC4",
+        "status": "todo"
+      },
+      {
+        "name": "<showAnim>d__23.MoveNext",
+        "rva": "0x18D6F4C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::message_box_panel",
+    "plugin": "MessageBoxPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

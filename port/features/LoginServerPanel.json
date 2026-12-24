@@ -1,0 +1,103 @@
+{
+  "id": "LoginServerPanel",
+  "kind": "panel",
+  "title": "LoginServerPanel",
+  "status": "installed",
+  "priority": 4016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/loginserverpanel.ab/CAB-460f651ce307a89758e9e0057cbbfa2c",
+    "class": "SC.UI.LoginServerPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17D576C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17D5B70",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17D5BC0",
+        "status": "todo"
+      },
+      {
+        "name": "SetServer",
+        "rva": "0x17D5D64",
+        "status": "todo"
+      },
+      {
+        "name": "SetServerRegionList",
+        "rva": "0x17D5E6C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17D5F68",
+        "status": "todo"
+      },
+      {
+        "name": "ServerRegionItemCallBack",
+        "rva": "0x17D6010",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateServerRegionList",
+        "rva": "0x17D6264",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateServerRegionItem",
+        "rva": "0x17D6324",
+        "status": "todo"
+      },
+      {
+        "name": "ServerItemCallBack",
+        "rva": "0x17D6444",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17D67D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17D6A80",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x17D6BA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x17D6BB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<ServerRegionItemCallBack>b__0",
+        "rva": "0x17D6BE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<ServerItemCallBack>b__0",
+        "rva": "0x17D6C1C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::login_server_panel",
+    "plugin": "LoginServerPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

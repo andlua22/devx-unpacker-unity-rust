@@ -1,0 +1,54 @@
+{
+  "id": "PetSkillInfoPanel",
+  "kind": "panel",
+  "title": "PetSkillInfoPanel",
+  "status": "todo",
+  "priority": 3006,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetSkillInfoPanel",
+    "methods": [
+      {
+        "name": "CloseImpl",
+        "rva": "0x1909308",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1909358",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19093B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetSkill",
+        "rva": "0x19094B0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x190966C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x190985C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.SkillInfo"
+  ],
+  "target": {
+    "module": "ported::pet_skill_info_panel",
+    "plugin": "PetSkillInfoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,682 @@
+{
+  "id": "CarDiyBuildPanel",
+  "kind": "panel",
+  "title": "CarDiyBuildPanel",
+  "status": "todo",
+  "priority": 999130,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyBuildPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B86D84",
+        "status": "todo"
+      },
+      {
+        "name": "get__wantToBuild",
+        "rva": "0x1B8743C",
+        "status": "todo"
+      },
+      {
+        "name": "set__wantToBuild",
+        "rva": "0x1B87484",
+        "status": "todo"
+      },
+      {
+        "name": "SetRotateDeleteBtnShow",
+        "rva": "0x1B874E4",
+        "status": "todo"
+      },
+      {
+        "name": "get__aimComponent",
+        "rva": "0x1B87614",
+        "status": "todo"
+      },
+      {
+        "name": "set__aimComponent",
+        "rva": "0x1B8765C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B87734",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B88870",
+        "status": "todo"
+      },
+      {
+        "name": "IsCurDrawSaved",
+        "rva": "0x1B88B54",
+        "status": "todo"
+      },
+      {
+        "name": "HidePanel",
+        "rva": "0x1B88C60",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMove",
+        "rva": "0x1B88CB0",
+        "status": "todo"
+      },
+      {
+        "name": "WantToMoveComponent",
+        "rva": "0x1B88D88",
+        "status": "todo"
+      },
+      {
+        "name": "UndoWantMove",
+        "rva": "0x1B89020",
+        "status": "todo"
+      },
+      {
+        "name": "IsMoving",
+        "rva": "0x1B89368",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B89430",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBackup",
+        "rva": "0x1B8A428",
+        "status": "todo"
+      },
+      {
+        "name": "AddPointToBlock",
+        "rva": "0x1B8A940",
+        "status": "todo"
+      },
+      {
+        "name": "BindAllPcAct",
+        "rva": "0x1B8AB18",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleDrawSaveCoverBackup",
+        "rva": "0x1B8B78C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B8B9D0",
+        "status": "todo"
+      },
+      {
+        "name": "ClearHand",
+        "rva": "0x1B8C118",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1B8C3B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnLoadFinish",
+        "rva": "0x1B8C4A8",
+        "status": "todo"
+      },
+      {
+        "name": "IsWheel",
+        "rva": "0x1B8C74C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleError",
+        "rva": "0x1B8C7AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleAddComponent",
+        "rva": "0x1B8CA38",
+        "status": "todo"
+      },
+      {
+        "name": "EffectAndSound",
+        "rva": "0x1B8CCC8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowConnectEffect",
+        "rva": "0x1B8CE74",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleRemoveComponent",
+        "rva": "0x1B8D010",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveGameObject",
+        "rva": "0x1B8D5A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleMoveComponent",
+        "rva": "0x1B8D7A8",
+        "status": "todo"
+      },
+      {
+        "name": "MoveGameObject",
+        "rva": "0x1B8D88C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleRemoveDrawBackup",
+        "rva": "0x1B8DB6C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1B8DE54",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateComponentScroll",
+        "rva": "0x1B8E54C",
+        "status": "todo"
+      },
+      {
+        "name": "FillComponentCell",
+        "rva": "0x1B8E6B8",
+        "status": "todo"
+      },
+      {
+        "name": "LoadMecharPartCore",
+        "rva": "0x1B8EA54",
+        "status": "todo"
+      },
+      {
+        "name": "SetMechaPart",
+        "rva": "0x1B8EC34",
+        "status": "todo"
+      },
+      {
+        "name": "SelectTuZhuang",
+        "rva": "0x1B8ED58",
+        "status": "todo"
+      },
+      {
+        "name": "EnergyLimit",
+        "rva": "0x1B8EEB4",
+        "status": "todo"
+      },
+      {
+        "name": "CantBuildNumLimit",
+        "rva": "0x1B8F150",
+        "status": "todo"
+      },
+      {
+        "name": "GetBuildNum",
+        "rva": "0x1B8F424",
+        "status": "todo"
+      },
+      {
+        "name": "DisableAllCollider",
+        "rva": "0x1B8F5F0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1B8F6D0",
+        "status": "todo"
+      },
+      {
+        "name": "RaycastTargetPos",
+        "rva": "0x1B9027C",
+        "status": "todo"
+      },
+      {
+        "name": "GetNearestPoint",
+        "rva": "0x1B905D4",
+        "status": "todo"
+      },
+      {
+        "name": "GetTouchedOppositePoint",
+        "rva": "0x1B90A64",
+        "status": "todo"
+      },
+      {
+        "name": "CanBuild",
+        "rva": "0x1B90EC8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTargetAim",
+        "rva": "0x1B91730",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeShaderBrightness",
+        "rva": "0x1B917FC",
+        "status": "todo"
+      },
+      {
+        "name": "BiggestToOne",
+        "rva": "0x1B9197C",
+        "status": "todo"
+      },
+      {
+        "name": "PointCantConnect",
+        "rva": "0x1B91A94",
+        "status": "todo"
+      },
+      {
+        "name": "GetPosByPoint",
+        "rva": "0x1B91E5C",
+        "status": "todo"
+      },
+      {
+        "name": "PickUpComponentToHand",
+        "rva": "0x1B91F38",
+        "status": "todo"
+      },
+      {
+        "name": "SetComponentPosAndEuler",
+        "rva": "0x1B92320",
+        "status": "todo"
+      },
+      {
+        "name": "OnPickUpToHand",
+        "rva": "0x1B92480",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeMatToAlpha",
+        "rva": "0x1B929AC",
+        "status": "todo"
+      },
+      {
+        "name": "AutoRotateY",
+        "rva": "0x1B92B60",
+        "status": "todo"
+      },
+      {
+        "name": "RevertMat",
+        "rva": "0x1B92BE4",
+        "status": "todo"
+      },
+      {
+        "name": "YRotate",
+        "rva": "0x1B92CFC",
+        "status": "todo"
+      },
+      {
+        "name": "ZRotate",
+        "rva": "0x1B92FBC",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAimed",
+        "rva": "0x1B9327C",
+        "status": "todo"
+      },
+      {
+        "name": "BuildComponent",
+        "rva": "0x1B93534",
+        "status": "todo"
+      },
+      {
+        "name": "FillConnectInfo",
+        "rva": "0x1B937E0",
+        "status": "todo"
+      },
+      {
+        "name": "RemovePointFromBlock",
+        "rva": "0x1B93A20",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAllPoint",
+        "rva": "0x1B93B54",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllPoint",
+        "rva": "0x1B93EE4",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowAllPoint",
+        "rva": "0x1B94278",
+        "status": "todo"
+      },
+      {
+        "name": "ExchangeDelegate",
+        "rva": "0x1B942C8",
+        "status": "todo"
+      },
+      {
+        "name": "ExchangeDelegate",
+        "rva": "0x1B943C4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHidePoint",
+        "rva": "0x1B944AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnWantMoveOrBuild",
+        "rva": "0x1B94590",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveForward",
+        "rva": "0x1B947A0",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveBack",
+        "rva": "0x1B94870",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveLeft",
+        "rva": "0x1B94940",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveRight",
+        "rva": "0x1B94A10",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamVerticalForward",
+        "rva": "0x1B94AE0",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamVerticalBack",
+        "rva": "0x1B94C00",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamHorizontalLeft",
+        "rva": "0x1B94D20",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamHorizontalRight",
+        "rva": "0x1B94E40",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerUpdateCurDraw",
+        "rva": "0x1B94F60",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B950B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_0",
+        "rva": "0x1B951C8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_1",
+        "rva": "0x1B95250",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_35",
+        "rva": "0x1B954FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_2",
+        "rva": "0x1B9569C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_3",
+        "rva": "0x1B95714",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_6",
+        "rva": "0x1B9578C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_7",
+        "rva": "0x1B95790",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_8",
+        "rva": "0x1B95794",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_9",
+        "rva": "0x1B95798",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_10",
+        "rva": "0x1B95940",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_11",
+        "rva": "0x1B95C74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_12",
+        "rva": "0x1B95C7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_13",
+        "rva": "0x1B95C84",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_14",
+        "rva": "0x1B95C8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_15",
+        "rva": "0x1B95C94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_16",
+        "rva": "0x1B95C9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_17",
+        "rva": "0x1B95CA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_18",
+        "rva": "0x1B95CAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_19",
+        "rva": "0x1B95CB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_20",
+        "rva": "0x1B95CBC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_21",
+        "rva": "0x1B95CC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_22",
+        "rva": "0x1B95CCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_23",
+        "rva": "0x1B95CD4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_24",
+        "rva": "0x1B95CDC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_25",
+        "rva": "0x1B95CE4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_26",
+        "rva": "0x1B95F2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_27",
+        "rva": "0x1B95FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_28",
+        "rva": "0x1B95FD8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_29",
+        "rva": "0x1B95FE0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_30",
+        "rva": "0x1B95FEC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_32",
+        "rva": "0x1B95FF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_33",
+        "rva": "0x1B95FF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__79_34",
+        "rva": "0x1B96010",
+        "status": "todo"
+      },
+      {
+        "name": "<CloseImpl>b__80_0",
+        "rva": "0x1B960D0",
+        "status": "todo"
+      },
+      {
+        "name": "<EffectAndSound>b__95_0",
+        "rva": "0x1B96270",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__79_4",
+        "rva": "0x1B96378",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__79_5",
+        "rva": "0x1B96444",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__79_31",
+        "rva": "0x1B967C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__85_0",
+        "rva": "0x1B9693C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<EffectAndSound>b__95_1",
+        "rva": "0x1B96B2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ChangeTab>b__101_1",
+        "rva": "0x1B96B44",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<LoadMecharPartCore>b__105_0",
+        "rva": "0x1B96B5C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass101_0.<ChangeTab>b__0",
+        "rva": "0x1B96C28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass103_0.<FillComponentCell>b__0",
+        "rva": "0x1B96C4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass125_0.<MoveGameObject>b__0",
+        "rva": "0x1B970F0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass128_0.<PickUpComponentToHand>b__0",
+        "rva": "0x1B973B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass148_0.<ExchangeDelegate>b__0",
+        "rva": "0x1B9762C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass150_0.<ExchangeDelegate>b__0",
+        "rva": "0x1B976A4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CarDiyInfoanel",
+      "ZhuanJuHuaPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AssembledMechaComCfg",
+    "cfg.AssembledPenQiCfg",
+    "cfg.AssembledVehicleComCfg",
+    "cfg.AssembledVehicleComLimit",
+    "cfg.AssembledVehicleMountPointCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_build_panel",
+    "plugin": "CarDiyBuildPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

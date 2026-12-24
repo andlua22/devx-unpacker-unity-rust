@@ -1,0 +1,259 @@
+{
+  "id": "LordManagementToolPanel",
+  "kind": "panel",
+  "title": "LordManagementToolPanel",
+  "status": "todo",
+  "priority": 999047,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LordManagementToolPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1666D4C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1667394",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16673E4",
+        "status": "todo"
+      },
+      {
+        "name": "SetOLScp",
+        "rva": "0x1667788",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1667B04",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1667ED4",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowOnlinePlayerList",
+        "rva": "0x1667F20",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowForbiddenTalkPlayerList",
+        "rva": "0x1668088",
+        "status": "todo"
+      },
+      {
+        "name": "SetForbidTalkScp",
+        "rva": "0x166814C",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowForbiddenPlayerList",
+        "rva": "0x16684C8",
+        "status": "todo"
+      },
+      {
+        "name": "SetForbidLoginScp",
+        "rva": "0x166858C",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowNoticeList",
+        "rva": "0x1668908",
+        "status": "todo"
+      },
+      {
+        "name": "_SelectOnceNotice",
+        "rva": "0x1668A78",
+        "status": "todo"
+      },
+      {
+        "name": "_SelectLoopNotice",
+        "rva": "0x1668C10",
+        "status": "todo"
+      },
+      {
+        "name": "_SelectTimingNotice",
+        "rva": "0x1668D74",
+        "status": "todo"
+      },
+      {
+        "name": "_ClearNoticeInputField",
+        "rva": "0x1668EE4",
+        "status": "todo"
+      },
+      {
+        "name": "_PopBuyNoticeNumWindow",
+        "rva": "0x1668FD4",
+        "status": "todo"
+      },
+      {
+        "name": "_CloseBuyWindow",
+        "rva": "0x1669114",
+        "status": "todo"
+      },
+      {
+        "name": "_BuyDown",
+        "rva": "0x16691B4",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateBuyMoneyCount",
+        "rva": "0x16692C4",
+        "status": "todo"
+      },
+      {
+        "name": "_BuyUp",
+        "rva": "0x16694B0",
+        "status": "todo"
+      },
+      {
+        "name": "_BuyNoticeNum",
+        "rva": "0x1669684",
+        "status": "todo"
+      },
+      {
+        "name": "_NewNotice",
+        "rva": "0x1669AF4",
+        "status": "todo"
+      },
+      {
+        "name": "_RecordLastEditNoticeTime",
+        "rva": "0x1669D70",
+        "status": "todo"
+      },
+      {
+        "name": "_GetNowTime",
+        "rva": "0x1669F38",
+        "status": "todo"
+      },
+      {
+        "name": "_AddOneNotice",
+        "rva": "0x166A0FC",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshNoticeListCallback",
+        "rva": "0x166A6C0",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowNoticeDetailForm",
+        "rva": "0x166AD38",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshNoticeNumericCallback",
+        "rva": "0x166AF60",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowNoticeCell",
+        "rva": "0x166B358",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPanel",
+        "rva": "0x166B8C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetForbidTalkScp",
+        "rva": "0x166B974",
+        "status": "todo"
+      },
+      {
+        "name": "SetForbidLoginScp",
+        "rva": "0x166BCB0",
+        "status": "todo"
+      },
+      {
+        "name": "SetOLScp",
+        "rva": "0x166BFEC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x166C4D8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x166CC54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x166CCB4",
+        "status": "todo"
+      },
+      {
+        "name": "<_ClearNoticeInputField>b__19_0",
+        "rva": "0x166CCC0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass30_0.<_AddOneNotice>b__0",
+        "rva": "0x166CDA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<_ShowNoticeCell>b__0",
+        "rva": "0x166CF14",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<_ShowNoticeCell>b__1",
+        "rva": "0x166D020",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<_ShowNoticeCell>b__2",
+        "rva": "0x166D1C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass37_0.<SetForbidTalkScp>b__0",
+        "rva": "0x166D29C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<SetForbidLoginScp>b__0",
+        "rva": "0x166D37C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<SetOLScp>b__0",
+        "rva": "0x166D45C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<SetOLScp>b__1",
+        "rva": "0x166D54C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<SetOLScp>b__2",
+        "rva": "0x166D63C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.CommunityNoticeCfg"
+  ],
+  "target": {
+    "module": "ported::lord_management_tool_panel",
+    "plugin": "LordManagementToolPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

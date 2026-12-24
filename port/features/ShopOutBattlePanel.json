@@ -1,0 +1,259 @@
+{
+  "id": "ShopOutBattlePanel",
+  "kind": "panel",
+  "title": "ShopOutBattlePanel",
+  "status": "installed",
+  "priority": 1045,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/shopoutbattlepanel.ab/CAB-2459d3965d0c8f286bdff4819fad2106",
+    "class": "SC.UI.ShopOutBattlePanel",
+    "methods": [
+      {
+        "name": "get_RoleGroup",
+        "rva": "0x1A002F8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeBg",
+        "rva": "0x1A004E4",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1A009B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A017E4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNewBieShop",
+        "rva": "0x1A02C84",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnTimeLimitVisible",
+        "rva": "0x1A030E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRedDotChange",
+        "rva": "0x1A0330C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangePage",
+        "rva": "0x1A037C8",
+        "status": "todo"
+      },
+      {
+        "name": "GetShopPage",
+        "rva": "0x1A03C68",
+        "status": "todo"
+      },
+      {
+        "name": "OnTokenMoneyChange",
+        "rva": "0x1A03DD4",
+        "status": "todo"
+      },
+      {
+        "name": "GetBtnListLength",
+        "rva": "0x1A042DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnJumpToRechargePage",
+        "rva": "0x1A04638",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurTabSp",
+        "rva": "0x1A04688",
+        "status": "todo"
+      },
+      {
+        "name": "SetClickMask",
+        "rva": "0x1A046F0",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshDataCallback",
+        "rva": "0x1A04790",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A048FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A05168",
+        "status": "todo"
+      },
+      {
+        "name": "OnActivityStatusChange",
+        "rva": "0x1A051B8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeAnim",
+        "rva": "0x1A0533C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x1A0546C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeBg",
+        "rva": "0x1A05570",
+        "status": "todo"
+      },
+      {
+        "name": "GetTurntableTime",
+        "rva": "0x1A057F8",
+        "status": "todo"
+      },
+      {
+        "name": "CanExchange",
+        "rva": "0x1A05A20",
+        "status": "todo"
+      },
+      {
+        "name": "IsNewBie",
+        "rva": "0x1A05AA4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A05C24",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A06898",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_0",
+        "rva": "0x1A06A00",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_2",
+        "rva": "0x1A06A0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_3",
+        "rva": "0x1A06A18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_4",
+        "rva": "0x1A06A24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_5",
+        "rva": "0x1A06A30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_6",
+        "rva": "0x1A06A3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_7",
+        "rva": "0x1A06A4C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_8",
+        "rva": "0x1A06A58",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_9",
+        "rva": "0x1A06A64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_10",
+        "rva": "0x1A06A74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_11",
+        "rva": "0x1A06A84",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__20_15",
+        "rva": "0x1A06BF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__20_1",
+        "rva": "0x1A06D50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__20_12",
+        "rva": "0x1A06DE4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__20_13",
+        "rva": "0x1A06EB0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__20_14",
+        "rva": "0x1A06F1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__20_16",
+        "rva": "0x1A06F24",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<ChangeBg>b__0",
+        "rva": "0x1A06FC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<ChangeBg>b__0",
+        "rva": "0x1A07140",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ConvertShopPanel",
+      "ExchangePanel",
+      "HelpPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.ShopTuiJianCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::shop_out_battle_panel",
+    "plugin": "ShopOutBattlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

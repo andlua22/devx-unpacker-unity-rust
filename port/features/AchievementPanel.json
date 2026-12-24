@@ -1,0 +1,144 @@
+{
+  "id": "AchievementPanel",
+  "kind": "panel",
+  "title": "AchievementPanel",
+  "status": "installed",
+  "priority": 1023,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/achievementpanel.ab/CAB-ca652cb4a327289936d246848da5d74e",
+    "class": "SC.UI.AchievementPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x138F8C8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x138FD4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1390070",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1390284",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshRed",
+        "rva": "0x1390350",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRight",
+        "rva": "0x139084C",
+        "status": "todo"
+      },
+      {
+        "name": "GetFinishedTaskCount",
+        "rva": "0x1390C84",
+        "status": "todo"
+      },
+      {
+        "name": "FillAchievementCell",
+        "rva": "0x1390FE0",
+        "status": "todo"
+      },
+      {
+        "name": "SetFrameIcon",
+        "rva": "0x13913A4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1391748",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1391A14",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1391A64",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1391F74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1391FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x1391FD8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_2",
+        "rva": "0x1391FE0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_3",
+        "rva": "0x1391FE8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_4",
+        "rva": "0x1391FF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_5",
+        "rva": "0x1391FF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_6",
+        "rva": "0x1392000",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__3_7",
+        "rva": "0x1392094",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__3_8",
+        "rva": "0x1392128",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<FillAchievementCell>b__0",
+        "rva": "0x13921F4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AchievementGainPanel",
+      "AchievementInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AchievementLevelEffectCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::achievement_panel",
+    "plugin": "AchievementPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,128 @@
+{
+  "id": "StorePopupPanel",
+  "kind": "panel",
+  "title": "StorePopupPanel",
+  "status": "installed",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/storepopuppanel.ab/CAB-51e77017f4bfa8695f770d884a9b5eaa",
+    "class": "SC.UI.StorePopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x187409C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1874474",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18744C4",
+        "status": "todo"
+      },
+      {
+        "name": "SetTotalCost",
+        "rva": "0x1874938",
+        "status": "todo"
+      },
+      {
+        "name": "SetCoupon",
+        "rva": "0x1874CDC",
+        "status": "todo"
+      },
+      {
+        "name": "SetRealMoney",
+        "rva": "0x1875070",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1875410",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x18754DC",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseDiscountCoupon",
+        "rva": "0x1875528",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1875744",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1875DF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x1875E50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x1875E5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x18760F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_3",
+        "rva": "0x187619C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_4",
+        "rva": "0x1876240",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_5",
+        "rva": "0x1876270",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_6",
+        "rva": "0x1876324",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_7",
+        "rva": "0x1876448",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<onInit>b__8",
+        "rva": "0x1899854",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CouponsChoosePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::store_popup_panel",
+    "plugin": "StorePopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,152 @@
+{
+  "id": "WarehouseBaseGetOutPanel",
+  "kind": "panel",
+  "title": "WarehouseBaseGetOutPanel",
+  "status": "todo",
+  "priority": 999025,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WarehouseBaseGetOutPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AF9E2C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AFA12C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBagItemList",
+        "rva": "0x1AFA508",
+        "status": "todo"
+      },
+      {
+        "name": "SetStoreScp",
+        "rva": "0x1AFAF48",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagScp",
+        "rva": "0x1AFB050",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCost",
+        "rva": "0x1AFB158",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AFB1F0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1AFB3EC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AFB438",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagData",
+        "rva": "0x1AFB488",
+        "status": "todo"
+      },
+      {
+        "name": "FillStoreData",
+        "rva": "0x1AFB7C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCancel",
+        "rva": "0x1AFBA90",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x1AFBE10",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInfo",
+        "rva": "0x1AFC370",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1AFC41C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AFC480",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AFCA94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x1AFCB34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_1",
+        "rva": "0x1AFCBD4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__7_0",
+        "rva": "0x1AFCCA0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillStoreData>b__19_2",
+        "rva": "0x1AFCCC0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillBagData>b__0",
+        "rva": "0x1AFCCE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillBagData>b__1",
+        "rva": "0x1AFCF9C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillStoreData>b__0",
+        "rva": "0x1AFD360",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillStoreData>b__1",
+        "rva": "0x1AFD4C8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "WarehouseInfoPanel",
+      "WarehouseSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::warehouse_base_get_out_panel",
+    "plugin": "WarehouseBaseGetOutPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

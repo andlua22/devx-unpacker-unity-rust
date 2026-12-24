@@ -1,0 +1,120 @@
+{
+  "id": "RentShipPositionPanel",
+  "kind": "panel",
+  "title": "RentShipPositionPanel",
+  "status": "todo",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.RentShipPositionPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C037BC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C03C34",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C03E1C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C03E6C",
+        "status": "todo"
+      },
+      {
+        "name": "_DisplayShipList",
+        "rva": "0x1C0433C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C04594",
+        "status": "todo"
+      },
+      {
+        "name": "ChoiceFirst",
+        "rva": "0x1C04720",
+        "status": "todo"
+      },
+      {
+        "name": "_DisplayShipListCell",
+        "rva": "0x1C047E4",
+        "status": "todo"
+      },
+      {
+        "name": "_HelpTipsClick",
+        "rva": "0x1C04E34",
+        "status": "todo"
+      },
+      {
+        "name": "_GoBackClick",
+        "rva": "0x1C04F1C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowShipInfo",
+        "rva": "0x1C04FC4",
+        "status": "todo"
+      },
+      {
+        "name": "_TimeClockerFunc",
+        "rva": "0x1C05564",
+        "status": "todo"
+      },
+      {
+        "name": "_RentShipPosClick",
+        "rva": "0x1C05628",
+        "status": "todo"
+      },
+      {
+        "name": "_PermitShipPosClick",
+        "rva": "0x1C058E4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C059B8",
+        "status": "todo"
+      },
+      {
+        "name": "<ChoiceFirst>d__32.MoveNext",
+        "rva": "0x1C05A34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<_DisplayShipListCell>b__0",
+        "rva": "0x1C05E10",
+        "status": "todo"
+      },
+      {
+        "name": "<_TimeClockerFunc>d__38.MoveNext",
+        "rva": "0x1C05EF0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "RentShipPositionPermitPanel",
+      "RentShipPositiontipsPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.VehicleCfg",
+    "cfg.WharfLeaseCfg"
+  ],
+  "target": {
+    "module": "ported::rent_ship_position_panel",
+    "plugin": "RentShipPositionPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

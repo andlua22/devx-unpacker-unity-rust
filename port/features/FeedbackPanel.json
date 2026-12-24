@@ -1,0 +1,112 @@
+{
+  "id": "FeedbackPanel",
+  "kind": "panel",
+  "title": "FeedbackPanel",
+  "status": "todo",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FeedbackPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19B798C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19B7DD8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19B7E28",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19B7FFC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19B8054",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeFeedBackType",
+        "rva": "0x19B8098",
+        "status": "todo"
+      },
+      {
+        "name": "Submit",
+        "rva": "0x19B80F4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19B8584",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19B87F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x19B884C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x19B8858",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_2",
+        "rva": "0x19B8860",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_3",
+        "rva": "0x19B8868",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_4",
+        "rva": "0x19B8870",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_5",
+        "rva": "0x19B8878",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_6",
+        "rva": "0x19B8880",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_7",
+        "rva": "0x19B8888",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_8",
+        "rva": "0x19B8890",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::feedback_panel",
+    "plugin": "FeedbackPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

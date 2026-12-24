@@ -1,0 +1,71 @@
+{
+  "id": "AchievementInfoPanel",
+  "kind": "panel",
+  "title": "AchievementInfoPanel",
+  "status": "todo",
+  "priority": 2009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.AchievementInfoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x138E8F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x138EA08",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x138EBD4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x138F54C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x138F5B0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x138F5FC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x138F64C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x138F83C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x138F894",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.AchievementLevelEffectCfg",
+    "cfg.AchievementTaskCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::achievement_info_panel",
+    "plugin": "AchievementInfoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

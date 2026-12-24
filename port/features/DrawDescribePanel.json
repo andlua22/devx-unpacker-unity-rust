@@ -1,0 +1,70 @@
+{
+  "id": "DrawDescribePanel",
+  "kind": "panel",
+  "title": "DrawDescribePanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DrawDescribePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16A167C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16A185C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x16A18AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickGo",
+        "rva": "0x16A1910",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x16A19D8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16A1A3C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16A1C64",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16A1CBC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16A1F00",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::draw_describe_panel",
+    "plugin": "DrawDescribePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

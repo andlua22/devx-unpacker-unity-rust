@@ -1,0 +1,171 @@
+{
+  "id": "FirePowerBattleIn",
+  "kind": "panel",
+  "title": "FirePowerBattleIn",
+  "status": "todo",
+  "priority": 999029,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerBattleIn",
+    "methods": [
+      {
+        "name": "get_IsCommunityFirepower",
+        "rva": "0x16DC738",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x16DC850",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16DC900",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBattleResult",
+        "rva": "0x16DCD90",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTeamNumber",
+        "rva": "0x16DD120",
+        "status": "todo"
+      },
+      {
+        "name": "SetPlayerInfo",
+        "rva": "0x16DD6C0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16DD728",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16DD76C",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x16DDAAC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllTeam",
+        "rva": "0x16DDFD0",
+        "status": "todo"
+      },
+      {
+        "name": "SetHpState",
+        "rva": "0x16DE030",
+        "status": "todo"
+      },
+      {
+        "name": "SetComHpInfo",
+        "rva": "0x16DE128",
+        "status": "todo"
+      },
+      {
+        "name": "SetTeamInfo",
+        "rva": "0x16DE314",
+        "status": "todo"
+      },
+      {
+        "name": "FillHpInfo",
+        "rva": "0x16DEA54",
+        "status": "todo"
+      },
+      {
+        "name": "SetHpSlider",
+        "rva": "0x16DEFA0",
+        "status": "todo"
+      },
+      {
+        "name": "SetHpInfo",
+        "rva": "0x16DF0A0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTeamCell",
+        "rva": "0x16DF120",
+        "status": "todo"
+      },
+      {
+        "name": "SetHpColor",
+        "rva": "0x16DF37C",
+        "status": "todo"
+      },
+      {
+        "name": "FillTeamCell",
+        "rva": "0x16DF4C8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTeamInfo",
+        "rva": "0x16DFAB4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllTeamFirepower",
+        "rva": "0x16DFE8C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllTeamNormal",
+        "rva": "0x16E0044",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTeamCell",
+        "rva": "0x16E02F4",
+        "status": "todo"
+      },
+      {
+        "name": "SetComHp",
+        "rva": "0x16E0464",
+        "status": "todo"
+      },
+      {
+        "name": "SetNormalHp",
+        "rva": "0x16E072C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSHpChange",
+        "rva": "0x16E09C0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16E0AF0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16E11C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass29_0.<FillTeamCell>b__0",
+        "rva": "0x16E1418",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "FirePowerFacePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_battle_in",
+    "plugin": "FirePowerBattleInPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

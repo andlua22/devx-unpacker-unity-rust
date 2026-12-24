@@ -1,0 +1,103 @@
+{
+  "id": "CarDiyLoadingPanel",
+  "kind": "panel",
+  "title": "CarDiyLoadingPanel",
+  "status": "installed",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/cardiyloadingpanel.ab/CAB-455fc7a59655bc880c4320ae681d11eb",
+    "class": "SC.UI.CarDiyLoadingPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B9A630",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B9A82C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B9AA4C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B9AA90",
+        "status": "todo"
+      },
+      {
+        "name": "LoadAllOfficial",
+        "rva": "0x1B9ACB4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B9AD50",
+        "status": "todo"
+      },
+      {
+        "name": "CheKuLoadedCallback",
+        "rva": "0x1B9AF1C",
+        "status": "todo"
+      },
+      {
+        "name": "LoadMaterial",
+        "rva": "0x1B9AFD4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSceneLoaded",
+        "rva": "0x1B9B134",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1B9B220",
+        "status": "todo"
+      },
+      {
+        "name": "SetLabel",
+        "rva": "0x1B9B59C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B9B6FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_0",
+        "rva": "0x1B9B754",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadAllOfficial>d__20.MoveNext",
+        "rva": "0x1B9B850",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<LoadMaterial>b__21_0",
+        "rva": "0x1B9BA6C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CarDiyanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AssembledOfficialDrawCfg",
+    "cfg.LoadPanelCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_loading_panel",
+    "plugin": "CarDiyLoadingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

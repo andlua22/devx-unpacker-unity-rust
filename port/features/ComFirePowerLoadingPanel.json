@@ -1,0 +1,111 @@
+{
+  "id": "ComFirePowerLoadingPanel",
+  "kind": "panel",
+  "title": "ComFirePowerLoadingPanel",
+  "status": "todo",
+  "priority": 999017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ComFirePowerLoadingPanel",
+    "methods": [
+      {
+        "name": "closePage",
+        "rva": "0x15EF91C",
+        "status": "todo"
+      },
+      {
+        "name": "_TipsAutoChange",
+        "rva": "0x15EF9E0",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowTips",
+        "rva": "0x15EFAA4",
+        "status": "todo"
+      },
+      {
+        "name": "_SetPlayerHeads",
+        "rva": "0x15EFCA4",
+        "status": "todo"
+      },
+      {
+        "name": "_SetOneTeamHeads",
+        "rva": "0x15EFF80",
+        "status": "todo"
+      },
+      {
+        "name": "_DoEnterGame",
+        "rva": "0x15F0154",
+        "status": "todo"
+      },
+      {
+        "name": "_DoJoinOB",
+        "rva": "0x15F0278",
+        "status": "todo"
+      },
+      {
+        "name": "_DoPlayGame",
+        "rva": "0x15F0AC4",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15F1244",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15F137C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15F14B8",
+        "status": "todo"
+      },
+      {
+        "name": "_OnChangeTipsBtnClick",
+        "rva": "0x15F1598",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15F1624",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15F1668",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15F1AC8",
+        "status": "todo"
+      },
+      {
+        "name": "<closePage>d__8.MoveNext",
+        "rva": "0x15F1B4C",
+        "status": "todo"
+      },
+      {
+        "name": "<_TipsAutoChange>d__9.MoveNext",
+        "rva": "0x15F1D00",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "MainPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg"
+  ],
+  "target": {
+    "module": "ported::com_fire_power_loading_panel",
+    "plugin": "ComFirePowerLoadingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

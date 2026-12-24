@@ -1,0 +1,134 @@
+{
+  "id": "UnionMemberInfo",
+  "kind": "panel",
+  "title": "UnionMemberInfo",
+  "status": "todo",
+  "priority": 2022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.UnionMemberInfo",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B48EF8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B492C8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B49318",
+        "status": "todo"
+      },
+      {
+        "name": "SetHead",
+        "rva": "0x1B49784",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B4983C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B498A0",
+        "status": "todo"
+      },
+      {
+        "name": "GoToChat",
+        "rva": "0x1B498EC",
+        "status": "todo"
+      },
+      {
+        "name": "AddFriend",
+        "rva": "0x1B49A20",
+        "status": "todo"
+      },
+      {
+        "name": "OnPost",
+        "rva": "0x1B49BE4",
+        "status": "todo"
+      },
+      {
+        "name": "OnkickOut",
+        "rva": "0x1B49C98",
+        "status": "todo"
+      },
+      {
+        "name": "OnAppoint",
+        "rva": "0x1B49DCC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B4A15C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B4A478",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x1B4A4D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x1B4A4DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_2",
+        "rva": "0x1B4A4E0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_3",
+        "rva": "0x1B4A4E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_4",
+        "rva": "0x1B4A4E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_5",
+        "rva": "0x1B4A4EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_6",
+        "rva": "0x1B4A4F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_7",
+        "rva": "0x1B4A4FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_8",
+        "rva": "0x1B4A504",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ArmyGroupPower"
+  ],
+  "target": {
+    "module": "ported::union_member_info",
+    "plugin": "UnionMemberInfoPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

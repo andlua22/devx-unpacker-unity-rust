@@ -1,0 +1,84 @@
+{
+  "id": "WarehouseSplitPanel",
+  "kind": "panel",
+  "title": "WarehouseSplitPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WarehouseSplitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B03748",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B03A30",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x1B03C08",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B03C54",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x1B03CA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x1B03D28",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x1B03DC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x1B03E5C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B03ED4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B041C8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x1B04220",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x1B04294",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::warehouse_split_panel",
+    "plugin": "WarehouseSplitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

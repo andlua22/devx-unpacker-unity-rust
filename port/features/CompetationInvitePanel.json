@@ -1,0 +1,117 @@
+{
+  "id": "CompetationInvitePanel",
+  "kind": "panel",
+  "title": "CompetationInvitePanel",
+  "status": "todo",
+  "priority": 999019,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetationInvitePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x166F10C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x166F6F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTab",
+        "rva": "0x166F744",
+        "status": "todo"
+      },
+      {
+        "name": "StartCountdown",
+        "rva": "0x166F818",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInfo",
+        "rva": "0x166F900",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x166FDC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateCompPlayerList",
+        "rva": "0x16700F0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1670168",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x16702A4",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x1670370",
+        "status": "todo"
+      },
+      {
+        "name": "FillRoleInfoCell",
+        "rva": "0x16704BC",
+        "status": "todo"
+      },
+      {
+        "name": "ClearCell",
+        "rva": "0x1670688",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x167076C",
+        "status": "todo"
+      },
+      {
+        "name": "BtnRefreshClick",
+        "rva": "0x16709B0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1670B08",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1670DE0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x1670EC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x1670ECC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_0.<onInit>b__2",
+        "rva": "0x1670F00",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::competation_invite_panel",
+    "plugin": "CompetationInvitePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

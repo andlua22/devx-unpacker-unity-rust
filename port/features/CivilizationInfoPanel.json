@@ -1,0 +1,136 @@
+{
+  "id": "CivilizationInfoPanel",
+  "kind": "panel",
+  "title": "CivilizationInfoPanel",
+  "status": "todo",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CivilizationInfoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15C396C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15C3B90",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15C3BE0",
+        "status": "todo"
+      },
+      {
+        "name": "SetContent",
+        "rva": "0x15C3FF8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCiviLevelInfo",
+        "rva": "0x15C45B0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCivilizationValue",
+        "rva": "0x15C4874",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateContributeValue",
+        "rva": "0x15C4CC8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAwardState",
+        "rva": "0x15C5424",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15C57F8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x15C5AC8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateArrowState",
+        "rva": "0x15C5E30",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSecondaryInfo",
+        "rva": "0x15C5F20",
+        "status": "todo"
+      },
+      {
+        "name": "GetProcessCfg",
+        "rva": "0x15C6354",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLeft",
+        "rva": "0x15C6574",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateStates",
+        "rva": "0x15C65D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRight",
+        "rva": "0x15C67A0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15C6804",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15C6FA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_0",
+        "rva": "0x15C7160",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetContent>b__9_1",
+        "rva": "0x15C722C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<SetContent>b__0",
+        "rva": "0x15C7488",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_1.<SetContent>b__2",
+        "rva": "0x15C74A8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::civilization_info_panel",
+    "plugin": "CivilizationInfoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

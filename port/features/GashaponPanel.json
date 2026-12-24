@@ -1,0 +1,216 @@
+{
+  "id": "GashaponPanel",
+  "kind": "panel",
+  "title": "GashaponPanel",
+  "status": "todo",
+  "priority": 2036,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GashaponPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1731A54",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17321D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1732BF0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUI",
+        "rva": "0x17331E4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPreviewAwardUI",
+        "rva": "0x17336B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetAwardItemCB",
+        "rva": "0x1733A70",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnimation",
+        "rva": "0x1733CFC",
+        "status": "todo"
+      },
+      {
+        "name": "PlayGashaponAnimation",
+        "rva": "0x1734198",
+        "status": "todo"
+      },
+      {
+        "name": "OnSkipAnimation",
+        "rva": "0x173436C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRareAwardUI",
+        "rva": "0x17343F8",
+        "status": "todo"
+      },
+      {
+        "name": "FillNormalItemCell",
+        "rva": "0x17347E8",
+        "status": "todo"
+      },
+      {
+        "name": "FillAwardItem",
+        "rva": "0x173497C",
+        "status": "todo"
+      },
+      {
+        "name": "FillRarePreviewItemCell",
+        "rva": "0x17350B0",
+        "status": "todo"
+      },
+      {
+        "name": "FillNormalPreviewItemCell",
+        "rva": "0x1735244",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17353E0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1735894",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17358E0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1735930",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1736098",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_0",
+        "rva": "0x1736178",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_2",
+        "rva": "0x1736184",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_5",
+        "rva": "0x17362D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_13",
+        "rva": "0x1736660",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_6",
+        "rva": "0x1736738",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_7",
+        "rva": "0x1736D40",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_8",
+        "rva": "0x1736FE4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_9",
+        "rva": "0x1737054",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_10",
+        "rva": "0x17370C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_11",
+        "rva": "0x1737168",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_12",
+        "rva": "0x1737224",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayAnimation>b__18_0",
+        "rva": "0x173731C",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayGashaponAnimation>b__19_0",
+        "rva": "0x1737320",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_1",
+        "rva": "0x17375E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_3",
+        "rva": "0x17376AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_4",
+        "rva": "0x1737750",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillAwardItem>b__0",
+        "rva": "0x17377F4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "ConvertShopPanel",
+      "GashaponPopupPanel",
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.GashaponActivityCoustCfg",
+    "cfg.GashaponActivityInfoCfg",
+    "cfg.GashaponPuTongPondInfoCfg",
+    "cfg.GashaponXiYouPondInfoCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.SoundCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::gashapon_panel",
+    "plugin": "GashaponPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

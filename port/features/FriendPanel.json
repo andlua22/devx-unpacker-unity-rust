@@ -1,0 +1,110 @@
+{
+  "id": "FriendPanel",
+  "kind": "panel",
+  "title": "FriendPanel",
+  "status": "installed",
+  "priority": 1017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/friendpanel.ab/CAB-35e557708e9b9a974f2df444ea257f19",
+    "class": "SC.UI.FriendPanel",
+    "methods": [
+      {
+        "name": "SetOnlineStatus",
+        "rva": "0x171A028",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x171C838",
+        "status": "todo"
+      },
+      {
+        "name": "ChangePage",
+        "rva": "0x171CDC4",
+        "status": "todo"
+      },
+      {
+        "name": "HideLastPage",
+        "rva": "0x171CF54",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x171D0E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x171D3AC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRedDot",
+        "rva": "0x171D5C0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x171D790",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x171DA04",
+        "status": "todo"
+      },
+      {
+        "name": "SetRelationshipIcon",
+        "rva": "0x171DA54",
+        "status": "todo"
+      },
+      {
+        "name": "SetRelationshipIcon",
+        "rva": "0x171DBE0",
+        "status": "todo"
+      },
+      {
+        "name": "GetCountDownTimeString",
+        "rva": "0x171E0F8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x171E618",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x171EAD8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x171EBF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_0.<onInit>b__2",
+        "rva": "0x171EC1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_1",
+        "rva": "0x171ECD0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FriendRelationshipCfg"
+  ],
+  "target": {
+    "module": "ported::friend_panel",
+    "plugin": "FriendPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

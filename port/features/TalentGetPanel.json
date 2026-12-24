@@ -1,0 +1,194 @@
+{
+  "id": "TalentGetPanel",
+  "kind": "panel",
+  "title": "TalentGetPanel",
+  "status": "installed",
+  "priority": 2033,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talentgetpanel.ab/CAB-09d7b1c145028c7ef1299116cd285437",
+    "class": "SC.UI.TalentGetPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AA48D4",
+        "status": "todo"
+      },
+      {
+        "name": "InitCfg",
+        "rva": "0x1AA4DF8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AA4F6C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AA4FBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1AA5264",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLotteryPage",
+        "rva": "0x1AA558C",
+        "status": "todo"
+      },
+      {
+        "name": "HideEffect",
+        "rva": "0x1AA5D68",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AA5FE0",
+        "status": "todo"
+      },
+      {
+        "name": "StopEffect",
+        "rva": "0x1AA6238",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLottery",
+        "rva": "0x1AA6304",
+        "status": "todo"
+      },
+      {
+        "name": "OnTalentLottery",
+        "rva": "0x1AA6B34",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnActivitySelf",
+        "rva": "0x1AA7310",
+        "status": "todo"
+      },
+      {
+        "name": "PlayOneRewardAni",
+        "rva": "0x1AA73E4",
+        "status": "todo"
+      },
+      {
+        "name": "CancelAniCountDown",
+        "rva": "0x1AA7480",
+        "status": "todo"
+      },
+      {
+        "name": "PlayTenOpenAnimation",
+        "rva": "0x1AA751C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AA77E8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AA7E30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1AA7F58",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_3",
+        "rva": "0x1AA7F64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_4",
+        "rva": "0x1AA7F70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_5",
+        "rva": "0x1AA7F7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_6",
+        "rva": "0x1AA7F88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_7",
+        "rva": "0x1AA7F94",
+        "status": "todo"
+      },
+      {
+        "name": "<OnTalentLottery>b__16_0",
+        "rva": "0x1AA8234",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayTenOpenAnimation>b__18_2",
+        "rva": "0x1AA8294",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_1",
+        "rva": "0x1AA83F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_2",
+        "rva": "0x1AA84C4",
+        "status": "todo"
+      },
+      {
+        "name": "<StopEffect>d__13.MoveNext",
+        "rva": "0x1AA8534",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<OnClickLottery>b__0",
+        "rva": "0x1AA862C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<PlayTenOpenAnimation>b__0",
+        "rva": "0x1AA88F0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<PlayTenOpenAnimation>b__1",
+        "rva": "0x1AA8A2C",
+        "status": "todo"
+      },
+      {
+        "name": "<CancelAniCountDown>d__19.MoveNext",
+        "rva": "0x1AA8B28",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayOneRewardAni>d__20.MoveNext",
+        "rva": "0x1AA8C24",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "TalentGainPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.SoundCfg",
+    "cfg.TalentLotteryCfg"
+  ],
+  "target": {
+    "module": "ported::talent_get_panel",
+    "plugin": "TalentGetPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

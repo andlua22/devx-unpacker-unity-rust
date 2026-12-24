@@ -1,0 +1,260 @@
+{
+  "id": "BattleCustomPanel",
+  "kind": "panel",
+  "title": "BattleCustomPanel",
+  "status": "installed",
+  "priority": 999047,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlecustompanel.ab/CAB-4c451971ba813e0a1e5a8ea3e29a16dd",
+    "class": "SC.UI.BattleCustomPanel",
+    "methods": [
+      {
+        "name": "GetAnchor",
+        "rva": "0x19AFF4C",
+        "status": "todo"
+      },
+      {
+        "name": "GetAllTransInfo",
+        "rva": "0x19B0080",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllTransInfo",
+        "rva": "0x19B0188",
+        "status": "todo"
+      },
+      {
+        "name": "SetAnchor",
+        "rva": "0x19B0290",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x19B0394",
+        "status": "todo"
+      },
+      {
+        "name": "OriginalUIs",
+        "rva": "0x19B0CD4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19B1164",
+        "status": "todo"
+      },
+      {
+        "name": "OnSldScaleValueChange",
+        "rva": "0x19B1344",
+        "status": "todo"
+      },
+      {
+        "name": "OnSldAlphaValueChange",
+        "rva": "0x19B169C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19B19A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshUI",
+        "rva": "0x19B1FA8",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnsPos",
+        "rva": "0x19B21FC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19B283C",
+        "status": "todo"
+      },
+      {
+        "name": "OnResert",
+        "rva": "0x19B2A00",
+        "status": "todo"
+      },
+      {
+        "name": "ResertUIBtnsPos",
+        "rva": "0x19B2B4C",
+        "status": "todo"
+      },
+      {
+        "name": "ResertDrivePos",
+        "rva": "0x19B2D70",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSize",
+        "rva": "0x19B2F94",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAlpha",
+        "rva": "0x19B31A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSave",
+        "rva": "0x19B33BC",
+        "status": "todo"
+      },
+      {
+        "name": "SaveBtnsPos",
+        "rva": "0x19B3490",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnsPos",
+        "rva": "0x19B38AC",
+        "status": "todo"
+      },
+      {
+        "name": "GetAlpha",
+        "rva": "0x19B3B24",
+        "status": "todo"
+      },
+      {
+        "name": "GetScalePercent",
+        "rva": "0x19B3D60",
+        "status": "todo"
+      },
+      {
+        "name": "GetAlphaPercent",
+        "rva": "0x19B3E0C",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x19B3E88",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatetouchCount",
+        "rva": "0x19B3ED0",
+        "status": "todo"
+      },
+      {
+        "name": "InitMap",
+        "rva": "0x19B41A8",
+        "status": "todo"
+      },
+      {
+        "name": "GetDistance",
+        "rva": "0x19B4204",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurrentScale",
+        "rva": "0x19B434C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19B4470",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19B4EB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_0",
+        "rva": "0x19B50AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_8",
+        "rva": "0x19B5254",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_9",
+        "rva": "0x19B5274",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_1",
+        "rva": "0x19B5280",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_2",
+        "rva": "0x19B5354",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_3",
+        "rva": "0x19B53D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_4",
+        "rva": "0x19B5454",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_5",
+        "rva": "0x19B552C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_6",
+        "rva": "0x19B5604",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_7",
+        "rva": "0x19B56D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_10",
+        "rva": "0x19B57AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_11",
+        "rva": "0x19B5918",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_12",
+        "rva": "0x19B5B98",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_13",
+        "rva": "0x19B5D04",
+        "status": "todo"
+      },
+      {
+        "name": "<CloseImpl>b__30_0",
+        "rva": "0x19B5F84",
+        "status": "todo"
+      },
+      {
+        "name": "<CloseImpl>b__30_1",
+        "rva": "0x19B5FA4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BattleCustomPopupPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_custom_panel",
+    "plugin": "BattleCustomPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

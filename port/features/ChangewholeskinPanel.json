@@ -1,0 +1,182 @@
+{
+  "id": "ChangewholeskinPanel",
+  "kind": "panel",
+  "title": "ChangewholeskinPanel",
+  "status": "installed",
+  "priority": 999031,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/changewholeskinpanel.ab/CAB-1a3f63a6121b3d7e78b8b117a72f3e21",
+    "class": "SC.UI.ChangewholeskinPanel",
+    "methods": [
+      {
+        "name": "BulidSkinIsDiff",
+        "rva": "0x15A8C68",
+        "status": "todo"
+      },
+      {
+        "name": "get_CurSelectID",
+        "rva": "0x15A8E08",
+        "status": "todo"
+      },
+      {
+        "name": "get_CurTabType",
+        "rva": "0x15A96AC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15A96F4",
+        "status": "todo"
+      },
+      {
+        "name": "initAllBulidList",
+        "rva": "0x15A99E0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15A9BC0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15A9C10",
+        "status": "todo"
+      },
+      {
+        "name": "ResetAllData",
+        "rva": "0x15A9FCC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSuitTabClick",
+        "rva": "0x15AA01C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCDInfo",
+        "rva": "0x15AA240",
+        "status": "todo"
+      },
+      {
+        "name": "ResetRightData",
+        "rva": "0x15AA374",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15AA400",
+        "status": "todo"
+      },
+      {
+        "name": "FillSuitTabCell",
+        "rva": "0x15AA648",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildTabClick",
+        "rva": "0x15AA734",
+        "status": "todo"
+      },
+      {
+        "name": "FillBuildTabCell",
+        "rva": "0x15AA970",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRightInfo",
+        "rva": "0x15AAA54",
+        "status": "todo"
+      },
+      {
+        "name": "FillRightCell",
+        "rva": "0x15AAD98",
+        "status": "todo"
+      },
+      {
+        "name": "OnConfirmClick",
+        "rva": "0x15AAFAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnLengQueClick",
+        "rva": "0x15AB228",
+        "status": "todo"
+      },
+      {
+        "name": "OnLeftClickEvent",
+        "rva": "0x15AB2E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnInfo",
+        "rva": "0x15AB66C",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x15AB898",
+        "status": "todo"
+      },
+      {
+        "name": "IsRightCellSelect",
+        "rva": "0x15AB98C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRightInfoClickEvent",
+        "rva": "0x15ABA3C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15ABBE4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15ABF60",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_0",
+        "rva": "0x15AC078",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_1",
+        "rva": "0x15AC084",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_2",
+        "rva": "0x15AC088",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_3",
+        "rva": "0x15AC08C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_4",
+        "rva": "0x15AC090",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BaseSuitCfg",
+    "cfg.BuildPart",
+    "cfg.BuildSkinCfg"
+  ],
+  "target": {
+    "module": "ported::changewholeskin_panel",
+    "plugin": "ChangewholeskinPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

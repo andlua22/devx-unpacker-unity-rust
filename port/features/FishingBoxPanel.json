@@ -1,0 +1,280 @@
+{
+  "id": "FishingBoxPanel",
+  "kind": "panel",
+  "title": "FishingBoxPanel",
+  "status": "todo",
+  "priority": 999050,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FishingBoxPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x152B824",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x152BAB8",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x152C3BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x152C458",
+        "status": "todo"
+      },
+      {
+        "name": "onSFishTankBuildingInfo",
+        "rva": "0x152C554",
+        "status": "todo"
+      },
+      {
+        "name": "SetHealth",
+        "rva": "0x152C610",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFishes",
+        "rva": "0x152CA7C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFeeds",
+        "rva": "0x152D308",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFertilizer",
+        "rva": "0x152D520",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBuildingItemChange",
+        "rva": "0x152D6F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x152D840",
+        "status": "todo"
+      },
+      {
+        "name": "ClearFishes",
+        "rva": "0x152D98C",
+        "status": "todo"
+      },
+      {
+        "name": "getNewGridIndex",
+        "rva": "0x152DADC",
+        "status": "todo"
+      },
+      {
+        "name": "getCanAddFishCount",
+        "rva": "0x152DC58",
+        "status": "todo"
+      },
+      {
+        "name": "getCanAddFeedCount",
+        "rva": "0x152DDCC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBagItem",
+        "rva": "0x152DE30",
+        "status": "todo"
+      },
+      {
+        "name": "OnPutFish",
+        "rva": "0x152E234",
+        "status": "todo"
+      },
+      {
+        "name": "OnPutFeed",
+        "rva": "0x152E590",
+        "status": "todo"
+      },
+      {
+        "name": "onFishDetail",
+        "rva": "0x152E95C",
+        "status": "todo"
+      },
+      {
+        "name": "onReturnFish",
+        "rva": "0x152EAAC",
+        "status": "todo"
+      },
+      {
+        "name": "onGetFertilizer",
+        "rva": "0x152EBDC",
+        "status": "todo"
+      },
+      {
+        "name": "CheckCanAddItem",
+        "rva": "0x152ECC8",
+        "status": "todo"
+      },
+      {
+        "name": "GetCanAddFeeds",
+        "rva": "0x152EEA0",
+        "status": "todo"
+      },
+      {
+        "name": "onOpenGetFeeds",
+        "rva": "0x152F1B0",
+        "status": "todo"
+      },
+      {
+        "name": "refreshScpAddPart",
+        "rva": "0x152F2A0",
+        "status": "todo"
+      },
+      {
+        "name": "onCloseGetFeeds",
+        "rva": "0x152F650",
+        "status": "todo"
+      },
+      {
+        "name": "FillFeedsItem",
+        "rva": "0x152F6F0",
+        "status": "todo"
+      },
+      {
+        "name": "FilterBagItems",
+        "rva": "0x152FA38",
+        "status": "todo"
+      },
+      {
+        "name": "GetFilteredBagCapacity",
+        "rva": "0x152FD14",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoPosData",
+        "rva": "0x152FEC0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemData",
+        "rva": "0x152FFBC",
+        "status": "todo"
+      },
+      {
+        "name": "FillFishingBoxItemData",
+        "rva": "0x1530284",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagNoposData",
+        "rva": "0x1530544",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateItemData",
+        "rva": "0x1530604",
+        "status": "todo"
+      },
+      {
+        "name": "ClearBagItemSelection",
+        "rva": "0x153074C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroyedPart",
+        "rva": "0x15307B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHelp",
+        "rva": "0x1530888",
+        "status": "todo"
+      },
+      {
+        "name": "OnSKillPlayer",
+        "rva": "0x1530998",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1530ADC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x1530F70",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15313D0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1531420",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1531C30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_0",
+        "rva": "0x1531D88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<OnPutFeed>b__0",
+        "rva": "0x1531DB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass46_0.<FillFeedsItem>b__0",
+        "rva": "0x1531DD4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass46_0.<FillFeedsItem>b__1",
+        "rva": "0x1531EE0",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__48.MoveNext",
+        "rva": "0x1532060",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass53_0.<FillBagItemData>b__0",
+        "rva": "0x1532114",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass53_0.<FillBagItemData>b__1",
+        "rva": "0x1532158",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "BagUseTwoPanel",
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FishTankCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::fishing_box_panel",
+    "plugin": "FishingBoxPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

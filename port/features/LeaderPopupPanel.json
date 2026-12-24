@@ -1,0 +1,47 @@
+{
+  "id": "LeaderPopupPanel",
+  "kind": "panel",
+  "title": "LeaderPopupPanel",
+  "status": "todo",
+  "priority": 2005,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LeaderPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17BA250",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17BA35C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17BA3AC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17BA750",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x17BA7A8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::leader_popup_panel",
+    "plugin": "LeaderPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

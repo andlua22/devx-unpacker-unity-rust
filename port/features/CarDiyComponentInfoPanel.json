@@ -1,0 +1,74 @@
+{
+  "id": "CarDiyComponentInfoPanel",
+  "kind": "panel",
+  "title": "CarDiyComponentInfoPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyComponentInfoPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B976CC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B97B40",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B97C54",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B97CA4",
+        "status": "todo"
+      },
+      {
+        "name": "FillData",
+        "rva": "0x1B97E7C",
+        "status": "todo"
+      },
+      {
+        "name": "FillData",
+        "rva": "0x1B9846C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B98A5C",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1B98B28",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B98C18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__32_0",
+        "rva": "0x1B98C70",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_component_info_panel",
+    "plugin": "CarDiyComponentInfoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

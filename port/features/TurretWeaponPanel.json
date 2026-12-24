@@ -1,0 +1,276 @@
+{
+  "id": "TurretWeaponPanel",
+  "kind": "panel",
+  "title": "TurretWeaponPanel",
+  "status": "todo",
+  "priority": 999050,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TurretWeaponPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B35CE8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B3624C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSelect",
+        "rva": "0x1B3629C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBulles",
+        "rva": "0x1B362E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnter",
+        "rva": "0x1B365B4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectIndex",
+        "rva": "0x1B36618",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemSelect",
+        "rva": "0x1B366D8",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1B367F8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B36848",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshData",
+        "rva": "0x1B36F74",
+        "status": "todo"
+      },
+      {
+        "name": "CheckFarController",
+        "rva": "0x1B3718C",
+        "status": "todo"
+      },
+      {
+        "name": "GetDrawPanelItems",
+        "rva": "0x1B37228",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x1B37428",
+        "status": "todo"
+      },
+      {
+        "name": "SetWeaponInfo",
+        "rva": "0x1B37710",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x1B37844",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x1B378AC",
+        "status": "todo"
+      },
+      {
+        "name": "ClearBoxBagItemData",
+        "rva": "0x1B37B74",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x1B37C88",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFromBagZone",
+        "rva": "0x1B383E8",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBullet",
+        "rva": "0x1B384A0",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDrag",
+        "rva": "0x1B385AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFromBullletZone",
+        "rva": "0x1B38650",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1B3876C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x1B38854",
+        "status": "todo"
+      },
+      {
+        "name": "SetIcon",
+        "rva": "0x1B38928",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragMask",
+        "rva": "0x1B38A4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x1B38C14",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B38CE8",
+        "status": "todo"
+      },
+      {
+        "name": "GetClipItemId",
+        "rva": "0x1B38FBC",
+        "status": "todo"
+      },
+      {
+        "name": "IsFillClip",
+        "rva": "0x1B3909C",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBullet",
+        "rva": "0x1B391E0",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1B39588",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1B39978",
+        "status": "todo"
+      },
+      {
+        "name": "DoUpdateTankWeaponInfo",
+        "rva": "0x1B39A7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B39C34",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B3A4A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_0",
+        "rva": "0x1B3A5F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_4",
+        "rva": "0x1B3A5FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_5",
+        "rva": "0x1B3A600",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_6",
+        "rva": "0x1B3A60C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__1",
+        "rva": "0x1B3B63C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__2",
+        "rva": "0x1B3B72C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<onInit>b__3",
+        "rva": "0x1B3B758",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<FillBoxBagItemData>b__0",
+        "rva": "0x1B3B83C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<FillBoxBagItemData>b__1",
+        "rva": "0x1B3B864",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<FillBoxBagItemData>b__2",
+        "rva": "0x1B3B93C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<FillBoxBagItemData>b__3",
+        "rva": "0x1B3B970",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<FillBoxBagItemData>b__4",
+        "rva": "0x1B3B98C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass39_0.<FillBoxBagItemData>b__5",
+        "rva": "0x1B3BA0C",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckFarController>d__58.MoveNext",
+        "rva": "0x1B3BA54",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::turret_weapon_panel",
+    "plugin": "TurretWeaponPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

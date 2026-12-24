@@ -1,0 +1,205 @@
+{
+  "id": "BaseTransportPanel",
+  "kind": "panel",
+  "title": "BaseTransportPanel",
+  "status": "todo",
+  "priority": 2034,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseTransportPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1468138",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14683E0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshServerInfo",
+        "rva": "0x14691F4",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTime",
+        "rva": "0x1469F90",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x146A02C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x146A588",
+        "status": "todo"
+      },
+      {
+        "name": "SetCanTransportId",
+        "rva": "0x146A784",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanAddBag",
+        "rva": "0x146ADA4",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x146B1AC",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxData",
+        "rva": "0x146B418",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagScp",
+        "rva": "0x146B520",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagCellBag",
+        "rva": "0x146B6D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagCellPet",
+        "rva": "0x146C0A8",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxScp",
+        "rva": "0x146C504",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxCellPet",
+        "rva": "0x146C604",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxCellBag",
+        "rva": "0x146CAFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x146D97C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBoxItemChange",
+        "rva": "0x146D9EC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMoney",
+        "rva": "0x146DA98",
+        "status": "todo"
+      },
+      {
+        "name": "FillMoneyIcon",
+        "rva": "0x146DDD8",
+        "status": "todo"
+      },
+      {
+        "name": "CSendTransport",
+        "rva": "0x146E2C8",
+        "status": "todo"
+      },
+      {
+        "name": "CGetTransportFP",
+        "rva": "0x146EDC8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAll",
+        "rva": "0x146F174",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x146F358",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x146F3A8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x146FB34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x146FCF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_1",
+        "rva": "0x146FD98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<CSendTransport>b__30_0",
+        "rva": "0x146FE64",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<SetBagCellBag>b__0",
+        "rva": "0x1470178",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<SetBagCellPet>b__0",
+        "rva": "0x147043C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<SetBoxCellBag>b__0",
+        "rva": "0x1470664",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<SetBoxCellPet>b__0",
+        "rva": "0x14708E4",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeTime>d__35.MoveNext",
+        "rva": "0x1470B5C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagSplitPanel",
+      "WarChoicePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseCompetitionTransportCfg",
+    "cfg.BaseFirePowerTransportCfg",
+    "cfg.BaseTransportCfg",
+    "cfg.BottleCapacityCfg",
+    "cfg.BsTransportCfg",
+    "cfg.FirePowerConstantCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg",
+    "cfg.PetCfg"
+  ],
+  "target": {
+    "module": "ported::base_transport_panel",
+    "plugin": "BaseTransportPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

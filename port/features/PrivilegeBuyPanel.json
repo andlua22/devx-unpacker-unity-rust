@@ -1,0 +1,192 @@
+{
+  "id": "PrivilegeBuyPanel",
+  "kind": "panel",
+  "title": "PrivilegeBuyPanel",
+  "status": "todo",
+  "priority": 999033,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PrivilegeBuyPanel",
+    "methods": [
+      {
+        "name": "get_ShowArgInfo",
+        "rva": "0x1925EE0",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1925FAC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1926298",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19262E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnPanelShow",
+        "rva": "0x1926360",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1926578",
+        "status": "todo"
+      },
+      {
+        "name": "SetMoneyCost",
+        "rva": "0x19265DC",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x1926744",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.SetValues",
+        "rva": "0x1926954",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1926A10",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1926D28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1926D80",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x1926D8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x1926EAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_3",
+        "rva": "0x1926FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_4",
+        "rva": "0x1927034",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_5",
+        "rva": "0x192713C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_itemId",
+        "rva": "0x1927220",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_itemId",
+        "rva": "0x1927228",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_defaultNum",
+        "rva": "0x1927230",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_defaultNum",
+        "rva": "0x1927238",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_minNum",
+        "rva": "0x1927240",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_minNum",
+        "rva": "0x1927248",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_maxNum",
+        "rva": "0x1927250",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_maxNum",
+        "rva": "0x1927258",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_moneyType",
+        "rva": "0x1927260",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_moneyType",
+        "rva": "0x1927268",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_priceItemId",
+        "rva": "0x1927270",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_priceItemId",
+        "rva": "0x1927278",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_onePrice",
+        "rva": "0x1927280",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_onePrice",
+        "rva": "0x1927288",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.get_Arg_discount",
+        "rva": "0x1927290",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArg.set_Arg_discount",
+        "rva": "0x1927298",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "PrivilegeBuyPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::privilege_buy_panel",
+    "plugin": "PrivilegeBuyPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

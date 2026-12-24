@@ -1,0 +1,193 @@
+{
+  "id": "ChestOpenPanel",
+  "kind": "panel",
+  "title": "ChestOpenPanel",
+  "status": "todo",
+  "priority": 999032,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ChestOpenPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15B0F84",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15B1294",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x15B12E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpen",
+        "rva": "0x15B1338",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15B1BE0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxOpen",
+        "rva": "0x15B223C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCameraInfo",
+        "rva": "0x15B3020",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x15B3204",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfConsum",
+        "rva": "0x15B3260",
+        "status": "todo"
+      },
+      {
+        "name": "GetDropItemIds",
+        "rva": "0x15B3888",
+        "status": "todo"
+      },
+      {
+        "name": "PlayTenOpenAnimation",
+        "rva": "0x15B3B84",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGetDropModel",
+        "rva": "0x15B3EA8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxModel",
+        "rva": "0x15B408C",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAwardSound",
+        "rva": "0x15B447C",
+        "status": "todo"
+      },
+      {
+        "name": "GetDropItemId",
+        "rva": "0x15B4570",
+        "status": "todo"
+      },
+      {
+        "name": "OpenBoxEffect",
+        "rva": "0x15B49B0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x15B4E00",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x15B56FC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15B5A44",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15B5F68",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15B5FB4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15B6458",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x15B64DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x15B64E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x15B64F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x15B64FC",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayTenOpenAnimation>b__23_2",
+        "rva": "0x15B6504",
+        "status": "todo"
+      },
+      {
+        "name": "<OpenBoxEffect>b__28_0",
+        "rva": "0x15B6564",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<PlayTenOpenAnimation>b__0",
+        "rva": "0x15B67AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<PlayTenOpenAnimation>b__1",
+        "rva": "0x15B68FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<ShowBoxModel>b__0",
+        "rva": "0x15B69D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<ShowHeroSkin>b__0",
+        "rva": "0x15B6C24",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.TreasureBoxCfg",
+    "cfg.TreasureBoxPriceCfg"
+  ],
+  "target": {
+    "module": "ported::chest_open_panel",
+    "plugin": "ChestOpenPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

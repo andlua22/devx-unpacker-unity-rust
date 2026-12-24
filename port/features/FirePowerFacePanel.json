@@ -1,0 +1,69 @@
+{
+  "id": "FirePowerFacePanel",
+  "kind": "panel",
+  "title": "FirePowerFacePanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerFacePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16E5580",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16E56C0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16E5710",
+        "status": "todo"
+      },
+      {
+        "name": "FillContentCell",
+        "rva": "0x16E59C8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16E5AE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnScrollPageChanged",
+        "rva": "0x16E5C14",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x16E5DC0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16E5E24",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16E6268",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_face_panel",
+    "plugin": "FirePowerFacePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

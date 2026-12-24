@@ -416,3 +416,23 @@ fn a_view_controller_is_joined_to_its_panel_slots() {
         );
     }
 }
+
+#[test]
+fn a_feature_is_not_done_while_a_method_is_todo() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("features")).unwrap();
+    let file = dir.path().join("features/MailPanel.json");
+    std::fs::write(
+        &file,
+        r#"{"id":"MailPanel","kind":"panel","title":"MailPanel","priority":0,
+"source":{"apk_sha256":"a","class":"SC.UI.MailPanel",
+"methods":[{"name":"onInit","rva":"0x10"}]},
+"target":{"module":"ported::mail_panel","plugin":"MailPanelPlugin"}}"#,
+    )
+    .unwrap();
+    let out = cli(dir.path(), &["port", "done", "MailPanel", "--dir", "."], 1);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("method onInit is todo"));
+    let out = cli(dir.path(), &["port", "status", "--dir", "."], 0);
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("todo        1") && text.contains("total       1"), "{text}");
+}

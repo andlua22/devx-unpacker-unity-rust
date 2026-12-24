@@ -1,0 +1,257 @@
+{
+  "id": "PetMainPanel",
+  "kind": "panel",
+  "title": "PetMainPanel",
+  "status": "todo",
+  "priority": 999044,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetMainPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18FA080",
+        "status": "todo"
+      },
+      {
+        "name": "InitPetDic",
+        "rva": "0x18FA6F8",
+        "status": "todo"
+      },
+      {
+        "name": "InitScreenBtn",
+        "rva": "0x18FA9FC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18FABB0",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchScreenBtn",
+        "rva": "0x18FB22C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePetDic",
+        "rva": "0x18FB2E4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshScreenBtn",
+        "rva": "0x18FB994",
+        "status": "todo"
+      },
+      {
+        "name": "SetPetList",
+        "rva": "0x18FBF14",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPet",
+        "rva": "0x18FC1B4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18FC498",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x18FC86C",
+        "status": "todo"
+      },
+      {
+        "name": "sort",
+        "rva": "0x18FC8B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnEquipStateRefresh",
+        "rva": "0x18FC97C",
+        "status": "todo"
+      },
+      {
+        "name": "OnPetRefresh",
+        "rva": "0x18FC9C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnPetAdd",
+        "rva": "0x18FCA44",
+        "status": "todo"
+      },
+      {
+        "name": "OnPetRemove",
+        "rva": "0x18FCAA0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePetList",
+        "rva": "0x18FCC88",
+        "status": "todo"
+      },
+      {
+        "name": "ShowModel",
+        "rva": "0x18FCF28",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelPetInfo",
+        "rva": "0x18FD0A8",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelPetSkill",
+        "rva": "0x18FD9D0",
+        "status": "todo"
+      },
+      {
+        "name": "FillPetItemData",
+        "rva": "0x18FE218",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePetItemData",
+        "rva": "0x18FE624",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<RefreshScreenBtn>g__SetBtn|0",
+        "rva": "0x18FE920",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRemove",
+        "rva": "0x18FEC84",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickEquip",
+        "rva": "0x18FED88",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUnEquip",
+        "rva": "0x18FF0A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRescue",
+        "rva": "0x18FF3E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPetBox",
+        "rva": "0x18FF520",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickArrow",
+        "rva": "0x18FF638",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18FF6A0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18FF6F0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19007B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x1900964",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x1900A34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x1900AF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_5",
+        "rva": "0x1900B88",
+        "status": "todo"
+      },
+      {
+        "name": "<InitScreenBtn>b__29_0",
+        "rva": "0x1900C20",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickRemove>b__37_0",
+        "rva": "0x1900D5C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__8_3",
+        "rva": "0x1901088",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__8_4",
+        "rva": "0x190111C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<FillPetItemData>b__0",
+        "rva": "0x19011B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<SetSelPetSkill>b__0",
+        "rva": "0x19011D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_1.<SetSelPetSkill>b__1",
+        "rva": "0x190128C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_1.<RefreshScreenBtn>b__1",
+        "rva": "0x1901350",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "PetBagPanel",
+      "PetFacePanel",
+      "PetFeedPanel",
+      "PetHandBookPanel",
+      "PetRenamePanel",
+      "PetSkillInfoPanel",
+      "ShoppingPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.PetCfg",
+    "cfg.PetGeneCfg",
+    "cfg.PetQualityCfg",
+    "cfg.PetSkill",
+    "cfg.SkillInfo"
+  ],
+  "target": {
+    "module": "ported::pet_main_panel",
+    "plugin": "PetMainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,176 @@
+{
+  "id": "CarPreviewPanel",
+  "kind": "panel",
+  "title": "CarPreviewPanel",
+  "status": "todo",
+  "priority": 999030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarPreviewPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BA9AC4",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BA9DA8",
+        "status": "todo"
+      },
+      {
+        "name": "GotoDrive",
+        "rva": "0x1BAA050",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x1BAA154",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDrag",
+        "rva": "0x1BAA1EC",
+        "status": "todo"
+      },
+      {
+        "name": "DoMoveCamera",
+        "rva": "0x1BAA28C",
+        "status": "todo"
+      },
+      {
+        "name": "GetSpaceInfoWithIndex",
+        "rva": "0x1BAA3A4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSpaceInfo",
+        "rva": "0x1BAA4EC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BAA884",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BAA998",
+        "status": "todo"
+      },
+      {
+        "name": "SetDrawingList",
+        "rva": "0x1BAAE38",
+        "status": "todo"
+      },
+      {
+        "name": "SendCBuyParkingSpaceVehiclet",
+        "rva": "0x1BAB570",
+        "status": "todo"
+      },
+      {
+        "name": "GetCurDrawingListWithInfo",
+        "rva": "0x1BAB648",
+        "status": "todo"
+      },
+      {
+        "name": "FillVehicleData",
+        "rva": "0x1BAB9AC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateParkingData",
+        "rva": "0x1BABD94",
+        "status": "todo"
+      },
+      {
+        "name": "FillParkingData",
+        "rva": "0x1BABEEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSPutBluePrint",
+        "rva": "0x1BAC354",
+        "status": "todo"
+      },
+      {
+        "name": "TryOn",
+        "rva": "0x1BAC7C8",
+        "status": "todo"
+      },
+      {
+        "name": "ExitTryOn",
+        "rva": "0x1BAC944",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BACAE0",
+        "status": "todo"
+      },
+      {
+        "name": "GetCostStr",
+        "rva": "0x1BACC20",
+        "status": "todo"
+      },
+      {
+        "name": "MoneyEnough",
+        "rva": "0x1BACE54",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BAD2B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_0",
+        "rva": "0x1BAD3A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_1",
+        "rva": "0x1BAD488",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_2",
+        "rva": "0x1BAD760",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<onInit>b__3",
+        "rva": "0x1BAE930",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__27_0",
+        "rva": "0x1BAE9E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass32_0.<FillVehicleData>b__0",
+        "rva": "0x1BAEA10",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillParkingData>b__0",
+        "rva": "0x1BAEBB4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.ItemCfg",
+    "cfg.VehicleCfg"
+  ],
+  "target": {
+    "module": "ported::car_preview_panel",
+    "plugin": "CarPreviewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

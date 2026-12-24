@@ -1,0 +1,139 @@
+{
+  "id": "BedGivePanel",
+  "kind": "panel",
+  "title": "BedGivePanel",
+  "status": "todo",
+  "priority": 999023,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BedGivePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1741FF4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17422DC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x17425BC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x174263C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1742890",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendGiveSuccessDelegate",
+        "rva": "0x17428DC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowList",
+        "rva": "0x174292C",
+        "status": "todo"
+      },
+      {
+        "name": "GetFriendList",
+        "rva": "0x1742BAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshList",
+        "rva": "0x1742E5C",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateSelected",
+        "rva": "0x1742EA8",
+        "status": "todo"
+      },
+      {
+        "name": "FillDrawingCell",
+        "rva": "0x1742FD4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSearch",
+        "rva": "0x174354C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCancel",
+        "rva": "0x1743878",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x174390C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x174395C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1743D04",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x1743DA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_1",
+        "rva": "0x1743DB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_2",
+        "rva": "0x1743DB8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_3",
+        "rva": "0x1743DC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_4",
+        "rva": "0x1743DC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<FillDrawingCell>b__0",
+        "rva": "0x1743DF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<FillDrawingCell>b__1",
+        "rva": "0x1744244",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::bed_give_panel",
+    "plugin": "BedGivePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

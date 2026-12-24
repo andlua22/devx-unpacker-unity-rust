@@ -1,0 +1,159 @@
+{
+  "id": "SurvivalPagePanel",
+  "kind": "panel",
+  "title": "SurvivalPagePanel",
+  "status": "todo",
+  "priority": 999026,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SurvivalPagePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A9C0F8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A9C618",
+        "status": "todo"
+      },
+      {
+        "name": "OnScrollPageChangedSame",
+        "rva": "0x1A9C65C",
+        "status": "todo"
+      },
+      {
+        "name": "OnScrollPageChanged",
+        "rva": "0x1A9C6B4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLevel2",
+        "rva": "0x1A9C71C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A9C8BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetTitle",
+        "rva": "0x1A9CAF0",
+        "status": "todo"
+      },
+      {
+        "name": "GetDefaultLevel2Id",
+        "rva": "0x1A9CBDC",
+        "status": "todo"
+      },
+      {
+        "name": "SetScrollTexture",
+        "rva": "0x1A9CCD8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLifeTask",
+        "rva": "0x1A9CEE4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshGetBtn",
+        "rva": "0x1A9CF40",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLifeAward",
+        "rva": "0x1A9D178",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAward",
+        "rva": "0x1A9D1D4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAwardItem",
+        "rva": "0x1A9D38C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A9D634",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1A9D7E4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLevel2Desc",
+        "rva": "0x1A9D828",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLevel3Item",
+        "rva": "0x1A9D8E4",
+        "status": "todo"
+      },
+      {
+        "name": "IsFinishSurvivalManualLevel2",
+        "rva": "0x1A9DD90",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A9DF30",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A9E388",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1A9E428",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x1A9E434",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_1",
+        "rva": "0x1A9E5A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_3",
+        "rva": "0x1A9E614",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowAwardItem>b__0",
+        "rva": "0x1A9E698",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "BattlePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.SurvivalManual",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::survival_page_panel",
+    "plugin": "SurvivalPagePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

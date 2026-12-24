@@ -1,0 +1,206 @@
+{
+  "id": "LuckTurntablePanel",
+  "kind": "panel",
+  "title": "LuckTurntablePanel",
+  "status": "todo",
+  "priority": 999034,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LuckTurntablePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B1062C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B10BE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnGotoConvert",
+        "rva": "0x1B10C30",
+        "status": "todo"
+      },
+      {
+        "name": "OnSkipAnimation",
+        "rva": "0x1B11050",
+        "status": "todo"
+      },
+      {
+        "name": "OpenLuckTurntableType",
+        "rva": "0x1B110DC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B1171C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B11FFC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowActivityContent",
+        "rva": "0x1B12538",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMidContent",
+        "rva": "0x1B12A78",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActivity",
+        "rva": "0x1B13E34",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshUI",
+        "rva": "0x1B13EA8",
+        "status": "todo"
+      },
+      {
+        "name": "RfDayCountShow",
+        "rva": "0x1B13F24",
+        "status": "todo"
+      },
+      {
+        "name": "CheckCanOneKeyReceive",
+        "rva": "0x1B14100",
+        "status": "todo"
+      },
+      {
+        "name": "FillActivityBoxCell",
+        "rva": "0x1B14220",
+        "status": "todo"
+      },
+      {
+        "name": "OnOneKeyReceive",
+        "rva": "0x1B145EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetLuckItem",
+        "rva": "0x1B14714",
+        "status": "todo"
+      },
+      {
+        "name": "GetAwardItemInfos",
+        "rva": "0x1B15064",
+        "status": "todo"
+      },
+      {
+        "name": "ClearAwardItemMark",
+        "rva": "0x1B15300",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B15450",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B15A34",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B15A80",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B16378",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x1B1645C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x1B16468",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_3",
+        "rva": "0x1B1651C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_4",
+        "rva": "0x1B16524",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__8_1",
+        "rva": "0x1B165C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__8_5",
+        "rva": "0x1B1668C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowMidContent>b__0",
+        "rva": "0x1B16730",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<FillActivityBoxCell>b__0",
+        "rva": "0x1B16804",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<OnGetLuckItem>b__3",
+        "rva": "0x1B16A64",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_1.<OnGetLuckItem>b__1",
+        "rva": "0x1B16C40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_2.<OnGetLuckItem>b__0",
+        "rva": "0x1B16F14",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_4.<OnGetLuckItem>b__2",
+        "rva": "0x1B17564",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestPopupPanel",
+      "ChestSplitPanel",
+      "ConvertShopPanel",
+      "HelpPanel",
+      "LuckOpenPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RouletteActivityInfoCfg",
+    "cfg.RouletteLeiJiGiveInfoCfg",
+    "cfg.RouletteLotteryInfoCfg",
+    "cfg.SoundCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::luck_turntable_panel",
+    "plugin": "LuckTurntablePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

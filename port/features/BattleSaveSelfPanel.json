@@ -1,0 +1,102 @@
+{
+  "id": "BattleSaveSelfPanel",
+  "kind": "panel",
+  "title": "BattleSaveSelfPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleSaveSelfPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x150E28C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnSaveSelf",
+        "rva": "0x150E420",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnDetachSelf",
+        "rva": "0x150E6B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnGiveUp",
+        "rva": "0x150E880",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x150EA3C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnPosBySetting",
+        "rva": "0x150EE90",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUseItemTimePanel",
+        "rva": "0x150F5E4",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x150F680",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x150F900",
+        "status": "todo"
+      },
+      {
+        "name": "OnSUseSelfRebirthItem",
+        "rva": "0x150FAC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfDetachFinish",
+        "rva": "0x150FBF4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x150FDE8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x150FE34",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1510014",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowUseItemTimePanel>b__19_0",
+        "rva": "0x15101B8",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowUseItemTimePanel>d__19.MoveNext",
+        "rva": "0x1511350",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_save_self_panel",
+    "plugin": "BattleSaveSelfPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

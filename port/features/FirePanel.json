@@ -1,0 +1,295 @@
+{
+  "id": "FirePanel",
+  "kind": "panel",
+  "title": "FirePanel",
+  "status": "todo",
+  "priority": 999053,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePanel",
+    "methods": [
+      {
+        "name": "get_IsCook",
+        "rva": "0x1692D7C",
+        "status": "todo"
+      },
+      {
+        "name": "set_IsCook",
+        "rva": "0x1692DC4",
+        "status": "todo"
+      },
+      {
+        "name": "GetFuelTimeByItemId",
+        "rva": "0x169375C",
+        "status": "todo"
+      },
+      {
+        "name": "IsOnlyFireCook",
+        "rva": "0x16938C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetRedundanceObj",
+        "rva": "0x1693974",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllMaterialCook",
+        "rva": "0x1693A28",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllMaterialNotCook",
+        "rva": "0x1693C64",
+        "status": "todo"
+      },
+      {
+        "name": "HasFinished",
+        "rva": "0x1693E9C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDishesIcon",
+        "rva": "0x1693F28",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1694480",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1694AF4",
+        "status": "todo"
+      },
+      {
+        "name": "InitCookShowIds",
+        "rva": "0x1694B44",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1694E84",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1694F48",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1695930",
+        "status": "todo"
+      },
+      {
+        "name": "SetCookTimeNotCook",
+        "rva": "0x1695974",
+        "status": "todo"
+      },
+      {
+        "name": "InitData",
+        "rva": "0x1695CF4",
+        "status": "todo"
+      },
+      {
+        "name": "SetFuelIconNum",
+        "rva": "0x1695E78",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateBagItem",
+        "rva": "0x169606C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItem",
+        "rva": "0x1696548",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x16967C4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1696908",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1696F1C",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1696F8C",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x1697630",
+        "status": "todo"
+      },
+      {
+        "name": "IsOnlyFireNotCook",
+        "rva": "0x1697B3C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCampFireOrFirePlaceInfo",
+        "rva": "0x1697C6C",
+        "status": "todo"
+      },
+      {
+        "name": "OnAddMaterial",
+        "rva": "0x16981B8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMaterialAfterChange",
+        "rva": "0x16983D0",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialCellNotCook",
+        "rva": "0x1698660",
+        "status": "todo"
+      },
+      {
+        "name": "OnRemoveMaterial",
+        "rva": "0x1698BF4",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialCellCook",
+        "rva": "0x1698E90",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialNoThingCook",
+        "rva": "0x16990A0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMaterialUseNumNotCook",
+        "rva": "0x1699148",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1699410",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1699BE0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_0",
+        "rva": "0x1699D38",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_1",
+        "rva": "0x1699E04",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_2",
+        "rva": "0x1699E10",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_3",
+        "rva": "0x1699EB8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_4",
+        "rva": "0x1699F60",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_5",
+        "rva": "0x1699FB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_6",
+        "rva": "0x169A098",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_7",
+        "rva": "0x169A268",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_8",
+        "rva": "0x169A490",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_9",
+        "rva": "0x169A718",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<GetFuelTimeByItemId>b__23_0",
+        "rva": "0x169A874",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillBagItemCell>b__38_2",
+        "rva": "0x169A894",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__24.MoveNext",
+        "rva": "0x169A8B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass38_0.<FillBagItemCell>b__0",
+        "rva": "0x169A9B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass38_0.<FillBagItemCell>b__1",
+        "rva": "0x169AF34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass52_0.<FillMaterialCellNotCook>b__0",
+        "rva": "0x169AFA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass52_0.<FillMaterialCellNotCook>b__1",
+        "rva": "0x169B09C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "BagSplitPanel",
+      "FirePopupPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CookbookCfg",
+    "cfg.GNSSFuelCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fire_panel",
+    "plugin": "FirePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

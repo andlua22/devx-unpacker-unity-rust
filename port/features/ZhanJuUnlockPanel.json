@@ -1,0 +1,83 @@
+{
+  "id": "ZhanJuUnlockPanel",
+  "kind": "panel",
+  "title": "ZhanJuUnlockPanel",
+  "status": "installed",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/zhanjuunlockpanel.ab/CAB-af23db61b37a6bbff7e054da59182b0d",
+    "class": "SC.UI.ZhanJuUnlockPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x182AE20",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x182B154",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x182B3FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x182B460",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x182B4B0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x182B728",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x182B780",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x182B78C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_2",
+        "rva": "0x182B824",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_3",
+        "rva": "0x182B97C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_4",
+        "rva": "0x182BB9C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CheatPanelOne",
+      "CheatPanelTwo",
+      "LadderNoticePanel",
+      "LadderTaskPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::zhan_ju_unlock_panel",
+    "plugin": "ZhanJuUnlockPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,89 @@
+{
+  "id": "PetListPanel",
+  "kind": "panel",
+  "title": "PetListPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetListPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18F8D24",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18F8E48",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18F8E98",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18F9370",
+        "status": "todo"
+      },
+      {
+        "name": "FillPetsList",
+        "rva": "0x18F9410",
+        "status": "todo"
+      },
+      {
+        "name": "MakeSelect",
+        "rva": "0x18F9744",
+        "status": "todo"
+      },
+      {
+        "name": "PetCanCombine",
+        "rva": "0x18F98A8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18F9CC4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18F9ED8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x18F9F30",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__8_1",
+        "rva": "0x18F9FA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__8_0",
+        "rva": "0x18FA034",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<FillPetsList>b__0",
+        "rva": "0x18FA058",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.PetCompoundCfg"
+  ],
+  "target": {
+    "module": "ported::pet_list_panel",
+    "plugin": "PetListPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

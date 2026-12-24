@@ -1,0 +1,67 @@
+{
+  "id": "GunParameterPanel",
+  "kind": "panel",
+  "title": "GunParameterPanel",
+  "status": "todo",
+  "priority": 2009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GunParameterPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x153ABF8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x153AC3C",
+        "status": "todo"
+      },
+      {
+        "name": "Fill",
+        "rva": "0x153AF08",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x153B094",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x153B478",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x153B4D0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x153B514",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x153B63C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x153B7C0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::gun_parameter_panel",
+    "plugin": "GunParameterPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

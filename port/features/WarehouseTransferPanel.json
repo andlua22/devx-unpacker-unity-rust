@@ -1,0 +1,174 @@
+{
+  "id": "WarehouseTransferPanel",
+  "kind": "panel",
+  "title": "WarehouseTransferPanel",
+  "status": "todo",
+  "priority": 999029,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WarehouseTransferPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B042C0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B04614",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBagItemList",
+        "rva": "0x1B049A4",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagScp",
+        "rva": "0x1B052F8",
+        "status": "todo"
+      },
+      {
+        "name": "SetStoreScp",
+        "rva": "0x1B05400",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCost",
+        "rva": "0x1B05590",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x1B060A0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1B06314",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B06450",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanAddBag",
+        "rva": "0x1B064A0",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanAddBagPet",
+        "rva": "0x1B065CC",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagData",
+        "rva": "0x1B06908",
+        "status": "todo"
+      },
+      {
+        "name": "CanItemTakeOut",
+        "rva": "0x1B06D08",
+        "status": "todo"
+      },
+      {
+        "name": "FillStoreData",
+        "rva": "0x1B06F28",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCancel",
+        "rva": "0x1B07424",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x1B077EC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInfo",
+        "rva": "0x1B0836C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagScp",
+        "rva": "0x1B08484",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1B08544",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOneKey",
+        "rva": "0x1B085A8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B08C9C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B092A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1B093CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_1",
+        "rva": "0x1B09464",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillBagData>b__0",
+        "rva": "0x1B09530",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillBagData>b__1",
+        "rva": "0x1B097BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillStoreData>b__0",
+        "rva": "0x1B0A134",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillStoreData>b__1",
+        "rva": "0x1B0A678",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillStoreData>b__2",
+        "rva": "0x1B0A7D0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "WarehouseInfoPanel",
+      "WarehouseSplitPanel",
+      "WarehouseUpConfirmPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseUpgradeCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::warehouse_transfer_panel",
+    "plugin": "WarehouseTransferPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

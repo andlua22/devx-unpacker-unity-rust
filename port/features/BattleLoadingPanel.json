@@ -1,0 +1,118 @@
+{
+  "id": "BattleLoadingPanel",
+  "kind": "panel",
+  "title": "BattleLoadingPanel",
+  "status": "installed",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battleloadingpanel.ab/CAB-3e97c415213d4f4410f30a7e7a5cafb8",
+    "class": "SC.UI.BattleLoadingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15069C8",
+        "status": "todo"
+      },
+      {
+        "name": "FillTipIds",
+        "rva": "0x1506B8C",
+        "status": "todo"
+      },
+      {
+        "name": "IsAheadTipsShown",
+        "rva": "0x150742C",
+        "status": "todo"
+      },
+      {
+        "name": "SetAheadTipsShown",
+        "rva": "0x15074F0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15076D8",
+        "status": "todo"
+      },
+      {
+        "name": "Tick",
+        "rva": "0x1507E78",
+        "status": "todo"
+      },
+      {
+        "name": "SetBg",
+        "rva": "0x1507F14",
+        "status": "todo"
+      },
+      {
+        "name": "ToNextBattleTip",
+        "rva": "0x1508220",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTipUI",
+        "rva": "0x15084EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnLoadSceneProcess",
+        "rva": "0x1508650",
+        "status": "todo"
+      },
+      {
+        "name": "FixedUpdate",
+        "rva": "0x15087A4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15088DC",
+        "status": "todo"
+      },
+      {
+        "name": "CheckInBoot",
+        "rva": "0x1509210",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15094D8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15095DC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1509620",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1509874",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick>d__27.MoveNext",
+        "rva": "0x15099E4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BattleLoadingTipsCfg",
+    "cfg.LoadDescCfg",
+    "cfg.LoadPanelCfg",
+    "cfg.MapCfg"
+  ],
+  "target": {
+    "module": "ported::battle_loading_panel",
+    "plugin": "BattleLoadingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

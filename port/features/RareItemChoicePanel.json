@@ -1,0 +1,89 @@
+{
+  "id": "RareItemChoicePanel",
+  "kind": "panel",
+  "title": "RareItemChoicePanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.RareItemChoicePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B1EBE0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B1F054",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B1F098",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1B1F938",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B1F9D4",
+        "status": "todo"
+      },
+      {
+        "name": "FixedUpdate",
+        "rva": "0x1B1FA38",
+        "status": "todo"
+      },
+      {
+        "name": "OnReceive",
+        "rva": "0x1B1FB6C",
+        "status": "todo"
+      },
+      {
+        "name": "OnIgnore",
+        "rva": "0x1B1FE58",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B1FF98",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B20268",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x1B202FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x1B2038C",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__17.MoveNext",
+        "rva": "0x1B20448",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::rare_item_choice_panel",
+    "plugin": "RareItemChoicePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

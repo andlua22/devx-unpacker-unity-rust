@@ -1,0 +1,97 @@
+{
+  "id": "ExchangePanel",
+  "kind": "panel",
+  "title": "ExchangePanel",
+  "status": "todo",
+  "priority": 2015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ExchangePanel",
+    "methods": [
+      {
+        "name": "get_BuyNum",
+        "rva": "0x19AB3F0",
+        "status": "todo"
+      },
+      {
+        "name": "set_BuyNum",
+        "rva": "0x19AB438",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x19AB588",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19AB810",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19AB860",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCurrentCoupons",
+        "rva": "0x19AB99C",
+        "status": "todo"
+      },
+      {
+        "name": "MoneyChangeDelegate",
+        "rva": "0x19ABB20",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19ABB68",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19ABC98",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x19ABCDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOK",
+        "rva": "0x19ABD40",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19ABE5C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19AC0D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x19AC130",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_0.<onInit>b__1",
+        "rva": "0x19AC1A0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::exchange_panel",
+    "plugin": "ExchangePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

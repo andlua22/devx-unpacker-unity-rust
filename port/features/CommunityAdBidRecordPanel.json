@@ -1,0 +1,72 @@
+{
+  "id": "CommunityAdBidRecordPanel",
+  "kind": "panel",
+  "title": "CommunityAdBidRecordPanel",
+  "status": "todo",
+  "priority": 3010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityAdBidRecordPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1600098",
+        "status": "todo"
+      },
+      {
+        "name": "FillHistoryInfo",
+        "rva": "0x16001A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetBidHistory",
+        "rva": "0x16005A0",
+        "status": "todo"
+      },
+      {
+        "name": "ComparerSort",
+        "rva": "0x1600774",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16007E8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1600A4C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1600B7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1600BCC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1600E04",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1600E5C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::community_ad_bid_record_panel",
+    "plugin": "CommunityAdBidRecordPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,144 @@
+{
+  "id": "CompetitionMessagePanel",
+  "kind": "panel",
+  "title": "CompetitionMessagePanel",
+  "status": "todo",
+  "priority": 999024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetitionMessagePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1676274",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16766F4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1676D14",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1676F90",
+        "status": "todo"
+      },
+      {
+        "name": "FillChatCell",
+        "rva": "0x1676FE0",
+        "status": "todo"
+      },
+      {
+        "name": "GetAnchoredPosByCellPos",
+        "rva": "0x16778FC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePlayerBtns",
+        "rva": "0x1677B00",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChatMsg",
+        "rva": "0x1677E78",
+        "status": "todo"
+      },
+      {
+        "name": "OnBasicInfoUpdateEvent",
+        "rva": "0x167813C",
+        "status": "todo"
+      },
+      {
+        "name": "onSendMessage",
+        "rva": "0x1678358",
+        "status": "todo"
+      },
+      {
+        "name": "ReportPlayerChat",
+        "rva": "0x16785DC",
+        "status": "todo"
+      },
+      {
+        "name": "GetSecret",
+        "rva": "0x16786C8",
+        "status": "todo"
+      },
+      {
+        "name": "GetToCryptoStr",
+        "rva": "0x1678860",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1678EB8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1679370",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_0",
+        "rva": "0x1679488",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_1",
+        "rva": "0x1679494",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_2",
+        "rva": "0x16794A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_3",
+        "rva": "0x1679500",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_4",
+        "rva": "0x1679630",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_5",
+        "rva": "0x1679718",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_6",
+        "rva": "0x1679908",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<FillChatCell>b__0",
+        "rva": "0x1679968",
+        "status": "todo"
+      },
+      {
+        "name": "<ReportPlayerChat>d__32.MoveNext",
+        "rva": "0x1679A40",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ChatBubbleCfg"
+  ],
+  "target": {
+    "module": "ported::competition_message_panel",
+    "plugin": "CompetitionMessagePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

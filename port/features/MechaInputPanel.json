@@ -1,0 +1,222 @@
+{
+  "id": "MechaInputPanel",
+  "kind": "panel",
+  "title": "MechaInputPanel",
+  "status": "todo",
+  "priority": 999039,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.MechaInputPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BFC7DC",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_showEnergyBoard",
+        "rva": "0x1BFCCB8",
+        "status": "todo"
+      },
+      {
+        "name": "set_m_showEnergyBoard",
+        "rva": "0x1BFCCC0",
+        "status": "todo"
+      },
+      {
+        "name": "get_EnergySlider",
+        "rva": "0x1BFCCCC",
+        "status": "todo"
+      },
+      {
+        "name": "set_EnergySlider",
+        "rva": "0x1BFCCD4",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_data",
+        "rva": "0x1BFCCDC",
+        "status": "todo"
+      },
+      {
+        "name": "set_m_data",
+        "rva": "0x1BFCCE4",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_exiting",
+        "rva": "0x1BFCCEC",
+        "status": "todo"
+      },
+      {
+        "name": "set_m_exiting",
+        "rva": "0x1BFCCF4",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BFCD00",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BFD3B0",
+        "status": "todo"
+      },
+      {
+        "name": "ResetEnergyBoard",
+        "rva": "0x1BFD3F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BFD638",
+        "status": "todo"
+      },
+      {
+        "name": "CheckHide",
+        "rva": "0x1BFD940",
+        "status": "todo"
+      },
+      {
+        "name": "ShowEnergyBoard",
+        "rva": "0x1BFD9DC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshOffseat",
+        "rva": "0x1BFDBB0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshUI",
+        "rva": "0x1BFDF7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSwichSeat",
+        "rva": "0x1BFE680",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BFE868",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1BFEB70",
+        "status": "todo"
+      },
+      {
+        "name": "OnSkillBtnDownOrUp",
+        "rva": "0x1BFF1B4",
+        "status": "todo"
+      },
+      {
+        "name": "AutoLock",
+        "rva": "0x1BFFA9C",
+        "status": "todo"
+      },
+      {
+        "name": "FindEnemy",
+        "rva": "0x1BFFE00",
+        "status": "todo"
+      },
+      {
+        "name": "IsTargetAlive",
+        "rva": "0x1C00648",
+        "status": "todo"
+      },
+      {
+        "name": "OnWannaTriggerSkill",
+        "rva": "0x1C007E8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C0086C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__46_3",
+        "rva": "0x1C009E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__46_0",
+        "rva": "0x1C00B08",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__46_1",
+        "rva": "0x1C00BC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__46_2",
+        "rva": "0x1C00C68",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowEnergyBoard>b__51_0",
+        "rva": "0x1C00C8C",
+        "status": "todo"
+      },
+      {
+        "name": "Data.get_ShowEnergyBoard",
+        "rva": "0x1C00D78",
+        "status": "todo"
+      },
+      {
+        "name": "Data.set_ShowEnergyBoard",
+        "rva": "0x1C00D80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__46_4",
+        "rva": "0x1C00E00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnSkillBtnDownOrUp>b__60_0",
+        "rva": "0x1C00E04",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckHide>d__53.MoveNext",
+        "rva": "0x1C00E18",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass55_0.<RefreshUI>b__0",
+        "rva": "0x1C010EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass60_0.<OnSkillBtnDownOrUp>b__1",
+        "rva": "0x1C01110",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass60_0.<OnSkillBtnDownOrUp>b__2",
+        "rva": "0x1C01210",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.AssembledMechaComCfg",
+    "cfg.GunCfg",
+    "cfg.MechaEnergyBoardCfg",
+    "cfg.MechaEnergyCfg"
+  ],
+  "target": {
+    "module": "ported::mecha_input_panel",
+    "plugin": "MechaInputPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,238 @@
+{
+  "id": "BluePrintBuildPanel",
+  "kind": "panel",
+  "title": "BluePrintBuildPanel",
+  "status": "installed",
+  "priority": 1041,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/blueprintbuildpanel.ab/CAB-2073cafa1ca25b170ea1cbe86a9e896b",
+    "class": "SC.UI.BluePrintBuildPanel",
+    "methods": [
+      {
+        "name": "get_IsOverrideMode",
+        "rva": "0x1514590",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_instantiateDone",
+        "rva": "0x15145E0",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1514630",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1514CC0",
+        "status": "todo"
+      },
+      {
+        "name": "SetTipShow",
+        "rva": "0x1515200",
+        "status": "todo"
+      },
+      {
+        "name": "ShowFeildDetail",
+        "rva": "0x1515380",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTopStatus",
+        "rva": "0x1515A94",
+        "status": "todo"
+      },
+      {
+        "name": "SetCoolDown",
+        "rva": "0x1515D94",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1515EC0",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelected",
+        "rva": "0x1516500",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x151661C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpgradePart",
+        "rva": "0x15166BC",
+        "status": "todo"
+      },
+      {
+        "name": "CheckUpgradeItem",
+        "rva": "0x1516880",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpgradeRoot",
+        "rva": "0x1516CDC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshUI",
+        "rva": "0x1516E58",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerFillCell",
+        "rva": "0x1516FA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFieldCell",
+        "rva": "0x1517300",
+        "status": "todo"
+      },
+      {
+        "name": "UnloackField",
+        "rva": "0x151763C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOverrideBP",
+        "rva": "0x1517A74",
+        "status": "todo"
+      },
+      {
+        "name": "SaveBluePrint",
+        "rva": "0x1517CA0",
+        "status": "todo"
+      },
+      {
+        "name": "get_IsNotInBattle",
+        "rva": "0x1517E30",
+        "status": "todo"
+      },
+      {
+        "name": "OnDeleteClick",
+        "rva": "0x1517ED8",
+        "status": "todo"
+      },
+      {
+        "name": "CheckBP_Legal",
+        "rva": "0x1518134",
+        "status": "todo"
+      },
+      {
+        "name": "OnTick",
+        "rva": "0x151841C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1518548",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1518B0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_1",
+        "rva": "0x1518B70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x1518B7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_5",
+        "rva": "0x1518B88",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__10_0",
+        "rva": "0x1518BE8",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickUpgradePart>b__16_0",
+        "rva": "0x1518F48",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickUpgradeRoot>b__17_0",
+        "rva": "0x1519028",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__9_2",
+        "rva": "0x1519194",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__9_3",
+        "rva": "0x1519200",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__9_4",
+        "rva": "0x15192CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<CheckUpgradeItem>b__18_0",
+        "rva": "0x1519398",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<CheckUpgradeItem>b__1",
+        "rva": "0x1519464",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<CheckUpgradeItem>b__2",
+        "rva": "0x1519554",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<UnloackField>b__0",
+        "rva": "0x1519680",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<UnloackField>b__1",
+        "rva": "0x15198BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<OnDeleteClick>b__0",
+        "rva": "0x1519AF8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BluePrintBuildSaveAlert",
+      "HelpPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BluePrintOpenFieLdCfg",
+    "cfg.BluePrintPartUpCfg",
+    "cfg.BluePrintRootUpCfg",
+    "cfg.ItemCfg",
+    "cfg.VipAwardCfg"
+  ],
+  "target": {
+    "module": "ported::blue_print_build_panel",
+    "plugin": "BluePrintBuildPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

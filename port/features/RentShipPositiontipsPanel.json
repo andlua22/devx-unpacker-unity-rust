@@ -1,0 +1,107 @@
+{
+  "id": "RentShipPositiontipsPanel",
+  "kind": "panel",
+  "title": "RentShipPositiontipsPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.RentShipPositiontipsPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C07450",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C076EC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C0797C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C079CC",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowMaterialAndTime",
+        "rva": "0x1C07CF8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C08138",
+        "status": "todo"
+      },
+      {
+        "name": "_RentShipPosSuccess",
+        "rva": "0x1C08268",
+        "status": "todo"
+      },
+      {
+        "name": "_GetWharfShipInfo",
+        "rva": "0x1C083E0",
+        "status": "todo"
+      },
+      {
+        "name": "_RentType1Click",
+        "rva": "0x1C084D4",
+        "status": "todo"
+      },
+      {
+        "name": "_RentType2Click",
+        "rva": "0x1C08534",
+        "status": "todo"
+      },
+      {
+        "name": "_RentType3Click",
+        "rva": "0x1C08598",
+        "status": "todo"
+      },
+      {
+        "name": "_SecondToHMS",
+        "rva": "0x1C085FC",
+        "status": "todo"
+      },
+      {
+        "name": "_HelpTipsClick",
+        "rva": "0x1C087BC",
+        "status": "todo"
+      },
+      {
+        "name": "_GoBackClick",
+        "rva": "0x1C088A4",
+        "status": "todo"
+      },
+      {
+        "name": "_RentClick",
+        "rva": "0x1C0894C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C08A5C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.WharfLeaseCfg"
+  ],
+  "target": {
+    "module": "ported::rent_ship_positiontips_panel",
+    "plugin": "RentShipPositiontipsPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

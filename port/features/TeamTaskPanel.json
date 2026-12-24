@@ -1,0 +1,102 @@
+{
+  "id": "TeamTaskPanel",
+  "kind": "panel",
+  "title": "TeamTaskPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TeamTaskPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AE1DB4",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x1AE2160",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AE2344",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickShow",
+        "rva": "0x1AE2390",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHide",
+        "rva": "0x1AE23E8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshShowBtn",
+        "rva": "0x1AE2554",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AE2598",
+        "status": "todo"
+      },
+      {
+        "name": "SetCanvasEnable",
+        "rva": "0x1AE2AA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnExitCustomSettingPanel",
+        "rva": "0x1AE2CA4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AE33F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnGuideTotalFinish",
+        "rva": "0x1AE3738",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x1AE377C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AE3914",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AE3B84",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickHide>b__11_0",
+        "rva": "0x1AE3BDC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<PcBind>b__0",
+        "rva": "0x1AE3C84",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::team_task_panel",
+    "plugin": "TeamTaskPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

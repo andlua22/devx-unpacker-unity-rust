@@ -1,0 +1,141 @@
+{
+  "id": "BattleInfoPanel",
+  "kind": "panel",
+  "title": "BattleInfoPanel",
+  "status": "todo",
+  "priority": 999023,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleInfoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19098CC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1909D5C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1909DAC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBtns",
+        "rva": "0x190A4D4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshFriendBtns",
+        "rva": "0x190A524",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTeamBtns",
+        "rva": "0x190A9FC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x190AE88",
+        "status": "todo"
+      },
+      {
+        "name": "OnSErrorTroop",
+        "rva": "0x190B3BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCare",
+        "rva": "0x190B43C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCareCancel",
+        "rva": "0x190B498",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBlack",
+        "rva": "0x190B4F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBlackDelete",
+        "rva": "0x190B550",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBasicInfoEvent",
+        "rva": "0x190B5AC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x190B608",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x190B830",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x190B900",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x190B90C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_2",
+        "rva": "0x190BA48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_3",
+        "rva": "0x190BB30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_4",
+        "rva": "0x190BC14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_5",
+        "rva": "0x190BCF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_6",
+        "rva": "0x190BDDC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_7",
+        "rva": "0x190C2D4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChatPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FriendRelationshipItemCfg"
+  ],
+  "target": {
+    "module": "ported::battle_info_panel",
+    "plugin": "BattleInfoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

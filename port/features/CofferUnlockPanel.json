@@ -1,0 +1,119 @@
+{
+  "id": "CofferUnlockPanel",
+  "kind": "panel",
+  "title": "CofferUnlockPanel",
+  "status": "todo",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CofferUnlockPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x143D6B0",
+        "status": "todo"
+      },
+      {
+        "name": "InitCustomCofferInfo",
+        "rva": "0x143D8EC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x143DE30",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x143DE80",
+        "status": "todo"
+      },
+      {
+        "name": "ShowTask",
+        "rva": "0x143E07C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCofferShop",
+        "rva": "0x143E988",
+        "status": "todo"
+      },
+      {
+        "name": "GetCofferTasks",
+        "rva": "0x143F168",
+        "status": "todo"
+      },
+      {
+        "name": "InitTaskCell",
+        "rva": "0x143F3D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetTaskReward",
+        "rva": "0x14400A4",
+        "status": "todo"
+      },
+      {
+        "name": "BuyCofferCell",
+        "rva": "0x1440304",
+        "status": "todo"
+      },
+      {
+        "name": "OnSUnlockSafeSlot",
+        "rva": "0x1440CA0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1440F70",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1441158",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14414B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__13_0",
+        "rva": "0x1441644",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__13_1",
+        "rva": "0x1441650",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<InitTaskCell>b__0",
+        "rva": "0x1441674",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<BuyCofferCell>b__0",
+        "rva": "0x1441750",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.CofferUnlockCfg",
+    "cfg.CommunityCfg",
+    "cfg.CommunityCofferCfg",
+    "cfg.ItemCfg",
+    "cfg.MonsterCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::coffer_unlock_panel",
+    "plugin": "CofferUnlockPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

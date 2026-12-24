@@ -1,0 +1,95 @@
+{
+  "id": "LadderItemSelectPanel",
+  "kind": "panel",
+  "title": "LadderItemSelectPanel",
+  "status": "todo",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LadderItemSelectPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17AFAC8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17AFCD8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17AFD28",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x17AFE08",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17AFFF4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17B004C",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemData",
+        "rva": "0x17B0090",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateData",
+        "rva": "0x17B066C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItemData",
+        "rva": "0x17B072C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17B084C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17B0A18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x17B0AFC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x17B0B08",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<FillBagItemData>b__0",
+        "rva": "0x17B0C30",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::ladder_item_select_panel",
+    "plugin": "LadderItemSelectPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

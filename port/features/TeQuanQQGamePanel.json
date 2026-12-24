@@ -1,0 +1,117 @@
+{
+  "id": "TeQuanQQGamePanel",
+  "kind": "panel",
+  "title": "TeQuanQQGamePanel",
+  "status": "todo",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TeQuanQQGamePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AE8C84",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AE8E20",
+        "status": "todo"
+      },
+      {
+        "name": "SeRegisterGiftInfo",
+        "rva": "0x1AE9014",
+        "status": "todo"
+      },
+      {
+        "name": "SeGrowthGiftInfo",
+        "rva": "0x1AE955C",
+        "status": "todo"
+      },
+      {
+        "name": "SeDailtGiftInfo",
+        "rva": "0x1AE9D1C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBtn",
+        "rva": "0x1AEA4DC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AEAADC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1AEAC0C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AEAC80",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AEACD0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AEB268",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x1AEB370",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_1",
+        "rva": "0x1AEB410",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_1.<SeRegisterGiftInfo>b__0",
+        "rva": "0x1AEB4DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_1.<SeGrowthGiftInfo>b__0",
+        "rva": "0x1AEB604",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_1.<SeGrowthGiftInfo>b__1",
+        "rva": "0x1AEB724",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_1.<SeDailtGiftInfo>b__0",
+        "rva": "0x1AEB834",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_1.<SeDailtGiftInfo>b__1",
+        "rva": "0x1AEB954",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QQGameActivityGiftCfg",
+    "cfg.QQGameGrowthGiftCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::te_quan_qq_game_panel",
+    "plugin": "TeQuanQQGamePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

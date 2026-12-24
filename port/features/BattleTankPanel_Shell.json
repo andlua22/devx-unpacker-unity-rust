@@ -1,0 +1,125 @@
+{
+  "id": "BattleTankPanel_Shell",
+  "kind": "panel",
+  "title": "BattleTankPanel_Shell",
+  "status": "installed",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battletankpanel_shell.ab/CAB-24b6c58d9c76290f440ce0e86dbd3e45",
+    "class": "SC.UI.BattleTankPanel_Shell",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x154D130",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x154D4F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClikcEsc",
+        "rva": "0x154D540",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x154D800",
+        "status": "todo"
+      },
+      {
+        "name": "PlaySound",
+        "rva": "0x154DA38",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeUI",
+        "rva": "0x154DBD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickQuit",
+        "rva": "0x154DCE8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInCarDrive",
+        "rva": "0x154DD94",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHuanZuo",
+        "rva": "0x154DE40",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBullets",
+        "rva": "0x154DEEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKaiJing",
+        "rva": "0x154E670",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpFire",
+        "rva": "0x154E930",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownFire",
+        "rva": "0x154EB00",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x154EF48",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBulletNum",
+        "rva": "0x154F488",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x154F59C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x154F6EC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x154F730",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x154FE48",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<ShowBullets>b__0",
+        "rva": "0x154FF18",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::battle_tank_panel_shell",
+    "plugin": "BattleTankPanel_ShellPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

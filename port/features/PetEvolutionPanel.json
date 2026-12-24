@@ -1,0 +1,138 @@
+{
+  "id": "PetEvolutionPanel",
+  "kind": "panel",
+  "title": "PetEvolutionPanel",
+  "status": "todo",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetEvolutionPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18E6C74",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18E6F5C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18E6FAC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18E72E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetEmpty",
+        "rva": "0x18E7594",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateResultPet",
+        "rva": "0x18E7774",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelectMajorPet",
+        "rva": "0x18E7BC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelectMinorPet",
+        "rva": "0x18E7E64",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCost",
+        "rva": "0x18E8074",
+        "status": "todo"
+      },
+      {
+        "name": "SetMainResultPet",
+        "rva": "0x18E89A8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18E8DD8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18E9390",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18E9430",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x18E9538",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_2",
+        "rva": "0x18E98A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_4",
+        "rva": "0x18E9AE4",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateCost>b__12_0",
+        "rva": "0x18E9D94",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_5",
+        "rva": "0x18EA094",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_3",
+        "rva": "0x18EA204",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<UpdateResultPet>b__7_0",
+        "rva": "0x18EA428",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_0.<UpdateResultPet>b__1",
+        "rva": "0x18EA47C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_1.<UpdateResultPet>b__2",
+        "rva": "0x18EA730",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "PetEvoLockSkillPanel",
+      "PetListPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.PetCfg",
+    "cfg.PetEvolutionCfg"
+  ],
+  "target": {
+    "module": "ported::pet_evolution_panel",
+    "plugin": "PetEvolutionPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,79 @@
+{
+  "id": "CarDiyRenamePanel",
+  "kind": "panel",
+  "title": "CarDiyRenamePanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyRenamePanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BA14F8",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BA16D0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BA1838",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BA1888",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BA1BD8",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1BA1C94",
+        "status": "todo"
+      },
+      {
+        "name": "ContainSpecialCharacter",
+        "rva": "0x1BA1D84",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x1BA1E60",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BA1F7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__13_0",
+        "rva": "0x1BA1FF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__13_1",
+        "rva": "0x1BA2004",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CarDiyRenamePanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::car_diy_rename_panel",
+    "plugin": "CarDiyRenamePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

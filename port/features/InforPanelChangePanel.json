@@ -1,0 +1,132 @@
+{
+  "id": "InforPanelChangePanel",
+  "kind": "panel",
+  "title": "InforPanelChangePanel",
+  "status": "installed",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/inforpanelchangepanel.ab/CAB-49f58b278fc6280d9d99738e84b19ec1",
+    "class": "SC.UI.InforPanelChangePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19214B8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x192168C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19216DC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowButton",
+        "rva": "0x1921860",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1921988",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19219E0",
+        "status": "todo"
+      },
+      {
+        "name": "InitTypeToNameDic",
+        "rva": "0x1921A24",
+        "status": "todo"
+      },
+      {
+        "name": "GetAchievementTasksByTp",
+        "rva": "0x1921C6C",
+        "status": "todo"
+      },
+      {
+        "name": "SetContentScp",
+        "rva": "0x1921F8C",
+        "status": "todo"
+      },
+      {
+        "name": "SetTypeScp",
+        "rva": "0x1922108",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTypeScpSelect",
+        "rva": "0x19223C4",
+        "status": "todo"
+      },
+      {
+        "name": "FillAchievementCell",
+        "rva": "0x192251C",
+        "status": "todo"
+      },
+      {
+        "name": "SetFrameIcon",
+        "rva": "0x19227A8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateContentScpSelect",
+        "rva": "0x1922ADC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1922C04",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1922F1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x1923074",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x1923080",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x192308C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<SetTypeScp>b__0",
+        "rva": "0x192322C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillAchievementCell>b__0",
+        "rva": "0x19232F4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.AchievementLevelEffectCfg",
+    "cfg.AchievementTaskCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::infor_panel_change_panel",
+    "plugin": "InforPanelChangePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,67 @@
+{
+  "id": "ShoppingRandomDropPanel",
+  "kind": "panel",
+  "title": "ShoppingRandomDropPanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ShoppingRandomDropPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A4BED8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A4BFEC",
+        "status": "todo"
+      },
+      {
+        "name": "AddNumToDictionary",
+        "rva": "0x1A4C03C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A4C16C",
+        "status": "todo"
+      },
+      {
+        "name": "InitAwardItem",
+        "rva": "0x1A4C700",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A4C85C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A4C8C0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A4CA7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1A4CAD4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::shopping_random_drop_panel",
+    "plugin": "ShoppingRandomDropPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

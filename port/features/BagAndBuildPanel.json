@@ -1,0 +1,93 @@
+{
+  "id": "BagAndBuildPanel",
+  "kind": "panel",
+  "title": "BagAndBuildPanel",
+  "status": "installed",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/bagandbuildpanel.ab/CAB-0e4cfa1e305435d4b856c7e12f07d2b2",
+    "class": "SC.UI.BagAndBuildPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x192DD2C",
+        "status": "todo"
+      },
+      {
+        "name": "AttachPage2Btn",
+        "rva": "0x192E354",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x192E474",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x192E534",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x192E578",
+        "status": "todo"
+      },
+      {
+        "name": "JumpToProduce",
+        "rva": "0x192EB24",
+        "status": "todo"
+      },
+      {
+        "name": "ToBuild",
+        "rva": "0x192EC6C",
+        "status": "todo"
+      },
+      {
+        "name": "FindUseToBuild",
+        "rva": "0x192ED98",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x192EEC0",
+        "status": "todo"
+      },
+      {
+        "name": "GetProduceCell",
+        "rva": "0x192F2E4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x192F3B0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x192F73C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x192F850",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<AttachPage2Btn>b__0",
+        "rva": "0x192F900",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::bag_and_build_panel",
+    "plugin": "BagAndBuildPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

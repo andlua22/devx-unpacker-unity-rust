@@ -1,0 +1,105 @@
+{
+  "id": "VipTaskPanel",
+  "kind": "panel",
+  "title": "VipTaskPanel",
+  "status": "todo",
+  "priority": 2016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VipTaskPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C12284",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C12664",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C1299C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C129EC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeType",
+        "rva": "0x1C12B98",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshData",
+        "rva": "0x1C12C44",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRed",
+        "rva": "0x1C12F44",
+        "status": "todo"
+      },
+      {
+        "name": "InitWeekItem",
+        "rva": "0x1C131FC",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x1C13C70",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C13DAC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C13F58",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__30_0",
+        "rva": "0x1C13FB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__30_1",
+        "rva": "0x1C13FBC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__30_2",
+        "rva": "0x1C13FC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<InitWeekItem>b__0",
+        "rva": "0x1C13FEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_1.<InitWeekItem>b__1",
+        "rva": "0x1C140C8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::vip_task_panel",
+    "plugin": "VipTaskPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

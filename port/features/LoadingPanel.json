@@ -1,0 +1,191 @@
+{
+  "id": "LoadingPanel",
+  "kind": "panel",
+  "title": "LoadingPanel",
+  "status": "installed",
+  "priority": 999032,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/loadingpanel.ab/CAB-deab6f83fef139c3ca63781ff77a353a",
+    "class": "SC.UI.LoadingPanel",
+    "methods": [
+      {
+        "name": "LoadPreFont",
+        "rva": "0x17C964C",
+        "status": "todo"
+      },
+      {
+        "name": "LoadPre",
+        "rva": "0x17C9718",
+        "status": "todo"
+      },
+      {
+        "name": "LoadAllCfg",
+        "rva": "0x17C97DC",
+        "status": "todo"
+      },
+      {
+        "name": "WaitUpdateFinish",
+        "rva": "0x17C989C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x17C9960",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17C9DDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRepair",
+        "rva": "0x17C9EE0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17C9FB4",
+        "status": "todo"
+      },
+      {
+        "name": "Load",
+        "rva": "0x17CA0EC",
+        "status": "todo"
+      },
+      {
+        "name": "IsLowEndPhone",
+        "rva": "0x17CA424",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17CA478",
+        "status": "todo"
+      },
+      {
+        "name": "SetProgerss",
+        "rva": "0x17CA5C8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateError",
+        "rva": "0x17CA9C4",
+        "status": "todo"
+      },
+      {
+        "name": "FinishUpdate",
+        "rva": "0x17CABBC",
+        "status": "todo"
+      },
+      {
+        "name": "FinishSlider",
+        "rva": "0x17CB48C",
+        "status": "todo"
+      },
+      {
+        "name": "Login",
+        "rva": "0x17CB5C8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x17CBD7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLoginFinish",
+        "rva": "0x17CBE20",
+        "status": "todo"
+      },
+      {
+        "name": "SNoCreateRoleHandle",
+        "rva": "0x17CC02C",
+        "status": "todo"
+      },
+      {
+        "name": "OnHideAnimation",
+        "rva": "0x17CC2B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x17CC30C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17CC434",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17CC688",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x17CCAC4",
+        "status": "todo"
+      },
+      {
+        "name": "<Load>b__13_0",
+        "rva": "0x17CCB9C",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadPreFont>d__4.MoveNext",
+        "rva": "0x17CCBD4",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadPre>d__5.MoveNext",
+        "rva": "0x17CCD2C",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadPre>d__5.<>m__Finally1",
+        "rva": "0x17CD704",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadAllCfg>d__6.MoveNext",
+        "rva": "0x17CD7C0",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadAllCfg>d__6.<>m__Finally1",
+        "rva": "0x17CDF54",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitUpdateFinish>d__7.MoveNext",
+        "rva": "0x17CDFF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FinishUpdate>b__18_0",
+        "rva": "0x17CE2D8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "EstablishPanel",
+      "LoginAccoutPanel",
+      "LoginPanel",
+      "ResRepairPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CfgManager",
+    "cfg.LoadPanelCfg"
+  ],
+  "target": {
+    "module": "ported::loading_panel",
+    "plugin": "LoadingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

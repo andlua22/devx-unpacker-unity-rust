@@ -1,0 +1,89 @@
+{
+  "id": "PrivilegeConfirmPanel",
+  "kind": "panel",
+  "title": "PrivilegeConfirmPanel",
+  "status": "todo",
+  "priority": 2013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PrivilegeConfirmPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19272A0",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x192756C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1927630",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1927680",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1927920",
+        "status": "todo"
+      },
+      {
+        "name": "OnSMonthlyPaymentInfo",
+        "rva": "0x1927A68",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1927ACC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1927CEC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1927D44",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x1927E4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_2",
+        "rva": "0x1927EE4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_3",
+        "rva": "0x1928068",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__3.MoveNext",
+        "rva": "0x19281F0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.HelpInfoCfg"
+  ],
+  "target": {
+    "module": "ported::privilege_confirm_panel",
+    "plugin": "PrivilegeConfirmPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

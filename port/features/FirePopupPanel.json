@@ -1,0 +1,99 @@
+{
+  "id": "FirePopupPanel",
+  "kind": "panel",
+  "title": "FirePopupPanel",
+  "status": "todo",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x169B10C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x169B358",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x169B3A8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFormula",
+        "rva": "0x169B6C8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFuel",
+        "rva": "0x169B7B4",
+        "status": "todo"
+      },
+      {
+        "name": "FillFormulaCell",
+        "rva": "0x169BAA0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x169C550",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x169CA8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x169CBD0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_1",
+        "rva": "0x169CBDC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_2",
+        "rva": "0x169CC4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<FillFormulaCell>b__0",
+        "rva": "0x169CCD4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_1.<FillFormulaCell>b__1",
+        "rva": "0x169CD44",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<UpdateFuel>b__0",
+        "rva": "0x169CDB4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseUpgradeCfg",
+    "cfg.CookbookCfg",
+    "cfg.GNSSFuelCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fire_popup_panel",
+    "plugin": "FirePopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

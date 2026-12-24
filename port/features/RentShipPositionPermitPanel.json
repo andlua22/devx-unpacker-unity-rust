@@ -1,0 +1,87 @@
+{
+  "id": "RentShipPositionPermitPanel",
+  "kind": "panel",
+  "title": "RentShipPositionPermitPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.RentShipPositionPermitPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C06298",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C06488",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C0661C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C0666C",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowFriendList",
+        "rva": "0x1C067D8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C06BE4",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowFriendCell",
+        "rva": "0x1C06D10",
+        "status": "todo"
+      },
+      {
+        "name": "_GoBackClick",
+        "rva": "0x1C07008",
+        "status": "todo"
+      },
+      {
+        "name": "_SelectAllClick",
+        "rva": "0x1C070B0",
+        "status": "todo"
+      },
+      {
+        "name": "_CancelAllClick",
+        "rva": "0x1C0713C",
+        "status": "todo"
+      },
+      {
+        "name": "_AuthSuccess",
+        "rva": "0x1C071C8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C0724C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<_ShowFriendCell>b__0",
+        "rva": "0x1C072C4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::rent_ship_position_permit_panel",
+    "plugin": "RentShipPositionPermitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

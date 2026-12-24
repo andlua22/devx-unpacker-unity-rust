@@ -1,0 +1,138 @@
+{
+  "id": "CommunityServerPanel",
+  "kind": "panel",
+  "title": "CommunityServerPanel",
+  "status": "todo",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityServerPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x165FA7C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x165FCDC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x165FD2C",
+        "status": "todo"
+      },
+      {
+        "name": "SetServerDic",
+        "rva": "0x165FE74",
+        "status": "todo"
+      },
+      {
+        "name": "SetServerList",
+        "rva": "0x1660324",
+        "status": "todo"
+      },
+      {
+        "name": "SetTotalGain",
+        "rva": "0x1661F2C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16621C0",
+        "status": "todo"
+      },
+      {
+        "name": "ReNewServer",
+        "rva": "0x1662304",
+        "status": "todo"
+      },
+      {
+        "name": "GetServerTotalOLnum",
+        "rva": "0x1662374",
+        "status": "todo"
+      },
+      {
+        "name": "GetCFServerTotalNum",
+        "rva": "0x1662598",
+        "status": "todo"
+      },
+      {
+        "name": "SetPosition",
+        "rva": "0x16627E4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1662C60",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1662CAC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1662F6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x1663050",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__5_1",
+        "rva": "0x16630F0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<SetServerList>b__2",
+        "rva": "0x1663184",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<SetServerList>b__3",
+        "rva": "0x16639F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_1.<SetServerList>b__0",
+        "rva": "0x166426C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_1.<SetServerList>b__1",
+        "rva": "0x16643CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_2.<SetServerList>b__4",
+        "rva": "0x16644A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_2.<SetServerList>b__5",
+        "rva": "0x1664540",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CommunityAccessPanel",
+      "CommunityBuyPanel",
+      "CommunityPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CommunityCfg"
+  ],
+  "target": {
+    "module": "ported::community_server_panel",
+    "plugin": "CommunityServerPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

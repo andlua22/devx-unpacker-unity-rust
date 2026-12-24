@@ -1,0 +1,59 @@
+{
+  "id": "GuideMainPanel_old",
+  "kind": "panel",
+  "title": "GuideMainPanel_old",
+  "status": "todo",
+  "priority": 999007,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GuideMainPanel_old",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BEF1E4",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BEF37C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BEF4D0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BEF514",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BEF584",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BEF5E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_0",
+        "rva": "0x1BEF6CC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "GuideTwoPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::guide_main_panel_old",
+    "plugin": "GuideMainPanel_oldPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

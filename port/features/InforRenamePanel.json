@@ -1,0 +1,97 @@
+{
+  "id": "InforRenamePanel",
+  "kind": "panel",
+  "title": "InforRenamePanel",
+  "status": "installed",
+  "priority": 2014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/inforrenamepanel.ab/CAB-ed1c3826634f83bfa0282c07f969a78f",
+    "class": "SC.UI.InforRenamePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1923390",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19235E8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1923638",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemNumerChange",
+        "rva": "0x19237A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChangeName",
+        "rva": "0x1923800",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x192387C",
+        "status": "todo"
+      },
+      {
+        "name": "LengthString",
+        "rva": "0x19239AC",
+        "status": "todo"
+      },
+      {
+        "name": "ContainSpecialCharacter",
+        "rva": "0x1923A70",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1923B4C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1923B90",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1923D04",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass2_0.<onInit>b__0",
+        "rva": "0x1923DD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass2_0.<onInit>b__1",
+        "rva": "0x1923DF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass2_0.<onInit>b__2",
+        "rva": "0x1923E68",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::infor_rename_panel",
+    "plugin": "InforRenamePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,139 @@
+{
+  "id": "WarSubscribePanel",
+  "kind": "panel",
+  "title": "WarSubscribePanel",
+  "status": "installed",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/warsubscribepanel.ab/CAB-963fc5ab9382976a9016fd6e99bc5973",
+    "class": "SC.UI.WarSubscribePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1501324",
+        "status": "todo"
+      },
+      {
+        "name": "initList",
+        "rva": "0x15016B4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1501B94",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1501BE4",
+        "status": "todo"
+      },
+      {
+        "name": "InitReward",
+        "rva": "0x150242C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBtn",
+        "rva": "0x1502908",
+        "status": "todo"
+      },
+      {
+        "name": "IntTimeToString",
+        "rva": "0x1502CC0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTime",
+        "rva": "0x1502FFC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1503098",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnReceiveMoney",
+        "rva": "0x15031D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnReveiveGift",
+        "rva": "0x15032E0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPanel",
+        "rva": "0x150354C",
+        "status": "todo"
+      },
+      {
+        "name": "GetDay",
+        "rva": "0x15038DC",
+        "status": "todo"
+      },
+      {
+        "name": "GetHour",
+        "rva": "0x1503990",
+        "status": "todo"
+      },
+      {
+        "name": "GetMinute",
+        "rva": "0x1503AA8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1503BD8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15041AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x1504308",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_1",
+        "rva": "0x15043A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_2",
+        "rva": "0x15044C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_3",
+        "rva": "0x15045E0",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeTime>d__14.MoveNext",
+        "rva": "0x15046AC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ShoppingPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DropItemCfg",
+    "cfg.ItemCfg",
+    "cfg.RechargeCfg"
+  ],
+  "target": {
+    "module": "ported::war_subscribe_panel",
+    "plugin": "WarSubscribePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

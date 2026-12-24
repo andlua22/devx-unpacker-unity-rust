@@ -1,0 +1,112 @@
+{
+  "id": "FirePowerChoicePanel",
+  "kind": "panel",
+  "title": "FirePowerChoicePanel",
+  "status": "todo",
+  "priority": 999018,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerChoicePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16E15B0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16E1820",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16E1870",
+        "status": "todo"
+      },
+      {
+        "name": "SetWarInfoList",
+        "rva": "0x16E19BC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16E1D4C",
+        "status": "todo"
+      },
+      {
+        "name": "FillWarInfo",
+        "rva": "0x16E1E90",
+        "status": "todo"
+      },
+      {
+        "name": "IntTimeToString",
+        "rva": "0x16E24F8",
+        "status": "todo"
+      },
+      {
+        "name": "ClickNextPage",
+        "rva": "0x16E2768",
+        "status": "todo"
+      },
+      {
+        "name": "ClickPreviewPage",
+        "rva": "0x16E2A08",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSearchZhanJu",
+        "rva": "0x16E2C40",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSearchRoleId",
+        "rva": "0x16E2E4C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16E3058",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16E33B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x16E3408",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x16E3414",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_2",
+        "rva": "0x16E3418",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillWarInfo>b__0",
+        "rva": "0x16E343C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_1.<FillWarInfo>b__1",
+        "rva": "0x16E36B8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fire_power_choice_panel",
+    "plugin": "FirePowerChoicePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

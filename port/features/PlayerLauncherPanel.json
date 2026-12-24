@@ -1,0 +1,227 @@
+{
+  "id": "PlayerLauncherPanel",
+  "kind": "panel",
+  "title": "PlayerLauncherPanel",
+  "status": "todo",
+  "priority": 999040,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PlayerLauncherPanel",
+    "methods": [
+      {
+        "name": "CloseImpl",
+        "rva": "0x153B840",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x153B884",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x153BD34",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x153C4F8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x153C9C8",
+        "status": "todo"
+      },
+      {
+        "name": "CalArmRotation",
+        "rva": "0x153D118",
+        "status": "todo"
+      },
+      {
+        "name": "SetDeviceRotation",
+        "rva": "0x153D500",
+        "status": "todo"
+      },
+      {
+        "name": "CalPressFireBtn",
+        "rva": "0x153D760",
+        "status": "todo"
+      },
+      {
+        "name": "CalAltigraph",
+        "rva": "0x153D814",
+        "status": "todo"
+      },
+      {
+        "name": "GetOutEmitter",
+        "rva": "0x153D974",
+        "status": "todo"
+      },
+      {
+        "name": "StartMotion",
+        "rva": "0x153DE24",
+        "status": "todo"
+      },
+      {
+        "name": "CheckCanEmitter",
+        "rva": "0x153E1C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnStartParabola",
+        "rva": "0x153E318",
+        "status": "todo"
+      },
+      {
+        "name": "OnLeaveParabolicState",
+        "rva": "0x153E538",
+        "status": "todo"
+      },
+      {
+        "name": "OnParachuteLand",
+        "rva": "0x153E588",
+        "status": "todo"
+      },
+      {
+        "name": "OnMakeDestination",
+        "rva": "0x153E620",
+        "status": "todo"
+      },
+      {
+        "name": "CancelAutoControl",
+        "rva": "0x153EAD0",
+        "status": "todo"
+      },
+      {
+        "name": "OpenBattleMap",
+        "rva": "0x153ECB8",
+        "status": "todo"
+      },
+      {
+        "name": "Land",
+        "rva": "0x153EF3C",
+        "status": "todo"
+      },
+      {
+        "name": "DragTriggerDown",
+        "rva": "0x153F040",
+        "status": "todo"
+      },
+      {
+        "name": "DragTriggerUp",
+        "rva": "0x153F13C",
+        "status": "todo"
+      },
+      {
+        "name": "DragTouchPadDown",
+        "rva": "0x153F22C",
+        "status": "todo"
+      },
+      {
+        "name": "DragTouchPadUp",
+        "rva": "0x153F328",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragTouchPad",
+        "rva": "0x153F458",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x153F57C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x153FA1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_0",
+        "rva": "0x153FAD4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_1",
+        "rva": "0x153FB3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_2",
+        "rva": "0x153FB9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_3",
+        "rva": "0x153FBA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_4",
+        "rva": "0x153FBA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_5",
+        "rva": "0x153FBAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_6",
+        "rva": "0x153FBB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_7",
+        "rva": "0x153FBB8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_8",
+        "rva": "0x153FBBC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_9",
+        "rva": "0x153FBC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_10",
+        "rva": "0x153FBC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_11",
+        "rva": "0x153FBC8",
+        "status": "todo"
+      },
+      {
+        "name": "<OnStartParabola>b__23_0",
+        "rva": "0x153FBCC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OpenBattleMap>b__33_0",
+        "rva": "0x1540DAC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BattleMapPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.PlayerEmitterCfg",
+    "cfg.SoundCfg"
+  ],
+  "target": {
+    "module": "ported::player_launcher_panel",
+    "plugin": "PlayerLauncherPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

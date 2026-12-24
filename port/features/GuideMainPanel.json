@@ -1,0 +1,90 @@
+{
+  "id": "GuideMainPanel",
+  "kind": "panel",
+  "title": "GuideMainPanel",
+  "status": "installed",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/guidemainpanel.ab/CAB-34d7600ef253c772b45b84bf2711deb4",
+    "class": "SC.UI.GuideMainPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BEDDFC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BEE048",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BEE130",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BEE174",
+        "status": "todo"
+      },
+      {
+        "name": "SetFocus",
+        "rva": "0x1BEE3D4",
+        "status": "todo"
+      },
+      {
+        "name": "onClickNext",
+        "rva": "0x1BEE980",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x1BEEA3C",
+        "status": "todo"
+      },
+      {
+        "name": "FollowFocusedObject",
+        "rva": "0x1BEECE0",
+        "status": "todo"
+      },
+      {
+        "name": "ReleaseFocusedObject",
+        "rva": "0x1BEEF1C",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x1BEF070",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BEF0C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x1BEF124",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BEF16C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "GuideMainPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::guide_main_panel",
+    "plugin": "GuideMainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

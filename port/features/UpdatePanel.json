@@ -1,0 +1,189 @@
+{
+  "id": "UpdatePanel",
+  "kind": "panel",
+  "title": "UpdatePanel",
+  "status": "todo",
+  "priority": 999033,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.UpdatePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B4B764",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B4BB94",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B4BC98",
+        "status": "todo"
+      },
+      {
+        "name": "IsToShenhefu",
+        "rva": "0x1B4BEF0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPage",
+        "rva": "0x1B4C014",
+        "status": "todo"
+      },
+      {
+        "name": "OnUploadLog",
+        "rva": "0x1B4C240",
+        "status": "todo"
+      },
+      {
+        "name": "WaitUploadLogFile",
+        "rva": "0x1B4C498",
+        "status": "todo"
+      },
+      {
+        "name": "UploadLogFile",
+        "rva": "0x1B4C55C",
+        "status": "todo"
+      },
+      {
+        "name": "NoticeChange",
+        "rva": "0x1B4C62C",
+        "status": "todo"
+      },
+      {
+        "name": "ApkUpdateShow",
+        "rva": "0x1B4C804",
+        "status": "todo"
+      },
+      {
+        "name": "NormalUpdateShow",
+        "rva": "0x1B4CBC4",
+        "status": "todo"
+      },
+      {
+        "name": "HttpDownLoadFile",
+        "rva": "0x1B4D100",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchDownType",
+        "rva": "0x1B4D2F8",
+        "status": "todo"
+      },
+      {
+        "name": "InitCallBack",
+        "rva": "0x1B4D354",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeSize",
+        "rva": "0x1B4D5A8",
+        "status": "todo"
+      },
+      {
+        "name": "FinishCallBack",
+        "rva": "0x1B4D658",
+        "status": "todo"
+      },
+      {
+        "name": "DowningCallBack",
+        "rva": "0x1B4D748",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeSize",
+        "rva": "0x1B4DAD4",
+        "status": "todo"
+      },
+      {
+        "name": "sec_to_hms",
+        "rva": "0x1B4DB84",
+        "status": "todo"
+      },
+      {
+        "name": "DownLoadErrorCallBack",
+        "rva": "0x1B4DFB8",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x1B4E280",
+        "status": "todo"
+      },
+      {
+        "name": "SetProgerss",
+        "rva": "0x1B4E5A4",
+        "status": "todo"
+      },
+      {
+        "name": "FixedUpdate",
+        "rva": "0x1B4EECC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B4EF24",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B4F0E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnRepairClick",
+        "rva": "0x1B4F27C",
+        "status": "todo"
+      },
+      {
+        "name": "OnConfirmClick",
+        "rva": "0x1B4F414",
+        "status": "todo"
+      },
+      {
+        "name": "OnQuitClick",
+        "rva": "0x1B4FAF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenAnnounceClick",
+        "rva": "0x1B4FC68",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseAnnounceClick",
+        "rva": "0x1B4FD08",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B4FDA8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B50118",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitUploadLogFile>d__25.MoveNext",
+        "rva": "0x1B501CC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ResRepairPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::update_panel",
+    "plugin": "UpdatePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

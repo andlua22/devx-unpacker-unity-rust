@@ -1,0 +1,302 @@
+{
+  "id": "GMToolPanel",
+  "kind": "panel",
+  "title": "GMToolPanel",
+  "status": "todo",
+  "priority": 2055,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GMToolPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1767904",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1768BB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendNotice",
+        "rva": "0x1768C04",
+        "status": "todo"
+      },
+      {
+        "name": "AddNoticeContent",
+        "rva": "0x1768F94",
+        "status": "todo"
+      },
+      {
+        "name": "AddMailContent",
+        "rva": "0x17690F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnCleanNotice",
+        "rva": "0x17692CC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoticeContent",
+        "rva": "0x176939C",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputItemChange",
+        "rva": "0x17694B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendTpToggle4",
+        "rva": "0x176963C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInput",
+        "rva": "0x17696B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendTpToggle3",
+        "rva": "0x1769768",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendTpToggle2",
+        "rva": "0x17697DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendTpToggle1",
+        "rva": "0x1769850",
+        "status": "todo"
+      },
+      {
+        "name": "OnToggle1",
+        "rva": "0x17698C0",
+        "status": "todo"
+      },
+      {
+        "name": "OnToggle2",
+        "rva": "0x1769920",
+        "status": "todo"
+      },
+      {
+        "name": "OnBanTalkToggle1",
+        "rva": "0x17699F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBanTalkToggle2",
+        "rva": "0x1769ABC",
+        "status": "todo"
+      },
+      {
+        "name": "OnReNameToggle1",
+        "rva": "0x1769B20",
+        "status": "todo"
+      },
+      {
+        "name": "OnReNameToggle2",
+        "rva": "0x1769B84",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1769BE8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMailContent",
+        "rva": "0x1769E10",
+        "status": "todo"
+      },
+      {
+        "name": "OnSend",
+        "rva": "0x1769F24",
+        "status": "todo"
+      },
+      {
+        "name": "OnClean",
+        "rva": "0x176AAAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnCleanFJ",
+        "rva": "0x176ADA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnCancelFJ",
+        "rva": "0x176AE44",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendFJ",
+        "rva": "0x176AED4",
+        "status": "todo"
+      },
+      {
+        "name": "OnCleanForbidRoleTalk",
+        "rva": "0x176B1A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnCancelForbidRoleTalk",
+        "rva": "0x176B24C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendGMForbidRoleTalk",
+        "rva": "0x176B2DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendCGMUnForbidRoleTalk",
+        "rva": "0x176B594",
+        "status": "todo"
+      },
+      {
+        "name": "OnClearForceChangeName",
+        "rva": "0x176B7B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendCGMForceChangeName",
+        "rva": "0x176B85C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x176BAC0",
+        "status": "todo"
+      },
+      {
+        "name": "SetNoticeCell",
+        "rva": "0x176BBD0",
+        "status": "todo"
+      },
+      {
+        "name": "SetMailCell",
+        "rva": "0x176BE44",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x176C18C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x176C280",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x176C2CC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x176CDF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_0",
+        "rva": "0x176D038",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_1",
+        "rva": "0x176D040",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_2",
+        "rva": "0x176D048",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_3",
+        "rva": "0x176D050",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_4",
+        "rva": "0x176D058",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_5",
+        "rva": "0x176D060",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_6",
+        "rva": "0x176D068",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_7",
+        "rva": "0x176D070",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_8",
+        "rva": "0x176D078",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_9",
+        "rva": "0x176D080",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_10",
+        "rva": "0x176D088",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_11",
+        "rva": "0x176D090",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__50_12",
+        "rva": "0x176D09C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass88_0.<SetNoticeCell>b__0",
+        "rva": "0x176D0D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass90_0.<SetMailCell>b__0",
+        "rva": "0x176D0FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass90_0.<SetMailCell>b__1",
+        "rva": "0x176D130",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "GMMailPopupPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.MultiLanguageIndexCfg"
+  ],
+  "target": {
+    "module": "ported::gm_tool_panel",
+    "plugin": "GMToolPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

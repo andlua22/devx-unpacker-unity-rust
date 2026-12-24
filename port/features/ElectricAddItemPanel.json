@@ -1,0 +1,90 @@
+{
+  "id": "ElectricAddItemPanel",
+  "kind": "panel",
+  "title": "ElectricAddItemPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ElectricAddItemPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16C1E2C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16C2108",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16C2158",
+        "status": "todo"
+      },
+      {
+        "name": "SplitItemSucess",
+        "rva": "0x16C2428",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16C2478",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x16C24D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x16C28B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x16C2954",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x16C29EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x16C2A6C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x16C2B8C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16C2BF0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16C2E8C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BuildPart",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::electric_add_item_panel",
+    "plugin": "ElectricAddItemPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,203 @@
+{
+  "id": "LadderBuyLevelPanel",
+  "kind": "panel",
+  "title": "LadderBuyLevelPanel",
+  "status": "todo",
+  "priority": 3035,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LadderBuyLevelPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17A69FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17A6F74",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17A6FC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x17A7504",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLevel",
+        "rva": "0x17A7670",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshReward",
+        "rva": "0x17A7A1C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshConsume",
+        "rva": "0x17A805C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x17A83AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTryOnRoleTips",
+        "rva": "0x17A8408",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLevelDelegent",
+        "rva": "0x17A8520",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17A8570",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17A89E4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAwardContent",
+        "rva": "0x17A8A28",
+        "status": "todo"
+      },
+      {
+        "name": "FillLadderItemData",
+        "rva": "0x17A8B00",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateSelected",
+        "rva": "0x17A8F9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfGiftPreview",
+        "rva": "0x17A90C8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAwardModel",
+        "rva": "0x17A934C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x17A9720",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x17AA158",
+        "status": "todo"
+      },
+      {
+        "name": "FillGiftCell",
+        "rva": "0x17AA614",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuy",
+        "rva": "0x17AA9E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x17AADFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x17AB094",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17AB11C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17AB718",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x17AB7C0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x17AB7CC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_2",
+        "rva": "0x17AB7D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_3",
+        "rva": "0x17AB7DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_4",
+        "rva": "0x17AB7E4",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickBuy>b__30_0",
+        "rva": "0x17AB7EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__10_5",
+        "rva": "0x17AB964",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<FillLadderItemData>b__0",
+        "rva": "0x17ABA30",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillGiftCell>b__0",
+        "rva": "0x17ABA74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<ShowHeroSkin>b__0",
+        "rva": "0x17ABAB8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleSuitSkinCfg"
+  ],
+  "target": {
+    "module": "ported::ladder_buy_level_panel",
+    "plugin": "LadderBuyLevelPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

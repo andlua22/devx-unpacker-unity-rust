@@ -1,0 +1,491 @@
+{
+  "id": "BattleCarPanel",
+  "kind": "panel",
+  "title": "BattleCarPanel",
+  "status": "installed",
+  "priority": 999092,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlecarpanel.ab/CAB-6a347cc793f2cdb0879c91e2fafff50b",
+    "class": "SC.UI.BattleCarPanel",
+    "methods": [
+      {
+        "name": "PcBind",
+        "rva": "0x15465F4",
+        "status": "todo"
+      },
+      {
+        "name": "InHelicopter",
+        "rva": "0x154719C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCheTiImageColor",
+        "rva": "0x1547464",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeVehicleControl",
+        "rva": "0x15478E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHuanZuo",
+        "rva": "0x154B7C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInCarDrive",
+        "rva": "0x154B9EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDownCar",
+        "rva": "0x154BBA8",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1550034",
+        "status": "todo"
+      },
+      {
+        "name": "SetCarOpBtn",
+        "rva": "0x1551CE8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1551EB4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnPosBySetting",
+        "rva": "0x1552088",
+        "status": "todo"
+      },
+      {
+        "name": "RunTick",
+        "rva": "0x1552E14",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfDie",
+        "rva": "0x1552E88",
+        "status": "todo"
+      },
+      {
+        "name": "ClearExtraButtonBind",
+        "rva": "0x1552F64",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15530C8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x155319C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x15534AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnFarCar",
+        "rva": "0x15537B4",
+        "status": "todo"
+      },
+      {
+        "name": "ZeroThreeSecondTick",
+        "rva": "0x155384C",
+        "status": "todo"
+      },
+      {
+        "name": "OnNearCar",
+        "rva": "0x15538E8",
+        "status": "todo"
+      },
+      {
+        "name": "get_HasOperatePart",
+        "rva": "0x1554154",
+        "status": "todo"
+      },
+      {
+        "name": "get_Car",
+        "rva": "0x1554238",
+        "status": "todo"
+      },
+      {
+        "name": "BindCarExtraButton",
+        "rva": "0x1554288",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x15547C8",
+        "status": "todo"
+      },
+      {
+        "name": "GetCarOpBtnIndex",
+        "rva": "0x1554954",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCarOpKeycodeTxt",
+        "rva": "0x1554A1C",
+        "status": "todo"
+      },
+      {
+        "name": "DownCarByPlayerHpChange",
+        "rva": "0x1554C28",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDriveCar",
+        "rva": "0x1554D9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickAddCarFuel",
+        "rva": "0x1555218",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpCar",
+        "rva": "0x155561C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSwitchTankPao",
+        "rva": "0x1555A54",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSwitchTankGun",
+        "rva": "0x1555B68",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBikePedalUp",
+        "rva": "0x1555C7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBikeJump",
+        "rva": "0x1555D94",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRetrieveBike",
+        "rva": "0x1555EB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarAddSpeed",
+        "rva": "0x1556124",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarAddSpeed",
+        "rva": "0x1556348",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCraftAddSpeed",
+        "rva": "0x1556418",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCraftAddSpeed",
+        "rva": "0x1556520",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarGasInput",
+        "rva": "0x1556628",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarGasInput",
+        "rva": "0x1556838",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarBake",
+        "rva": "0x1556928",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarBake",
+        "rva": "0x15569F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarBack",
+        "rva": "0x1556AC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarBack",
+        "rva": "0x1556BB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDowncarSteerRightInput",
+        "rva": "0x1556CA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpcarSteerRightInput",
+        "rva": "0x1556D98",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarSteerLeftInput",
+        "rva": "0x1556E88",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarSteerLeftInput",
+        "rva": "0x1556F78",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCarHorn",
+        "rva": "0x1557068",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCarTanShen",
+        "rva": "0x1557208",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRepairCar",
+        "rva": "0x1557404",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickResetCarPos",
+        "rva": "0x1557824",
+        "status": "todo"
+      },
+      {
+        "name": "InputCarPassword",
+        "rva": "0x1558080",
+        "status": "todo"
+      },
+      {
+        "name": "SetChangeVehiclePasswordForInsId",
+        "rva": "0x1558144",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeVehiclePassword",
+        "rva": "0x15581A8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeVehiclePassword",
+        "rva": "0x15585BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPermit_vehicle",
+        "rva": "0x1558680",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOperate_vehicle",
+        "rva": "0x1558AD4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCarInfo",
+        "rva": "0x1558FC4",
+        "status": "todo"
+      },
+      {
+        "name": "CarHasFlag",
+        "rva": "0x1559DC8",
+        "status": "todo"
+      },
+      {
+        "name": "InCarShow",
+        "rva": "0x1559E98",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBikePedalFreq",
+        "rva": "0x155A130",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBikePulmonary",
+        "rva": "0x155A278",
+        "status": "todo"
+      },
+      {
+        "name": "OnCarControllTypeChange",
+        "rva": "0x155A418",
+        "status": "todo"
+      },
+      {
+        "name": "SetDragCirclePos",
+        "rva": "0x155A550",
+        "status": "todo"
+      },
+      {
+        "name": "SetPcHidePos",
+        "rva": "0x155A800",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x155AAE4",
+        "status": "todo"
+      },
+      {
+        "name": "Control",
+        "rva": "0x155AC0C",
+        "status": "todo"
+      },
+      {
+        "name": "CancelControl",
+        "rva": "0x155AD24",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x155AE3C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x155BCB8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_4",
+        "rva": "0x155BDD8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_5",
+        "rva": "0x155BF5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_6",
+        "rva": "0x155C3A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_7",
+        "rva": "0x155C480",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__21_8",
+        "rva": "0x155C580",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_0",
+        "rva": "0x155C694",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_1",
+        "rva": "0x155C69C",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_2",
+        "rva": "0x155C6A4",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_3",
+        "rva": "0x155C6AC",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_4",
+        "rva": "0x155C6B4",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_5",
+        "rva": "0x155C6BC",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_6",
+        "rva": "0x155C6C4",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_7",
+        "rva": "0x155C6CC",
+        "status": "todo"
+      },
+      {
+        "name": "<BindCarExtraButton>b__32_8",
+        "rva": "0x155C6D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__21_0",
+        "rva": "0x155C770",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__21_1",
+        "rva": "0x155C7D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__21_2",
+        "rva": "0x155C838",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__21_3",
+        "rva": "0x155C8A0",
+        "status": "todo"
+      },
+      {
+        "name": "<ZeroThreeSecondTick>d__79.MoveNext",
+        "rva": "0x155C930",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass90_0.<PcBind>b__0",
+        "rva": "0x155CA88",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CarDiyOperatingPanel",
+      "CarDiyPermitPanel",
+      "LockPanel",
+      "TankOperatingPanel",
+      "ZaijuweixiuPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.PCHideCfg"
+  ],
+  "target": {
+    "module": "ported::battle_car_panel",
+    "plugin": "BattleCarPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

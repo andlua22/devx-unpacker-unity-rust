@@ -1,0 +1,95 @@
+{
+  "id": "BagUseTwoPanel",
+  "kind": "panel",
+  "title": "BagUseTwoPanel",
+  "status": "todo",
+  "priority": 2014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BagUseTwoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18631B4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1863448",
+        "status": "todo"
+      },
+      {
+        "name": "GetUseNumber",
+        "rva": "0x18638D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x1863920",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x1863AC0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x1863B5C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x1863BF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1863C7C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1863CE0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1863D2C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1863D7C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1864094",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x18640EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__7_0",
+        "rva": "0x18640F8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::bag_use_two_panel",
+    "plugin": "BagUseTwoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

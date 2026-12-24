@@ -1,0 +1,182 @@
+{
+  "id": "TriggerGiftBundlePanel",
+  "kind": "panel",
+  "title": "TriggerGiftBundlePanel",
+  "status": "todo",
+  "priority": 1031,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TriggerGiftBundlePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13F6280",
+        "status": "todo"
+      },
+      {
+        "name": "DoMultiSpecialMove",
+        "rva": "0x13F6428",
+        "status": "todo"
+      },
+      {
+        "name": "ShowEffect",
+        "rva": "0x13F6600",
+        "status": "todo"
+      },
+      {
+        "name": "DoSpecialMove",
+        "rva": "0x13F66B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13F6974",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshInfo",
+        "rva": "0x13F6C6C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGiftInfo",
+        "rva": "0x13F70B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuyGiftBundle",
+        "rva": "0x13F7104",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGiftBundleInfo",
+        "rva": "0x13F714C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowToggleGroup",
+        "rva": "0x13F7EAC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPanelWithIndex",
+        "rva": "0x13F8048",
+        "status": "todo"
+      },
+      {
+        "name": "CreateToggle",
+        "rva": "0x13F8178",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGiftPreviewInfo",
+        "rva": "0x13F83A4",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x13F88C8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13F8AE8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13F8EBC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13F8F0C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13F9280",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x13F93EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x13F93F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x13F9498",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<RefreshInfo>b__11_0",
+        "rva": "0x13FA5C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowGiftBundleInfo>b__0",
+        "rva": "0x13FA620",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowGiftBundleInfo>b__1",
+        "rva": "0x13FA648",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowGiftBundleInfo>b__2",
+        "rva": "0x13FA6F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowGiftBundleInfo>b__4",
+        "rva": "0x13FAAA0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowGiftBundleInfo>b__5",
+        "rva": "0x13FACF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ShowGiftBundleInfo>b__3",
+        "rva": "0x13FADC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<FillCell>b__0",
+        "rva": "0x13FAEF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<DoSpecialMove>b__0",
+        "rva": "0x13FAFD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_0.<DoSpecialMove>b__1",
+        "rva": "0x13FB070",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.GiftBoxCfg",
+    "cfg.ItemCfg",
+    "cfg.LuckyGiftCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::trigger_gift_bundle_panel",
+    "plugin": "TriggerGiftBundlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

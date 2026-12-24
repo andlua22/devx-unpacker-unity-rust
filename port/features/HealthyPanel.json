@@ -1,0 +1,77 @@
+{
+  "id": "HealthyPanel",
+  "kind": "panel",
+  "title": "HealthyPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.HealthyPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17C8D88",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17C8E14",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17C8F18",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17C901C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17C90C4",
+        "status": "todo"
+      },
+      {
+        "name": "Zoom",
+        "rva": "0x17C9108",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17C91CC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17C92D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__2_0",
+        "rva": "0x17C9328",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<Zoom>b__6_0",
+        "rva": "0x17C93DC",
+        "status": "todo"
+      },
+      {
+        "name": "<Zoom>d__6.MoveNext",
+        "rva": "0x17C9474",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::healthy_panel",
+    "plugin": "HealthyPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

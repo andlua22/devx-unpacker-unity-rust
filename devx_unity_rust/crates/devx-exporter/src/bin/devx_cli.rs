@@ -43,6 +43,8 @@ Usage:
   devx_cli ui-routes <input> --panels <dir> --out <ui_routes.json> [--asm <assembly>]
   devx_cli script-index build <input> [--cache <dir>]
   devx_cli script-index query <input> (--callees <m> | --callers <m> | --refs <Class.Method> | --readers <Class.field> | --writers <Class.field> | --strings <substr>) [--cache <dir>]
+  devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
+  devx_cli port (next | status | show <id> | done <id> | block <id> --note <reason>) [--dir <ledger>]
   devx_cli validate <assets_dir> [--strict]
   devx_cli coverage <assets_dir>
   devx_cli diff <expected> <actual> [--tolerance <absolute>]
@@ -77,6 +79,7 @@ fn main() -> ExitCode {
         "script-ir" => cmd_script_ir(&args[1..]),
         "ui-routes" => cmd_ui_routes(&args[1..]),
         "script-index" => cmd_script_index(&args[1..]),
+        "port" => cmd_port(&args[1..]),
         "validate" | "coverage" | "diff" => cmd_report(&args),
         "inspect" => cmd_inspect(&args[1..]),
         "extract-ab" => cmd_extract_ab(&args[1..]),
@@ -2100,6 +2103,128 @@ fn cmd_report(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// The index in `dir`, built from the report and stored there when absent.
+fn cached_index<R: std::borrow::Borrow<Il2CppDumpReport>>(
+    dir: &Path,
+    report: impl FnOnce() -> Result<R, String>,
+) -> Result<devx_scripts::index::ScriptIndex, String> {
+    if let Some(index) = devx_exporter::index_cache::load(dir)? {
+        return Ok(index);
+    }
+    let index = devx_scripts::index::ScriptIndex::build(report()?.borrow())
+        .map_err(|e| e.to_string())?;
+    index
+        .write_dir(dir)
+        .map_err(|e| format!("{}: {e}", dir.display()))?;
+    Ok(index)
+}
+
+fn cmd_port(args: &[String]) -> Result<(), String> {
+    use devx_exporter::port::{self, Ledger, Status};
+    let flags = ["--game", "--dir", "--asm", "--cache", "--note"];
+    let pos = positional_args(args, &flags, &[]);
+    let root = PathBuf::from(flag_value(args, "--dir")?.unwrap_or_else(|| "port".into()));
+    let ledger = Ledger::new(&root);
+    let io = |e: std::io::Error| e.to_string();
+    match pos.as_slice() {
+        [action, input] if action.as_str() == "plan" => port_plan(args, &ledger, input),
+        [action] if action.as_str() == "next" => {
+            let all = ledger.load_all().map_err(io)?;
+            let feature = port::next(&all).ok_or("nothing is left that can be started")?;
+            println!("{}", feature.id);
+            Ok(())
+        }
+        [action] if action.as_str() == "status" => {
+            let all = ledger.load_all().map_err(io)?;
+            for (status, name) in Status::ALL {
+                let count = all.values().filter(|f| f.status == status).count();
+                println!("{name:<12}{count}");
+            }
+            println!("{:<12}{}", "total", all.len());
+            for feature in all.values().filter(|f| f.stale()) {
+                println!("stale: {}", feature.id);
+            }
+            Ok(())
+        }
+        [action, id] if action.as_str() == "show" => {
+            let feature = ledger.load(id).map_err(io)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&feature).map_err(|e| e.to_string())?
+            );
+            for missing in feature.missing() {
+                eprintln!("not done: {missing}");
+            }
+            Ok(())
+        }
+        [action, id] if action.as_str() == "done" => {
+            let mut feature = ledger.load(id).map_err(io)?;
+            let missing = feature.missing();
+            if !missing.is_empty() {
+                return Err(format!("{id} is not done:\n  {}", missing.join("\n  ")));
+            }
+            feature.status = Status::Verified;
+            ledger.save(&feature).map_err(io)?;
+            Ok(())
+        }
+        [action, id] if action.as_str() == "block" => {
+            let reason = flag_value(args, "--note")?.ok_or("port block requires --note <reason>")?;
+            let mut feature = ledger.load(id).map_err(io)?;
+            feature.status = Status::Blocked;
+            feature.blocked = reason;
+            ledger.save(&feature).map_err(io)?;
+            Ok(())
+        }
+        _ => Err("port requires `plan <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+    }
+}
+
+fn port_plan(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    input: &str,
+) -> Result<(), String> {
+    use devx_exporter::{index_cache, port::plan};
+    let game = PathBuf::from(flag_value(args, "--game")?.ok_or("port plan requires --game <dir>")?);
+    let panels = game.join("assets/ui_panels");
+    if !panels.is_dir() {
+        return Err(format!("{} is not a directory", panels.display()));
+    }
+    let cache = match flag_value(args, "--cache")? {
+        Some(dir) => PathBuf::from(dir),
+        None => index_cache::default_root().map_err(|e| e.to_string())?,
+    };
+    let apk = Path::new(input);
+    let read = |e: std::io::Error| format!("{input}: {e}");
+    let sha = index_cache::file_digest(apk).map_err(read)?;
+    let dir = index_cache::directory(&cache, apk).map_err(read)?;
+    let report = load_il2cpp_report(input)?;
+    let index = cached_index(&dir, || Ok(&report))?;
+    let asm = flag_value(args, "--asm")?.unwrap_or_else(|| "Assembly-CSharp.dll".into());
+    let mut classes = plan::panel_classes(&report, &asm);
+    if classes.is_empty() {
+        return Err(format!("no panel classes in {asm}"));
+    }
+    for panel in &mut classes {
+        let path = panels.join(format!("{}.json", panel.id));
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let doc: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| format!("{}: {e}", path.display()))?;
+        panel.installed = true;
+        panel.bundle = doc["source_bundle"].as_str().map(str::to_owned);
+    }
+    let io = |e: std::io::Error| e.to_string();
+    let features = plan::plan(&index, &classes, &sha, ledger.load_all().map_err(io)?);
+    let mut written = 0;
+    for feature in features.values() {
+        written += usize::from(ledger.save(feature).map_err(io)?);
+    }
+    println!("{} features, {written} written", features.len());
+    Ok(())
+}
+
 const INDEX_QUERIES: [&str; 6] = [
     "--callees",
     "--callers",
@@ -2111,7 +2236,7 @@ const INDEX_QUERIES: [&str; 6] = [
 
 fn cmd_script_index(args: &[String]) -> Result<(), String> {
     use devx_exporter::index_cache;
-    use devx_scripts::index::{ScriptIndex, UseKind};
+    use devx_scripts::index::UseKind;
     let flags: Vec<&str> = INDEX_QUERIES.iter().copied().chain(["--cache"]).collect();
     let pos = positional_args(args, &flags, &[]);
     let [action, input] = pos.as_slice() else {
@@ -2131,17 +2256,7 @@ fn cmd_script_index(args: &[String]) -> Result<(), String> {
     };
     let dir =
         index_cache::directory(&root, Path::new(input)).map_err(|e| format!("{input}: {e}"))?;
-    let index = match index_cache::load(&dir)? {
-        Some(index) => index,
-        None => {
-            let report = load_il2cpp_report(input)?;
-            let index = ScriptIndex::build(&report).map_err(|e| e.to_string())?;
-            index
-                .write_dir(&dir)
-                .map_err(|e| format!("{}: {e}", dir.display()))?;
-            index
-        }
-    };
+    let index = cached_index(&dir, || load_il2cpp_report(input))?;
     let Some((flag, value)) = asked.first() else {
         println!(
             "{} methods, {} direct call edges, {} references in {}",

@@ -1,0 +1,109 @@
+{
+  "id": "ComFirePowerInvitePanel",
+  "kind": "panel",
+  "title": "ComFirePowerInvitePanel",
+  "status": "todo",
+  "priority": 999017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ComFirePowerInvitePanel",
+    "methods": [
+      {
+        "name": "_CanInvite",
+        "rva": "0x15EDEE0",
+        "status": "todo"
+      },
+      {
+        "name": "_SetPanelBtns",
+        "rva": "0x15EE25C",
+        "status": "todo"
+      },
+      {
+        "name": "_FillPlayerInfo",
+        "rva": "0x15EE3F0",
+        "status": "todo"
+      },
+      {
+        "name": "SlowHidePage",
+        "rva": "0x15EE610",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15EE6D4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15EE79C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnFriendRdbClick",
+        "rva": "0x15EE960",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15EEB40",
+        "status": "todo"
+      },
+      {
+        "name": "_DoHide",
+        "rva": "0x15EECBC",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveCommunityFPPlayerHandel",
+        "rva": "0x15EED1C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickClose",
+        "rva": "0x15EF068",
+        "status": "todo"
+      },
+      {
+        "name": "_OnTeamRdbClick",
+        "rva": "0x15EF0C4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15EF2A4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15EF2F0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15EF528",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<_FillPlayerInfo>b__0",
+        "rva": "0x15EF620",
+        "status": "todo"
+      },
+      {
+        "name": "<SlowHidePage>d__11.MoveNext",
+        "rva": "0x15EF820",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg"
+  ],
+  "target": {
+    "module": "ported::com_fire_power_invite_panel",
+    "plugin": "ComFirePowerInvitePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

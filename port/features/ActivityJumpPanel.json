@@ -1,0 +1,74 @@
+{
+  "id": "ActivityJumpPanel",
+  "kind": "panel",
+  "title": "ActivityJumpPanel",
+  "status": "todo",
+  "priority": 1010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ActivityJumpPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13CA1E0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13CA2C0",
+        "status": "todo"
+      },
+      {
+        "name": "InitBtn",
+        "rva": "0x13CA504",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13CABF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13CAC38",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13CAE08",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13CAE58",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13CB060",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x13CB0B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<InitBtn>b__0",
+        "rva": "0x13CB0EC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.JumpPanelCfg"
+  ],
+  "target": {
+    "module": "ported::activity_jump_panel",
+    "plugin": "ActivityJumpPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

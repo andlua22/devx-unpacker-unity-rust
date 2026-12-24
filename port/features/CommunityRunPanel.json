@@ -1,0 +1,84 @@
+{
+  "id": "CommunityRunPanel",
+  "kind": "panel",
+  "title": "CommunityRunPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityRunPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x165D9C4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x165DB88",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x165DBD8",
+        "status": "todo"
+      },
+      {
+        "name": "SetTurnOverScp",
+        "rva": "0x165E1A4",
+        "status": "todo"
+      },
+      {
+        "name": "SetScp",
+        "rva": "0x165E2F8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x165E584",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x165E5E8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x165E634",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x165E93C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x165E994",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_1",
+        "rva": "0x165EA34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetScp>b__6_0",
+        "rva": "0x165EB2C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::community_run_panel",
+    "plugin": "CommunityRunPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

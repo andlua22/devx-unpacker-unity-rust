@@ -1,0 +1,291 @@
+{
+  "id": "CivilizationWorkbenchPanel",
+  "kind": "panel",
+  "title": "CivilizationWorkbenchPanel",
+  "status": "installed",
+  "priority": 999052,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/civilizationworkbenchpanel.ab/CAB-d5b5750c62ab9428e772b8491a150bc6",
+    "class": "SC.UI.CivilizationWorkbenchPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15C83FC",
+        "status": "todo"
+      },
+      {
+        "name": "InitButton",
+        "rva": "0x15C8524",
+        "status": "todo"
+      },
+      {
+        "name": "InitRepairItems",
+        "rva": "0x15C9094",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15C9360",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15C93A4",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagList",
+        "rva": "0x15C9EDC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBtnState",
+        "rva": "0x15CA2F8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15CA4F4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15CAC88",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x15CACD4",
+        "status": "todo"
+      },
+      {
+        "name": "WaitRequireInfo",
+        "rva": "0x15CAF2C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRepairItems",
+        "rva": "0x15CAFC8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBenchInfo",
+        "rva": "0x15CB408",
+        "status": "todo"
+      },
+      {
+        "name": "SetTitleTxt",
+        "rva": "0x15CCBB0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBagList",
+        "rva": "0x15CCD88",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemBasicCell",
+        "rva": "0x15CD288",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemAdvance",
+        "rva": "0x15CD508",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagRepairCell",
+        "rva": "0x15CD870",
+        "status": "todo"
+      },
+      {
+        "name": "OneKeyNeedCost",
+        "rva": "0x15CDC98",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpGrade",
+        "rva": "0x15CDEE8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpGradeOnekey",
+        "rva": "0x15CE174",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCancel",
+        "rva": "0x15CE2A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLevelGetItem",
+        "rva": "0x15CE3CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUnLock",
+        "rva": "0x15CE500",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCancelUnLock",
+        "rva": "0x15CE70C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLevelGetUnlockItem",
+        "rva": "0x15CE86C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x15CE9D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBuildingStatusChange",
+        "rva": "0x15CECD8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCiviLevel",
+        "rva": "0x15CEF9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRepair",
+        "rva": "0x15CEFEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x15CF050",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoAddRepairMaterial",
+        "rva": "0x15CF0BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetInUseItemInstanceId",
+        "rva": "0x15CF528",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAllInUseItem",
+        "rva": "0x15CF674",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveInUseInsId",
+        "rva": "0x15CF700",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveInUseItemId",
+        "rva": "0x15CF7DC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15CF8AC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15D02AC",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_0",
+        "rva": "0x15D0434",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_1",
+        "rva": "0x15D0440",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_2",
+        "rva": "0x15D0510",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_6",
+        "rva": "0x15D05F0",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_7",
+        "rva": "0x15D0600",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_3",
+        "rva": "0x15D0614",
+        "status": "todo"
+      },
+      {
+        "name": "<InitButton>b__27_4",
+        "rva": "0x15D06E8",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitRequireInfo>d__26.MoveNext",
+        "rva": "0x15E9400",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<InitButton>b__5",
+        "rva": "0x15E9584",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBagItemBasicCell>b__0",
+        "rva": "0x15E96C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillBagItemAdvance>b__0",
+        "rva": "0x15E9740",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillBagRepairCell>b__0",
+        "rva": "0x15E97B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillBagRepairCell>b__1",
+        "rva": "0x15E9828",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass36_0.<RefreshBenchInfo>b__0",
+        "rva": "0x15E9C64",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "CivilizationWbPreviewPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CivilizedWorkbenchDevelopmentCfg",
+    "cfg.CivilizedWorkbenchLevelUpCfg",
+    "cfg.ItemCfg",
+    "cfg.WorkbenchRepairCfg"
+  ],
+  "target": {
+    "module": "ported::civilization_workbench_panel",
+    "plugin": "CivilizationWorkbenchPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

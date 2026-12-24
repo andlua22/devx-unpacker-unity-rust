@@ -1,0 +1,91 @@
+{
+  "id": "WorkbenchPreviewPanel",
+  "kind": "panel",
+  "title": "WorkbenchPreviewPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WorkbenchPreviewPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C1E26C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C1E480",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C1E5C0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C1E610",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1C1E8D8",
+        "status": "todo"
+      },
+      {
+        "name": "FillPreviewCell",
+        "rva": "0x1C1E974",
+        "status": "todo"
+      },
+      {
+        "name": "GetCurrencyIconByDropType",
+        "rva": "0x1C1EC64",
+        "status": "todo"
+      },
+      {
+        "name": "GetCurrencyNameByDropType",
+        "rva": "0x1C1ED74",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C1EF24",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C1EF88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x1C1EFE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<FillPreviewCell>b__0",
+        "rva": "0x1C1F00C",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__15.MoveNext",
+        "rva": "0x1C1F0A8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::workbench_preview_panel",
+    "plugin": "WorkbenchPreviewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

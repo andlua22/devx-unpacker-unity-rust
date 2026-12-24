@@ -1,0 +1,85 @@
+{
+  "id": "BaseCarbarnResetPanel",
+  "kind": "panel",
+  "title": "BaseCarbarnResetPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseCarbarnResetPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1483574",
+        "status": "todo"
+      },
+      {
+        "name": "IsAssembledVehicle",
+        "rva": "0x14839B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1483A68",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1483E60",
+        "status": "todo"
+      },
+      {
+        "name": "FillVehicleCell",
+        "rva": "0x1483EC4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelect",
+        "rva": "0x148438C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1484474",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14844C4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14846D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x14847EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x14847F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<FillVehicleCell>b__0",
+        "rva": "0x1484E80",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.VehicleCfg"
+  ],
+  "target": {
+    "module": "ported::base_carbarn_reset_panel",
+    "plugin": "BaseCarbarnResetPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

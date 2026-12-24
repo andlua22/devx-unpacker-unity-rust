@@ -1,0 +1,84 @@
+{
+  "id": "FirePowerMessageBoxPanel",
+  "kind": "panel",
+  "title": "FirePowerMessageBoxPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerMessageBoxPanel",
+    "methods": [
+      {
+        "name": "Show",
+        "rva": "0x1702CBC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1702E14",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1702EF4",
+        "status": "todo"
+      },
+      {
+        "name": "_StartTimer",
+        "rva": "0x170300C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x170307C",
+        "status": "todo"
+      },
+      {
+        "name": "SetMessage",
+        "rva": "0x17030F0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnGoBackBtnClick",
+        "rva": "0x17033DC",
+        "status": "todo"
+      },
+      {
+        "name": "_Timer",
+        "rva": "0x1703484",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1703548",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1703598",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17036E8",
+        "status": "todo"
+      },
+      {
+        "name": "<_Timer>d__11.MoveNext",
+        "rva": "0x1703764",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "FirePowerMessageBoxPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fire_power_message_box_panel",
+    "plugin": "FirePowerMessageBoxPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

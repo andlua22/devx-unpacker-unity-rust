@@ -1,0 +1,97 @@
+{
+  "id": "PetNaviPanel",
+  "kind": "panel",
+  "title": "PetNaviPanel",
+  "status": "todo",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetNaviPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1901764",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19019C4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1901B68",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1901C28",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1901C74",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchView",
+        "rva": "0x1901CC4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x190218C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19025E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x190263C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x1902648",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_0.<onInit>b__2",
+        "rva": "0x1902684",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SwitchView>b__6_0",
+        "rva": "0x1902720",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SwitchView>b__6_1",
+        "rva": "0x19027C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SwitchView>b__6_2",
+        "rva": "0x1902868",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "PetCombinePanel",
+      "PetEvolutionPanel",
+      "PetMainPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::pet_navi_panel",
+    "plugin": "PetNaviPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

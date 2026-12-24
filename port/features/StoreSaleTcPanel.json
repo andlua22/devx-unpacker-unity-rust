@@ -1,0 +1,149 @@
+{
+  "id": "StoreSaleTcPanel",
+  "kind": "panel",
+  "title": "StoreSaleTcPanel",
+  "status": "todo",
+  "priority": 2025,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.StoreSaleTcPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x189ADCC",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x189AFDC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x189B2D4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x189B324",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x189B4C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetGetItemInfo",
+        "rva": "0x189B66C",
+        "status": "todo"
+      },
+      {
+        "name": "InitItemDic",
+        "rva": "0x189BC90",
+        "status": "todo"
+      },
+      {
+        "name": "SetScpData",
+        "rva": "0x189C394",
+        "status": "todo"
+      },
+      {
+        "name": "GetNumString",
+        "rva": "0x189C890",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScpData",
+        "rva": "0x189C9EC",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseAll",
+        "rva": "0x189CB68",
+        "status": "todo"
+      },
+      {
+        "name": "FillList",
+        "rva": "0x189CE38",
+        "status": "todo"
+      },
+      {
+        "name": "OnFenJieClick",
+        "rva": "0x189D334",
+        "status": "todo"
+      },
+      {
+        "name": "BatchSellItemHandle",
+        "rva": "0x189D72C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x189D778",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x189D8B4",
+        "status": "todo"
+      },
+      {
+        "name": "CancelChooseAll",
+        "rva": "0x189D900",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x189DA08",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x189DF1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x189E044",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<InitRadioBtn>b__0",
+        "rva": "0x189E078",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetScpData>b__0",
+        "rva": "0x189E0A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetScpData>b__1",
+        "rva": "0x189E22C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetScpData>b__2",
+        "rva": "0x189E3DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetScpData>b__3",
+        "rva": "0x189E5B0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::store_sale_tc_panel",
+    "plugin": "StoreSaleTcPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

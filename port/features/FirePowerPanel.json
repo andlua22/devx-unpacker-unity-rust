@@ -1,0 +1,329 @@
+{
+  "id": "FirePowerPanel",
+  "kind": "panel",
+  "title": "FirePowerPanel",
+  "status": "todo",
+  "priority": 999059,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x170478C",
+        "status": "todo"
+      },
+      {
+        "name": "attachHeroGO",
+        "rva": "0x1704EF0",
+        "status": "todo"
+      },
+      {
+        "name": "_LoadEmoji",
+        "rva": "0x1705830",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1705968",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateMeInfo",
+        "rva": "0x1706D68",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateTeamInfo",
+        "rva": "0x17077E8",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateInviteRedDot",
+        "rva": "0x17083E8",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateFuncBtnDisplay",
+        "rva": "0x1708538",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateTeamBtnDisplay",
+        "rva": "0x170913C",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateRankRedDot",
+        "rva": "0x1709464",
+        "status": "todo"
+      },
+      {
+        "name": "_LeaderStartMatchCallback",
+        "rva": "0x17095A0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17098FC",
+        "status": "todo"
+      },
+      {
+        "name": "_LeaderStopMatchCallback",
+        "rva": "0x170A514",
+        "status": "todo"
+      },
+      {
+        "name": "_StopQueueTimer",
+        "rva": "0x170A5D4",
+        "status": "todo"
+      },
+      {
+        "name": "_StopMatchTimer",
+        "rva": "0x170A630",
+        "status": "todo"
+      },
+      {
+        "name": "_OnDragSelfModel",
+        "rva": "0x170A68C",
+        "status": "todo"
+      },
+      {
+        "name": "hideTeammateInfo",
+        "rva": "0x170A858",
+        "status": "todo"
+      },
+      {
+        "name": "onGoBackBtnClick",
+        "rva": "0x170AAF4",
+        "status": "todo"
+      },
+      {
+        "name": "realLeaveTeam",
+        "rva": "0x170AC24",
+        "status": "todo"
+      },
+      {
+        "name": "onMeLeaveTeam",
+        "rva": "0x170B044",
+        "status": "todo"
+      },
+      {
+        "name": "onShopBtnClick",
+        "rva": "0x170B174",
+        "status": "todo"
+      },
+      {
+        "name": "onTeamBtnClick",
+        "rva": "0x170B32C",
+        "status": "todo"
+      },
+      {
+        "name": "onInviteBtnClick",
+        "rva": "0x170B4B4",
+        "status": "todo"
+      },
+      {
+        "name": "onPlayBtnClick",
+        "rva": "0x170B63C",
+        "status": "todo"
+      },
+      {
+        "name": "onAntiPlugBtnClick",
+        "rva": "0x170BCA4",
+        "status": "todo"
+      },
+      {
+        "name": "onRuleBtnClick",
+        "rva": "0x170BD8C",
+        "status": "todo"
+      },
+      {
+        "name": "onShowMeEditPanel",
+        "rva": "0x170BE74",
+        "status": "todo"
+      },
+      {
+        "name": "onHideMeEditPanel",
+        "rva": "0x170BF34",
+        "status": "todo"
+      },
+      {
+        "name": "onShowOtherHeroEditPanel",
+        "rva": "0x170BFF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHideOtherHeroEditPanel",
+        "rva": "0x170C1C0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnChat",
+        "rva": "0x170C38C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLeaderBoard",
+        "rva": "0x170C460",
+        "status": "todo"
+      },
+      {
+        "name": "_OnCreditBtnClick",
+        "rva": "0x170C5E8",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshDataCallback",
+        "rva": "0x170C6D0",
+        "status": "todo"
+      },
+      {
+        "name": "_BeInvitedCallback",
+        "rva": "0x170C720",
+        "status": "todo"
+      },
+      {
+        "name": "_SomeoneJoinTeamCallback",
+        "rva": "0x170C768",
+        "status": "todo"
+      },
+      {
+        "name": "_TeammateLeaveCallback",
+        "rva": "0x170C7B8",
+        "status": "todo"
+      },
+      {
+        "name": "_LeaderOperateTeamCallback",
+        "rva": "0x170C954",
+        "status": "todo"
+      },
+      {
+        "name": "_TeammatePreparedCallback",
+        "rva": "0x170CA24",
+        "status": "todo"
+      },
+      {
+        "name": "_StartQueueTimer",
+        "rva": "0x170CCB0",
+        "status": "todo"
+      },
+      {
+        "name": "_StartMatchTimer",
+        "rva": "0x170CD14",
+        "status": "todo"
+      },
+      {
+        "name": "_MatchFinishCallback",
+        "rva": "0x170CD7C",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveTeamMsg",
+        "rva": "0x170CF04",
+        "status": "todo"
+      },
+      {
+        "name": "_SetChat",
+        "rva": "0x170D07C",
+        "status": "todo"
+      },
+      {
+        "name": "_MatchTimer",
+        "rva": "0x170D194",
+        "status": "todo"
+      },
+      {
+        "name": "_QueueTimer",
+        "rva": "0x170D258",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x170D31C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x170D368",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x170E104",
+        "status": "todo"
+      },
+      {
+        "name": "<_LoadEmoji>b__41_0",
+        "rva": "0x170E15C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<_UpdateTeamInfo>b__0",
+        "rva": "0x170E2A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<_UpdateTeamInfo>b__1",
+        "rva": "0x170E440",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<_UpdateTeamInfo>b__2",
+        "rva": "0x170E5DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<_UpdateTeamInfo>b__4",
+        "rva": "0x170E69C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<_UpdateTeamInfo>b__3",
+        "rva": "0x170E784",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<_UpdateTeamInfo>b__5",
+        "rva": "0x170E8EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<realLeaveTeam>b__26_0",
+        "rva": "0x170EA40",
+        "status": "todo"
+      },
+      {
+        "name": "<_MatchTimer>d__44.MoveNext",
+        "rva": "0x170EB10",
+        "status": "todo"
+      },
+      {
+        "name": "<_QueueTimer>d__48.MoveNext",
+        "rva": "0x170ED50",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChatPanel",
+      "FirePowerConfirmPanel",
+      "FirePowerInvitePanel",
+      "FirePowerLeaderboard",
+      "FirePowerLoadingPanel",
+      "FirePowerRecommendPanel",
+      "HelpPanel",
+      "ShopOutBattlePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg",
+    "cfg.FirePowerSeasonTimeCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_panel",
+    "plugin": "FirePowerPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

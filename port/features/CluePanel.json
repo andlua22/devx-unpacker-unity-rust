@@ -1,0 +1,64 @@
+{
+  "id": "CluePanel",
+  "kind": "panel",
+  "title": "CluePanel",
+  "status": "todo",
+  "priority": 999008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CluePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15ED878",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15ED964",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15EDB7C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15EDBE0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15EDC2C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15EDC7C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15EDE54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x15EDEAC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ClueCfg"
+  ],
+  "target": {
+    "module": "ported::clue_panel",
+    "plugin": "CluePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

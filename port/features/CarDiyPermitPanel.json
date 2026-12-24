@@ -1,0 +1,137 @@
+{
+  "id": "CarDiyPermitPanel",
+  "kind": "panel",
+  "title": "CarDiyPermitPanel",
+  "status": "todo",
+  "priority": 999023,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyPermitPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B9E490",
+        "status": "todo"
+      },
+      {
+        "name": "get__permit",
+        "rva": "0x1B9E754",
+        "status": "todo"
+      },
+      {
+        "name": "set__permit",
+        "rva": "0x1B9E804",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B9E860",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B9EB20",
+        "status": "todo"
+      },
+      {
+        "name": "GiveOrCancelPermit",
+        "rva": "0x1B9EB70",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowCheckBox",
+        "rva": "0x1B9EE4C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B9F04C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x1B9FB3C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFriendInfo",
+        "rva": "0x1B9FFB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGiveVehiclePermit",
+        "rva": "0x1BA0018",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGiveWRJPermit",
+        "rva": "0x1BA0078",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRoleList",
+        "rva": "0x1BA01F8",
+        "status": "todo"
+      },
+      {
+        "name": "SortRoleInfo",
+        "rva": "0x1BA04C8",
+        "status": "todo"
+      },
+      {
+        "name": "FillCareCell",
+        "rva": "0x1BA0828",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendCell",
+        "rva": "0x1BA0A84",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BA0D44",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x1BA10A8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BA10F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__27_0",
+        "rva": "0x1BA1228",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__27_1",
+        "rva": "0x1BA1234",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__27_2",
+        "rva": "0x1BA123C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<FillFriendCell>b__0",
+        "rva": "0x1BA1264",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::car_diy_permit_panel",
+    "plugin": "CarDiyPermitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

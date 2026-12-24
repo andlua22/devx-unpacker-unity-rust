@@ -1,0 +1,79 @@
+{
+  "id": "BaseResourcMachinePanel",
+  "kind": "panel",
+  "title": "BaseResourcMachinePanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseResourcMachinePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1478BC4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1478CB0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1479AEC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1479B50",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1479B9C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1479BEC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1479F34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x1479F8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass2_0.<onShow>b__0",
+        "rva": "0x1479FC0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass2_1.<onShow>b__1",
+        "rva": "0x147A030",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseSupplySeniorAwardCfg",
+    "cfg.BaseSupplyStationCfg",
+    "cfg.ItemCfg",
+    "cfg.RechargeCfg"
+  ],
+  "target": {
+    "module": "ported::base_resourc_machine_panel",
+    "plugin": "BaseResourcMachinePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

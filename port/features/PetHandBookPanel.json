@@ -1,0 +1,191 @@
+{
+  "id": "PetHandBookPanel",
+  "kind": "panel",
+  "title": "PetHandBookPanel",
+  "status": "todo",
+  "priority": 2032,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetHandBookPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18F57A8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18F5B74",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPetList",
+        "rva": "0x18F5D00",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18F5FEC",
+        "status": "todo"
+      },
+      {
+        "name": "FilterRace",
+        "rva": "0x18F6114",
+        "status": "todo"
+      },
+      {
+        "name": "FilterRare",
+        "rva": "0x18F618C",
+        "status": "todo"
+      },
+      {
+        "name": "FilterHave",
+        "rva": "0x18F6204",
+        "status": "todo"
+      },
+      {
+        "name": "MakeFirestSelected",
+        "rva": "0x18F6358",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRareCount",
+        "rva": "0x18F6554",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelectPet",
+        "rva": "0x18F69EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetSkill",
+        "rva": "0x18F6E8C",
+        "status": "todo"
+      },
+      {
+        "name": "BindSkillClick",
+        "rva": "0x18F6FD0",
+        "status": "todo"
+      },
+      {
+        "name": "SetFormular",
+        "rva": "0x18F70FC",
+        "status": "todo"
+      },
+      {
+        "name": "SetGene",
+        "rva": "0x18F72D4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18F740C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18F745C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18F7FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18F8138",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x18F8144",
+        "status": "todo"
+      },
+      {
+        "name": "<SetSelectPet>b__15_1",
+        "rva": "0x18F8150",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass0_0.<onInit>b__2",
+        "rva": "0x18F81BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass0_0.<onInit>b__3",
+        "rva": "0x18F81E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass0_1.<onInit>b__4",
+        "rva": "0x18F8204",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass0_1.<onInit>b__5",
+        "rva": "0x18F8228",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<ShowPetList>b__0",
+        "rva": "0x18F824C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_1.<ShowPetList>b__1",
+        "rva": "0x18F84E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<UpdateRareCount>b__0",
+        "rva": "0x18F8634",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<UpdateRareCount>b__1",
+        "rva": "0x18F8664",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetSelectPet>b__15_0",
+        "rva": "0x18F8700",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<BindSkillClick>b__0",
+        "rva": "0x18F880C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<SetFormular>b__0",
+        "rva": "0x18F88C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<SetFormular>b__1",
+        "rva": "0x18F88EC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "PetSkillInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.PetCfg",
+    "cfg.PetEvolutionFormulaCfg",
+    "cfg.PetGeneCfg",
+    "cfg.PetSkill",
+    "cfg.SkillInfo"
+  ],
+  "target": {
+    "module": "ported::pet_hand_book_panel",
+    "plugin": "PetHandBookPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,232 @@
+{
+  "id": "BaseLeaderboardPanel",
+  "kind": "panel",
+  "title": "BaseLeaderboardPanel",
+  "status": "todo",
+  "priority": 999040,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseLeaderboardPanel",
+    "methods": [
+      {
+        "name": "get_SelectRoleId",
+        "rva": "0x1470F2C",
+        "status": "todo"
+      },
+      {
+        "name": "set_SelectRoleId",
+        "rva": "0x1470F74",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x14710EC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x14715DC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1471B8C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x147240C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshRed",
+        "rva": "0x14729B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnRankSettlement",
+        "rva": "0x1472B80",
+        "status": "todo"
+      },
+      {
+        "name": "OnSOnWeekChange0",
+        "rva": "0x1472D88",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1472E94",
+        "status": "todo"
+      },
+      {
+        "name": "OnCare",
+        "rva": "0x147363C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCare",
+        "rva": "0x1473698",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfCurWeaponItemId",
+        "rva": "0x14736DC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeAnim",
+        "rva": "0x1473888",
+        "status": "todo"
+      },
+      {
+        "name": "OnRankList",
+        "rva": "0x1473AD8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRankUI",
+        "rva": "0x1473B60",
+        "status": "todo"
+      },
+      {
+        "name": "OnRoleSkin",
+        "rva": "0x1473E14",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x1473F00",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x14745D0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeModelWeapon",
+        "rva": "0x1474930",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBasePointAward",
+        "rva": "0x14749EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetSlider",
+        "rva": "0x1475138",
+        "status": "todo"
+      },
+      {
+        "name": "SetCountDown",
+        "rva": "0x1475424",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1475740",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x1475A74",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSelfInfo",
+        "rva": "0x1475BDC",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfRank",
+        "rva": "0x1475CCC",
+        "status": "todo"
+      },
+      {
+        "name": "FillBaseRankCell",
+        "rva": "0x1475FF4",
+        "status": "todo"
+      },
+      {
+        "name": "FillRankRoleCell",
+        "rva": "0x147658C",
+        "status": "todo"
+      },
+      {
+        "name": "GetColoredRank",
+        "rva": "0x147667C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14767A4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14767F4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1476B2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_0",
+        "rva": "0x1476CB8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_3",
+        "rva": "0x1476CC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<onInit>b__4",
+        "rva": "0x1476CEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_1",
+        "rva": "0x1476DA0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_2",
+        "rva": "0x1476E6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_1.<ShowBasePointAward>b__0",
+        "rva": "0x1476F38",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass46_0.<FillBaseRankCell>b__0",
+        "rva": "0x1477120",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BaseSettlementPanel",
+      "HelpPanel",
+      "ShoppingPanelTaskPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseRewardPointsCfg",
+    "cfg.EquipSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleSuitSkinCfg"
+  ],
+  "target": {
+    "module": "ported::base_leaderboard_panel",
+    "plugin": "BaseLeaderboardPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

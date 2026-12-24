@@ -1,0 +1,100 @@
+{
+  "id": "BagUsePanel",
+  "kind": "panel",
+  "title": "BagUsePanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BagUsePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x143AEA8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x143B198",
+        "status": "todo"
+      },
+      {
+        "name": "UseItemSucessDelegent",
+        "rva": "0x143B6B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x143B700",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x143B82C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x143B870",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x143B990",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshConsume",
+        "rva": "0x143BAA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x143BBA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSldValueChange",
+        "rva": "0x143BCA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x143BDAC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x143BE10",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x143BE60",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x143C130",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x143C188",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.OpenableBoxCfg"
+  ],
+  "target": {
+    "module": "ported::bag_use_panel",
+    "plugin": "BagUsePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

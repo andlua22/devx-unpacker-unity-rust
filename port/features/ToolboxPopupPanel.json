@@ -1,0 +1,54 @@
+{
+  "id": "ToolboxPopupPanel",
+  "kind": "panel",
+  "title": "ToolboxPopupPanel",
+  "status": "todo",
+  "priority": 999006,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ToolboxPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18AA4F0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18AA668",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18AA6B8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18AA8B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18AA90C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x18AA918",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::toolbox_popup_panel",
+    "plugin": "ToolboxPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

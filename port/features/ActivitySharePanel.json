@@ -1,0 +1,82 @@
+{
+  "id": "ActivitySharePanel",
+  "kind": "panel",
+  "title": "ActivitySharePanel",
+  "status": "todo",
+  "priority": 2012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ActivitySharePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13E30B0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13E31F0",
+        "status": "todo"
+      },
+      {
+        "name": "SaveToPhone",
+        "rva": "0x13E3504",
+        "status": "todo"
+      },
+      {
+        "name": "CaptureScreenshot",
+        "rva": "0x13E3560",
+        "status": "todo"
+      },
+      {
+        "name": "GetCurTime",
+        "rva": "0x13E3644",
+        "status": "todo"
+      },
+      {
+        "name": "CutImage",
+        "rva": "0x13E3914",
+        "status": "todo"
+      },
+      {
+        "name": "ScanFile",
+        "rva": "0x13E39E0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13E3E8C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13E3EDC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13E41B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x13E422C",
+        "status": "todo"
+      },
+      {
+        "name": "<CutImage>d__5.MoveNext",
+        "rva": "0x13E4254",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::activity_share_panel",
+    "plugin": "ActivitySharePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

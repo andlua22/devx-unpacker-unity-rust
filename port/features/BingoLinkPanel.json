@@ -1,0 +1,166 @@
+{
+  "id": "BingoLinkPanel",
+  "kind": "panel",
+  "title": "BingoLinkPanel",
+  "status": "todo",
+  "priority": 999028,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BingoLinkPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x139DE34",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x139E108",
+        "status": "todo"
+      },
+      {
+        "name": "_InitLinkLine",
+        "rva": "0x139E588",
+        "status": "todo"
+      },
+      {
+        "name": "_InitBottleCapList",
+        "rva": "0x139E758",
+        "status": "todo"
+      },
+      {
+        "name": "_ClearAwards",
+        "rva": "0x139ED78",
+        "status": "todo"
+      },
+      {
+        "name": "_InitHorizonAwardList",
+        "rva": "0x139EF6C",
+        "status": "todo"
+      },
+      {
+        "name": "_InitVerticalAwardList",
+        "rva": "0x139F25C",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowLinkLine",
+        "rva": "0x139F54C",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateNumAwardDisplay",
+        "rva": "0x139FC1C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13A04E0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13A07E0",
+        "status": "todo"
+      },
+      {
+        "name": "_ClosePanel",
+        "rva": "0x13A0830",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickGetNum1Gift",
+        "rva": "0x13A0894",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickGetNum2Gift",
+        "rva": "0x13A0AF4",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickGetNum3Gift",
+        "rva": "0x13A0D54",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveLotteryTimesAward",
+        "rva": "0x13A0FB4",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickBottleCapCell",
+        "rva": "0x13A1098",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickRandomOpenBottleCap",
+        "rva": "0x13A1224",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveLotteryResult",
+        "rva": "0x13A13C0",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveDirectCardResult",
+        "rva": "0x13A155C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickLineAwardCell",
+        "rva": "0x13A1610",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveLineSuccessAward",
+        "rva": "0x13A17DC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13A18B8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13A1EEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<_InitBottleCapList>b__0",
+        "rva": "0x13A1FF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<_ReceiveLotteryResult>b__0",
+        "rva": "0x13A2010",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<_InitHorizonAwardList>b__0",
+        "rva": "0x13A20C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<_InitVerticalAwardList>b__0",
+        "rva": "0x13A20E8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "GainPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.TieLineActiveCfg"
+  ],
+  "target": {
+    "module": "ported::bingo_link_panel",
+    "plugin": "BingoLinkPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

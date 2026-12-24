@@ -1,0 +1,172 @@
+{
+  "id": "CommunityChuFaQiPanel",
+  "kind": "panel",
+  "title": "CommunityChuFaQiPanel",
+  "status": "todo",
+  "priority": 999029,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityChuFaQiPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x160820C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1608540",
+        "status": "todo"
+      },
+      {
+        "name": "InitType",
+        "rva": "0x1608828",
+        "status": "todo"
+      },
+      {
+        "name": "SetChooseTCAScp",
+        "rva": "0x1608CF8",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x1609228",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1609DF0",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseTrigger",
+        "rva": "0x1609E54",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseConditon",
+        "rva": "0x160A034",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseActions",
+        "rva": "0x160A214",
+        "status": "todo"
+      },
+      {
+        "name": "SetParametersScp",
+        "rva": "0x160A3F4",
+        "status": "todo"
+      },
+      {
+        "name": "Submit",
+        "rva": "0x160B098",
+        "status": "todo"
+      },
+      {
+        "name": "SetTypeScp",
+        "rva": "0x160C778",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateIconTypeScp",
+        "rva": "0x160CA30",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x160CB9C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x160CBEC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x160CF58",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x160D108",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x160D114",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x160D120",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x160D124",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_4",
+        "rva": "0x160D1B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<ChooseTrigger>b__0",
+        "rva": "0x160D26C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<ChooseConditon>b__0",
+        "rva": "0x160D5B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<ChooseActions>b__0",
+        "rva": "0x160D8FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_1.<SetParametersScp>b__0",
+        "rva": "0x160DC44",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_2.<SetParametersScp>b__1",
+        "rva": "0x160DFB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_3.<SetParametersScp>b__2",
+        "rva": "0x160E248",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_4.<SetParametersScp>b__3",
+        "rva": "0x160E4DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<SetTypeScp>b__0",
+        "rva": "0x160E770",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.EventActionCfg",
+    "cfg.EventConditionCfg",
+    "cfg.EventParameterCfg",
+    "cfg.EventTriggerCfg"
+  ],
+  "target": {
+    "module": "ported::community_chu_fa_qi_panel",
+    "plugin": "CommunityChuFaQiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

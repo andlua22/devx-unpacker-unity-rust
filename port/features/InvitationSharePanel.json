@@ -1,0 +1,97 @@
+{
+  "id": "InvitationSharePanel",
+  "kind": "panel",
+  "title": "InvitationSharePanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.InvitationSharePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13BE014",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13BE374",
+        "status": "todo"
+      },
+      {
+        "name": "UrlEncode",
+        "rva": "0x13BEA84",
+        "status": "todo"
+      },
+      {
+        "name": "DoCapture",
+        "rva": "0x13BEC30",
+        "status": "todo"
+      },
+      {
+        "name": "ScanFile",
+        "rva": "0x13BECF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13BF1A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13BF1F8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13BF248",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13BF404",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x13BF480",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x13BF48C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_2",
+        "rva": "0x13BF4AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_3",
+        "rva": "0x13BF704",
+        "status": "todo"
+      },
+      {
+        "name": "<DoCapture>b__8_0",
+        "rva": "0x13BF9B0",
+        "status": "todo"
+      },
+      {
+        "name": "<DoCapture>d__8.MoveNext",
+        "rva": "0x13BFAA4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::invitation_share_panel",
+    "plugin": "InvitationSharePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

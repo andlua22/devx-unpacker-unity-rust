@@ -1,0 +1,79 @@
+{
+  "id": "BaseWaitPanel",
+  "kind": "panel",
+  "title": "BaseWaitPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseWaitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x14F9F6C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14FA06C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x14FA170",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14FA1B4",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x14FA274",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14FA2D8",
+        "status": "todo"
+      },
+      {
+        "name": "Reset",
+        "rva": "0x14FA33C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCancel",
+        "rva": "0x14FA3AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBack",
+        "rva": "0x14FA4F4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14FA5A0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14FA730",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BaseWaitPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::base_wait_panel",
+    "plugin": "BaseWaitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,47 @@
+{
+  "id": "TeamTaskExplainPanel",
+  "kind": "panel",
+  "title": "TeamTaskExplainPanel",
+  "status": "todo",
+  "priority": 999005,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TeamTaskExplainPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AE1A64",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AE1B7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AE1BCC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AE1D40",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x1AE1D98",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::team_task_explain_panel",
+    "plugin": "TeamTaskExplainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

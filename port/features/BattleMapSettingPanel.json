@@ -1,0 +1,173 @@
+{
+  "id": "BattleMapSettingPanel",
+  "kind": "panel",
+  "title": "BattleMapSettingPanel",
+  "status": "installed",
+  "priority": 999030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlemapsettingpanel.ab/CAB-c1d196a909de7ed8834877f9f4cc93c2",
+    "class": "SC.UI.BattleMapSettingPanel",
+    "methods": [
+      {
+        "name": "ContainLajitong",
+        "rva": "0x18ABAF8",
+        "status": "todo"
+      },
+      {
+        "name": "ContainXiangzi",
+        "rva": "0x18ABC00",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x18ABD08",
+        "status": "todo"
+      },
+      {
+        "name": "InitSetting",
+        "rva": "0x18ACE64",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18ACF98",
+        "status": "todo"
+      },
+      {
+        "name": "InitResources",
+        "rva": "0x18ACFE8",
+        "status": "todo"
+      },
+      {
+        "name": "OnToolBoxPos",
+        "rva": "0x18AD5F0",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapTag",
+        "rva": "0x18AD690",
+        "status": "todo"
+      },
+      {
+        "name": "OnSecondBattlePos",
+        "rva": "0x18AD814",
+        "status": "todo"
+      },
+      {
+        "name": "OnTeamPos",
+        "rva": "0x18AD8B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnAirdropPos",
+        "rva": "0x18AD954",
+        "status": "todo"
+      },
+      {
+        "name": "OnDiePos",
+        "rva": "0x18AD9F4",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllResourceSetting",
+        "rva": "0x18ADA94",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowAllResourceSetting",
+        "rva": "0x18ADB94",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18ADC6C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18ADCD0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x18ADD28",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18ADD6C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18AEAD0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_0",
+        "rva": "0x18AED48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_1",
+        "rva": "0x18AED54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_2",
+        "rva": "0x18AEE84",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_3",
+        "rva": "0x18AEF80",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_4",
+        "rva": "0x18AF0B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_5",
+        "rva": "0x18AF1E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<onInit>b__6",
+        "rva": "0x18D478C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_1.<onInit>b__7",
+        "rva": "0x18D48F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_2.<onInit>b__8",
+        "rva": "0x18D4A5C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_3.<onInit>b__9",
+        "rva": "0x18D4B98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_4.<onInit>b__10",
+        "rva": "0x18D4D00",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_map_setting_panel",
+    "plugin": "BattleMapSettingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

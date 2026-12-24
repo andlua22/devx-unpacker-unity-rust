@@ -1,0 +1,163 @@
+{
+  "id": "DailyGiftPanel",
+  "kind": "panel",
+  "title": "DailyGiftPanel",
+  "status": "installed",
+  "priority": 1027,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/dailygiftpanel.ab/CAB-069f920e07ffc9990a2cdd9b675e45cc",
+    "class": "SC.UI.DailyGiftPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13E62BC",
+        "status": "todo"
+      },
+      {
+        "name": "DoMultiSpecialMove",
+        "rva": "0x13E6464",
+        "status": "todo"
+      },
+      {
+        "name": "ShowEffect",
+        "rva": "0x13E653C",
+        "status": "todo"
+      },
+      {
+        "name": "DoSpecialMove",
+        "rva": "0x13E65F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13E68B0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshInfo",
+        "rva": "0x13E6AC8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGiftInfo",
+        "rva": "0x13E70B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuyGiftBundle",
+        "rva": "0x13E7104",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGiftBundleInfo",
+        "rva": "0x13E714C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowToggleGroup",
+        "rva": "0x13E7600",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPanelWithIndex",
+        "rva": "0x13E779C",
+        "status": "todo"
+      },
+      {
+        "name": "CreateToggle",
+        "rva": "0x13E78CC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGiftPreviewInfo",
+        "rva": "0x13E7AF8",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x13E8020",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13E8250",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13E8528",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13E8578",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13E88EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x13E8A58",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x13E8A64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x13E8B04",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowGiftBundleInfo>b__16_0",
+        "rva": "0x13E8BA4",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowGiftBundleInfo>b__16_1",
+        "rva": "0x13E8BC4",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowGiftBundleInfo>b__16_2",
+        "rva": "0x13E8C64",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillCell>b__0",
+        "rva": "0x13E8EE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<DoSpecialMove>b__0",
+        "rva": "0x13E8FBC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<DoSpecialMove>b__1",
+        "rva": "0x13E9054",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.EverydayGiftCfg",
+    "cfg.GiftBoxCfg",
+    "cfg.ItemCfg",
+    "cfg.RechargeCfg"
+  ],
+  "target": {
+    "module": "ported::daily_gift_panel",
+    "plugin": "DailyGiftPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

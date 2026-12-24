@@ -1,0 +1,57 @@
+{
+  "id": "VivoPanel",
+  "kind": "panel",
+  "title": "VivoPanel",
+  "status": "todo",
+  "priority": 1007,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VivoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18140E4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1814378",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x181477C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18147C0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1814958",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18149B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x1814A40",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::vivo_panel",
+    "plugin": "VivoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,57 @@
+{
+  "id": "ShoppingZanzhuPanel",
+  "kind": "panel",
+  "title": "ShoppingZanzhuPanel",
+  "status": "todo",
+  "priority": 999007,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ShoppingZanzhuPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19D9ECC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19D9FB4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19DA110",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x19DA170",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19DA1D4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19DA224",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19DA414",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::shopping_zanzhu_panel",
+    "plugin": "ShoppingZanzhuPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

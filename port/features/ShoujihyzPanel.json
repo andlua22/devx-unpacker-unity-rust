@@ -1,0 +1,220 @@
+{
+  "id": "ShoujihyzPanel",
+  "kind": "panel",
+  "title": "ShoujihyzPanel",
+  "status": "todo",
+  "priority": 1039,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ShoujihyzPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x158474C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMenu",
+        "rva": "0x1584D94",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1584EAC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1584EFC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInfo",
+        "rva": "0x1585580",
+        "status": "todo"
+      },
+      {
+        "name": "SetNoticeTxt",
+        "rva": "0x15861C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetChangeTipsTxt",
+        "rva": "0x1586278",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRequestRoleStat",
+        "rva": "0x158631C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetPhoneCode",
+        "rva": "0x15864C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSubmitVerification",
+        "rva": "0x1586528",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChangePhoneApply",
+        "rva": "0x15866E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChangePhoneApplyStat",
+        "rva": "0x1586898",
+        "status": "todo"
+      },
+      {
+        "name": "OnSDetectVerify",
+        "rva": "0x1586A24",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetPhoneBindNum",
+        "rva": "0x1586B8C",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x15871D8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x158721C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1587694",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15876E0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15880D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x15881B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_2",
+        "rva": "0x15881BC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_3",
+        "rva": "0x158830C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_4",
+        "rva": "0x1588314",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_5",
+        "rva": "0x1588464",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_12",
+        "rva": "0x15887D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_13",
+        "rva": "0x1588844",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_6",
+        "rva": "0x15888B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_14",
+        "rva": "0x1588B8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_15",
+        "rva": "0x1588BFC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_7",
+        "rva": "0x1588C68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_8",
+        "rva": "0x1588EC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_9",
+        "rva": "0x1589140",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_16",
+        "rva": "0x1589324",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_17",
+        "rva": "0x1589394",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateInfo>b__15_1",
+        "rva": "0x1589400",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_1",
+        "rva": "0x159F6E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_10",
+        "rva": "0x159F7B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_11",
+        "rva": "0x159F844",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<UpdateInfo>b__15_0",
+        "rva": "0x159F8D4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "ZhuanJuHuaPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::shoujihyz_panel",
+    "plugin": "ShoujihyzPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

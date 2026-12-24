@@ -1,0 +1,90 @@
+{
+  "id": "HouseSalePanel",
+  "kind": "panel",
+  "title": "HouseSalePanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.HouseSalePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1444678",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x144490C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1444D98",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1444DFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x1444E48",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x1444F94",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x1445038",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x14450D0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1445150",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14451A0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14454EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x1445544",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__7_0",
+        "rva": "0x1445550",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::house_sale_panel",
+    "plugin": "HouseSalePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,69 @@
+{
+  "id": "ServerStopPanel",
+  "kind": "panel",
+  "title": "ServerStopPanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ServerStopPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19AF36C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19AF4C8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19AF518",
+        "status": "todo"
+      },
+      {
+        "name": "GetOutputText",
+        "rva": "0x19AF678",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19AFBB4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19AFC18",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19AFDF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x19AFF14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_1",
+        "rva": "0x19AFF20",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.HelpInfoCfg"
+  ],
+  "target": {
+    "module": "ported::server_stop_panel",
+    "plugin": "ServerStopPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

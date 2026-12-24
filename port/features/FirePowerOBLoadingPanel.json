@@ -1,0 +1,37 @@
+{
+  "id": "FirePowerOBLoadingPanel",
+  "kind": "panel",
+  "title": "FirePowerOBLoadingPanel",
+  "status": "todo",
+  "priority": 999003,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerOBLoadingPanel",
+    "methods": [
+      {
+        "name": "CloseImpl",
+        "rva": "0x17045E4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1704628",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x170472C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fire_power_ob_loading_panel",
+    "plugin": "FirePowerOBLoadingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

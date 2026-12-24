@@ -1,0 +1,69 @@
+{
+  "id": "PetFacePanel",
+  "kind": "panel",
+  "title": "PetFacePanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetFacePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18F22CC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18F240C",
+        "status": "todo"
+      },
+      {
+        "name": "FillContentCell",
+        "rva": "0x18F26F8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18F27E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnScrollPageChanged",
+        "rva": "0x18F2914",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x18F2AC0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18F2B24",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18F2B74",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18F2FB8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.PetGuideCfg"
+  ],
+  "target": {
+    "module": "ported::pet_face_panel",
+    "plugin": "PetFacePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

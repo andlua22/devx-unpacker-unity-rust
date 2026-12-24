@@ -1,0 +1,65 @@
+{
+  "id": "HelpPanel",
+  "kind": "panel",
+  "title": "HelpPanel",
+  "status": "installed",
+  "priority": 2008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/helppanel.ab/CAB-3a5dce71c6f1f289d4b11835e3a1143c",
+    "class": "SC.UI.HelpPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x178ED10",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x178EE70",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x178F084",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x178F148",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x178F198",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x178F370",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__28_0",
+        "rva": "0x178F3C8",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__30.MoveNext",
+        "rva": "0x178F3F0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.HelpInfoCfg"
+  ],
+  "target": {
+    "module": "ported::help_panel",
+    "plugin": "HelpPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

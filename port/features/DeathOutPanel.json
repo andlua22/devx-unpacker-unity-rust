@@ -1,0 +1,79 @@
+{
+  "id": "DeathOutPanel",
+  "kind": "panel",
+  "title": "DeathOutPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DeathOutPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x198FAAC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x198FC60",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x198FCB0",
+        "status": "todo"
+      },
+      {
+        "name": "SetLossItems",
+        "rva": "0x198FDD8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x198FED8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x198FFE4",
+        "status": "todo"
+      },
+      {
+        "name": "LossItemData",
+        "rva": "0x1990028",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1990238",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1990428",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x19904C8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x19904D4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::death_out_panel",
+    "plugin": "DeathOutPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

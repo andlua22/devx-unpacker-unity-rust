@@ -1,0 +1,458 @@
+{
+  "id": "DeathPanel",
+  "kind": "panel",
+  "title": "DeathPanel",
+  "status": "todo",
+  "priority": 2085,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DeathPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1990508",
+        "status": "todo"
+      },
+      {
+        "name": "NoKillPlayer",
+        "rva": "0x1991328",
+        "status": "todo"
+      },
+      {
+        "name": "InitExBuildingImg",
+        "rva": "0x19913D4",
+        "status": "todo"
+      },
+      {
+        "name": "BindMapClickListener",
+        "rva": "0x1991894",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapMask",
+        "rva": "0x1991968",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1991E7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRemoveRebirthBuilding",
+        "rva": "0x1991ECC",
+        "status": "todo"
+      },
+      {
+        "name": "SetRebirthItemData",
+        "rva": "0x1991FE4",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangePage",
+        "rva": "0x1992150",
+        "status": "todo"
+      },
+      {
+        "name": "GetHRate",
+        "rva": "0x1992204",
+        "status": "todo"
+      },
+      {
+        "name": "GetLocalPosOnMap",
+        "rva": "0x199228C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMapSlide",
+        "rva": "0x19923B0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMapRaw",
+        "rva": "0x1992740",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMap",
+        "rva": "0x19927CC",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelfPos",
+        "rva": "0x1992824",
+        "status": "todo"
+      },
+      {
+        "name": "SetSlider",
+        "rva": "0x19929B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnZoomLevelChange",
+        "rva": "0x1992B1C",
+        "status": "todo"
+      },
+      {
+        "name": "Zoom",
+        "rva": "0x1992BF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDoubleClickMap",
+        "rva": "0x1992CC0",
+        "status": "todo"
+      },
+      {
+        "name": "Zooms",
+        "rva": "0x1992DDC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMap",
+        "rva": "0x1992EA0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRebirthBuild",
+        "rva": "0x1992F74",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBattleAreaPos",
+        "rva": "0x1993D04",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x1993F5C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1994178",
+        "status": "todo"
+      },
+      {
+        "name": "InitDefault",
+        "rva": "0x1994BCC",
+        "status": "todo"
+      },
+      {
+        "name": "SetCenter",
+        "rva": "0x1994E44",
+        "status": "todo"
+      },
+      {
+        "name": "ZeroOneSecondTick",
+        "rva": "0x19950A0",
+        "status": "todo"
+      },
+      {
+        "name": "SetDeadDesc",
+        "rva": "0x199513C",
+        "status": "todo"
+      },
+      {
+        "name": "SRebirthHandle",
+        "rva": "0x199698C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1996AD0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1996E5C",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateBasicInfo",
+        "rva": "0x1997028",
+        "status": "todo"
+      },
+      {
+        "name": "GetWorldPos",
+        "rva": "0x1997084",
+        "status": "todo"
+      },
+      {
+        "name": "GetVRate",
+        "rva": "0x19971B0",
+        "status": "todo"
+      },
+      {
+        "name": "SetPlayerPos",
+        "rva": "0x1997238",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x19972FC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatetouchCount",
+        "rva": "0x1997344",
+        "status": "todo"
+      },
+      {
+        "name": "InitMap",
+        "rva": "0x1997AC4",
+        "status": "todo"
+      },
+      {
+        "name": "GetDistance",
+        "rva": "0x1997B20",
+        "status": "todo"
+      },
+      {
+        "name": "show",
+        "rva": "0x1997C78",
+        "status": "todo"
+      },
+      {
+        "name": "MapScale",
+        "rva": "0x1997CC8",
+        "status": "todo"
+      },
+      {
+        "name": "SetCount",
+        "rva": "0x1997DA4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowColumn",
+        "rva": "0x1997E8C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRow",
+        "rva": "0x199832C",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapMax",
+        "rva": "0x19987A8",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapMilitaryBase",
+        "rva": "0x1998824",
+        "status": "todo"
+      },
+      {
+        "name": "RebirthItemData",
+        "rva": "0x19988A0",
+        "status": "todo"
+      },
+      {
+        "name": "GunBattleRebirthItemData",
+        "rva": "0x19991E4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBirthData",
+        "rva": "0x1999430",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBirthItemData",
+        "rva": "0x19994F0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGunBattleBirthData",
+        "rva": "0x199964C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDeadByKillPlayer",
+        "rva": "0x199970C",
+        "status": "todo"
+      },
+      {
+        "name": "SetLossItems",
+        "rva": "0x199A02C",
+        "status": "todo"
+      },
+      {
+        "name": "LossItemData",
+        "rva": "0x199A1C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRebirth",
+        "rva": "0x199A470",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRebirthRandom",
+        "rva": "0x199A664",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCare",
+        "rva": "0x199A77C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCanNotRebirth",
+        "rva": "0x199AA60",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSynBattleAreaLineInfo",
+        "rva": "0x199ABF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCancelBattleAreaLine",
+        "rva": "0x199AE38",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x199AF34",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x199B5E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__38_0",
+        "rva": "0x199B98C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__38_1",
+        "rva": "0x199B998",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__38_2",
+        "rva": "0x199BA10",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateGunBattleBirthData>b__113_0",
+        "rva": "0x199BA84",
+        "status": "todo"
+      },
+      {
+        "name": "<OnSCanNotRebirth>b__122_0",
+        "rva": "0x199BB2C",
+        "status": "todo"
+      },
+      {
+        "name": "<OnSSynBattleAreaLineInfo>b__123_0",
+        "rva": "0x199BC34",
+        "status": "todo"
+      },
+      {
+        "name": "<OnSSynBattleAreaLineInfo>b__123_1",
+        "rva": "0x199BCAC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__38_3",
+        "rva": "0x199CE14",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__38_4",
+        "rva": "0x199CE18",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__38_5",
+        "rva": "0x199CE1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__38_6",
+        "rva": "0x199D000",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__38_7",
+        "rva": "0x199D108",
+        "status": "todo"
+      },
+      {
+        "name": "<Zoom>d__53.MoveNext",
+        "rva": "0x199D200",
+        "status": "todo"
+      },
+      {
+        "name": "<Zooms>d__56.MoveNext",
+        "rva": "0x199D604",
+        "status": "todo"
+      },
+      {
+        "name": "<ZeroOneSecondTick>d__74.MoveNext",
+        "rva": "0x199D964",
+        "status": "todo"
+      },
+      {
+        "name": "<MapScale>d__96.MoveNext",
+        "rva": "0x199DA7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass108_0.<RebirthItemData>b__1",
+        "rva": "0x199DD3C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass108_0.<RebirthItemData>b__0",
+        "rva": "0x199DDE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass108_1.<RebirthItemData>b__2",
+        "rva": "0x199DE20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass108_1.<RebirthItemData>b__4",
+        "rva": "0x199DEE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass108_1.<RebirthItemData>b__3",
+        "rva": "0x199DF90",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass109_0.<GunBattleRebirthItemData>b__0",
+        "rva": "0x199DFE0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ReportPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BuildSkinCfg",
+    "cfg.CommunityBattleAreaCfg",
+    "cfg.CommunityCfg",
+    "cfg.FirePowerJuDianCfg",
+    "cfg.FirePowerJuDianRefreshCfg",
+    "cfg.ItemCfg",
+    "cfg.MapCfg",
+    "cfg.SoundCfg"
+  ],
+  "target": {
+    "module": "ported::death_panel",
+    "plugin": "DeathPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

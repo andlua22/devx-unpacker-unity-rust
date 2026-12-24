@@ -1,0 +1,102 @@
+{
+  "id": "BattleZhanLiPanel",
+  "kind": "panel",
+  "title": "BattleZhanLiPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleZhanLiPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13FCC18",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13FCD38",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnimation",
+        "rva": "0x13FCED0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNum",
+        "rva": "0x13FCF84",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13FD1E8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13FD314",
+        "status": "todo"
+      },
+      {
+        "name": "OnZhanLiChange",
+        "rva": "0x13FD358",
+        "status": "todo"
+      },
+      {
+        "name": "NumChange",
+        "rva": "0x13FD3C4",
+        "status": "todo"
+      },
+      {
+        "name": "TweenComplete",
+        "rva": "0x13FD5E4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13FD634",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13FD684",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13FD848",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x13FD8A0",
+        "status": "todo"
+      },
+      {
+        "name": "<NumChange>b__11_0",
+        "rva": "0x13FD8AC",
+        "status": "todo"
+      },
+      {
+        "name": "<NumChange>b__11_1",
+        "rva": "0x13FD8B4",
+        "status": "todo"
+      },
+      {
+        "name": "<NumChange>b__11_2",
+        "rva": "0x13FD8BC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_zhan_li_panel",
+    "plugin": "BattleZhanLiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,165 @@
+{
+  "id": "HallDrawingPanel",
+  "kind": "panel",
+  "title": "HallDrawingPanel",
+  "status": "todo",
+  "priority": 999027,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.HallDrawingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16AB4F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16AB7DC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x16ABA8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfRareDrawing",
+        "rva": "0x16ABB0C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLeft",
+        "rva": "0x16ABB58",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16ABD74",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x16ABF58",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16AC034",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateList",
+        "rva": "0x16AC084",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRight",
+        "rva": "0x16AC1DC",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateSelected",
+        "rva": "0x16AC854",
+        "status": "todo"
+      },
+      {
+        "name": "FillDrawingCell",
+        "rva": "0x16AC980",
+        "status": "todo"
+      },
+      {
+        "name": "SetImagQuality",
+        "rva": "0x16ACFAC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMode",
+        "rva": "0x16AD0BC",
+        "status": "todo"
+      },
+      {
+        "name": "GetModelLength",
+        "rva": "0x16AD580",
+        "status": "todo"
+      },
+      {
+        "name": "GetModelPath",
+        "rva": "0x16AD624",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickGetWay",
+        "rva": "0x16AD6BC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16AD79C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16ADBBC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x16ADC90",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x16ADC9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_2",
+        "rva": "0x16ADCA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_3",
+        "rva": "0x16ADCAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_4",
+        "rva": "0x16ADCB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_5",
+        "rva": "0x16ADCBC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<FillDrawingCell>b__0",
+        "rva": "0x16ADCEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowMode>b__26_0",
+        "rva": "0x16ADDC8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BuildPart",
+    "cfg.GsStoreItemJumpCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::hall_drawing_panel",
+    "plugin": "HallDrawingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

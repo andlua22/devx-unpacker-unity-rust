@@ -1,0 +1,175 @@
+{
+  "id": "JunTuanJoinPanel",
+  "kind": "panel",
+  "title": "JunTuanJoinPanel",
+  "status": "installed",
+  "priority": 1030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/juntuanjoinpanel.ab/CAB-f436ee7e2b4a556396d3682e28300518",
+    "class": "SC.UI.JunTuanJoinPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B43ED8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B4474C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B44A30",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateList",
+        "rva": "0x1B44A74",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1B44BC8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B44D1C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B45038",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefresh",
+        "rva": "0x1B45088",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUnionCreate",
+        "rva": "0x1B451C8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUnionList",
+        "rva": "0x1B453EC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUnionInfo",
+        "rva": "0x1B454F0",
+        "status": "todo"
+      },
+      {
+        "name": "FillUnionRankCell",
+        "rva": "0x1B45AA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoJoinUnionList",
+        "rva": "0x1B45F30",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x1B46070",
+        "status": "todo"
+      },
+      {
+        "name": "OnSearch",
+        "rva": "0x1B460C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnCancel",
+        "rva": "0x1B46364",
+        "status": "todo"
+      },
+      {
+        "name": "OnCreateUnion",
+        "rva": "0x1B463F4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B46B38",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B46F74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x1B47014",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x1B47020",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_2",
+        "rva": "0x1B47028",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_3",
+        "rva": "0x1B47030",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_5",
+        "rva": "0x1B47034",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_6",
+        "rva": "0x1B47038",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_4",
+        "rva": "0x1B470C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnSearch>b__23_0",
+        "rva": "0x1B471D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<FillUnionRankCell>b__0",
+        "rva": "0x1B47314",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<ShowUnionInfo>b__0",
+        "rva": "0x1B47344",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<OnCreateUnion>b__0",
+        "rva": "0x1B4754C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ArmyGroupLevel"
+  ],
+  "target": {
+    "module": "ported::jun_tuan_join_panel",
+    "plugin": "JunTuanJoinPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,114 @@
+{
+  "id": "LadderTaskPanel",
+  "kind": "panel",
+  "title": "LadderTaskPanel",
+  "status": "installed",
+  "priority": 1017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/laddertaskpanel.ab/CAB-7905fd38a65082f932fb20659180ecc9",
+    "class": "SC.UI.LadderTaskPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17B1C1C",
+        "status": "todo"
+      },
+      {
+        "name": "AttachPage2Btn",
+        "rva": "0x17B246C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x17B258C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshConvertIcon",
+        "rva": "0x17B2810",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17B2BE4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTaskRed",
+        "rva": "0x17B332C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLadderRed",
+        "rva": "0x17B3470",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshConvertRed",
+        "rva": "0x17B35B4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17B36FC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17B374C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17B3D1C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17B427C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x17B4360",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_2",
+        "rva": "0x17B436C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_1",
+        "rva": "0x17B4708",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_3",
+        "rva": "0x17B47D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<AttachPage2Btn>b__0",
+        "rva": "0x17B4868",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "LadderBuyTypePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.SeasonCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::ladder_task_panel",
+    "plugin": "LadderTaskPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

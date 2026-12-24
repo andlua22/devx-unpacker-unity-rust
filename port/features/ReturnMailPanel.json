@@ -1,0 +1,67 @@
+{
+  "id": "ReturnMailPanel",
+  "kind": "panel",
+  "title": "ReturnMailPanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ReturnMailPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19A8610",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19A875C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19A8870",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19A8CC4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19A8D28",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19A8D74",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19A8F30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x19A8F88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x19A8FF8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::return_mail_panel",
+    "plugin": "ReturnMailPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

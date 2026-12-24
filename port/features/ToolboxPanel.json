@@ -1,0 +1,415 @@
+{
+  "id": "ToolboxPanel",
+  "kind": "panel",
+  "title": "ToolboxPanel",
+  "status": "todo",
+  "priority": 999077,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ToolboxPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x189E7B0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x189EF10",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowChangeSkinBtn",
+        "rva": "0x189EF60",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpgradeConfirm",
+        "rva": "0x189F218",
+        "status": "todo"
+      },
+      {
+        "name": "GetExpendNameForAlert",
+        "rva": "0x189F810",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNotEnoughItemName",
+        "rva": "0x189FAEC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateUpgradePageNotRefreshData",
+        "rva": "0x189FE40",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllRedDot",
+        "rva": "0x18A0108",
+        "status": "todo"
+      },
+      {
+        "name": "SetUpgradeTotalNeedNum",
+        "rva": "0x18A0270",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshUpgradeData",
+        "rva": "0x18A055C",
+        "status": "todo"
+      },
+      {
+        "name": "GetNeedItemIdFromList",
+        "rva": "0x18A0E8C",
+        "status": "todo"
+      },
+      {
+        "name": "SortUpgrade",
+        "rva": "0x18A0FA4",
+        "status": "todo"
+      },
+      {
+        "name": "GetUpgradeData",
+        "rva": "0x18A1038",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateUpgradePage",
+        "rva": "0x18A1194",
+        "status": "todo"
+      },
+      {
+        "name": "FillUpgradeCell",
+        "rva": "0x18A1204",
+        "status": "todo"
+      },
+      {
+        "name": "GetExpendName",
+        "rva": "0x18A15EC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRepairData",
+        "rva": "0x18A18C8",
+        "status": "todo"
+      },
+      {
+        "name": "SortRepair",
+        "rva": "0x18A2078",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRepairPage",
+        "rva": "0x18A20EC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRepairPageNotRefreshData",
+        "rva": "0x18A213C",
+        "status": "todo"
+      },
+      {
+        "name": "FillRepairCell",
+        "rva": "0x18A2338",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18A272C",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x18A3DC0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshItemList",
+        "rva": "0x18A3E5C",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateBagItem",
+        "rva": "0x18A41F8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItem",
+        "rva": "0x18A4434",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateManorItems",
+        "rva": "0x18A45D0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRemainTime",
+        "rva": "0x18A46F0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateExpands",
+        "rva": "0x18A4AE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x18A4DA4",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagCapacity",
+        "rva": "0x18A4DE8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAllData",
+        "rva": "0x18A50C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFixAllBuilding",
+        "rva": "0x18A5164",
+        "status": "todo"
+      },
+      {
+        "name": "OnSUpgradeAllBuilding",
+        "rva": "0x18A5268",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowUpgradeRedDot",
+        "rva": "0x18A5358",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowUpgradeRedDotByLevel",
+        "rva": "0x18A53D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildDestroy",
+        "rva": "0x18A5508",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePageInfo",
+        "rva": "0x18A55DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBuildingToolBoxIdChanged",
+        "rva": "0x18A569C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildFinish",
+        "rva": "0x18A57F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildChangeRefreshRepairData",
+        "rva": "0x18A590C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildChangeRefreshUpgradeData",
+        "rva": "0x18A5C30",
+        "status": "todo"
+      },
+      {
+        "name": "OnAddItem",
+        "rva": "0x18A5EA0",
+        "status": "todo"
+      },
+      {
+        "name": "GetHourTime",
+        "rva": "0x18A6380",
+        "status": "todo"
+      },
+      {
+        "name": "FillExpendCell",
+        "rva": "0x18A64D0",
+        "status": "todo"
+      },
+      {
+        "name": "GetHourTime",
+        "rva": "0x18A6768",
+        "status": "todo"
+      },
+      {
+        "name": "GetItemInToolBoxByItemId",
+        "rva": "0x18A6904",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x18A6AA4",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x18A6BB8",
+        "status": "todo"
+      },
+      {
+        "name": "SortItemList",
+        "rva": "0x18A717C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSPutInManorChestItem",
+        "rva": "0x18A7200",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetManorChestItem",
+        "rva": "0x18A7520",
+        "status": "todo"
+      },
+      {
+        "name": "FillManorCell",
+        "rva": "0x18A76A4",
+        "status": "todo"
+      },
+      {
+        "name": "GetIndexByManorChestItem",
+        "rva": "0x18A7A58",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18A7C5C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18A84B4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18A921C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x18A9564",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x18A9570",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x18A9640",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_3",
+        "rva": "0x18A984C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_4",
+        "rva": "0x18A98AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_5",
+        "rva": "0x18A9944",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_6",
+        "rva": "0x18A9B88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_7",
+        "rva": "0x18A9B90",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_8",
+        "rva": "0x18A9B98",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_9",
+        "rva": "0x18A9BA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_10",
+        "rva": "0x18A9BA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_11",
+        "rva": "0x18A9C10",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_12",
+        "rva": "0x18A9D90",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_13",
+        "rva": "0x18A9D98",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_14",
+        "rva": "0x18A9DA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_15",
+        "rva": "0x18A9DA8",
+        "status": "todo"
+      },
+      {
+        "name": "<RefreshAllData>d__56.MoveNext",
+        "rva": "0x18A9DD4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass67_0.<FillBagItemCell>b__0",
+        "rva": "0x18AA000",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass73_0.<FillManorCell>b__0",
+        "rva": "0x18AA1BC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__75.MoveNext",
+        "rva": "0x18AA3F4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagSplitPanel",
+      "ChangewholeskinPanel",
+      "FriendPermitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg",
+    "cfg.ItemCfg",
+    "cfg.ManorChestItemCfg"
+  ],
+  "target": {
+    "module": "ported::toolbox_panel",
+    "plugin": "ToolboxPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,146 @@
+{
+  "id": "WurenjiReceivePanel",
+  "kind": "panel",
+  "title": "WurenjiReceivePanel",
+  "status": "todo",
+  "priority": 999024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WurenjiReceivePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1580E94",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1580FB4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1581004",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAll",
+        "rva": "0x1581A08",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFirst",
+        "rva": "0x1581BA0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSec",
+        "rva": "0x1581E18",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x1582090",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15820D8",
+        "status": "todo"
+      },
+      {
+        "name": "GetBottleValue",
+        "rva": "0x1582208",
+        "status": "todo"
+      },
+      {
+        "name": "FillBox1ItemData",
+        "rva": "0x15822C0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBox2ItemData",
+        "rva": "0x1582BC8",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x15834D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBtnBot1",
+        "rva": "0x1583564",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBtnBot2",
+        "rva": "0x1583698",
+        "status": "todo"
+      },
+      {
+        "name": "OnSOutWrjBox",
+        "rva": "0x15837CC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1583FC8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15843D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x1584498",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<FillBox1ItemData>b__0",
+        "rva": "0x15844C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<FillBox1ItemData>b__1",
+        "rva": "0x15845CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<FillBox1ItemData>b__2",
+        "rva": "0x15845EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillBox2ItemData>b__0",
+        "rva": "0x1584608",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillBox2ItemData>b__1",
+        "rva": "0x1584710",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillBox2ItemData>b__2",
+        "rva": "0x1584730",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::wurenji_receive_panel",
+    "plugin": "WurenjiReceivePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

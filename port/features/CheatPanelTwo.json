@@ -1,0 +1,100 @@
+{
+  "id": "CheatPanelTwo",
+  "kind": "panel",
+  "title": "CheatPanelTwo",
+  "status": "installed",
+  "priority": 1015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/cheatpaneltwo.ab/CAB-14075c4cf8c65e94de43e6e0a6cdb56f",
+    "class": "SC.UI.CheatPanelTwo",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19A03B4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19A071C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19A076C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCertification",
+        "rva": "0x19A0CC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshAwardList",
+        "rva": "0x19A11C4",
+        "status": "todo"
+      },
+      {
+        "name": "FillAwardCell",
+        "rva": "0x19A12B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnFinishFaceAuth",
+        "rva": "0x19A150C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19A1554",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19A17E4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19A1830",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19A1B28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x19A1B80",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x19A1B8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_2",
+        "rva": "0x19A1C34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__2_3",
+        "rva": "0x19A1DA4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CheatPanelOne"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::cheat_panel_two",
+    "plugin": "CheatPanelTwoPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

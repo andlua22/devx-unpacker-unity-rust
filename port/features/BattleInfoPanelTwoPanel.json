@@ -1,0 +1,148 @@
+{
+  "id": "BattleInfoPanelTwoPanel",
+  "kind": "panel",
+  "title": "BattleInfoPanelTwoPanel",
+  "status": "todo",
+  "priority": 999024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleInfoPanelTwoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x14FBCBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnFriendBtn",
+        "rva": "0x14FC00C",
+        "status": "todo"
+      },
+      {
+        "name": "OnJunTuanInforBtn",
+        "rva": "0x14FC0E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnActivityBtn",
+        "rva": "0x14FC270",
+        "status": "todo"
+      },
+      {
+        "name": "OnBackMainPanel",
+        "rva": "0x14FC344",
+        "status": "todo"
+      },
+      {
+        "name": "QuitBattle",
+        "rva": "0x14FC5A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRoleInfoBtn",
+        "rva": "0x14FCA10",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14FCA68",
+        "status": "todo"
+      },
+      {
+        "name": "SetBasicInfo",
+        "rva": "0x14FD648",
+        "status": "todo"
+      },
+      {
+        "name": "intTimeToString",
+        "rva": "0x14FD698",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTime",
+        "rva": "0x14FD8A8",
+        "status": "todo"
+      },
+      {
+        "name": "UnionRedDotCountChange",
+        "rva": "0x14FD944",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriendRedDotAct",
+        "rva": "0x14FDB7C",
+        "status": "todo"
+      },
+      {
+        "name": "SetName",
+        "rva": "0x14FDDA8",
+        "status": "todo"
+      },
+      {
+        "name": "SetHead",
+        "rva": "0x14FDEEC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14FE0E8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x14FE350",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14FE394",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14FE3E4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14FE84C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x14FE8DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_1",
+        "rva": "0x14FE97C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_2",
+        "rva": "0x14FEAC4",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeTime>d__15.MoveNext",
+        "rva": "0x14FEC50",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ActivityPanel",
+      "FriendPanel",
+      "HelpPanel",
+      "JunTuanInforPanel",
+      "JunTuanJoinPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_info_panel_two_panel",
+    "plugin": "BattleInfoPanelTwoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

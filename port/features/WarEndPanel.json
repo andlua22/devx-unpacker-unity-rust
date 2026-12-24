@@ -1,0 +1,89 @@
+{
+  "id": "WarEndPanel",
+  "kind": "panel",
+  "title": "WarEndPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WarEndPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x156BA3C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x156BA80",
+        "status": "todo"
+      },
+      {
+        "name": "PlayPic",
+        "rva": "0x156CA58",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x156CAF4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x156CC24",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnim",
+        "rva": "0x156CCD0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x156CDD4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x156CE84",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x156D2F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__2_1",
+        "rva": "0x156D390",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__2_0",
+        "rva": "0x156D484",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__2_2",
+        "rva": "0x156D5BC",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayPic>d__5.MoveNext",
+        "rva": "0x156D698",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BattleInfoPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::war_end_panel",
+    "plugin": "WarEndPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

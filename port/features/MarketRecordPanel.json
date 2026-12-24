@@ -1,0 +1,89 @@
+{
+  "id": "MarketRecordPanel",
+  "kind": "panel",
+  "title": "MarketRecordPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.MarketRecordPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x146467C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1464808",
+        "status": "todo"
+      },
+      {
+        "name": "FillRecordCell",
+        "rva": "0x1465BAC",
+        "status": "todo"
+      },
+      {
+        "name": "FillDismountCell",
+        "rva": "0x14675DC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x146789C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1467908",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1467954",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14679A4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1467D14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x1467D6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x1467D78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__11_0",
+        "rva": "0x14680F0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__11_1",
+        "rva": "0x1468114",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::market_record_panel",
+    "plugin": "MarketRecordPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

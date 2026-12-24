@@ -1,0 +1,80 @@
+{
+  "id": "CarDiyInfoanel",
+  "kind": "panel",
+  "title": "CarDiyInfoanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyInfoanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B98C9C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B98F80",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B9914C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B9919C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateVehicle",
+        "rva": "0x1B99844",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x1B9A0F8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B9A1E4",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1B9A2B0",
+        "status": "todo"
+      },
+      {
+        "name": "FillComponentCell",
+        "rva": "0x1B9A3A0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B9A59C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__19_0",
+        "rva": "0x1B9A5F4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.AssembledVehicleComCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_infoanel",
+    "plugin": "CarDiyInfoanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

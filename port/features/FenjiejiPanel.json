@@ -1,0 +1,218 @@
+{
+  "id": "FenjiejiPanel",
+  "kind": "panel",
+  "title": "FenjiejiPanel",
+  "status": "todo",
+  "priority": 999037,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FenjiejiPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16D72A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16D776C",
+        "status": "todo"
+      },
+      {
+        "name": "SetStupidSplitNum",
+        "rva": "0x16D77BC",
+        "status": "todo"
+      },
+      {
+        "name": "GetStupidSplitNum",
+        "rva": "0x16D783C",
+        "status": "todo"
+      },
+      {
+        "name": "BagCapacityEnough",
+        "rva": "0x16D78F8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16D7F20",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAllData",
+        "rva": "0x16D84DC",
+        "status": "todo"
+      },
+      {
+        "name": "SetProductionCellShow",
+        "rva": "0x16D866C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16D8778",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBag",
+        "rva": "0x16D8B68",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItemScroll",
+        "rva": "0x16D8BD4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x16D8D4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingInfo",
+        "rva": "0x16D8E8C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMaterialScroll",
+        "rva": "0x16D8FB4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateProductionScroll",
+        "rva": "0x16D90B0",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialCell",
+        "rva": "0x16D91E4",
+        "status": "todo"
+      },
+      {
+        "name": "FirstIndex",
+        "rva": "0x16D9680",
+        "status": "todo"
+      },
+      {
+        "name": "FillProductionCells",
+        "rva": "0x16D9814",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateBagItem",
+        "rva": "0x16D9BF0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x16DA204",
+        "status": "todo"
+      },
+      {
+        "name": "JiaYuanLiao",
+        "rva": "0x16DAD20",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16DB30C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16DB93C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x16DBA64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x16DBA70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x16DBBE8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_3",
+        "rva": "0x16DBCC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_4",
+        "rva": "0x16DBE50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_5",
+        "rva": "0x16DBF18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_6",
+        "rva": "0x16DBF34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_7",
+        "rva": "0x16DBF50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillMaterialCell>b__0",
+        "rva": "0x16DBF8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<FillProductionCells>b__0",
+        "rva": "0x16DC198",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FiltrateBagItem>b__24_0",
+        "rva": "0x16DC420",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FiltrateBagItem>b__24_1",
+        "rva": "0x16DC440",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<FillBagItemCell>b__0",
+        "rva": "0x16DC460",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<FillBagItemCell>b__1",
+        "rva": "0x16DC6C8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "BagSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.BuildPart",
+    "cfg.FunctionFacilityDescCfg",
+    "cfg.GNSSCapacityCfg",
+    "cfg.GNSSMaterialCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fenjieji_panel",
+    "plugin": "FenjiejiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

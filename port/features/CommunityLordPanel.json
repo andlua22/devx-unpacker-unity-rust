@@ -1,0 +1,1411 @@
+{
+  "id": "CommunityLordPanel",
+  "kind": "panel",
+  "title": "CommunityLordPanel",
+  "status": "todo",
+  "priority": 999273,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityLordPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1621440",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllId",
+        "rva": "0x1622C90",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x162322C",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllObj",
+        "rva": "0x16234EC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16236FC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x162374C",
+        "status": "todo"
+      },
+      {
+        "name": "InitServerScp",
+        "rva": "0x1624DB8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowParameter",
+        "rva": "0x1624F8C",
+        "status": "todo"
+      },
+      {
+        "name": "SetChooseItemConf",
+        "rva": "0x16261B0",
+        "status": "todo"
+      },
+      {
+        "name": "GetDropListIndex",
+        "rva": "0x162639C",
+        "status": "todo"
+      },
+      {
+        "name": "FlushState",
+        "rva": "0x16264C4",
+        "status": "todo"
+      },
+      {
+        "name": "LoadGmConf",
+        "rva": "0x1626674",
+        "status": "todo"
+      },
+      {
+        "name": "InitRedDot",
+        "rva": "0x1626808",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1626918",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshXiaoLaBa",
+        "rva": "0x16270FC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x16272B4",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x1627300",
+        "status": "todo"
+      },
+      {
+        "name": "SetDate",
+        "rva": "0x1627554",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMapDropObj",
+        "rva": "0x1627788",
+        "status": "todo"
+      },
+      {
+        "name": "InitPageObj",
+        "rva": "0x1627C50",
+        "status": "todo"
+      },
+      {
+        "name": "ResetAllObjPos",
+        "rva": "0x16288F4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetPageObjPostion",
+        "rva": "0x1628988",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1628C0C",
+        "status": "todo"
+      },
+      {
+        "name": "GetTempCfgList",
+        "rva": "0x1628C80",
+        "status": "todo"
+      },
+      {
+        "name": "FlushState",
+        "rva": "0x1628EC4",
+        "status": "todo"
+      },
+      {
+        "name": "GetNormalMapCfg",
+        "rva": "0x1628F50",
+        "status": "todo"
+      },
+      {
+        "name": "GetFirePowerMapCfg",
+        "rva": "0x1629054",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveOtherMapObj",
+        "rva": "0x1629158",
+        "status": "todo"
+      },
+      {
+        "name": "InitMapDropObj",
+        "rva": "0x16292D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetServerScp",
+        "rva": "0x1629734",
+        "status": "todo"
+      },
+      {
+        "name": "CheckSkipOpenServerCfg",
+        "rva": "0x1629C4C",
+        "status": "todo"
+      },
+      {
+        "name": "SetUIContent",
+        "rva": "0x1629CD0",
+        "status": "todo"
+      },
+      {
+        "name": "FlushInputField",
+        "rva": "0x162A3D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetShopConf",
+        "rva": "0x162A5E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetCofferConf",
+        "rva": "0x162A744",
+        "status": "todo"
+      },
+      {
+        "name": "InitEditorData",
+        "rva": "0x162A8D0",
+        "status": "todo"
+      },
+      {
+        "name": "ResetEventObj",
+        "rva": "0x162A9DC",
+        "status": "todo"
+      },
+      {
+        "name": "SetEventBtnObj",
+        "rva": "0x162AAE0",
+        "status": "todo"
+      },
+      {
+        "name": "ResetEditor",
+        "rva": "0x162C3E0",
+        "status": "todo"
+      },
+      {
+        "name": "SetEditor",
+        "rva": "0x162C4E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnCofferValueChange",
+        "rva": "0x162D438",
+        "status": "todo"
+      },
+      {
+        "name": "CheckInputString",
+        "rva": "0x162D684",
+        "status": "todo"
+      },
+      {
+        "name": "CheckCofferTaskKillMonsterId",
+        "rva": "0x162D968",
+        "status": "todo"
+      },
+      {
+        "name": "OnCofferTaskParmValueChange",
+        "rva": "0x162DA14",
+        "status": "todo"
+      },
+      {
+        "name": "SetCofferContent",
+        "rva": "0x162DC5C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCofferConfScp",
+        "rva": "0x162DE04",
+        "status": "todo"
+      },
+      {
+        "name": "GetCofferTaskParmList",
+        "rva": "0x162EB54",
+        "status": "todo"
+      },
+      {
+        "name": "SetCofferTaskInfo",
+        "rva": "0x162ED9C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCofferConfData",
+        "rva": "0x162F014",
+        "status": "todo"
+      },
+      {
+        "name": "SetShopConfScp",
+        "rva": "0x162F5B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetInputText",
+        "rva": "0x163023C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCell",
+        "rva": "0x16303D0",
+        "status": "todo"
+      },
+      {
+        "name": "UseConfigureHandle",
+        "rva": "0x16304E0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBtn",
+        "rva": "0x1630CEC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowServerSelect",
+        "rva": "0x1630E0C",
+        "status": "todo"
+      },
+      {
+        "name": "OpenCloseServer",
+        "rva": "0x1631A6C",
+        "status": "todo"
+      },
+      {
+        "name": "CheckConf",
+        "rva": "0x1631CC4",
+        "status": "todo"
+      },
+      {
+        "name": "SetItemConf",
+        "rva": "0x1632DAC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPanelHandle",
+        "rva": "0x1633098",
+        "status": "todo"
+      },
+      {
+        "name": "CheckItemName",
+        "rva": "0x16330E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnValueChange",
+        "rva": "0x163329C",
+        "status": "todo"
+      },
+      {
+        "name": "OpenCloseServerHandle",
+        "rva": "0x16334E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetChooseScp",
+        "rva": "0x16337D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetEnterServerItemScp",
+        "rva": "0x1633C04",
+        "status": "todo"
+      },
+      {
+        "name": "SetContentHeight",
+        "rva": "0x16340E4",
+        "status": "todo"
+      },
+      {
+        "name": "FlushState",
+        "rva": "0x1634430",
+        "status": "todo"
+      },
+      {
+        "name": "SetEditorPosition",
+        "rva": "0x1634564",
+        "status": "todo"
+      },
+      {
+        "name": "InitRedDotDict",
+        "rva": "0x1634D44",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateReddot",
+        "rva": "0x1634E54",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTypeRedDot",
+        "rva": "0x16353AC",
+        "status": "todo"
+      },
+      {
+        "name": "ClickTableFolder",
+        "rva": "0x1635604",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterBase",
+        "rva": "0x1635AA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragMask",
+        "rva": "0x1635B10",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1635CD8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x1635DAC",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDrag",
+        "rva": "0x1635EB8",
+        "status": "todo"
+      },
+      {
+        "name": "SetEditorScpData",
+        "rva": "0x1635F6C",
+        "status": "todo"
+      },
+      {
+        "name": "FlushState",
+        "rva": "0x1636644",
+        "status": "todo"
+      },
+      {
+        "name": "SetStateShowType",
+        "rva": "0x1636728",
+        "status": "todo"
+      },
+      {
+        "name": "FlushState",
+        "rva": "0x1636890",
+        "status": "todo"
+      },
+      {
+        "name": "FlushState",
+        "rva": "0x16369D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetEdScp",
+        "rva": "0x1636B04",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEditorScp",
+        "rva": "0x1637F3C",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1638284",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshEditor",
+        "rva": "0x16382E8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeFoldernName",
+        "rva": "0x16383B4",
+        "status": "todo"
+      },
+      {
+        "name": "CheckEditorDate",
+        "rva": "0x16385FC",
+        "status": "todo"
+      },
+      {
+        "name": "CreateItem",
+        "rva": "0x1639BA8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeEventFoldernName",
+        "rva": "0x163A050",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEventState",
+        "rva": "0x163A15C",
+        "status": "todo"
+      },
+      {
+        "name": "ClicKEventFolder",
+        "rva": "0x163A260",
+        "status": "todo"
+      },
+      {
+        "name": "ClickEvent",
+        "rva": "0x163A488",
+        "status": "todo"
+      },
+      {
+        "name": "SetEventObj",
+        "rva": "0x163A688",
+        "status": "todo"
+      },
+      {
+        "name": "CreateEvent",
+        "rva": "0x163B7DC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshEventTCA",
+        "rva": "0x163BE14",
+        "status": "todo"
+      },
+      {
+        "name": "DestoryChild",
+        "rva": "0x163BE64",
+        "status": "todo"
+      },
+      {
+        "name": "ClickTCA",
+        "rva": "0x163BF6C",
+        "status": "todo"
+      },
+      {
+        "name": "SetEventPosition",
+        "rva": "0x163C060",
+        "status": "todo"
+      },
+      {
+        "name": "DeleteEvent",
+        "rva": "0x163C588",
+        "status": "todo"
+      },
+      {
+        "name": "Save",
+        "rva": "0x163D10C",
+        "status": "todo"
+      },
+      {
+        "name": "ErrorMessage",
+        "rva": "0x163D4B8",
+        "status": "todo"
+      },
+      {
+        "name": "ClearEventOrUnit",
+        "rva": "0x163D7F8",
+        "status": "todo"
+      },
+      {
+        "name": "ClearEventOrUnitt",
+        "rva": "0x163D9CC",
+        "status": "todo"
+      },
+      {
+        "name": "SetAddItemScp",
+        "rva": "0x163DE84",
+        "status": "todo"
+      },
+      {
+        "name": "EditorDelete",
+        "rva": "0x163E5C4",
+        "status": "todo"
+      },
+      {
+        "name": "SaveSuccess",
+        "rva": "0x163ED80",
+        "status": "todo"
+      },
+      {
+        "name": "ReturnDrfault",
+        "rva": "0x163EDDC",
+        "status": "todo"
+      },
+      {
+        "name": "StarLoadGmConf",
+        "rva": "0x163EFA4",
+        "status": "todo"
+      },
+      {
+        "name": "GMUseConf",
+        "rva": "0x163F048",
+        "status": "todo"
+      },
+      {
+        "name": "GetValue",
+        "rva": "0x163F78C",
+        "status": "todo"
+      },
+      {
+        "name": "GetCommunityParmIDWithPageType",
+        "rva": "0x163FB40",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x163FCD8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1641690",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_0",
+        "rva": "0x1641A20",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_1",
+        "rva": "0x1641A24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_3",
+        "rva": "0x1641A30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_4",
+        "rva": "0x1641AC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_5",
+        "rva": "0x1641B9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_6",
+        "rva": "0x1641C74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_7",
+        "rva": "0x1641E3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_8",
+        "rva": "0x16420E0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_9",
+        "rva": "0x1642664",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_12",
+        "rva": "0x16426E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_13",
+        "rva": "0x1642744",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_14",
+        "rva": "0x164282C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_16",
+        "rva": "0x1642834",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_17",
+        "rva": "0x1642944",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_18",
+        "rva": "0x1642A54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_20",
+        "rva": "0x1642F74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_21",
+        "rva": "0x1643698",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_22",
+        "rva": "0x16437F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_23",
+        "rva": "0x1643C50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_24",
+        "rva": "0x1643C54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_25",
+        "rva": "0x1643CD4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_26",
+        "rva": "0x1643F1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_27",
+        "rva": "0x1643F98",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_28",
+        "rva": "0x1644198",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_29",
+        "rva": "0x1644350",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_30",
+        "rva": "0x16444FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_31",
+        "rva": "0x16446A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_32",
+        "rva": "0x1644854",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_33",
+        "rva": "0x1644858",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_34",
+        "rva": "0x1644860",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_35",
+        "rva": "0x1644868",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_36",
+        "rva": "0x1644870",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_37",
+        "rva": "0x1644878",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_38",
+        "rva": "0x16448A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_39",
+        "rva": "0x16448D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_40",
+        "rva": "0x16448FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_41",
+        "rva": "0x1644C28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_42",
+        "rva": "0x1644C94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_43",
+        "rva": "0x1644CF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_44",
+        "rva": "0x1644FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__78_45",
+        "rva": "0x1645114",
+        "status": "todo"
+      },
+      {
+        "name": "<OpenCloseServer>b__124_0",
+        "rva": "0x1645194",
+        "status": "todo"
+      },
+      {
+        "name": "<OpenCloseServer>b__124_2",
+        "rva": "0x16452E4",
+        "status": "todo"
+      },
+      {
+        "name": "<OpenCloseServer>b__124_1",
+        "rva": "0x1645738",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_4",
+        "rva": "0x164580C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_6",
+        "rva": "0x16458C4",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_7",
+        "rva": "0x1645928",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_8",
+        "rva": "0x164598C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_10",
+        "rva": "0x16459F0",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_16",
+        "rva": "0x1645A00",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_17",
+        "rva": "0x1645A64",
+        "status": "todo"
+      },
+      {
+        "name": "<SetEventBtnObj>b__203_18",
+        "rva": "0x1645AC8",
+        "status": "todo"
+      },
+      {
+        "name": "<DeleteEvent>b__216_0",
+        "rva": "0x1645B3C",
+        "status": "todo"
+      },
+      {
+        "name": "<DeleteEvent>b__216_2",
+        "rva": "0x1645CF0",
+        "status": "todo"
+      },
+      {
+        "name": "<DeleteEvent>b__216_1",
+        "rva": "0x1645E50",
+        "status": "todo"
+      },
+      {
+        "name": "<EditorDelete>b__222_1",
+        "rva": "0x1645FE8",
+        "status": "todo"
+      },
+      {
+        "name": "<EditorDelete>b__222_0",
+        "rva": "0x1646504",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<onInit>b__46",
+        "rva": "0x164CB18",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__78_2",
+        "rva": "0x164CED8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__78_10",
+        "rva": "0x164CF6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__78_11",
+        "rva": "0x164D000",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__78_15",
+        "rva": "0x164D094",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__78_19",
+        "rva": "0x164D160",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__78_47",
+        "rva": "0x164D1E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillBtn>b__122_2",
+        "rva": "0x164D1E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetEditor>b__144_1",
+        "rva": "0x164D278",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetEventBtnObj>b__203_3",
+        "rva": "0x164D27C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetEventBtnObj>b__203_13",
+        "rva": "0x164D280",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_0.<onShow>b__0",
+        "rva": "0x164D28C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_1.<onShow>b__1",
+        "rva": "0x164D42C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass84_0.<InitRadioBtn>b__0",
+        "rva": "0x164D6F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_1.<InitPageObj>b__0",
+        "rva": "0x164D738",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_1.<InitPageObj>b__1",
+        "rva": "0x164D9DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_2.<InitPageObj>b__2",
+        "rva": "0x164DB84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_3.<InitPageObj>b__3",
+        "rva": "0x164DE4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_4.<InitPageObj>b__4",
+        "rva": "0x164E104",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass98_0.<UpdateMapDropObj>b__0",
+        "rva": "0x164E2D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass98_0.<UpdateMapDropObj>b__1",
+        "rva": "0x164E598",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass98_1.<UpdateMapDropObj>b__2",
+        "rva": "0x164E738",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass99_0.<InitMapDropObj>b__0",
+        "rva": "0x164E910",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass99_0.<InitMapDropObj>b__1",
+        "rva": "0x164EBD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass99_1.<InitMapDropObj>b__2",
+        "rva": "0x164ED78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass101_0.<SetServerScp>b__0",
+        "rva": "0x164EF50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_0.<SetCofferConfScp>b__0",
+        "rva": "0x164F3A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_0.<SetCofferConfScp>b__5",
+        "rva": "0x164F648",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__1",
+        "rva": "0x164F6EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__6",
+        "rva": "0x164F8EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__2",
+        "rva": "0x164FA8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__8",
+        "rva": "0x164FC8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__3",
+        "rva": "0x164FE2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__4",
+        "rva": "0x164FE60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetCofferConfScp>b__10",
+        "rva": "0x1650058",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_2.<SetCofferConfScp>b__7",
+        "rva": "0x16501F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_3.<SetCofferConfScp>b__9",
+        "rva": "0x16505B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_4.<SetCofferConfScp>b__11",
+        "rva": "0x1650874",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_5.<SetCofferConfScp>b__12",
+        "rva": "0x1650E20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_6.<SetCofferConfScp>b__13",
+        "rva": "0x1651058",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_6.<SetCofferConfScp>b__14",
+        "rva": "0x16510A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_7.<SetCofferConfScp>b__15",
+        "rva": "0x1651100",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_8.<SetCofferConfScp>b__16",
+        "rva": "0x1651408",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_8.<SetCofferConfScp>b__17",
+        "rva": "0x1651450",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass114_0.<SetCofferConfData>b__0",
+        "rva": "0x16514A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass114_1.<SetCofferConfData>b__1",
+        "rva": "0x1651700",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass114_1.<SetCofferConfData>b__2",
+        "rva": "0x1651738",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_0.<SetShopConfScp>b__0",
+        "rva": "0x1651778",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_0.<SetShopConfScp>b__5",
+        "rva": "0x1651A98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_0.<SetShopConfScp>b__9",
+        "rva": "0x1651B20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__1",
+        "rva": "0x1651BC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__2",
+        "rva": "0x1651DF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__3",
+        "rva": "0x1651E2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__4",
+        "rva": "0x1651E60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__6",
+        "rva": "0x1651E94",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__7",
+        "rva": "0x1652034",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_1.<SetShopConfScp>b__8",
+        "rva": "0x1652220",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass117_2.<SetShopConfScp>b__10",
+        "rva": "0x1652414",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass122_0.<FillBtn>b__0",
+        "rva": "0x1652748",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass122_1.<FillBtn>b__1",
+        "rva": "0x1652B44",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass133_0.<SetChooseScp>b__0",
+        "rva": "0x1652E44",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass139_0.<SetEnterServerItemScp>b__0",
+        "rva": "0x16534F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass139_0.<SetEnterServerItemScp>b__1",
+        "rva": "0x165379C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass139_0.<SetEnterServerItemScp>b__2",
+        "rva": "0x165394C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass139_0.<SetEnterServerItemScp>b__3",
+        "rva": "0x1653B1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass144_0.<SetEditor>b__2",
+        "rva": "0x1653B94",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass144_0.<SetEditor>b__3",
+        "rva": "0x1653BBC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass144_1.<SetEditor>b__0",
+        "rva": "0x16540EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__0",
+        "rva": "0x16542A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__1",
+        "rva": "0x1654394",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__5",
+        "rva": "0x1654584",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__7",
+        "rva": "0x1654724",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__8",
+        "rva": "0x16548BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__2",
+        "rva": "0x1654A5C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__3",
+        "rva": "0x1654D00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_0.<SetEdScp>b__4",
+        "rva": "0x1655120",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_1.<SetEdScp>b__6",
+        "rva": "0x1655160",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_2.<SetEdScp>b__9",
+        "rva": "0x165535C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_2.<SetEdScp>b__10",
+        "rva": "0x1655528",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass189_2.<SetEdScp>b__11",
+        "rva": "0x16557FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass190_0.<UpdateEditorScp>b__0",
+        "rva": "0x1655AD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass190_0.<UpdateEditorScp>b__1",
+        "rva": "0x1655C70",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_0.<SetEventBtnObj>b__0",
+        "rva": "0x1655E18",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_0.<SetEventBtnObj>b__5",
+        "rva": "0x1655F0C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_0.<SetEventBtnObj>b__9",
+        "rva": "0x1655F98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_1.<SetEventBtnObj>b__1",
+        "rva": "0x1655FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_1.<SetEventBtnObj>b__2",
+        "rva": "0x16561E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_2.<SetEventBtnObj>b__11",
+        "rva": "0x1656218",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_2.<SetEventBtnObj>b__12",
+        "rva": "0x16563B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_2.<SetEventBtnObj>b__14",
+        "rva": "0x16565BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_2.<SetEventBtnObj>b__15",
+        "rva": "0x1656708",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass203_2.<SetEventBtnObj>b__19",
+        "rva": "0x1656A60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass212_0.<SetEventObj>b__0",
+        "rva": "0x1656B84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass212_0.<SetEventObj>b__1",
+        "rva": "0x1656C1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass212_1.<SetEventObj>b__2",
+        "rva": "0x1656D84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass212_1.<SetEventObj>b__3",
+        "rva": "0x1656E1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass212_2.<SetEventObj>b__4",
+        "rva": "0x1656F88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass212_2.<SetEventObj>b__5",
+        "rva": "0x1657020",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass219_0.<ClearEventOrUnit>b__0",
+        "rva": "0x165718C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass221_0.<SetAddItemScp>b__0",
+        "rva": "0x16571B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass221_0.<SetAddItemScp>b__1",
+        "rva": "0x165730C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass225_0.<ReturnDrfault>b__0",
+        "rva": "0x16573C0",
+        "status": "todo"
+      },
+      {
+        "name": "<StarLoadGmConf>d__227.MoveNext",
+        "rva": "0x1657538",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CommunityAutoRecruitPanel",
+      "CommunityChuFaQiPanel",
+      "CommunityCustomUnitPanel",
+      "CommunityGainRecordPanel",
+      "CommunityItemPanel",
+      "CommunityRecordPanel",
+      "CommunityRenamePanel",
+      "CommunitySavePanel",
+      "CommunityServerPanel",
+      "CommunityWebPanel",
+      "HelpPanel",
+      "WarChoiceConfirmPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CommunityCfg",
+    "cfg.CommunityCofferCfg",
+    "cfg.CommunityDefaultConfCfg",
+    "cfg.CommunityMonsterCfg",
+    "cfg.CommunityServerShopItemCfg",
+    "cfg.DataEditorItemCfg",
+    "cfg.FieldCfg",
+    "cfg.ItemCfg",
+    "cfg.TaskCfg",
+    "cfg.ZhanjuRegionCfg"
+  ],
+  "target": {
+    "module": "ported::community_lord_panel",
+    "plugin": "CommunityLordPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

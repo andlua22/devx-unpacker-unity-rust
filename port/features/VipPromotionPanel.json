@@ -1,0 +1,84 @@
+{
+  "id": "VipPromotionPanel",
+  "kind": "panel",
+  "title": "VipPromotionPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VipPromotionPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C11338",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C11588",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C116E4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C11734",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnim",
+        "rva": "0x1C11984",
+        "status": "todo"
+      },
+      {
+        "name": "ShowVipInfo",
+        "rva": "0x1C11ACC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItem",
+        "rva": "0x1C11CEC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C11FE8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C1204C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x1C120AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x1C120B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<ShowItem>b__0",
+        "rva": "0x1C12180",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "VipPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::vip_promotion_panel",
+    "plugin": "VipPromotionPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

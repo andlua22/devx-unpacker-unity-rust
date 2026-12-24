@@ -1,0 +1,121 @@
+{
+  "id": "FriendSendGiftPanel",
+  "kind": "panel",
+  "title": "FriendSendGiftPanel",
+  "status": "todo",
+  "priority": 2019,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FriendSendGiftPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1724DDC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1725078",
+        "status": "todo"
+      },
+      {
+        "name": "FillItemInfo",
+        "rva": "0x17252F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x1725528",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x17257C4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1725810",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1725970",
+        "status": "todo"
+      },
+      {
+        "name": "OnSearch",
+        "rva": "0x17259BC",
+        "status": "todo"
+      },
+      {
+        "name": "DoSearch",
+        "rva": "0x1725A20",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x1726204",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendCell",
+        "rva": "0x1726518",
+        "status": "todo"
+      },
+      {
+        "name": "ClearCell",
+        "rva": "0x17268B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateFriendIntimacyValue",
+        "rva": "0x1726CC4",
+        "status": "todo"
+      },
+      {
+        "name": "FillSearchFriendCell",
+        "rva": "0x1726E64",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1726F7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1726FCC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17272C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x17273B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x17273C4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FriendRelationshipCfg",
+    "cfg.FriendRelationshipItemCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::friend_send_gift_panel",
+    "plugin": "FriendSendGiftPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

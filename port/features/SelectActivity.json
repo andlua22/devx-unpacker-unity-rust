@@ -1,0 +1,144 @@
+{
+  "id": "SelectActivity",
+  "kind": "panel",
+  "title": "SelectActivity",
+  "status": "todo",
+  "priority": 1024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SelectActivity",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1394BE4",
+        "status": "todo"
+      },
+      {
+        "name": "DisableTopBtns",
+        "rva": "0x1395050",
+        "status": "todo"
+      },
+      {
+        "name": "EnableTopBtns",
+        "rva": "0x13950E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetPanel",
+        "rva": "0x1395180",
+        "status": "todo"
+      },
+      {
+        "name": "HideLeftPanel",
+        "rva": "0x13951F0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLeftPanel",
+        "rva": "0x139528C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1395378",
+        "status": "todo"
+      },
+      {
+        "name": "OpenActivityView",
+        "rva": "0x1395898",
+        "status": "todo"
+      },
+      {
+        "name": "SelectListBtn",
+        "rva": "0x1396740",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1396904",
+        "status": "todo"
+      },
+      {
+        "name": "DoHide",
+        "rva": "0x139694C",
+        "status": "todo"
+      },
+      {
+        "name": "FillContent",
+        "rva": "0x13969A4",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchView",
+        "rva": "0x1396C24",
+        "status": "todo"
+      },
+      {
+        "name": "HideView",
+        "rva": "0x1396CAC",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchView",
+        "rva": "0x1396D9C",
+        "status": "todo"
+      },
+      {
+        "name": "ResetChildren",
+        "rva": "0x1396E8C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1396EEC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1396F30",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x139721C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x13972F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x13972FC",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowLeftPanel>d__16.MoveNext",
+        "rva": "0x1397328",
+        "status": "todo"
+      },
+      {
+        "name": "<HideLeftPanel>d__17.MoveNext",
+        "rva": "0x1397470",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<FillContent>b__0",
+        "rva": "0x13975C4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::select_activity",
+    "plugin": "SelectActivityPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,91 @@
+{
+  "id": "StoreSalePanel",
+  "kind": "panel",
+  "title": "StoreSalePanel",
+  "status": "installed",
+  "priority": 2013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/storesalepanel.ab/CAB-8477e4f2a6fa0aa713cd4f4d50fd65cf",
+    "class": "SC.UI.StoreSalePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1899960",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1899BF4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1899C44",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x189A258",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x189A2BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x189A308",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x189A5A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x189A75C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x189A7F4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x189A99C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x189ACE8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x189AD40",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__8_0",
+        "rva": "0x189AD4C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::store_sale_panel",
+    "plugin": "StoreSalePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

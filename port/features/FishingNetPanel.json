@@ -1,0 +1,196 @@
+{
+  "id": "FishingNetPanel",
+  "kind": "panel",
+  "title": "FishingNetPanel",
+  "status": "todo",
+  "priority": 999034,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FishingNetPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15329B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1532AF8",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x153329C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x1533338",
+        "status": "todo"
+      },
+      {
+        "name": "SetDurability",
+        "rva": "0x15334EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetFishProducedData",
+        "rva": "0x1533540",
+        "status": "todo"
+      },
+      {
+        "name": "onSFishNetBuildingInfo",
+        "rva": "0x15339C4",
+        "status": "todo"
+      },
+      {
+        "name": "onSBuildingItemChange",
+        "rva": "0x1533A44",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x1533AC4",
+        "status": "todo"
+      },
+      {
+        "name": "SetDurability",
+        "rva": "0x1533BF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBuildingHpChange",
+        "rva": "0x1533EB0",
+        "status": "todo"
+      },
+      {
+        "name": "FilterBagItems",
+        "rva": "0x1533F34",
+        "status": "todo"
+      },
+      {
+        "name": "GetFilteredBagCapacity",
+        "rva": "0x1534198",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoPosData",
+        "rva": "0x1534344",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemData",
+        "rva": "0x15344F8",
+        "status": "todo"
+      },
+      {
+        "name": "FillFishingBoxItemData",
+        "rva": "0x15347C0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagNoposData",
+        "rva": "0x1534A80",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateItemData",
+        "rva": "0x1534B40",
+        "status": "todo"
+      },
+      {
+        "name": "SetItemDescData",
+        "rva": "0x1534C88",
+        "status": "todo"
+      },
+      {
+        "name": "ClearFishProducedData",
+        "rva": "0x1534D54",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateProducedSelect",
+        "rva": "0x1534F70",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAllSelections",
+        "rva": "0x15350A8",
+        "status": "todo"
+      },
+      {
+        "name": "onBtnReceive",
+        "rva": "0x1535114",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroyedPart",
+        "rva": "0x1535210",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15352E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x15356C0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1535A64",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1535AB4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x153618C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__13_0",
+        "rva": "0x1536308",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__16.MoveNext",
+        "rva": "0x1536338",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBagItemData>b__0",
+        "rva": "0x15363EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBagItemData>b__1",
+        "rva": "0x1536430",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<SetFishProducedData>b__0",
+        "rva": "0x15364D0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fishing_net_panel",
+    "plugin": "FishingNetPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

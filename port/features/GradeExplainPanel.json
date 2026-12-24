@@ -1,0 +1,62 @@
+{
+  "id": "GradeExplainPanel",
+  "kind": "panel",
+  "title": "GradeExplainPanel",
+  "status": "todo",
+  "priority": 999008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GradeExplainPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x14FEE04",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14FEF10",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14FEF70",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x14FEFC8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14FF00C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14FF05C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14FF1D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x14FF228",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::grade_explain_panel",
+    "plugin": "GradeExplainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

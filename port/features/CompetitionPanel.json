@@ -1,0 +1,511 @@
+{
+  "id": "CompetitionPanel",
+  "kind": "panel",
+  "title": "CompetitionPanel",
+  "status": "todo",
+  "priority": 999094,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetitionPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x167A90C",
+        "status": "todo"
+      },
+      {
+        "name": "BindControlEvent",
+        "rva": "0x167AC0C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragHero",
+        "rva": "0x167D0F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x167D2C0",
+        "status": "todo"
+      },
+      {
+        "name": "_rralrPoll",
+        "rva": "0x167E450",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMode2D",
+        "rva": "0x167E4E8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRedDot",
+        "rva": "0x167E9D0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshUI",
+        "rva": "0x167EB18",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGameState",
+        "rva": "0x1680F78",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1681300",
+        "status": "todo"
+      },
+      {
+        "name": "OnNormalShopRefreshAction",
+        "rva": "0x16814FC",
+        "status": "todo"
+      },
+      {
+        "name": "SetBsInfo",
+        "rva": "0x16817A8",
+        "status": "todo"
+      },
+      {
+        "name": "SetModelText",
+        "rva": "0x1681D18",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCompChatRed",
+        "rva": "0x1681ED8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMapName",
+        "rva": "0x1682014",
+        "status": "todo"
+      },
+      {
+        "name": "CheckTimeTick",
+        "rva": "0x16822F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateAllTicketInfo",
+        "rva": "0x1682390",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateTicketInfo",
+        "rva": "0x1682808",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetTeamAllPlatform",
+        "rva": "0x16829C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshOnlineStatus",
+        "rva": "0x1682F68",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetCompBsInfo",
+        "rva": "0x16831E0",
+        "status": "todo"
+      },
+      {
+        "name": "ResetBsInfo",
+        "rva": "0x1683230",
+        "status": "todo"
+      },
+      {
+        "name": "OnNotifyTeamApplyResult",
+        "rva": "0x1683590",
+        "status": "todo"
+      },
+      {
+        "name": "GoToStateUI",
+        "rva": "0x1683660",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroInfoList",
+        "rva": "0x16836D8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTeamApplyCompState",
+        "rva": "0x1683874",
+        "status": "todo"
+      },
+      {
+        "name": "hasNext",
+        "rva": "0x1683AA4",
+        "status": "todo"
+      },
+      {
+        "name": "IsGameRuningTime",
+        "rva": "0x1683E38",
+        "status": "todo"
+      },
+      {
+        "name": "IsGameOver",
+        "rva": "0x16841A4",
+        "status": "todo"
+      },
+      {
+        "name": "isBaoMingTime",
+        "rva": "0x168444C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1684884",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1685634",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPlayerApplyCompState",
+        "rva": "0x1685684",
+        "status": "todo"
+      },
+      {
+        "name": "ChangePlayerApplyImg",
+        "rva": "0x16856F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeLeader",
+        "rva": "0x168594C",
+        "status": "todo"
+      },
+      {
+        "name": "OnLocalPlayerLeave",
+        "rva": "0x1685994",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAllOtherHeroModel2D",
+        "rva": "0x1685AA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnOtherPlayerLeave",
+        "rva": "0x1685BAC",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveOtherHeroModel2D",
+        "rva": "0x1685C4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnJoinTeam",
+        "rva": "0x1685D2C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowOtherHeroControl",
+        "rva": "0x1685E94",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateTeamInfo",
+        "rva": "0x16863C0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1686480",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnDetailClick",
+        "rva": "0x16865A4",
+        "status": "todo"
+      },
+      {
+        "name": "IsLocalPlayer",
+        "rva": "0x168695C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBaoMingClicked",
+        "rva": "0x16869BC",
+        "status": "todo"
+      },
+      {
+        "name": "GetCompetionInfoID",
+        "rva": "0x16875E8",
+        "status": "todo"
+      },
+      {
+        "name": "GoToBuyTicket",
+        "rva": "0x1687A28",
+        "status": "todo"
+      },
+      {
+        "name": "OnRecruitClicked",
+        "rva": "0x1687C38",
+        "status": "todo"
+      },
+      {
+        "name": "OnRecruitApplyClicked",
+        "rva": "0x1687D0C",
+        "status": "todo"
+      },
+      {
+        "name": "OnChatClicked",
+        "rva": "0x1687DE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnStartClicked",
+        "rva": "0x1687EB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnStartBattle",
+        "rva": "0x168807C",
+        "status": "todo"
+      },
+      {
+        "name": "OnTeamClicked",
+        "rva": "0x1688504",
+        "status": "todo"
+      },
+      {
+        "name": "OnInviteClicked",
+        "rva": "0x16885D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnAntiSpamBtnClicked",
+        "rva": "0x16886AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnModeTipsBtnClicked",
+        "rva": "0x16887BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnHelpClicked",
+        "rva": "0x16888CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelectModeBtnClicked",
+        "rva": "0x16889DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnChangeLeaderClick",
+        "rva": "0x1688C80",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnBeLeaveClick",
+        "rva": "0x16890E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnAddFriendClick",
+        "rva": "0x1689460",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSelfHeroControl",
+        "rva": "0x16897AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnUpClick",
+        "rva": "0x1689D08",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnDownClick",
+        "rva": "0x168A1E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnQuitClick",
+        "rva": "0x168A404",
+        "status": "todo"
+      },
+      {
+        "name": "HasTicketByShowIndex",
+        "rva": "0x168A5F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSPrivateMsg",
+        "rva": "0x168A77C",
+        "status": "todo"
+      },
+      {
+        "name": "OnNotifyLeaderSendComp",
+        "rva": "0x168A8D0",
+        "status": "todo"
+      },
+      {
+        "name": "HandleBaoMingTimeOut",
+        "rva": "0x168AAC0",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerSystemMatchSwitch",
+        "rva": "0x168AD1C",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshRecruitApplyListRedDot",
+        "rva": "0x168ADB8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x168AF4C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x168C6D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_0",
+        "rva": "0x168CA1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_1",
+        "rva": "0x168CA28",
+        "status": "todo"
+      },
+      {
+        "name": "<OnGetTeamAllPlatform>b__30_0",
+        "rva": "0x168CAF0",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_5",
+        "rva": "0x168CBCC",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_6",
+        "rva": "0x168CBD0",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_0",
+        "rva": "0x168CBD4",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_7",
+        "rva": "0x168CBD8",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_8",
+        "rva": "0x168CBDC",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_9",
+        "rva": "0x168CBE0",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_10",
+        "rva": "0x168CBE4",
+        "status": "todo"
+      },
+      {
+        "name": "<BindControlEvent>b__51_3",
+        "rva": "0x168CBE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindControlEvent>b__51_1",
+        "rva": "0x168DC80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindControlEvent>b__51_2",
+        "rva": "0x168DCEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindControlEvent>b__51_4",
+        "rva": "0x168DDB8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnBtnQuitClick>b__70_0",
+        "rva": "0x168DE4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnStartBattle>b__78_0",
+        "rva": "0x168E148",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass64_0.<OnBtnChangeLeaderClick>b__0",
+        "rva": "0x168E21C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass65_0.<OnBtnBeLeaveClick>b__0",
+        "rva": "0x168E2FC",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckTimeTick>d__85.MoveNext",
+        "rva": "0x168E47C",
+        "status": "todo"
+      },
+      {
+        "name": "<_rralrPoll>d__96.MoveNext",
+        "rva": "0x168E590",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChatPanel",
+      "ChestSplitPanel",
+      "CompetationInvitePanel",
+      "CompetitionInvitationPanel",
+      "CompetitionMessagePanel",
+      "CompetitionRecruitApplyPanel",
+      "CompetitionRecruitPanel",
+      "CompetitionSelectionPanel",
+      "HelpPanel",
+      "MainPanel",
+      "VendingExchangePanel",
+      "WarChoiceConfirmPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CompetionCompCost",
+    "cfg.CompetionInfoCfg",
+    "cfg.ItemCfg",
+    "cfg.MapCfg",
+    "cfg.ZhanJuCfg"
+  ],
+  "target": {
+    "module": "ported::competition_panel",
+    "plugin": "CompetitionPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

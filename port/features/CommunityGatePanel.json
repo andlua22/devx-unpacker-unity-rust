@@ -1,0 +1,541 @@
+{
+  "id": "CommunityGatePanel",
+  "kind": "panel",
+  "title": "CommunityGatePanel",
+  "status": "todo",
+  "priority": 1101,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityGatePanel",
+    "methods": [
+      {
+        "name": "get_IsFilter",
+        "rva": "0x16125CC",
+        "status": "todo"
+      },
+      {
+        "name": "InitServerGameTypeCfg",
+        "rva": "0x161262C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpenServer",
+        "rva": "0x16128FC",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurRegionId",
+        "rva": "0x1612B68",
+        "status": "todo"
+      },
+      {
+        "name": "SetRegionText",
+        "rva": "0x1613148",
+        "status": "todo"
+      },
+      {
+        "name": "SendRefreshPage",
+        "rva": "0x1613358",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPage",
+        "rva": "0x1613800",
+        "status": "todo"
+      },
+      {
+        "name": "SetSortState",
+        "rva": "0x1613AD0",
+        "status": "todo"
+      },
+      {
+        "name": "CanJoinCommunity",
+        "rva": "0x1613BF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickAd",
+        "rva": "0x1613EC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCommunity",
+        "rva": "0x1613F24",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFirePower",
+        "rva": "0x1614058",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHistory",
+        "rva": "0x1614230",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFriend",
+        "rva": "0x16142A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTeam",
+        "rva": "0x1614320",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllCheckMark",
+        "rva": "0x1614398",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseItemCommunity",
+        "rva": "0x16144A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickChooseModel",
+        "rva": "0x1614838",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPreview",
+        "rva": "0x16149E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickNext",
+        "rva": "0x1614A60",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSearch",
+        "rva": "0x1614ADC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSortAndFilter",
+        "rva": "0x1614D6C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSort",
+        "rva": "0x1614E28",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFilter",
+        "rva": "0x1614ED8",
+        "status": "todo"
+      },
+      {
+        "name": "DoClearFilter",
+        "rva": "0x1614F88",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClearFilter",
+        "rva": "0x16150A4",
+        "status": "todo"
+      },
+      {
+        "name": "SetPanelBtns",
+        "rva": "0x1615100",
+        "status": "todo"
+      },
+      {
+        "name": "SetIptData",
+        "rva": "0x16158CC",
+        "status": "todo"
+      },
+      {
+        "name": "GetIptData",
+        "rva": "0x161593C",
+        "status": "todo"
+      },
+      {
+        "name": "CheckSendState",
+        "rva": "0x16159A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnIptEditEnd",
+        "rva": "0x1615A44",
+        "status": "todo"
+      },
+      {
+        "name": "SetTimeInputfield",
+        "rva": "0x1615C8C",
+        "status": "todo"
+      },
+      {
+        "name": "InitInputFields",
+        "rva": "0x1615DD8",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioButtonsDic",
+        "rva": "0x1615E9C",
+        "status": "todo"
+      },
+      {
+        "name": "SetTimeIptText",
+        "rva": "0x1615FD4",
+        "status": "todo"
+      },
+      {
+        "name": "SetRadioButtonActionValue",
+        "rva": "0x16160DC",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioButtonAction",
+        "rva": "0x16161D4",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioButtons",
+        "rva": "0x1616498",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeRegin",
+        "rva": "0x1616674",
+        "status": "todo"
+      },
+      {
+        "name": "AddPingInfoList",
+        "rva": "0x16166C8",
+        "status": "todo"
+      },
+      {
+        "name": "GetFormatShowTime",
+        "rva": "0x16168A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickWarInfo",
+        "rva": "0x1616AD8",
+        "status": "todo"
+      },
+      {
+        "name": "OpenWarInfo",
+        "rva": "0x1616D40",
+        "status": "todo"
+      },
+      {
+        "name": "OpenWarChoiceConfirmPanel",
+        "rva": "0x1616FA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLookBtn",
+        "rva": "0x161744C",
+        "status": "todo"
+      },
+      {
+        "name": "SetWarNumInfo",
+        "rva": "0x1617918",
+        "status": "todo"
+      },
+      {
+        "name": "SetWarPingInfo",
+        "rva": "0x1617B54",
+        "status": "todo"
+      },
+      {
+        "name": "SerWarServerState",
+        "rva": "0x1617CB4",
+        "status": "todo"
+      },
+      {
+        "name": "SetFireServerState",
+        "rva": "0x1617F88",
+        "status": "todo"
+      },
+      {
+        "name": "FillWarInfo",
+        "rva": "0x1618194",
+        "status": "todo"
+      },
+      {
+        "name": "SetWarTypeColor",
+        "rva": "0x1618A3C",
+        "status": "todo"
+      },
+      {
+        "name": "FillHistoryInfo",
+        "rva": "0x1618BD0",
+        "status": "todo"
+      },
+      {
+        "name": "FillFirepower",
+        "rva": "0x1618CA8",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendFirepower",
+        "rva": "0x161954C",
+        "status": "todo"
+      },
+      {
+        "name": "CheckServerAction",
+        "rva": "0x1619D60",
+        "status": "todo"
+      },
+      {
+        "name": "CheckBattleServerState",
+        "rva": "0x161A304",
+        "status": "todo"
+      },
+      {
+        "name": "FillAdInfo",
+        "rva": "0x161A3E8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPageIndex",
+        "rva": "0x161ACEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetBsInfo",
+        "rva": "0x161AE08",
+        "status": "todo"
+      },
+      {
+        "name": "OnFilterResult",
+        "rva": "0x161B2DC",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendInfo",
+        "rva": "0x161B758",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendWarInfo",
+        "rva": "0x161B834",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetOherBsInfo",
+        "rva": "0x161C294",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSerachZhanju",
+        "rva": "0x161C444",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSortedServerAdInfos",
+        "rva": "0x161C74C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBsAdInfo",
+        "rva": "0x161CA70",
+        "status": "todo"
+      },
+      {
+        "name": "OnActionMsg",
+        "rva": "0x161CC60",
+        "status": "todo"
+      },
+      {
+        "name": "InitMapDownload",
+        "rva": "0x161CE84",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x161D1F4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetOpenpageParam",
+        "rva": "0x161D304",
+        "status": "todo"
+      },
+      {
+        "name": "SetRadioButtonsAllOff",
+        "rva": "0x161D420",
+        "status": "todo"
+      },
+      {
+        "name": "IsRadioButtonsAllOff",
+        "rva": "0x161D5A8",
+        "status": "todo"
+      },
+      {
+        "name": "ResetRadioButtonsState",
+        "rva": "0x161D74C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRedDot",
+        "rva": "0x161D894",
+        "status": "todo"
+      },
+      {
+        "name": "OnNewServer",
+        "rva": "0x161DBA0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x161DCF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x161E810",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDownLoadPage",
+        "rva": "0x161EFEC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x161F084",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x161F0D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16201A0",
+        "status": "todo"
+      },
+      {
+        "name": "<SetPanelBtns>b__45_0",
+        "rva": "0x1620404",
+        "status": "todo"
+      },
+      {
+        "name": "<SetWarPingInfo>b__80_0",
+        "rva": "0x1620410",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<InitChooseItemCommunity>b__0",
+        "rva": "0x1647934",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetPanelBtns>b__45_1",
+        "rva": "0x1647B58",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetPanelBtns>b__45_2",
+        "rva": "0x1647C24",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetPanelBtns>b__45_3",
+        "rva": "0x1647CB8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass50_0.<SetTimeInputfield>b__0",
+        "rva": "0x1647D54",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass65_1.<InitRadioButtonAction>b__0",
+        "rva": "0x1647D8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass76_0.<OpenWarInfo>b__0",
+        "rva": "0x1647F84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass83_0.<FillWarInfo>b__0",
+        "rva": "0x1647FE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass83_0.<FillWarInfo>b__1",
+        "rva": "0x164804C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass85_0.<FillFirepower>b__0",
+        "rva": "0x16480B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass86_0.<FillFriendFirepower>b__0",
+        "rva": "0x16482D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass89_0.<FillAdInfo>b__0",
+        "rva": "0x1648468",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass89_0.<FillAdInfo>b__1",
+        "rva": "0x1648D00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass89_0.<FillAdInfo>b__2",
+        "rva": "0x1648D28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass89_0.<FillAdInfo>b__3",
+        "rva": "0x1648D50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass89_1.<FillAdInfo>b__4",
+        "rva": "0x1648D78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_0.<FillFriendWarInfo>b__0",
+        "rva": "0x1648D9C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_0.<FillFriendWarInfo>b__1",
+        "rva": "0x1648E08",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ComFirePowerNoticePanel",
+      "ComFirePowerPasswordPanel",
+      "CommunityAdActionPanel",
+      "CommunityPanel",
+      "WarChoiceConfirmPanel",
+      "WarChoicePopupPanel",
+      "ZhanJuUnlockPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CommunityAdSkinCfg",
+    "cfg.CommunityCfg",
+    "cfg.ItemCfg",
+    "cfg.MapCfg",
+    "cfg.ZhanjuRegionCfg"
+  ],
+  "target": {
+    "module": "ported::community_gate_panel",
+    "plugin": "CommunityGatePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

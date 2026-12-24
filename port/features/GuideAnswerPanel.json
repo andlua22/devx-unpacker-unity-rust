@@ -1,0 +1,146 @@
+{
+  "id": "GuideAnswerPanel",
+  "kind": "panel",
+  "title": "GuideAnswerPanel",
+  "status": "todo",
+  "priority": 999024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GuideAnswerPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BEAF9C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BEB4DC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BEBDF0",
+        "status": "todo"
+      },
+      {
+        "name": "SetCamEnable",
+        "rva": "0x1BEBE40",
+        "status": "todo"
+      },
+      {
+        "name": "SetUiCamEnable",
+        "rva": "0x1BEBFE4",
+        "status": "todo"
+      },
+      {
+        "name": "SelectAnswer",
+        "rva": "0x1BEC0A4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetAllAnswer",
+        "rva": "0x1BEC1E0",
+        "status": "todo"
+      },
+      {
+        "name": "SortType",
+        "rva": "0x1BEC3C4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BEC428",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BEC7EC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowQuestion",
+        "rva": "0x1BEC850",
+        "status": "todo"
+      },
+      {
+        "name": "SetAnswer",
+        "rva": "0x1BECB54",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNextQuestion",
+        "rva": "0x1BECC7C",
+        "status": "todo"
+      },
+      {
+        "name": "AnswerFinish",
+        "rva": "0x1BECD2C",
+        "status": "todo"
+      },
+      {
+        "name": "GetTotalRightCount",
+        "rva": "0x1BED10C",
+        "status": "todo"
+      },
+      {
+        "name": "SetScoreDesc",
+        "rva": "0x1BED294",
+        "status": "todo"
+      },
+      {
+        "name": "SortScore",
+        "rva": "0x1BED360",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1BED3D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BED5A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__45_0",
+        "rva": "0x1BED5F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__45_1",
+        "rva": "0x1BED604",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__45_2",
+        "rva": "0x1BED688",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass45_0.<onInit>b__3",
+        "rva": "0x1BEDC4C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetUiCamEnable>d__48.MoveNext",
+        "rva": "0x1BEDCAC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.IslandEvaluationCfg",
+    "cfg.IslandQuestionAnswerCfg",
+    "cfg.IslandQuestionRefreshCtrlCfg"
+  ],
+  "target": {
+    "module": "ported::guide_answer_panel",
+    "plugin": "GuideAnswerPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

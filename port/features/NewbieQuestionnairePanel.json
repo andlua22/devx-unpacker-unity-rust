@@ -1,0 +1,52 @@
+{
+  "id": "NewbieQuestionnairePanel",
+  "kind": "panel",
+  "title": "NewbieQuestionnairePanel",
+  "status": "todo",
+  "priority": 999006,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.NewbieQuestionnairePanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C02058",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C02184",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C022D0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C023E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1C02440",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x1C02524",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::newbie_questionnaire_panel",
+    "plugin": "NewbieQuestionnairePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

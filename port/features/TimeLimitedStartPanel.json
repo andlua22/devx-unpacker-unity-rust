@@ -1,0 +1,137 @@
+{
+  "id": "TimeLimitedStartPanel",
+  "kind": "panel",
+  "title": "TimeLimitedStartPanel",
+  "status": "todo",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TimeLimitedStartPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17C2C68",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRewardList",
+        "rva": "0x17C30E8",
+        "status": "todo"
+      },
+      {
+        "name": "StartCountDown",
+        "rva": "0x17C3698",
+        "status": "todo"
+      },
+      {
+        "name": "GetCountDownTime",
+        "rva": "0x17C375C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17C3A64",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17C3E78",
+        "status": "todo"
+      },
+      {
+        "name": "StopLoopEffectCor",
+        "rva": "0x17C4040",
+        "status": "todo"
+      },
+      {
+        "name": "FillModel",
+        "rva": "0x17C4144",
+        "status": "todo"
+      },
+      {
+        "name": "PlayLoopEffect",
+        "rva": "0x17C4A4C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectState",
+        "rva": "0x17C4B48",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSkinActivityInfo",
+        "rva": "0x17C4C5C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17C4D40",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17C4D90",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17C5254",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_0",
+        "rva": "0x17C53C0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_1",
+        "rva": "0x17C53CC",
+        "status": "todo"
+      },
+      {
+        "name": "<StartCountDown>d__19.MoveNext",
+        "rva": "0x17C5558",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<UpdateRewardList>b__0",
+        "rva": "0x17C5788",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillModel>b__0",
+        "rva": "0x17C57AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_1.<FillModel>b__1",
+        "rva": "0x17C6294",
+        "status": "todo"
+      },
+      {
+        "name": "<PlayLoopEffect>d__25.MoveNext",
+        "rva": "0x17C6344",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "TimeLimitedSkinPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.GunEffectSkinCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::time_limited_start_panel",
+    "plugin": "TimeLimitedStartPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

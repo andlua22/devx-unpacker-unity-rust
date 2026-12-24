@@ -1,0 +1,67 @@
+{
+  "id": "ActivationCodePanel",
+  "kind": "panel",
+  "title": "ActivationCodePanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ActivationCodePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1392684",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13928A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1392958",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13929A8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1392B64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x1392BBC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x1392BC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_2",
+        "rva": "0x1392BD4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_3",
+        "rva": "0x1392CB0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::activation_code_panel",
+    "plugin": "ActivationCodePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

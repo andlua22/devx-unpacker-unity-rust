@@ -1,0 +1,62 @@
+{
+  "id": "BaseInputPanel",
+  "kind": "panel",
+  "title": "BaseInputPanel",
+  "status": "todo",
+  "priority": 999008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseInputPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1484F1C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14850BC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x148510C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x148517C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14851E0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1485354",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x14853AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x14853B8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::base_input_panel",
+    "plugin": "BaseInputPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

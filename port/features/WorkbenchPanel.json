@@ -1,0 +1,271 @@
+{
+  "id": "WorkbenchPanel",
+  "kind": "panel",
+  "title": "WorkbenchPanel",
+  "status": "installed",
+  "priority": 999048,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/workbenchpanel.ab/CAB-6d1310c5a07fb2495af366b058ae21e1",
+    "class": "SC.UI.WorkbenchPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C17524",
+        "status": "todo"
+      },
+      {
+        "name": "get__isPointerDown",
+        "rva": "0x1C17C70",
+        "status": "todo"
+      },
+      {
+        "name": "set__isPointerDown",
+        "rva": "0x1C17CB8",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C17D64",
+        "status": "todo"
+      },
+      {
+        "name": "InitRepairItem",
+        "rva": "0x1C18744",
+        "status": "todo"
+      },
+      {
+        "name": "InitRepairMaterial",
+        "rva": "0x1C1894C",
+        "status": "todo"
+      },
+      {
+        "name": "InitType2IdsDic",
+        "rva": "0x1C18CF8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C18F08",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBtn",
+        "rva": "0x1C18F58",
+        "status": "todo"
+      },
+      {
+        "name": "ChangePage",
+        "rva": "0x1C190E0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C19508",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x1C1A130",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C1A2F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRepair",
+        "rva": "0x1C1AC70",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateItem",
+        "rva": "0x1C1ACD8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItems",
+        "rva": "0x1C1AE34",
+        "status": "todo"
+      },
+      {
+        "name": "OnSWorkbenchInfo",
+        "rva": "0x1C1AFD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoAddRepairMaterial",
+        "rva": "0x1C1B07C",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1C1B524",
+        "status": "todo"
+      },
+      {
+        "name": "AddItemToList",
+        "rva": "0x1C1B594",
+        "status": "todo"
+      },
+      {
+        "name": "SortBagItems",
+        "rva": "0x1C1BA14",
+        "status": "todo"
+      },
+      {
+        "name": "SetInUseItemInstanceId",
+        "rva": "0x1C1BA8C",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAllInUseItem",
+        "rva": "0x1C1BBDC",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveInUseItemId",
+        "rva": "0x1C1BC6C",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveInUseInsId",
+        "rva": "0x1C1BD40",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x1C1BE20",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1C1C758",
+        "status": "todo"
+      },
+      {
+        "name": "SetDragTarget",
+        "rva": "0x1C1C91C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDragFrom",
+        "rva": "0x1C1C978",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDragCache",
+        "rva": "0x1C1C9D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C1CA24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_0",
+        "rva": "0x1C1CB2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_1",
+        "rva": "0x1C1CB38",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_2",
+        "rva": "0x1C1CB44",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_3",
+        "rva": "0x1C1CB4C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_4",
+        "rva": "0x1C1CB54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_5",
+        "rva": "0x1C1CB5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_6",
+        "rva": "0x1C1CBC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__70_7",
+        "rva": "0x1C1CC30",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__0",
+        "rva": "0x1C1DCC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__1",
+        "rva": "0x1C1DD34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__2",
+        "rva": "0x1C1DE90",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__3",
+        "rva": "0x1C1DEB0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__4",
+        "rva": "0x1C1DED0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__5",
+        "rva": "0x1C1DF3C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__6",
+        "rva": "0x1C1DFA8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__7",
+        "rva": "0x1C1E09C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass93_0.<FillBagItemCell>b__8",
+        "rva": "0x1C1E234",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.WorkbenchDevelopmentCfg",
+    "cfg.WorkbenchLevelUpCfg",
+    "cfg.WorkbenchRepairCfg",
+    "cfg.WorkbenchSpecialRepairCfg"
+  ],
+  "target": {
+    "module": "ported::workbench_panel",
+    "plugin": "WorkbenchPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

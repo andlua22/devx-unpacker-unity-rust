@@ -1,0 +1,79 @@
+{
+  "id": "TipsPopupPanel",
+  "kind": "panel",
+  "title": "TipsPopupPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TipsPopupPanel",
+    "methods": [
+      {
+        "name": "Show",
+        "rva": "0x1744020",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1744334",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17444E0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x174452C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1744634",
+        "status": "todo"
+      },
+      {
+        "name": "Reset",
+        "rva": "0x174469C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBack",
+        "rva": "0x174470C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x17447B8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1744864",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1744908",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1744B04",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "TipsPopupPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::tips_popup_panel",
+    "plugin": "TipsPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

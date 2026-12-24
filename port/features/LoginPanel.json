@@ -1,0 +1,229 @@
+{
+  "id": "LoginPanel",
+  "kind": "panel",
+  "title": "LoginPanel",
+  "status": "installed",
+  "priority": 3039,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/loginpanel.ab/CAB-11a2fbc22272e6e6a3910ce4e34b16f2",
+    "class": "SC.UI.LoginPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17CFE3C",
+        "status": "todo"
+      },
+      {
+        "name": "IsToShenhefu",
+        "rva": "0x17D0EF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnKoreaKeFuBtnClicked",
+        "rva": "0x17D1004",
+        "status": "todo"
+      },
+      {
+        "name": "DoAcount",
+        "rva": "0x17D10A4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17D1284",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17D1388",
+        "status": "todo"
+      },
+      {
+        "name": "OnLoginFail",
+        "rva": "0x17D14B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnUploadLog",
+        "rva": "0x17D167C",
+        "status": "todo"
+      },
+      {
+        "name": "WaitUploadLogFile",
+        "rva": "0x17D18D4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17D1970",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseServer",
+        "rva": "0x17D2320",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNotice",
+        "rva": "0x17D2464",
+        "status": "todo"
+      },
+      {
+        "name": "OnConnectedGs",
+        "rva": "0x17D2508",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLableDelegate",
+        "rva": "0x17D254C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLoginFinish",
+        "rva": "0x17D2598",
+        "status": "todo"
+      },
+      {
+        "name": "SNoCreateRoleHandle",
+        "rva": "0x17D3350",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17D3534",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseServer",
+        "rva": "0x17D394C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCustomerService",
+        "rva": "0x17D3A68",
+        "status": "todo"
+      },
+      {
+        "name": "UploadLogFile",
+        "rva": "0x17D3B8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRepair",
+        "rva": "0x17D3C5C",
+        "status": "todo"
+      },
+      {
+        "name": "Login",
+        "rva": "0x17D3D30",
+        "status": "todo"
+      },
+      {
+        "name": "SetLoading",
+        "rva": "0x17D4334",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17D43D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17D4860",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_1",
+        "rva": "0x17D48B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_3",
+        "rva": "0x17D48BC",
+        "status": "todo"
+      },
+      {
+        "name": "<Login>b__31_1",
+        "rva": "0x17D4964",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_0",
+        "rva": "0x17D4A58",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_2",
+        "rva": "0x17D4AEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_4",
+        "rva": "0x17D4B80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_5",
+        "rva": "0x17D4E70",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_6",
+        "rva": "0x17D5084",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_7",
+        "rva": "0x17D51F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_8",
+        "rva": "0x17D52D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__11_9",
+        "rva": "0x17D53A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<Login>b__31_0",
+        "rva": "0x17D55F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<OnSLoginFinish>b__0",
+        "rva": "0x17D5604",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitUploadLogFile>d__27.MoveNext",
+        "rva": "0x17D5670",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AnnouncePanel",
+      "AppealPanel",
+      "CommunityEntrancePanel",
+      "EstablishPanel",
+      "HelpPanel",
+      "LoginServerPanel",
+      "ResRepairPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CommunityEntranceCfg",
+    "cfg.SoFilesCfg"
+  ],
+  "target": {
+    "module": "ported::login_panel",
+    "plugin": "LoginPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

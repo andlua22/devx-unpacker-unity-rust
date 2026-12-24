@@ -1,0 +1,60 @@
+{
+  "id": "PetEvoPreviewPanel",
+  "kind": "panel",
+  "title": "PetEvoPreviewPanel",
+  "status": "todo",
+  "priority": 999007,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetEvoPreviewPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18EF1FC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18EF2E8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18EF788",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18EF7D8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18EFBF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18EFC98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_0.<onShow>b__0",
+        "rva": "0x18EFCBC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.PetCfg",
+    "cfg.PetEvolutionCfg"
+  ],
+  "target": {
+    "module": "ported::pet_evo_preview_panel",
+    "plugin": "PetEvoPreviewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

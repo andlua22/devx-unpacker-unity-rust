@@ -1,0 +1,258 @@
+{
+  "id": "CarDiyBattlePanel",
+  "kind": "panel",
+  "title": "CarDiyBattlePanel",
+  "status": "installed",
+  "priority": 999047,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/cardiybattlepanel.ab/CAB-df106c18c138588f59cf57a618577fd4",
+    "class": "SC.UI.CarDiyBattlePanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B82070",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B82688",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B8329C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B8341C",
+        "status": "todo"
+      },
+      {
+        "name": "BindAllPcAct",
+        "rva": "0x1B838B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B83FA0",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1B840D8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1B841C8",
+        "status": "todo"
+      },
+      {
+        "name": "CheckDistance",
+        "rva": "0x1B843EC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCompassCenter",
+        "rva": "0x1B84724",
+        "status": "todo"
+      },
+      {
+        "name": "SetDragCirclePos",
+        "rva": "0x1B849CC",
+        "status": "todo"
+      },
+      {
+        "name": "ExchangeDelegate",
+        "rva": "0x1B84C70",
+        "status": "todo"
+      },
+      {
+        "name": "ExchangeDelegate",
+        "rva": "0x1B84D6C",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveForward",
+        "rva": "0x1B84E64",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveBack",
+        "rva": "0x1B84F34",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveLeft",
+        "rva": "0x1B85004",
+        "status": "todo"
+      },
+      {
+        "name": "PcCamMoveRight",
+        "rva": "0x1B850D4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamVerticalForward",
+        "rva": "0x1B851A4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamVerticalBack",
+        "rva": "0x1B852C4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamHorizontalLeft",
+        "rva": "0x1B853E4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCamHorizontalRight",
+        "rva": "0x1B85504",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B85624",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_12",
+        "rva": "0x1B85684",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_13",
+        "rva": "0x1B85AC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_17",
+        "rva": "0x1B85BA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_19",
+        "rva": "0x1B85CF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__44_20",
+        "rva": "0x1B85E3C",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckDistance>b__54_0",
+        "rva": "0x1B85F9C",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckDistance>b__54_1",
+        "rva": "0x1B8602C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_0",
+        "rva": "0x1B86174",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_1",
+        "rva": "0x1B86200",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_2",
+        "rva": "0x1B8628C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_3",
+        "rva": "0x1B86318",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_4",
+        "rva": "0x1B863A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_5",
+        "rva": "0x1B86430",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_6",
+        "rva": "0x1B864BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_7",
+        "rva": "0x1B86548",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_8",
+        "rva": "0x1B865D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_9",
+        "rva": "0x1B86660",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_10",
+        "rva": "0x1B866EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_11",
+        "rva": "0x1B86778",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_14",
+        "rva": "0x1B86804",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_15",
+        "rva": "0x1B869D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_16",
+        "rva": "0x1B86B60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__44_18",
+        "rva": "0x1B86BB0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass58_0.<ExchangeDelegate>b__0",
+        "rva": "0x1B86CEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass59_0.<ExchangeDelegate>b__0",
+        "rva": "0x1B86D5C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::car_diy_battle_panel",
+    "plugin": "CarDiyBattlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

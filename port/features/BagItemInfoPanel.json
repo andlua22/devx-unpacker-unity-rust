@@ -1,0 +1,87 @@
+{
+  "id": "BagItemInfoPanel",
+  "kind": "panel",
+  "title": "BagItemInfoPanel",
+  "status": "todo",
+  "priority": 3012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BagItemInfoPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1930D00",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1930E9C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1930F3C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnCallBack",
+        "rva": "0x19313B8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1931A14",
+        "status": "todo"
+      },
+      {
+        "name": "IsJumpToGiftBag",
+        "rva": "0x1931A88",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWayDesc",
+        "rva": "0x1931B84",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1931C6C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1932088",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x1932194",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_1",
+        "rva": "0x19321FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_1.<SetBtnCallBack>b__0",
+        "rva": "0x193227C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BaseItemGetWayCfg",
+    "cfg.DrawingCfg",
+    "cfg.ItemGetWayCfg",
+    "cfg.SkinExperienceCardCfg"
+  ],
+  "target": {
+    "module": "ported::bag_item_info_panel",
+    "plugin": "BagItemInfoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

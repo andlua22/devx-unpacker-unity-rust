@@ -1,0 +1,106 @@
+{
+  "id": "ActivityExchangePanel",
+  "kind": "panel",
+  "title": "ActivityExchangePanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ActivityExchangePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13C8820",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13C8B38",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13C8B88",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCostInfo",
+        "rva": "0x13C8DFC",
+        "status": "todo"
+      },
+      {
+        "name": "InitCostCell",
+        "rva": "0x13C90B4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13C93A0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13C9404",
+        "status": "todo"
+      },
+      {
+        "name": "IfCanExchange",
+        "rva": "0x13C9450",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x13C9958",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x13C9A20",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x13C9AB0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x13C9B3C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13C9BB4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13C9F50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x13CA034",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x13CA040",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ExchangeItemCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::activity_exchange_panel",
+    "plugin": "ActivityExchangePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

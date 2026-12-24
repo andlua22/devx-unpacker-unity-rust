@@ -1,0 +1,117 @@
+{
+  "id": "BaseBossRefreshTimePanel",
+  "kind": "panel",
+  "title": "BaseBossRefreshTimePanel",
+  "status": "todo",
+  "priority": 999019,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseBossRefreshTimePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1480FA0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1481080",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBaseBossTimeEvent",
+        "rva": "0x14818C0",
+        "status": "todo"
+      },
+      {
+        "name": "OneSecondTick",
+        "rva": "0x14819B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1481AE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnCloseClicked",
+        "rva": "0x148228C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDiBanDragBegin",
+        "rva": "0x14822F0",
+        "status": "todo"
+      },
+      {
+        "name": "GetDragPos",
+        "rva": "0x14823AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDiBanDraged",
+        "rva": "0x14824F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeDay",
+        "rva": "0x14825B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeNight",
+        "rva": "0x148265C",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeQingchen",
+        "rva": "0x1482704",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeHuanghun",
+        "rva": "0x14827AC",
+        "status": "todo"
+      },
+      {
+        "name": "InitBossRefreshTimeCell",
+        "rva": "0x1482854",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBossRefreshTimeCell",
+        "rva": "0x1482BF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnUiShow",
+        "rva": "0x1482D30",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1482E08",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1482E4C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14830CC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::base_boss_refresh_time_panel",
+    "plugin": "BaseBossRefreshTimePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

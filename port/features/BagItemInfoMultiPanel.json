@@ -1,0 +1,74 @@
+{
+  "id": "BagItemInfoMultiPanel",
+  "kind": "panel",
+  "title": "BagItemInfoMultiPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BagItemInfoMultiPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x192FC40",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x192FD2C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x192FD7C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDropDetailInfo",
+        "rva": "0x192FE58",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItemInfo",
+        "rva": "0x1930634",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1930700",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x193095C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1930B8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1930C2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<ShowDropDetailInfo>b__0",
+        "rva": "0x1930C58",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::bag_item_info_multi_panel",
+    "plugin": "BagItemInfoMultiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

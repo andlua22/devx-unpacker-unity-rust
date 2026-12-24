@@ -1,0 +1,271 @@
+{
+  "id": "ComFirePowerRoomPanel",
+  "kind": "panel",
+  "title": "ComFirePowerRoomPanel",
+  "status": "todo",
+  "priority": 999049,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ComFirePowerRoomPanel",
+    "methods": [
+      {
+        "name": "_SetPanelBtns",
+        "rva": "0x15F3C88",
+        "status": "todo"
+      },
+      {
+        "name": "_FillBattlePlayerTeamOne",
+        "rva": "0x15F4068",
+        "status": "todo"
+      },
+      {
+        "name": "_FillBattlePlayerInfo",
+        "rva": "0x15F40D8",
+        "status": "todo"
+      },
+      {
+        "name": "_FillBattlePlayerTeamTwo",
+        "rva": "0x15F47CC",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshAllPage",
+        "rva": "0x15F484C",
+        "status": "todo"
+      },
+      {
+        "name": "_CheckAllReady",
+        "rva": "0x15F51B8",
+        "status": "todo"
+      },
+      {
+        "name": "_FillObPlayerInfo",
+        "rva": "0x15F5730",
+        "status": "todo"
+      },
+      {
+        "name": "_LeaveTeam",
+        "rva": "0x15F5AA0",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshShowPlayerInfo",
+        "rva": "0x15F5BA4",
+        "status": "todo"
+      },
+      {
+        "name": "_ClearPlayerInfoPanelCache",
+        "rva": "0x15F6160",
+        "status": "todo"
+      },
+      {
+        "name": "_ChangeRoomOwner",
+        "rva": "0x15F6204",
+        "status": "todo"
+      },
+      {
+        "name": "_DoubleCheckFireEnter",
+        "rva": "0x15F6494",
+        "status": "todo"
+      },
+      {
+        "name": "_SetChatText",
+        "rva": "0x15F677C",
+        "status": "todo"
+      },
+      {
+        "name": "_LoadEmoji",
+        "rva": "0x15F6894",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15F69CC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15F6A94",
+        "status": "todo"
+      },
+      {
+        "name": "_OnMoneyChange",
+        "rva": "0x15F7268",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15F7500",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickClose",
+        "rva": "0x15F7994",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickCopon",
+        "rva": "0x15F79F0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickMyq",
+        "rva": "0x15F7AFC",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickInvite",
+        "rva": "0x15F7BA8",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickOb",
+        "rva": "0x15F7CB4",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickChat",
+        "rva": "0x15F7D70",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickReady",
+        "rva": "0x15F7E44",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickCancelReady",
+        "rva": "0x15F7F50",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickNotice",
+        "rva": "0x15F805C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickStart",
+        "rva": "0x15F8448",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickJoinTeam",
+        "rva": "0x15F8710",
+        "status": "todo"
+      },
+      {
+        "name": "_onClickJoinOb",
+        "rva": "0x15F8820",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickPlayerInfo",
+        "rva": "0x15F8A10",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickKick",
+        "rva": "0x15F8ACC",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickSwitchRoomOwner",
+        "rva": "0x15F8E10",
+        "status": "todo"
+      },
+      {
+        "name": "_OnCliseInvite",
+        "rva": "0x15F8FDC",
+        "status": "todo"
+      },
+      {
+        "name": "_OnEventRefreshPanel",
+        "rva": "0x15F9074",
+        "status": "todo"
+      },
+      {
+        "name": "_OnEventCloseChatPanel",
+        "rva": "0x15F90C4",
+        "status": "todo"
+      },
+      {
+        "name": "_ReceiveTeamMsg",
+        "rva": "0x15F915C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15F92D4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15F931C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15F9A84",
+        "status": "todo"
+      },
+      {
+        "name": "<_FillObPlayerInfo>b__20_0",
+        "rva": "0x15F9ADC",
+        "status": "todo"
+      },
+      {
+        "name": "<_RefreshShowPlayerInfo>b__22_0",
+        "rva": "0x15F9AE0",
+        "status": "todo"
+      },
+      {
+        "name": "<_RefreshShowPlayerInfo>b__22_1",
+        "rva": "0x15F9BBC",
+        "status": "todo"
+      },
+      {
+        "name": "<_RefreshShowPlayerInfo>b__22_2",
+        "rva": "0x15F9C9C",
+        "status": "todo"
+      },
+      {
+        "name": "<_RefreshShowPlayerInfo>b__22_3",
+        "rva": "0x15F9E84",
+        "status": "todo"
+      },
+      {
+        "name": "<_RefreshShowPlayerInfo>b__22_4",
+        "rva": "0x15F9EA0",
+        "status": "todo"
+      },
+      {
+        "name": "<_LoadEmoji>b__27_0",
+        "rva": "0x15F9EBC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<_FillBattlePlayerInfo>b__0",
+        "rva": "0x15FA008",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_1.<_FillBattlePlayerInfo>b__1",
+        "rva": "0x15FA028",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChatPanel",
+      "ComFirePowerInvitePanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::com_fire_power_room_panel",
+    "plugin": "ComFirePowerRoomPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,82 @@
+{
+  "id": "CivilizationWbPreviewPanel",
+  "kind": "panel",
+  "title": "CivilizationWbPreviewPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CivilizationWbPreviewPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15C7814",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15C7954",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15C79A4",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x15C7C1C",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x15C7CB8",
+        "status": "todo"
+      },
+      {
+        "name": "FillPreviewCell",
+        "rva": "0x15C7D04",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15C7F8C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15C81E0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x15C8238",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillPreviewCell>b__0",
+        "rva": "0x15C8264",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__7.MoveNext",
+        "rva": "0x15C8300",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CivilizedWorkbenchLevelUpCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::civilization_wb_preview_panel",
+    "plugin": "CivilizationWbPreviewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

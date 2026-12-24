@@ -1,0 +1,84 @@
+{
+  "id": "BoxOpenPanel",
+  "kind": "panel",
+  "title": "BoxOpenPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BoxOpenPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x143C4AC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x143C5C8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMode",
+        "rva": "0x143C830",
+        "status": "todo"
+      },
+      {
+        "name": "SUseItemHandle",
+        "rva": "0x143CA04",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x143CC78",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x143CDA8",
+        "status": "todo"
+      },
+      {
+        "name": "OpenBox",
+        "rva": "0x143CE54",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x143CF68",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x143D018",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x143D268",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x143D2C0",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowMode>b__13_0",
+        "rva": "0x143D394",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::box_open_panel",
+    "plugin": "BoxOpenPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

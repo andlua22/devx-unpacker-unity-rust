@@ -1,0 +1,234 @@
+{
+  "id": "GuideNovicePanel",
+  "kind": "panel",
+  "title": "GuideNovicePanel",
+  "status": "todo",
+  "priority": 999042,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GuideNovicePanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BEF760",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BF01C4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BF0754",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BF0798",
+        "status": "todo"
+      },
+      {
+        "name": "SetGuideHelpData",
+        "rva": "0x1BF0BA0",
+        "status": "todo"
+      },
+      {
+        "name": "WaitShowSkip",
+        "rva": "0x1BF0C4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnChapterChange",
+        "rva": "0x1BF0CE8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BF16AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnCoverAnim",
+        "rva": "0x1BF18AC",
+        "status": "todo"
+      },
+      {
+        "name": "Anim",
+        "rva": "0x1BF1904",
+        "status": "todo"
+      },
+      {
+        "name": "OnCoverImage",
+        "rva": "0x1BF19C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnProgressChange",
+        "rva": "0x1BF1A90",
+        "status": "todo"
+      },
+      {
+        "name": "SetArrowText",
+        "rva": "0x1BF1E14",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeLocalYPos",
+        "rva": "0x1BF20B4",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeLocalXPos",
+        "rva": "0x1BF213C",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelectEffectPos",
+        "rva": "0x1BF21C4",
+        "status": "todo"
+      },
+      {
+        "name": "SetPicTextGuide",
+        "rva": "0x1BF2BA4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowImage",
+        "rva": "0x1BF2DBC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowArrow",
+        "rva": "0x1BF2EE4",
+        "status": "todo"
+      },
+      {
+        "name": "HideImage",
+        "rva": "0x1BF351C",
+        "status": "todo"
+      },
+      {
+        "name": "HideNpcChat",
+        "rva": "0x1BF35BC",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1BF3698",
+        "status": "todo"
+      },
+      {
+        "name": "ShowEffect",
+        "rva": "0x1BF38A0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSkip",
+        "rva": "0x1BF39AC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowTips",
+        "rva": "0x1BF3A44",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGifTips",
+        "rva": "0x1BF3B50",
+        "status": "todo"
+      },
+      {
+        "name": "ShowButtonSelectEff",
+        "rva": "0x1BF3F18",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateArrowEffect",
+        "rva": "0x1BF4760",
+        "status": "todo"
+      },
+      {
+        "name": "OnTargetButtonClick",
+        "rva": "0x1BF48E0",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x1BF4B20",
+        "status": "todo"
+      },
+      {
+        "name": "ShowExitTip",
+        "rva": "0x1BF4C40",
+        "status": "todo"
+      },
+      {
+        "name": "ShowReward",
+        "rva": "0x1BF4CF4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTasks",
+        "rva": "0x1BF4D8C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BF4FA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__69_0",
+        "rva": "0x1BF5164",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__69_1",
+        "rva": "0x1BF5240",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__69_2",
+        "rva": "0x1BF5244",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__69_3",
+        "rva": "0x1BF5248",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__69_5",
+        "rva": "0x1BF5598",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__69_4",
+        "rva": "0x1BF56E8",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitShowSkip>d__73.MoveNext",
+        "rva": "0x1BF56F0",
+        "status": "todo"
+      },
+      {
+        "name": "<Anim>d__76.MoveNext",
+        "rva": "0x1BF5930",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.GifAssetsCfg"
+  ],
+  "target": {
+    "module": "ported::guide_novice_panel",
+    "plugin": "GuideNovicePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

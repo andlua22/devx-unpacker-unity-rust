@@ -1,0 +1,99 @@
+{
+  "id": "ReturnPanel",
+  "kind": "panel",
+  "title": "ReturnPanel",
+  "status": "todo",
+  "priority": 1015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ReturnPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19A9100",
+        "status": "todo"
+      },
+      {
+        "name": "AttachPage2Btn",
+        "rva": "0x19A982C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19A994C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x19A999C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19A9B08",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshActiveRed",
+        "rva": "0x19AA0BC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSignInRed",
+        "rva": "0x19AA200",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19AA34C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19AA7FC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19AA848",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19AAC20",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x19AAD04",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_1",
+        "rva": "0x19AADA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_2",
+        "rva": "0x19AAE70",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<AttachPage2Btn>b__0",
+        "rva": "0x19AB16C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ConvertShopPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::return_panel",
+    "plugin": "ReturnPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

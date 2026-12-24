@@ -1,0 +1,972 @@
+{
+  "id": "MainPanel",
+  "kind": "panel",
+  "title": "MainPanel",
+  "status": "installed",
+  "priority": 180,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/mainpanel.ab/CAB-b51e93807e8dde4b341544c9c77218e9",
+    "class": "SC.UI.MainPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17DD3D0",
+        "status": "todo"
+      },
+      {
+        "name": "LoadEmoji",
+        "rva": "0x17DFB44",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCompetitionBubble",
+        "rva": "0x17DFC7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHelp",
+        "rva": "0x17DFD9C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBottomBtns",
+        "rva": "0x17DFE3C",
+        "status": "todo"
+      },
+      {
+        "name": "HideBottomBtns",
+        "rva": "0x17DFED8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshActivities",
+        "rva": "0x17DFF74",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLuckyActivity",
+        "rva": "0x17DFFC4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPayActivity",
+        "rva": "0x17E03C4",
+        "status": "todo"
+      },
+      {
+        "name": "RegActivitiesMsg",
+        "rva": "0x17E05C0",
+        "status": "todo"
+      },
+      {
+        "name": "UnregActivitiesMsg",
+        "rva": "0x17E0AFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnLanguageChange",
+        "rva": "0x17E1038",
+        "status": "todo"
+      },
+      {
+        "name": "GetActivityClickedTime",
+        "rva": "0x17E1168",
+        "status": "todo"
+      },
+      {
+        "name": "SetActivityClicked",
+        "rva": "0x17E1454",
+        "status": "todo"
+      },
+      {
+        "name": "GetActivityesRedState",
+        "rva": "0x17E174C",
+        "status": "todo"
+      },
+      {
+        "name": "GetActivityesRedStateOld",
+        "rva": "0x17E1998",
+        "status": "todo"
+      },
+      {
+        "name": "FillLuckyCell",
+        "rva": "0x17E1DD4",
+        "status": "todo"
+      },
+      {
+        "name": "FillPayActivity",
+        "rva": "0x17E206C",
+        "status": "todo"
+      },
+      {
+        "name": "GetActivityesNewState",
+        "rva": "0x17E25B4",
+        "status": "todo"
+      },
+      {
+        "name": "IsNewActivity",
+        "rva": "0x17E28A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnLuckyActivitiesPageChanged",
+        "rva": "0x17E2904",
+        "status": "todo"
+      },
+      {
+        "name": "OnVerifyCodeBtn",
+        "rva": "0x17E2964",
+        "status": "todo"
+      },
+      {
+        "name": "OnRankBtn",
+        "rva": "0x17E2AFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnActiveBtn",
+        "rva": "0x17E2BD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSDefaultBs",
+        "rva": "0x17E2C98",
+        "status": "todo"
+      },
+      {
+        "name": "OnGmclick",
+        "rva": "0x17E2EC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrawing",
+        "rva": "0x17E2F98",
+        "status": "todo"
+      },
+      {
+        "name": "OnPanelJumpBtn",
+        "rva": "0x17E3110",
+        "status": "todo"
+      },
+      {
+        "name": "OnCommunity",
+        "rva": "0x17E31E4",
+        "status": "todo"
+      },
+      {
+        "name": "UrlEncode",
+        "rva": "0x17E3488",
+        "status": "todo"
+      },
+      {
+        "name": "OnUnionBtn",
+        "rva": "0x17E3634",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllUI",
+        "rva": "0x17E37C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnPanelClose",
+        "rva": "0x17E3BF0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleSkin",
+        "rva": "0x17E3C9C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeName",
+        "rva": "0x17E3E14",
+        "status": "todo"
+      },
+      {
+        "name": "OnShopBtn",
+        "rva": "0x17E3EDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnFriendBtn",
+        "rva": "0x17E40A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnCheKuBtn",
+        "rva": "0x17E4178",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGuide",
+        "rva": "0x17E4BB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnGuideNextStep",
+        "rva": "0x17E4E24",
+        "status": "todo"
+      },
+      {
+        "name": "OnYueKanBtn",
+        "rva": "0x17E4F50",
+        "status": "todo"
+      },
+      {
+        "name": "OnVipBtn",
+        "rva": "0x17E513C",
+        "status": "todo"
+      },
+      {
+        "name": "OnEmailBtn",
+        "rva": "0x17E5304",
+        "status": "todo"
+      },
+      {
+        "name": "OnChatBtn",
+        "rva": "0x17E5444",
+        "status": "todo"
+      },
+      {
+        "name": "OnSettingBtn",
+        "rva": "0x17E5518",
+        "status": "todo"
+      },
+      {
+        "name": "OnPassCheck",
+        "rva": "0x17E55EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnStartGame",
+        "rva": "0x17E5940",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragHero",
+        "rva": "0x17E600C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHero",
+        "rva": "0x17E61E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDisable",
+        "rva": "0x17E6498",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17E65A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x17EA124",
+        "status": "todo"
+      },
+      {
+        "name": "Tick",
+        "rva": "0x17EA3BC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFirePowerInviteRedDot",
+        "rva": "0x17EA458",
+        "status": "todo"
+      },
+      {
+        "name": "SetPlayBasicData",
+        "rva": "0x17EA6A8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowServer",
+        "rva": "0x17EAAF8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriendRedDotAct",
+        "rva": "0x17EAE30",
+        "status": "todo"
+      },
+      {
+        "name": "UnionRedDotCountChange",
+        "rva": "0x17EB05C",
+        "status": "todo"
+      },
+      {
+        "name": "CommunityRedDotChange",
+        "rva": "0x17EB1A0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLadderRed",
+        "rva": "0x17EB41C",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenCloseActivity",
+        "rva": "0x17EB6B8",
+        "status": "todo"
+      },
+      {
+        "name": "BatteryMonitor",
+        "rva": "0x17EBE40",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEffect",
+        "rva": "0x17EBEDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnShopRedDotChange",
+        "rva": "0x17EBF84",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshAchievementRed",
+        "rva": "0x17EC0C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfOldUserRedDot",
+        "rva": "0x17EC4A0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateVipRed",
+        "rva": "0x17EC690",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateVipPromotion",
+        "rva": "0x17EC94C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTriggerGiftBundle",
+        "rva": "0x17ECA50",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateStoreReview",
+        "rva": "0x17ECBC0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateNostalgiaState",
+        "rva": "0x17ECCC4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDailyGiftState",
+        "rva": "0x17ED7A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshLobbyMarketRed",
+        "rva": "0x17EDCF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBlueVipIcon",
+        "rva": "0x17EDE2C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBaseSignSkin",
+        "rva": "0x17EE000",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCompInvitationRedDot",
+        "rva": "0x17EE044",
+        "status": "todo"
+      },
+      {
+        "name": "AutoDownLoadRes",
+        "rva": "0x17EE18C",
+        "status": "todo"
+      },
+      {
+        "name": "InitMainBottom",
+        "rva": "0x17EF4D4",
+        "status": "todo"
+      },
+      {
+        "name": "SetPostureState",
+        "rva": "0x17EF638",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowCancelDeleteAccountPanel",
+        "rva": "0x17EF798",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowCancelDeleteAccountPanel",
+        "rva": "0x17EF8C4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPostureState",
+        "rva": "0x17EF95C",
+        "status": "todo"
+      },
+      {
+        "name": "CoroPostureTipAlpha",
+        "rva": "0x17EF9F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnActivityRefreshRedDot",
+        "rva": "0x17EFB04",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLadderSeasonHandle",
+        "rva": "0x17EFCD0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17EFE30",
+        "status": "todo"
+      },
+      {
+        "name": "OnSPrivateMsg",
+        "rva": "0x17F1B54",
+        "status": "todo"
+      },
+      {
+        "name": "OnSMonthlyPaymentInfo",
+        "rva": "0x17F1CA8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17F1D00",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseHeroRoot",
+        "rva": "0x17F1FFC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateHeadKRedDot",
+        "rva": "0x17F2054",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateStoreRedDot",
+        "rva": "0x17F2198",
+        "status": "todo"
+      },
+      {
+        "name": "OnIsShowMainPanelUI",
+        "rva": "0x17F22FC",
+        "status": "todo"
+      },
+      {
+        "name": "SetMainChat",
+        "rva": "0x17F235C",
+        "status": "todo"
+      },
+      {
+        "name": "FillRoleChatCell",
+        "rva": "0x17F23A0",
+        "status": "todo"
+      },
+      {
+        "name": "SPublicMsgHandle",
+        "rva": "0x17F271C",
+        "status": "todo"
+      },
+      {
+        "name": "GetChatText",
+        "rva": "0x17F2990",
+        "status": "todo"
+      },
+      {
+        "name": "SetChat",
+        "rva": "0x17F2BF0",
+        "status": "todo"
+      },
+      {
+        "name": "TickDelay",
+        "rva": "0x17F2D08",
+        "status": "todo"
+      },
+      {
+        "name": "BatteryDelegate",
+        "rva": "0x17F2EFC",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateBasicInfo",
+        "rva": "0x17F306C",
+        "status": "todo"
+      },
+      {
+        "name": "MailRedDotCountChange",
+        "rva": "0x17F30C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFriendBuildRelationship_ob5",
+        "rva": "0x17F31F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetQitianleInfo",
+        "rva": "0x17F324C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateFirstPunch",
+        "rva": "0x17F3314",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeheadK",
+        "rva": "0x17F3460",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeHeadA",
+        "rva": "0x17F35AC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshActivityRedDot",
+        "rva": "0x17F36EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenActivity",
+        "rva": "0x17F3830",
+        "status": "todo"
+      },
+      {
+        "name": "OnSheQuEntranceChange",
+        "rva": "0x17F39F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSheQuRedDotChange",
+        "rva": "0x17F3AA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnShareRedDotChange",
+        "rva": "0x17F3B48",
+        "status": "todo"
+      },
+      {
+        "name": "OnToCj",
+        "rva": "0x17F3C94",
+        "status": "todo"
+      },
+      {
+        "name": "ToCj",
+        "rva": "0x17F3DE0",
+        "status": "todo"
+      },
+      {
+        "name": "getDontDestroyOnLoadGameObjects",
+        "rva": "0x17F3E24",
+        "status": "todo"
+      },
+      {
+        "name": "OpenLobbyMarket",
+        "rva": "0x17F40EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetActionScp",
+        "rva": "0x17F41C0",
+        "status": "todo"
+      },
+      {
+        "name": "ActionChange",
+        "rva": "0x17F4548",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMainPanelServerName",
+        "rva": "0x17F47B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnVivoRight",
+        "rva": "0x17F47F8",
+        "status": "todo"
+      },
+      {
+        "name": "CheckCompetitionStatus",
+        "rva": "0x17F48A4",
+        "status": "todo"
+      },
+      {
+        "name": "delayShowDingYueInIOSReview",
+        "rva": "0x17F4AD4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17F4B70",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17F4C74",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17F6418",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_2",
+        "rva": "0x17F6604",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_5",
+        "rva": "0x17F66EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_6",
+        "rva": "0x17F683C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_15",
+        "rva": "0x17F69C8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_16",
+        "rva": "0x17F6A28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_18",
+        "rva": "0x17F6A88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_19",
+        "rva": "0x17F6AE8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_25",
+        "rva": "0x17F6B48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_27",
+        "rva": "0x17F6CD4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_28",
+        "rva": "0x17F6CF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_30",
+        "rva": "0x17F6D14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__16_32",
+        "rva": "0x17F6DD8",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateNostalgiaState>b__129_0",
+        "rva": "0x17F6F78",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateNostalgiaState>b__129_1",
+        "rva": "0x17F6F7C",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateNostalgiaState>b__129_2",
+        "rva": "0x17F70B8",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateNostalgiaState>b__129_3",
+        "rva": "0x17F70BC",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadEmoji>b__140_0",
+        "rva": "0x17F71F8",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowCompetitionBubble>b__153_0",
+        "rva": "0x17F7324",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_0",
+        "rva": "0x1810808",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_1",
+        "rva": "0x18108D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_3",
+        "rva": "0x18109A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_4",
+        "rva": "0x1810BB8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_7",
+        "rva": "0x1810CEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_8",
+        "rva": "0x1810E34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_9",
+        "rva": "0x1810EC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_10",
+        "rva": "0x181110C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_11",
+        "rva": "0x1811110",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_12",
+        "rva": "0x181117C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_13",
+        "rva": "0x1811210",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_14",
+        "rva": "0x18112A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_17",
+        "rva": "0x1811338",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_20",
+        "rva": "0x18113CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_21",
+        "rva": "0x1811504",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_22",
+        "rva": "0x1811760",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_23",
+        "rva": "0x181192C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_24",
+        "rva": "0x1811B20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_26",
+        "rva": "0x1811BE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_29",
+        "rva": "0x1811C7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_31",
+        "rva": "0x1811D44",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__16_33",
+        "rva": "0x1811DD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnStartGame>b__65_0",
+        "rva": "0x1811EA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<AutoDownLoadRes>b__78_0",
+        "rva": "0x1811FF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<UpdateTriggerGiftBundle>b__127_0",
+        "rva": "0x18123E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetActionScp>b__146_1",
+        "rva": "0x1812504",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowBottomBtns>d__19.MoveNext",
+        "rva": "0x1812640",
+        "status": "todo"
+      },
+      {
+        "name": "<HideBottomBtns>d__20.MoveNext",
+        "rva": "0x18127EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<FillPayActivity>b__1",
+        "rva": "0x1812960",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<FillPayActivity>b__0",
+        "rva": "0x1812BF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass32_0.<FillLuckyCell>b__0",
+        "rva": "0x1812CDC",
+        "status": "todo"
+      },
+      {
+        "name": "<_ShowCancelDeleteAccountPanel>d__71.MoveNext",
+        "rva": "0x18130F4",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowPostureState>d__74.MoveNext",
+        "rva": "0x1813274",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick>d__102.MoveNext",
+        "rva": "0x1813558",
+        "status": "todo"
+      },
+      {
+        "name": "<BatteryMonitor>d__113.MoveNext",
+        "rva": "0x181361C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass146_0.<SetActionScp>b__0",
+        "rva": "0x181375C",
+        "status": "todo"
+      },
+      {
+        "name": "<delayShowDingYueInIOSReview>d__154.MoveNext",
+        "rva": "0x1813F84",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AchievementPanel",
+      "ActivityJumpPanel",
+      "ActivityNewPanel",
+      "BluePrintBuildPanel",
+      "ChatPanel",
+      "CheatPanelOne",
+      "CheatPanelTwo",
+      "CommunityEntrancePanel",
+      "CommunityGatePanel",
+      "DailyGiftPanel",
+      "DeleteAccountCancelPanel",
+      "FacePanel",
+      "FashionMagazinePanel",
+      "FirstPunchPanel",
+      "FriendPanel",
+      "GMPanel",
+      "GuideTwoPanel",
+      "JunTuanInforPanel",
+      "JunTuanJoinPanel",
+      "LadderNoticePanel",
+      "LadderTaskPanel",
+      "LeaderboardPanel",
+      "LobbyMarketPanel",
+      "MailPanel",
+      "PrivilegePanel",
+      "ReturnPanel",
+      "SelectActivity",
+      "SettingPanel",
+      "ShopOutBattlePanel",
+      "ShoujihyzPanel",
+      "StorePanel",
+      "TalentPanel1",
+      "TeQuanLanZuanPanel",
+      "TriggerGiftBundlePanel",
+      "VendingExchangePanel",
+      "VipPanel",
+      "VivoPanel",
+      "WarChoiceConfirmPanel",
+      "WarChoicePanel",
+      "WeaponsInstitutePanel",
+      "WorldCup2022BetPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ActionCfg",
+    "cfg.CommunityEntranceCfg",
+    "cfg.EverydayGiftCfg",
+    "cfg.ItemCfg",
+    "cfg.SeasonCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::main_panel",
+    "plugin": "MainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

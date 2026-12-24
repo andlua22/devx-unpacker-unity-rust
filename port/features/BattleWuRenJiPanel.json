@@ -1,0 +1,394 @@
+{
+  "id": "BattleWuRenJiPanel",
+  "kind": "panel",
+  "title": "BattleWuRenJiPanel",
+  "status": "todo",
+  "priority": 999074,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleWuRenJiPanel",
+    "methods": [
+      {
+        "name": "get__lastTrigger",
+        "rva": "0x156D934",
+        "status": "todo"
+      },
+      {
+        "name": "set__lastTrigger",
+        "rva": "0x156D9D8",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x156DA84",
+        "status": "todo"
+      },
+      {
+        "name": "InitWrj",
+        "rva": "0x156DB0C",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_data",
+        "rva": "0x156E3A0",
+        "status": "todo"
+      },
+      {
+        "name": "set_m_data",
+        "rva": "0x156E3A8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x156E3B0",
+        "status": "todo"
+      },
+      {
+        "name": "BindPcKey",
+        "rva": "0x156E5F0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCarriageWrj",
+        "rva": "0x156EEF8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWrj",
+        "rva": "0x156F344",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x156F560",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x156F664",
+        "status": "todo"
+      },
+      {
+        "name": "HideWrj",
+        "rva": "0x156F728",
+        "status": "todo"
+      },
+      {
+        "name": "SetDragCirclePos",
+        "rva": "0x156FD04",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragQuickLook",
+        "rva": "0x156FFB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDragQuickLook",
+        "rva": "0x1570144",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelfWrjFollowViewDir",
+        "rva": "0x1570258",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDragQuickLook",
+        "rva": "0x1570438",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownWrjFire",
+        "rva": "0x1570504",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpWrjFire",
+        "rva": "0x15708DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickView",
+        "rva": "0x1570B50",
+        "status": "todo"
+      },
+      {
+        "name": "SetWrjObjActive",
+        "rva": "0x1570CB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLockHeight",
+        "rva": "0x1570D60",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownDown",
+        "rva": "0x1570EBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownUp",
+        "rva": "0x1570F8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpVertical",
+        "rva": "0x157105C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpEsc",
+        "rva": "0x157112C",
+        "status": "todo"
+      },
+      {
+        "name": "StopPressEscSound",
+        "rva": "0x15711E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownEsc",
+        "rva": "0x1571290",
+        "status": "todo"
+      },
+      {
+        "name": "WaitShowAnim",
+        "rva": "0x15715C8",
+        "status": "todo"
+      },
+      {
+        "name": "HidePanelAndEffect",
+        "rva": "0x1571664",
+        "status": "todo"
+      },
+      {
+        "name": "Update01Second",
+        "rva": "0x1571A04",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBulletIcon",
+        "rva": "0x1571AA0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWrjItem",
+        "rva": "0x1571DCC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeBullet",
+        "rva": "0x157210C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLeftBottom",
+        "rva": "0x1572168",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBulletNum",
+        "rva": "0x1572400",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBattlePanelEffect",
+        "rva": "0x15727E0",
+        "status": "todo"
+      },
+      {
+        "name": "PlayInterfereSound",
+        "rva": "0x1572AC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnPercentFinish",
+        "rva": "0x1572B9C",
+        "status": "todo"
+      },
+      {
+        "name": "WaitWrjMsg",
+        "rva": "0x1572D3C",
+        "status": "todo"
+      },
+      {
+        "name": "FlyFailed",
+        "rva": "0x1572DD8",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchAutoDrive",
+        "rva": "0x1572E40",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRange",
+        "rva": "0x1573090",
+        "status": "todo"
+      },
+      {
+        "name": "OnLoadFinish",
+        "rva": "0x1573108",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeBullet",
+        "rva": "0x15732A0",
+        "status": "todo"
+      },
+      {
+        "name": "BindPcKey",
+        "rva": "0x1573724",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCursor",
+        "rva": "0x157381C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x15738CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnWrjDiffusionChange",
+        "rva": "0x1573918",
+        "status": "todo"
+      },
+      {
+        "name": "HitedWuRenJi",
+        "rva": "0x1573A58",
+        "status": "todo"
+      },
+      {
+        "name": "ShowInterfereItemTips",
+        "rva": "0x1573CFC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowInterfereAreaTips",
+        "rva": "0x1573D98",
+        "status": "todo"
+      },
+      {
+        "name": "AddEffect",
+        "rva": "0x1573E34",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveEffect",
+        "rva": "0x1573FEC",
+        "status": "todo"
+      },
+      {
+        "name": "HandleWurenjiAnim",
+        "rva": "0x157411C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15741D8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15749E4",
+        "status": "todo"
+      },
+      {
+        "name": "<InitWrj>b__44_0",
+        "rva": "0x1574AD4",
+        "status": "todo"
+      },
+      {
+        "name": "<OnDownEsc>b__59_0",
+        "rva": "0x1574C64",
+        "status": "todo"
+      },
+      {
+        "name": "<SetWrjObjActive>d__53.MoveNext",
+        "rva": "0x1574EDC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitShowAnim>d__64.MoveNext",
+        "rva": "0x1575108",
+        "status": "todo"
+      },
+      {
+        "name": "<Update01Second>d__67.MoveNext",
+        "rva": "0x15752A8",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitWrjMsg>d__73.MoveNext",
+        "rva": "0x1575B4C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_0",
+        "rva": "0x1575F8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_1",
+        "rva": "0x1576018",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_2",
+        "rva": "0x15760A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_3",
+        "rva": "0x1576130",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_4",
+        "rva": "0x15761BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_5",
+        "rva": "0x1576248",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_6",
+        "rva": "0x15762D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BindPcKey>b__80_7",
+        "rva": "0x1576360",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowInterfereItemTips>d__92.MoveNext",
+        "rva": "0x1576418",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowInterfereAreaTips>d__94.MoveNext",
+        "rva": "0x1576690",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::battle_wu_ren_ji_panel",
+    "plugin": "BattleWuRenJiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

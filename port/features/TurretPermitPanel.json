@@ -1,0 +1,102 @@
+{
+  "id": "TurretPermitPanel",
+  "kind": "panel",
+  "title": "TurretPermitPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TurretPermitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B316D8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B31918",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B31968",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x1B31C7C",
+        "status": "todo"
+      },
+      {
+        "name": "SFriendInfoHandle",
+        "rva": "0x1B31EA0",
+        "status": "todo"
+      },
+      {
+        "name": "STurretBuildingInfoHandle",
+        "rva": "0x1B31EFC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangePage",
+        "rva": "0x1B31F58",
+        "status": "todo"
+      },
+      {
+        "name": "FillCareCell",
+        "rva": "0x1B31FB8",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendCell",
+        "rva": "0x1B32288",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B324E8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B32794",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B32A68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1B32B08",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x1B32B14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x1B32B1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<FillFriendCell>b__0",
+        "rva": "0x1B32B44",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::turret_permit_panel",
+    "plugin": "TurretPermitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

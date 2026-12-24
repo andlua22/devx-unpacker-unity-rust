@@ -1,0 +1,124 @@
+{
+  "id": "BasePermitPanel",
+  "kind": "panel",
+  "title": "BasePermitPanel",
+  "status": "todo",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BasePermitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x14858BC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1485AD0",
+        "status": "todo"
+      },
+      {
+        "name": "GiveOrCancelPermit",
+        "rva": "0x1485B20",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14861B8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMaxPermitNum",
+        "rva": "0x1486740",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x14868A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFriendInfo",
+        "rva": "0x1486B0C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGivePermit",
+        "rva": "0x1486B6C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRoleList",
+        "rva": "0x1486DF0",
+        "status": "todo"
+      },
+      {
+        "name": "SortRoleInfo",
+        "rva": "0x14871C8",
+        "status": "todo"
+      },
+      {
+        "name": "FillCareCell",
+        "rva": "0x148747C",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendCell",
+        "rva": "0x1487780",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1487B30",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriend",
+        "rva": "0x1487E94",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1487EE0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1488118",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x14881B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x14881C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_2",
+        "rva": "0x14881CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<FillFriendCell>b__0",
+        "rva": "0x14F9B5C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BaseUpgradeCfg"
+  ],
+  "target": {
+    "module": "ported::base_permit_panel",
+    "plugin": "BasePermitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

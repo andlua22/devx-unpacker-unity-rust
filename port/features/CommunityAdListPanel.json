@@ -1,0 +1,139 @@
+{
+  "id": "CommunityAdListPanel",
+  "kind": "panel",
+  "title": "CommunityAdListPanel",
+  "status": "todo",
+  "priority": 3023,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityAdListPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1600E88",
+        "status": "todo"
+      },
+      {
+        "name": "GetServerTotalOLnum",
+        "rva": "0x16010BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTopBtn",
+        "rva": "0x16012E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragMask",
+        "rva": "0x16013F0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePostionY",
+        "rva": "0x16015D0",
+        "status": "todo"
+      },
+      {
+        "name": "GetDragEndPostionIndex",
+        "rva": "0x16017D4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDragResult",
+        "rva": "0x1601ACC",
+        "status": "todo"
+      },
+      {
+        "name": "FillServerInfo",
+        "rva": "0x1601C30",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateServerList",
+        "rva": "0x16024B4",
+        "status": "todo"
+      },
+      {
+        "name": "DoRefreshServerList",
+        "rva": "0x16024FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnResetServerList",
+        "rva": "0x1602710",
+        "status": "todo"
+      },
+      {
+        "name": "OnSaveListSuccessed",
+        "rva": "0x1602758",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1602830",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1602B40",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1602DA8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1602DF8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1603030",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x1603114",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_1",
+        "rva": "0x16031AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<FillServerInfo>b__0",
+        "rva": "0x1603278",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<FillServerInfo>b__1",
+        "rva": "0x1603298",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<FillServerInfo>b__2",
+        "rva": "0x1603408",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<FillServerInfo>b__3",
+        "rva": "0x16034E4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.CommunityCfg"
+  ],
+  "target": {
+    "module": "ported::community_ad_list_panel",
+    "plugin": "CommunityAdListPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

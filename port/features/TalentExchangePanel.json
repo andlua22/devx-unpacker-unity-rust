@@ -1,0 +1,82 @@
+{
+  "id": "TalentExchangePanel",
+  "kind": "panel",
+  "title": "TalentExchangePanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TalentExchangePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AA1BF4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AA1E8C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AA1EDC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AA2158",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1AA2294",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AA2400",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AA2620",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1AA2678",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x1AA2684",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_2",
+        "rva": "0x1AA2A0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_3",
+        "rva": "0x1AA2B84",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_4",
+        "rva": "0x1AA2C20",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::talent_exchange_panel",
+    "plugin": "TalentExchangePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

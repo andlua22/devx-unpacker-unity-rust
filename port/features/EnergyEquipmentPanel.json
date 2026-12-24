@@ -1,0 +1,131 @@
+{
+  "id": "EnergyEquipmentPanel",
+  "kind": "panel",
+  "title": "EnergyEquipmentPanel",
+  "status": "todo",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.EnergyEquipmentPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16C4DF0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16C4F90",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEnergeticShieldPanel",
+        "rva": "0x16C5218",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateEnergeticShieldInfo",
+        "rva": "0x16C548C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16C5500",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDrag",
+        "rva": "0x16C5698",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x16C5740",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x16C598C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagNoposData",
+        "rva": "0x16C5BD8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateItemData",
+        "rva": "0x16C5C98",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemData",
+        "rva": "0x16C5E00",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshEquipmentBag",
+        "rva": "0x16C6BF8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowEquipmentCanAdd",
+        "rva": "0x16C6CB0",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveSkinOrEquip",
+        "rva": "0x16C6EE8",
+        "status": "todo"
+      },
+      {
+        "name": "FillEquipmentCell",
+        "rva": "0x16C70F8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16C742C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16C747C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16C7A34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x16C7AE4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<FillBagItemData>b__0",
+        "rva": "0x16C7B10",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<FillEquipmentCell>b__0",
+        "rva": "0x16C7CF0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.EnergeticShieldCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::energy_equipment_panel",
+    "plugin": "EnergyEquipmentPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,108 @@
+{
+  "id": "WarChoicePopupPanel",
+  "kind": "panel",
+  "title": "WarChoicePopupPanel",
+  "status": "installed",
+  "priority": 2016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/warchoicepopuppanel.ab/CAB-a79ce5a5a5fdd558ff86ab824b6b1375",
+    "class": "SC.UI.WarChoicePopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1827C28",
+        "status": "todo"
+      },
+      {
+        "name": "SetCommunityShowRegions",
+        "rva": "0x1827D0C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1828058",
+        "status": "todo"
+      },
+      {
+        "name": "FillBtn",
+        "rva": "0x1829424",
+        "status": "todo"
+      },
+      {
+        "name": "FillAreaBtn",
+        "rva": "0x182954C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1829A0C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1829A64",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1829AA8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1829AF8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1829CA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1829D40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_0.<FillBtn>b__0",
+        "rva": "0x1829D74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_1.<FillBtn>b__1",
+        "rva": "0x182A154",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillBtn>b__5_2",
+        "rva": "0x182A92C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillAreaBtn>b__6_1",
+        "rva": "0x182A9BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillAreaBtn>b__0",
+        "rva": "0x182AA4C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CheatPanelOne",
+      "ZhanJuUnlockPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ZhanjuRegionCfg"
+  ],
+  "target": {
+    "module": "ported::war_choice_popup_panel",
+    "plugin": "WarChoicePopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

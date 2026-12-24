@@ -1,0 +1,364 @@
+{
+  "id": "WarChoicePanel",
+  "kind": "panel",
+  "title": "WarChoicePanel",
+  "status": "installed",
+  "priority": 1066,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/warchoicepanel.ab/CAB-e7670d3919ffe08ed3bff11cfefe4abe",
+    "class": "SC.UI.WarChoicePanel",
+    "methods": [
+      {
+        "name": "ShowDownLoadPage",
+        "rva": "0x18189D0",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x18197BC",
+        "status": "todo"
+      },
+      {
+        "name": "ClickWarTypeBtns",
+        "rva": "0x181A380",
+        "status": "todo"
+      },
+      {
+        "name": "InitMapDownload",
+        "rva": "0x181A564",
+        "status": "todo"
+      },
+      {
+        "name": "ClickGameModeBtns",
+        "rva": "0x181A8D4",
+        "status": "todo"
+      },
+      {
+        "name": "InitServerGameTypeCfg",
+        "rva": "0x181AC1C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x181AEEC",
+        "status": "todo"
+      },
+      {
+        "name": "ItemTransport",
+        "rva": "0x181BBAC",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurRegionId",
+        "rva": "0x181BE64",
+        "status": "todo"
+      },
+      {
+        "name": "InitWarTypeList",
+        "rva": "0x181CA20",
+        "status": "todo"
+      },
+      {
+        "name": "SendBsInfoMsg_CommunityServer",
+        "rva": "0x181CF24",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x181D24C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x181D414",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickChooseModel",
+        "rva": "0x181D464",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseItem",
+        "rva": "0x181D6FC",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseItemCommunity",
+        "rva": "0x181DA1C",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllCheckMark",
+        "rva": "0x181DDB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x181DEC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSerachZhanju",
+        "rva": "0x181E15C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSearch",
+        "rva": "0x181E410",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetBsInfo",
+        "rva": "0x181E694",
+        "status": "todo"
+      },
+      {
+        "name": "AddPingInfoList",
+        "rva": "0x181EFD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetOherBsInfo",
+        "rva": "0x181F1AC",
+        "status": "todo"
+      },
+      {
+        "name": "SortPingInfoList",
+        "rva": "0x181F464",
+        "status": "todo"
+      },
+      {
+        "name": "MySortPingUp",
+        "rva": "0x181F56C",
+        "status": "todo"
+      },
+      {
+        "name": "MySortPingDown",
+        "rva": "0x181F5E0",
+        "status": "todo"
+      },
+      {
+        "name": "GetBsServerInfoByIp",
+        "rva": "0x181F654",
+        "status": "todo"
+      },
+      {
+        "name": "FillWarInfo",
+        "rva": "0x181F80C",
+        "status": "todo"
+      },
+      {
+        "name": "IntTimeToString",
+        "rva": "0x1820704",
+        "status": "todo"
+      },
+      {
+        "name": "FillFriendWarInfo",
+        "rva": "0x1820974",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1821510",
+        "status": "todo"
+      },
+      {
+        "name": "SendBsInfoMsg",
+        "rva": "0x18216F0",
+        "status": "todo"
+      },
+      {
+        "name": "ClickOtherWarTypeBtns",
+        "rva": "0x1822754",
+        "status": "todo"
+      },
+      {
+        "name": "SendFriendBsInfoMsg",
+        "rva": "0x1822928",
+        "status": "todo"
+      },
+      {
+        "name": "ClickNextPage",
+        "rva": "0x1822B6C",
+        "status": "todo"
+      },
+      {
+        "name": "ClickPreviewPage",
+        "rva": "0x1822D80",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseRegionHandle",
+        "rva": "0x1822F2C",
+        "status": "todo"
+      },
+      {
+        "name": "SetbtnChooesAreaText",
+        "rva": "0x1823478",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCountTime",
+        "rva": "0x1823688",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1824024",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x182431C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1824ED4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x18250A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x18250B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x18250B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x18250BC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_4",
+        "rva": "0x182518C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_5",
+        "rva": "0x182537C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_6",
+        "rva": "0x18257D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_7",
+        "rva": "0x1825AD0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_8",
+        "rva": "0x1825CC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_9",
+        "rva": "0x1825EB0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_11",
+        "rva": "0x1826424",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_10",
+        "rva": "0x1826538",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_12",
+        "rva": "0x1826604",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SendBsInfoMsg>b__42_0",
+        "rva": "0x1826698",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SendBsInfoMsg>b__42_1",
+        "rva": "0x18266CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<InitWarTypeList>b__47_0",
+        "rva": "0x1826700",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<InitChooseItem>b__0",
+        "rva": "0x1826724",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<InitChooseItemCommunity>b__0",
+        "rva": "0x1826820",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillWarInfo>b__0",
+        "rva": "0x18269CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillWarInfo>b__1",
+        "rva": "0x1826FF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillWarInfo>b__2",
+        "rva": "0x18273B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillFriendWarInfo>b__0",
+        "rva": "0x18273DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillFriendWarInfo>b__1",
+        "rva": "0x182783C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillFriendWarInfo>b__2",
+        "rva": "0x1827C04",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CountdownPanel",
+      "HelpPanel",
+      "WarChoiceConfirmPanel",
+      "WarChoicePopupPanel",
+      "ZhanJuUnlockPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CommunityCfg",
+    "cfg.MapCfg",
+    "cfg.ZhanJuCfg",
+    "cfg.ZhanjuRegionCfg"
+  ],
+  "target": {
+    "module": "ported::war_choice_panel",
+    "plugin": "WarChoicePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

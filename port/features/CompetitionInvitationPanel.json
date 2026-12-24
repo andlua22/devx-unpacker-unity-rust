@@ -1,0 +1,127 @@
+{
+  "id": "CompetitionInvitationPanel",
+  "kind": "panel",
+  "title": "CompetitionInvitationPanel",
+  "status": "todo",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetitionInvitationPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1674134",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16744B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnNoInvitationToggle",
+        "rva": "0x1674500",
+        "status": "todo"
+      },
+      {
+        "name": "btnAllRefuseClicked",
+        "rva": "0x1674558",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1674984",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInvitationMsgInfo",
+        "rva": "0x1674C7C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoInvitationToggle",
+        "rva": "0x1674F08",
+        "status": "todo"
+      },
+      {
+        "name": "AddInvitationMsg",
+        "rva": "0x1675068",
+        "status": "todo"
+      },
+      {
+        "name": "SyncInvitationMsg",
+        "rva": "0x16752C4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCompInviteConfig",
+        "rva": "0x16754FC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInvitationMsgPanel",
+        "rva": "0x16755C0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowOrHideNorequestTips",
+        "rva": "0x1675620",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16756C0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1675AF4",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x1675B38",
+        "status": "todo"
+      },
+      {
+        "name": "FillMsgCell",
+        "rva": "0x1675D90",
+        "status": "todo"
+      },
+      {
+        "name": "ClearCell",
+        "rva": "0x1675E7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1675F60",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16761D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1676230",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<SyncInvitationMsg>b__0",
+        "rva": "0x1676264",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::competition_invitation_panel",
+    "plugin": "CompetitionInvitationPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,93 @@
+{
+  "id": "FirstPunchPanel",
+  "kind": "panel",
+  "title": "FirstPunchPanel",
+  "status": "installed",
+  "priority": 1013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/firstpunchpanel.ab/CAB-36774846205ea313dbf48c8f0ad401a3",
+    "class": "SC.UI.FirstPunchPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1714138",
+        "status": "todo"
+      },
+      {
+        "name": "initRewardImgList",
+        "rva": "0x171427C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateSeason",
+        "rva": "0x1714520",
+        "status": "todo"
+      },
+      {
+        "name": "ShowDropIcon",
+        "rva": "0x1714A40",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1715070",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x171530C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x171555C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnClose",
+        "rva": "0x17155AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnPunch",
+        "rva": "0x1715610",
+        "status": "todo"
+      },
+      {
+        "name": "BtnEvent",
+        "rva": "0x1715820",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1715954",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1715D54",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<BtnEvent>b__0",
+        "rva": "0x1715E14",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.EffectCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleHeadFrameCfg",
+    "cfg.SeasonCfg"
+  ],
+  "target": {
+    "module": "ported::first_punch_panel",
+    "plugin": "FirstPunchPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

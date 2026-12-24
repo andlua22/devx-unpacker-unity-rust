@@ -1,0 +1,173 @@
+{
+  "id": "VendingBuyPanel",
+  "kind": "panel",
+  "title": "VendingBuyPanel",
+  "status": "todo",
+  "priority": 999029,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VendingBuyPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B51120",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B514DC",
+        "status": "todo"
+      },
+      {
+        "name": "GetKey",
+        "rva": "0x1B5152C",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1B51594",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B51630",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B51D68",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1B52228",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSellItemScroll",
+        "rva": "0x1B523F0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B52588",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfDown",
+        "rva": "0x1B52A50",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetRoleSellBuildingInfoById",
+        "rva": "0x1B52AC4",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x1B52B78",
+        "status": "todo"
+      },
+      {
+        "name": "BuildingUpdate",
+        "rva": "0x1B52D44",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1B52E7C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTotalCost",
+        "rva": "0x1B53018",
+        "status": "todo"
+      },
+      {
+        "name": "IsTradeStamp",
+        "rva": "0x1B5333C",
+        "status": "todo"
+      },
+      {
+        "name": "FillSellItemCell",
+        "rva": "0x1B533B8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectScroll",
+        "rva": "0x1B538CC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B539D0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B53EB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x1B53F5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_2",
+        "rva": "0x1B53F68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_6",
+        "rva": "0x1B549A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_0.<onInit>b__5",
+        "rva": "0x1B54AA8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_1",
+        "rva": "0x1B54C74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_3",
+        "rva": "0x1B54D40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_4",
+        "rva": "0x1B54DAC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__7.MoveNext",
+        "rva": "0x1B54E7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillSellItemCell>b__0",
+        "rva": "0x1B54F78",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::vending_buy_panel",
+    "plugin": "VendingBuyPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

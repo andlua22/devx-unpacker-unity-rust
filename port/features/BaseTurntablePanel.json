@@ -1,0 +1,108 @@
+{
+  "id": "BaseTurntablePanel",
+  "kind": "panel",
+  "title": "BaseTurntablePanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseTurntablePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13E4540",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13E4680",
+        "status": "todo"
+      },
+      {
+        "name": "IsOpen",
+        "rva": "0x13E48E4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13E4FC4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13E5174",
+        "status": "todo"
+      },
+      {
+        "name": "SetConsumeInfo",
+        "rva": "0x13E51C0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTime",
+        "rva": "0x13E5498",
+        "status": "todo"
+      },
+      {
+        "name": "DrawSuccess",
+        "rva": "0x13E5534",
+        "status": "todo"
+      },
+      {
+        "name": "DayChange",
+        "rva": "0x13E557C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13E579C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13E57EC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13E5CF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x13E5DC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x13E5DD0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<IsOpen>b__0",
+        "rva": "0x13E5FB8",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeTime>d__14.MoveNext",
+        "rva": "0x13E6098",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BaseDialActivityCoustCfg",
+    "cfg.BaseDialActivityInfoCfg",
+    "cfg.BaseDialActivityRewardInfoCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::base_turntable_panel",
+    "plugin": "BaseTurntablePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

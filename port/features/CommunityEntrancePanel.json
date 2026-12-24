@@ -1,0 +1,80 @@
+{
+  "id": "CommunityEntrancePanel",
+  "kind": "panel",
+  "title": "CommunityEntrancePanel",
+  "status": "installed",
+  "priority": 1011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/communityentrancepanel.ab/CAB-f84be380e0e0438e6b5eb4e01dc96673",
+    "class": "SC.UI.CommunityEntrancePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17C7AC4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17C7BCC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCommunity",
+        "rva": "0x17C7CA0",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x17C7E3C",
+        "status": "todo"
+      },
+      {
+        "name": "OpenMoYuShe",
+        "rva": "0x17C8028",
+        "status": "todo"
+      },
+      {
+        "name": "UrlEncode",
+        "rva": "0x17C8760",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17C8904",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17C8954",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17C8BA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x17C8C48",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_0.<FillCell>b__0",
+        "rva": "0x17C8C6C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.CommunityEntranceCfg"
+  ],
+  "target": {
+    "module": "ported::community_entrance_panel",
+    "plugin": "CommunityEntrancePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

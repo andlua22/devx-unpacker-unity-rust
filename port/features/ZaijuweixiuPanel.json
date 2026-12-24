@@ -1,0 +1,105 @@
+{
+  "id": "ZaijuweixiuPanel",
+  "kind": "panel",
+  "title": "ZaijuweixiuPanel",
+  "status": "installed",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/zaijuweixiupanel.ab/CAB-bcb7da292518e3c19d700927586d9c27",
+    "class": "SC.UI.ZaijuweixiuPanel",
+    "methods": [
+      {
+        "name": "get_VehicleCfgInfo",
+        "rva": "0x156A974",
+        "status": "todo"
+      },
+      {
+        "name": "set_VehicleCfgInfo",
+        "rva": "0x156A97C",
+        "status": "todo"
+      },
+      {
+        "name": "get_Car",
+        "rva": "0x156A984",
+        "status": "todo"
+      },
+      {
+        "name": "set_Car",
+        "rva": "0x156A98C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x156A994",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x156AB40",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFixMaterials",
+        "rva": "0x156AD20",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x156AE88",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x156AEEC",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x156AF30",
+        "status": "todo"
+      },
+      {
+        "name": "ClearCell",
+        "rva": "0x156B23C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnCommitClick",
+        "rva": "0x156B294",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x156B690",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x156B6E0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x156B9B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x156BA08",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::zaijuweixiu_panel",
+    "plugin": "ZaijuweixiuPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

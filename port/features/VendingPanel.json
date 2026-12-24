@@ -1,0 +1,188 @@
+{
+  "id": "VendingPanel",
+  "kind": "panel",
+  "title": "VendingPanel",
+  "status": "todo",
+  "priority": 999031,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VendingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B562A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B56A34",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1B56A84",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B56B48",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B57580",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshShowItem",
+        "rva": "0x1B57818",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItemScroll",
+        "rva": "0x1B57C88",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSellItemScroll",
+        "rva": "0x1B57F60",
+        "status": "todo"
+      },
+      {
+        "name": "ReBuildCostInfosList",
+        "rva": "0x1B580F8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B58430",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetRoleSellBuildingInfoById",
+        "rva": "0x1B58954",
+        "status": "todo"
+      },
+      {
+        "name": "BuildingUpdate",
+        "rva": "0x1B589B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfDie",
+        "rva": "0x1B58BC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1B58D04",
+        "status": "todo"
+      },
+      {
+        "name": "OnVendingUpItemPageHide",
+        "rva": "0x1B58EB4",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanShowBagItem",
+        "rva": "0x1B58FBC",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x1B59024",
+        "status": "todo"
+      },
+      {
+        "name": "IsTradeStamp",
+        "rva": "0x1B59BF0",
+        "status": "todo"
+      },
+      {
+        "name": "FillSellItemCell",
+        "rva": "0x1B59C6C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B5A130",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B5A64C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x1B5A730",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_2",
+        "rva": "0x1B5A73C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_1",
+        "rva": "0x1B5A8A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_3",
+        "rva": "0x1B5A970",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_4",
+        "rva": "0x1B5A9DC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__8.MoveNext",
+        "rva": "0x1B5AA84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<FillBagItemCell>b__0",
+        "rva": "0x1B5AB78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass21_0.<FillBagItemCell>b__1",
+        "rva": "0x1B5B378",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillSellItemCell>b__0",
+        "rva": "0x1B5B3E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillSellItemCell>b__1",
+        "rva": "0x1B5B4A8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "HelpPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleSellItemLimit",
+    "cfg.RoleSellMonetTypeLimit",
+    "cfg.RoleSellTradeStampLimit"
+  ],
+  "target": {
+    "module": "ported::vending_panel",
+    "plugin": "VendingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

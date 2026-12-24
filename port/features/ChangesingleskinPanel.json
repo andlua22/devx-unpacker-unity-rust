@@ -1,0 +1,74 @@
+{
+  "id": "ChangesingleskinPanel",
+  "kind": "panel",
+  "title": "ChangesingleskinPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ChangesingleskinPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1524044",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1524124",
+        "status": "todo"
+      },
+      {
+        "name": "FillSkin",
+        "rva": "0x1524408",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1524650",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15246A8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15246EC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x152473C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1524950",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x15249A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<FillSkin>b__0",
+        "rva": "0x15249DC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::changesingleskin_panel",
+    "plugin": "ChangesingleskinPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

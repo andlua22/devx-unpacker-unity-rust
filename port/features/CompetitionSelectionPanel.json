@@ -1,0 +1,69 @@
+{
+  "id": "CompetitionSelectionPanel",
+  "kind": "panel",
+  "title": "CompetitionSelectionPanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetitionSelectionPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x166E2C4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x166E6AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnComfirmBtnClicked",
+        "rva": "0x166E6F0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x166E930",
+        "status": "todo"
+      },
+      {
+        "name": "ToggleSelectedMode",
+        "rva": "0x166EA3C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateStatusLabel",
+        "rva": "0x166EC7C",
+        "status": "todo"
+      },
+      {
+        "name": "FillModeCell",
+        "rva": "0x166ED94",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x166EEF4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x166F09C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ZhanJuCfg"
+  ],
+  "target": {
+    "module": "ported::competition_selection_panel",
+    "plugin": "CompetitionSelectionPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

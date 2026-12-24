@@ -1,0 +1,919 @@
+{
+  "id": "BattleMapPanel",
+  "kind": "panel",
+  "title": "BattleMapPanel",
+  "status": "installed",
+  "priority": 999176,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlemappanel.ab/CAB-c1a7bc1dffdbd8cbd784a4bc95173eab",
+    "class": "SC.UI.BattleMapPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x187747C",
+        "status": "todo"
+      },
+      {
+        "name": "ClearCarriageBotIcon",
+        "rva": "0x1878928",
+        "status": "todo"
+      },
+      {
+        "name": "InitExBuildingImg",
+        "rva": "0x1878AF4",
+        "status": "todo"
+      },
+      {
+        "name": "BindMapClickListener",
+        "rva": "0x1878FB4",
+        "status": "todo"
+      },
+      {
+        "name": "InitSetting",
+        "rva": "0x1879230",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1879374",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMapRaw",
+        "rva": "0x187A7A8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMap",
+        "rva": "0x187A834",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowMapIcons",
+        "rva": "0x187A908",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateMapIconsInfo",
+        "rva": "0x187B274",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowMarkType",
+        "rva": "0x187B910",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowTeamMultiMarks",
+        "rva": "0x187BA08",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowTeamSingleMarks",
+        "rva": "0x187C798",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRoleIcon",
+        "rva": "0x187CE68",
+        "status": "todo"
+      },
+      {
+        "name": "ShowTeamateInfo",
+        "rva": "0x187D538",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTeamDieMap",
+        "rva": "0x187DA44",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTooBoxPos",
+        "rva": "0x187E190",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAirRaidPos",
+        "rva": "0x187F2AC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSangShiBoss",
+        "rva": "0x187F99C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSecondBattlePos",
+        "rva": "0x187FB64",
+        "status": "todo"
+      },
+      {
+        "name": "DropItemDiePos",
+        "rva": "0x1880158",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAirDropPos",
+        "rva": "0x1880338",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatefreighterPos",
+        "rva": "0x1880B24",
+        "status": "todo"
+      },
+      {
+        "name": "InitBadgePos",
+        "rva": "0x18810F8",
+        "status": "todo"
+      },
+      {
+        "name": "InitShouHuoJiPos",
+        "rva": "0x1881608",
+        "status": "todo"
+      },
+      {
+        "name": "InitFanMaiJiPos",
+        "rva": "0x1881820",
+        "status": "todo"
+      },
+      {
+        "name": "InitLauncherPos",
+        "rva": "0x1881A50",
+        "status": "todo"
+      },
+      {
+        "name": "InitSelfVehiclePos",
+        "rva": "0x1881C68",
+        "status": "todo"
+      },
+      {
+        "name": "InitMapObjPos",
+        "rva": "0x1882184",
+        "status": "todo"
+      },
+      {
+        "name": "SetCenter",
+        "rva": "0x18829E8",
+        "status": "todo"
+      },
+      {
+        "name": "ZeroOneSecondTick",
+        "rva": "0x1882C44",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1882CE0",
+        "status": "todo"
+      },
+      {
+        "name": "InitLookModel",
+        "rva": "0x1882F9C",
+        "status": "todo"
+      },
+      {
+        "name": "HideVendingMachineEffect",
+        "rva": "0x188340C",
+        "status": "todo"
+      },
+      {
+        "name": "SetLauncherMask",
+        "rva": "0x1883670",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapMask",
+        "rva": "0x1883880",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1883DE4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1884B20",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1884DA8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1884DF8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatetouchCount",
+        "rva": "0x1884E50",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGPlayerInfo",
+        "rva": "0x18855D8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAirDropTime",
+        "rva": "0x1885E2C",
+        "status": "todo"
+      },
+      {
+        "name": "RecycleMapImageByType",
+        "rva": "0x188613C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRequestBaseMonster",
+        "rva": "0x18862EC",
+        "status": "todo"
+      },
+      {
+        "name": "GetLocalPosOnMap",
+        "rva": "0x1886598",
+        "status": "todo"
+      },
+      {
+        "name": "OnToolBoxPos",
+        "rva": "0x18866BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSecondBattlePos",
+        "rva": "0x1886754",
+        "status": "todo"
+      },
+      {
+        "name": "OnTeamPos",
+        "rva": "0x18867EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnAirdropPos",
+        "rva": "0x1886884",
+        "status": "todo"
+      },
+      {
+        "name": "OnDiePos",
+        "rva": "0x188691C",
+        "status": "todo"
+      },
+      {
+        "name": "SetSlider",
+        "rva": "0x18869B4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetMapScale",
+        "rva": "0x1886B20",
+        "status": "todo"
+      },
+      {
+        "name": "OnBadgePosChangeEvent",
+        "rva": "0x1886BA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBadgePosDisappearEvent",
+        "rva": "0x1886D10",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfVehicleMoveEvent",
+        "rva": "0x1886E50",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfVehicleDisappearEvent",
+        "rva": "0x1887028",
+        "status": "todo"
+      },
+      {
+        "name": "OnAddMapImage",
+        "rva": "0x1887168",
+        "status": "todo"
+      },
+      {
+        "name": "OnRemoveMapImage",
+        "rva": "0x1887430",
+        "status": "todo"
+      },
+      {
+        "name": "GetBadgeTrans",
+        "rva": "0x1887550",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfVehicleTrans",
+        "rva": "0x1887710",
+        "status": "todo"
+      },
+      {
+        "name": "GetVehicleTypeOnMap",
+        "rva": "0x18878D0",
+        "status": "todo"
+      },
+      {
+        "name": "DiePosDelegate",
+        "rva": "0x188795C",
+        "status": "todo"
+      },
+      {
+        "name": "AirDropPosDelegate",
+        "rva": "0x18879C0",
+        "status": "todo"
+      },
+      {
+        "name": "SecondBattlePosDelegate",
+        "rva": "0x1887A1C",
+        "status": "todo"
+      },
+      {
+        "name": "ToolBoxDelegate",
+        "rva": "0x1887A78",
+        "status": "todo"
+      },
+      {
+        "name": "SPlayerDieHandle",
+        "rva": "0x1887AD4",
+        "status": "todo"
+      },
+      {
+        "name": "SetSelfPos",
+        "rva": "0x1887B30",
+        "status": "todo"
+      },
+      {
+        "name": "SetPlayerPos",
+        "rva": "0x1887FA8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllMapInfo",
+        "rva": "0x1888448",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateTeamAllMarksPos",
+        "rva": "0x1888770",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTeamMap",
+        "rva": "0x18891F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBadgePos",
+        "rva": "0x1889654",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShouHuoJiPos",
+        "rva": "0x1889940",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLauncherPos",
+        "rva": "0x1889C44",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFanMaiJiPos",
+        "rva": "0x1889FF8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelfVehiclePos",
+        "rva": "0x188A30C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMapImagePos",
+        "rva": "0x188A618",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBattleAreaPos",
+        "rva": "0x188AA20",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateOtherMapInfo",
+        "rva": "0x188B0D4",
+        "status": "todo"
+      },
+      {
+        "name": "GetDistance",
+        "rva": "0x188B404",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAirRaidTime",
+        "rva": "0x188B55C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBombCicle",
+        "rva": "0x188B808",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSangShiTime",
+        "rva": "0x188BB64",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllPlayerPos",
+        "rva": "0x188BDE8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateNearPlayer",
+        "rva": "0x188C3C8",
+        "status": "todo"
+      },
+      {
+        "name": "FillAllLookPlayers",
+        "rva": "0x188CD48",
+        "status": "todo"
+      },
+      {
+        "name": "FillLookPlayerItem",
+        "rva": "0x188CE58",
+        "status": "todo"
+      },
+      {
+        "name": "CreateOneLookModelGPlayer",
+        "rva": "0x188D1F4",
+        "status": "todo"
+      },
+      {
+        "name": "SetPlayerPos",
+        "rva": "0x188D420",
+        "status": "todo"
+      },
+      {
+        "name": "OnHintWuRenJiPos",
+        "rva": "0x188D5A8",
+        "status": "todo"
+      },
+      {
+        "name": "GetZeroZoomLocalPosOnMap",
+        "rva": "0x188DB38",
+        "status": "todo"
+      },
+      {
+        "name": "OnHintWuRenJiLine",
+        "rva": "0x188DC50",
+        "status": "todo"
+      },
+      {
+        "name": "GetVRate",
+        "rva": "0x188DFB0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnGmQuickTransferClick",
+        "rva": "0x188DFF8",
+        "status": "todo"
+      },
+      {
+        "name": "_SendGmCommand",
+        "rva": "0x188EABC",
+        "status": "todo"
+      },
+      {
+        "name": "LauncherQueDing",
+        "rva": "0x188EC48",
+        "status": "todo"
+      },
+      {
+        "name": "OnLauncherPos",
+        "rva": "0x188F118",
+        "status": "todo"
+      },
+      {
+        "name": "LauncherPos",
+        "rva": "0x188F1B8",
+        "status": "todo"
+      },
+      {
+        "name": "_GetIconScaleFactor",
+        "rva": "0x188F3F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseFanMaiJi",
+        "rva": "0x188F458",
+        "status": "todo"
+      },
+      {
+        "name": "FanMaiJiPos",
+        "rva": "0x188F6F0",
+        "status": "todo"
+      },
+      {
+        "name": "GetFanMaiJiTrans",
+        "rva": "0x188FA08",
+        "status": "todo"
+      },
+      {
+        "name": "SetFanMaiJiImage",
+        "rva": "0x188FBC8",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveFanMaiJiPos",
+        "rva": "0x188FEA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetRoleSellBuildingInfoById",
+        "rva": "0x1890008",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFanMaiJiXiaLa",
+        "rva": "0x1890218",
+        "status": "todo"
+      },
+      {
+        "name": "FillFanMaiJiXiaLaCell",
+        "rva": "0x18905B0",
+        "status": "todo"
+      },
+      {
+        "name": "SelectFanMaiJi",
+        "rva": "0x1890980",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseShouHuoJi",
+        "rva": "0x1890BF4",
+        "status": "todo"
+      },
+      {
+        "name": "ShouHuoJiPos",
+        "rva": "0x1890E8C",
+        "status": "todo"
+      },
+      {
+        "name": "SetShouHuoJiImage",
+        "rva": "0x18911EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetVendingMachineEffect",
+        "rva": "0x18914C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSOpenAutoMat",
+        "rva": "0x18915C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickShouHuoJiXiaLa",
+        "rva": "0x18917D8",
+        "status": "todo"
+      },
+      {
+        "name": "FillShouHuoJiXiaLaCell",
+        "rva": "0x1891BA8",
+        "status": "todo"
+      },
+      {
+        "name": "SelectShouHuoJi",
+        "rva": "0x1891EAC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowVendingMachineEffect",
+        "rva": "0x1892110",
+        "status": "todo"
+      },
+      {
+        "name": "ShowVendingMachineGuide",
+        "rva": "0x1892394",
+        "status": "todo"
+      },
+      {
+        "name": "PathMove",
+        "rva": "0x1892AC0",
+        "status": "todo"
+      },
+      {
+        "name": "show",
+        "rva": "0x1892BB4",
+        "status": "todo"
+      },
+      {
+        "name": "_OnZoomInMapBtnClick",
+        "rva": "0x1892C04",
+        "status": "todo"
+      },
+      {
+        "name": "_OnZoomOutMapBtnClick",
+        "rva": "0x1892CC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMapSlide",
+        "rva": "0x1892D80",
+        "status": "todo"
+      },
+      {
+        "name": "GetMapImageByType",
+        "rva": "0x1893310",
+        "status": "todo"
+      },
+      {
+        "name": "OnDoubleClickMap",
+        "rva": "0x18936CC",
+        "status": "todo"
+      },
+      {
+        "name": "Zooms",
+        "rva": "0x18937E8",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveMapClickListener",
+        "rva": "0x18938AC",
+        "status": "todo"
+      },
+      {
+        "name": "GetWorldPos",
+        "rva": "0x1893930",
+        "status": "todo"
+      },
+      {
+        "name": "GetHRate",
+        "rva": "0x1893A54",
+        "status": "todo"
+      },
+      {
+        "name": "GetZeroZoomWorldPos",
+        "rva": "0x1893A9C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCount",
+        "rva": "0x1893BB4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowColumn",
+        "rva": "0x1893C9C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRow",
+        "rva": "0x1894154",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapMax",
+        "rva": "0x18945E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetMapMilitaryBase",
+        "rva": "0x1894664",
+        "status": "todo"
+      },
+      {
+        "name": "_HexToColor",
+        "rva": "0x18946E0",
+        "status": "todo"
+      },
+      {
+        "name": "_CheckIsTouchIconArea",
+        "rva": "0x18947F8",
+        "status": "todo"
+      },
+      {
+        "name": "set_NowMarkType",
+        "rva": "0x1894B24",
+        "status": "todo"
+      },
+      {
+        "name": "get_NowMarkType",
+        "rva": "0x1894BB0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnChangeMarkTypeClick",
+        "rva": "0x1894C34",
+        "status": "todo"
+      },
+      {
+        "name": "_PopSelectSingleMarkStyle",
+        "rva": "0x1894CAC",
+        "status": "todo"
+      },
+      {
+        "name": "_PopSelectSingleMarkAttackIcon",
+        "rva": "0x1894EF8",
+        "status": "todo"
+      },
+      {
+        "name": "_RealCreateOneSingleMark",
+        "rva": "0x1894F58",
+        "status": "todo"
+      },
+      {
+        "name": "_PopSelectSingleMarkDefendIcon",
+        "rva": "0x1895100",
+        "status": "todo"
+      },
+      {
+        "name": "_PopSelectSingleMarkItemIcon",
+        "rva": "0x1895160",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowSelfMarkCoordinate",
+        "rva": "0x18951C0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnCoordinateToMarkClick",
+        "rva": "0x18953C8",
+        "status": "todo"
+      },
+      {
+        "name": "_CreateOneMarkInMap",
+        "rva": "0x189584C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnDeleteMarkClick",
+        "rva": "0x1895E74",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClearMarksClick",
+        "rva": "0x1896024",
+        "status": "todo"
+      },
+      {
+        "name": "SetTeamDie",
+        "rva": "0x1896130",
+        "status": "todo"
+      },
+      {
+        "name": "SetPlayerPos",
+        "rva": "0x1896258",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18965BC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1897AA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x189851C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x1898528",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_2",
+        "rva": "0x18985F8",
+        "status": "todo"
+      },
+      {
+        "name": "<OnRequestBaseMonster>b__59_0",
+        "rva": "0x18986FC",
+        "status": "todo"
+      },
+      {
+        "name": "<InitLookModel>b__134_0",
+        "rva": "0x18987F4",
+        "status": "todo"
+      },
+      {
+        "name": "<InitLookModel>b__134_1",
+        "rva": "0x189880C",
+        "status": "todo"
+      },
+      {
+        "name": "<ZeroOneSecondTick>d__88.MoveNext",
+        "rva": "0x18AAA34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass136_0.<FillLookPlayerItem>b__0",
+        "rva": "0x18AAB68",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass140_0.<UpdateGPlayerInfo>b__0",
+        "rva": "0x18AABF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass140_0.<UpdateGPlayerInfo>b__1",
+        "rva": "0x18AADC0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass167_0.<FanMaiJiPos>b__0",
+        "rva": "0x18AAE28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass174_0.<FillFanMaiJiXiaLaCell>b__0",
+        "rva": "0x18AAE58",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass186_0.<ShouHuoJiPos>b__0",
+        "rva": "0x18AAE88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass192_0.<FillShouHuoJiXiaLaCell>b__0",
+        "rva": "0x18AAEB8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass195_0.<ShowVendingMachineGuide>b__0",
+        "rva": "0x18AAEF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass195_0.<ShowVendingMachineGuide>b__1",
+        "rva": "0x18AAF6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass195_0.<ShowVendingMachineGuide>b__2",
+        "rva": "0x18AAF88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass195_0.<ShowVendingMachineGuide>b__3",
+        "rva": "0x18AB0B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass197_0.<ShowVendingMachineEffect>b__0",
+        "rva": "0x18AB260",
+        "status": "todo"
+      },
+      {
+        "name": "<PathMove>d__198.MoveNext",
+        "rva": "0x18AB310",
+        "status": "todo"
+      },
+      {
+        "name": "<Zooms>d__218.MoveNext",
+        "rva": "0x18AB7C4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BattleMapSettingPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AirDropBoxCfg",
+    "cfg.AutoMatCfg",
+    "cfg.CommunityBattleAreaCfg",
+    "cfg.CommunityCfg",
+    "cfg.FPAirRaidBuildCfg",
+    "cfg.FirePowerJuDianCfg",
+    "cfg.FirePowerJuDianRefreshCfg",
+    "cfg.MapCfg",
+    "cfg.MapIconCfg",
+    "cfg.MapImageCfg",
+    "cfg.SoundCfg",
+    "cfg.VehicleCfg",
+    "cfg.ZhanJuMarkCfg"
+  ],
+  "target": {
+    "module": "ported::battle_map_panel",
+    "plugin": "BattleMapPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

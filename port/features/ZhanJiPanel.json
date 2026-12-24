@@ -1,0 +1,67 @@
+{
+  "id": "ZhanJiPanel",
+  "kind": "panel",
+  "title": "ZhanJiPanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ZhanJiPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x166D728",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x166D934",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x166DB88",
+        "status": "todo"
+      },
+      {
+        "name": "SetRecordScp",
+        "rva": "0x166DBEC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x166DE80",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x166DED0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x166E0C0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x166E118",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__1_1",
+        "rva": "0x166E1B0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::zhan_ji_panel",
+    "plugin": "ZhanJiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

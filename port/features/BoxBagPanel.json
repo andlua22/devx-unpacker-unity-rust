@@ -1,0 +1,177 @@
+{
+  "id": "BoxBagPanel",
+  "kind": "panel",
+  "title": "BoxBagPanel",
+  "status": "todo",
+  "priority": 999030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BoxBagPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x159F9A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x159FAC0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x159FB10",
+        "status": "todo"
+      },
+      {
+        "name": "GetBagItem",
+        "rva": "0x15A03BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x15A0B50",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxData",
+        "rva": "0x15A0EE4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x15A1130",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshQuickUse",
+        "rva": "0x15A1174",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x15A11C4",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x15A1558",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseDataFormBag",
+        "rva": "0x15A15EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x15A1710",
+        "status": "todo"
+      },
+      {
+        "name": "OnSOpenBox",
+        "rva": "0x15A1904",
+        "status": "todo"
+      },
+      {
+        "name": "SBoxItemChangedHandle",
+        "rva": "0x15A1A94",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxNoposData",
+        "rva": "0x15A1B98",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x15A1DE4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15A1E48",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15A2324",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x15A2368",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxItemData",
+        "rva": "0x15A2D50",
+        "status": "todo"
+      },
+      {
+        "name": "GetBottleValue",
+        "rva": "0x15A3658",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15A3710",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15A39BC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x15A3ACC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillBoxBagItemData>b__0",
+        "rva": "0x15A3B00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillBoxBagItemData>b__1",
+        "rva": "0x15A3EDC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillBoxBagItemData>b__2",
+        "rva": "0x15A3EFC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<FillBoxItemData>b__0",
+        "rva": "0x15A3F18",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<FillBoxItemData>b__1",
+        "rva": "0x15A4020",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<FillBoxItemData>b__2",
+        "rva": "0x15A4040",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg",
+    "cfg.SavingBoxCfg"
+  ],
+  "target": {
+    "module": "ported::box_bag_panel",
+    "plugin": "BoxBagPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,72 @@
+{
+  "id": "DeleteAccountPanel",
+  "kind": "panel",
+  "title": "DeleteAccountPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DeleteAccountPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x138CC18",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x138CDAC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x138CFF8",
+        "status": "todo"
+      },
+      {
+        "name": "_OnCloseButtonClick",
+        "rva": "0x138D128",
+        "status": "todo"
+      },
+      {
+        "name": "_OnConfirmButtonClick",
+        "rva": "0x138D1D0",
+        "status": "todo"
+      },
+      {
+        "name": "_OnGoBackButtonClick",
+        "rva": "0x138D368",
+        "status": "todo"
+      },
+      {
+        "name": "_SRequestDeleteAccount",
+        "rva": "0x138D410",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x138D51C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x138D56C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x138D728",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::delete_account_panel",
+    "plugin": "DeleteAccountPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

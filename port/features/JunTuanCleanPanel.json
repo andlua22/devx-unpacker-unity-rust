@@ -1,0 +1,77 @@
+{
+  "id": "JunTuanCleanPanel",
+  "kind": "panel",
+  "title": "JunTuanCleanPanel",
+  "status": "todo",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.JunTuanCleanPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B3D500",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B3D75C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B3D7AC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B3DA78",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B3DADC",
+        "status": "todo"
+      },
+      {
+        "name": "OnToggle1",
+        "rva": "0x1B3DB28",
+        "status": "todo"
+      },
+      {
+        "name": "OnToggle2",
+        "rva": "0x1B3DC10",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B3DCD0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B3DEF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x1B3DF48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x1B3E0A4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::jun_tuan_clean_panel",
+    "plugin": "JunTuanCleanPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

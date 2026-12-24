@@ -1,0 +1,559 @@
+{
+  "id": "InforPanel",
+  "kind": "panel",
+  "title": "InforPanel",
+  "status": "installed",
+  "priority": 999103,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/inforpanel.ab/CAB-1ca93e44b21e5ea25ea42d955b37fc7b",
+    "class": "SC.UI.InforPanel",
+    "methods": [
+      {
+        "name": "get_TargetRoleId",
+        "rva": "0x1911ED8",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1911F28",
+        "status": "todo"
+      },
+      {
+        "name": "ToggleIntimacyInfo",
+        "rva": "0x1913548",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x19135FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1913914",
+        "status": "todo"
+      },
+      {
+        "name": "OnIntimacyToggleClicked",
+        "rva": "0x1913964",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1913A40",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowOnlineStatus",
+        "rva": "0x191518C",
+        "status": "todo"
+      },
+      {
+        "name": "SetInforSkin",
+        "rva": "0x1915228",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBtns",
+        "rva": "0x1915454",
+        "status": "todo"
+      },
+      {
+        "name": "SetBasicInfo",
+        "rva": "0x19154B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetUnlockDraws",
+        "rva": "0x1915B78",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkinMode",
+        "rva": "0x1915C2C",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x19163E0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAchievement",
+        "rva": "0x19164D4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowVehicleModel",
+        "rva": "0x191682C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSInfoFriendRequestRelationship_ob5",
+        "rva": "0x19169F8",
+        "status": "todo"
+      },
+      {
+        "name": "SetIntimacyCell",
+        "rva": "0x191727C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshFriendBtns",
+        "rva": "0x1917A78",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshTeamBtns",
+        "rva": "0x1917D6C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1918064",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowView",
+        "rva": "0x1918FEC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeHeadK",
+        "rva": "0x1919100",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeHeadA",
+        "rva": "0x191924C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSetHeadId",
+        "rva": "0x191938C",
+        "status": "todo"
+      },
+      {
+        "name": "SetHead",
+        "rva": "0x19193FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSetFrameId",
+        "rva": "0x19194DC",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadFrame",
+        "rva": "0x191954C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChangeName",
+        "rva": "0x19195FC",
+        "status": "todo"
+      },
+      {
+        "name": "SetName",
+        "rva": "0x1919680",
+        "status": "todo"
+      },
+      {
+        "name": "OnSInviteRole",
+        "rva": "0x1919728",
+        "status": "todo"
+      },
+      {
+        "name": "OnSErrorTroop",
+        "rva": "0x1919828",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCare",
+        "rva": "0x19198A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCareCancel",
+        "rva": "0x1919904",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBlack",
+        "rva": "0x1919960",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBlackDelete",
+        "rva": "0x19199BC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBasicInfoEvent",
+        "rva": "0x1919A18",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1919A74",
+        "status": "todo"
+      },
+      {
+        "name": "SetGuildInfo",
+        "rva": "0x1919D5C",
+        "status": "todo"
+      },
+      {
+        "name": "SetZhanJuName",
+        "rva": "0x1919DA0",
+        "status": "todo"
+      },
+      {
+        "name": "SetScp",
+        "rva": "0x191A1D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetPosition",
+        "rva": "0x191A950",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnable",
+        "rva": "0x191ADC4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshHideSelfZhanJuName",
+        "rva": "0x191AE88",
+        "status": "todo"
+      },
+      {
+        "name": "InitRoleSkin",
+        "rva": "0x191AEE8",
+        "status": "todo"
+      },
+      {
+        "name": "GetSkinTotalNumByQuality",
+        "rva": "0x191AF2C",
+        "status": "todo"
+      },
+      {
+        "name": "IsType",
+        "rva": "0x191B0C8",
+        "status": "todo"
+      },
+      {
+        "name": "BtnAllOnClick",
+        "rva": "0x191B1A8",
+        "status": "todo"
+      },
+      {
+        "name": "BtnOnClick",
+        "rva": "0x191B328",
+        "status": "todo"
+      },
+      {
+        "name": "IsAllActiveFalse",
+        "rva": "0x191B560",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x191B6B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrag",
+        "rva": "0x191B72C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSetShowVehicle",
+        "rva": "0x191B838",
+        "status": "todo"
+      },
+      {
+        "name": "ShowModel",
+        "rva": "0x191B8BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSetShowAssembledVehicle",
+        "rva": "0x191BBB8",
+        "status": "todo"
+      },
+      {
+        "name": "LoadVehicle",
+        "rva": "0x191BF44",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSetShowAchievement",
+        "rva": "0x191C0F4",
+        "status": "todo"
+      },
+      {
+        "name": "SetDate",
+        "rva": "0x191C3F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMechaDraws",
+        "rva": "0x191C67C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAchievementScp",
+        "rva": "0x191C6F0",
+        "status": "todo"
+      },
+      {
+        "name": "GetTaskName",
+        "rva": "0x191CB6C",
+        "status": "todo"
+      },
+      {
+        "name": "GetShowVehicleId",
+        "rva": "0x191CCB0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x191CDD4",
+        "status": "todo"
+      },
+      {
+        "name": "_SwitchOnlineStatus",
+        "rva": "0x191CF2C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x191D03C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x191E6EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_0",
+        "rva": "0x191E800",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_1",
+        "rva": "0x191E8D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_2",
+        "rva": "0x191E8DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_3",
+        "rva": "0x191E9B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_4",
+        "rva": "0x191EA94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_5",
+        "rva": "0x191EB70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_6",
+        "rva": "0x191EC50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_7",
+        "rva": "0x191ED2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_10",
+        "rva": "0x191EE08",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_13",
+        "rva": "0x191F03C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_14",
+        "rva": "0x191F11C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_15",
+        "rva": "0x191F1A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_16",
+        "rva": "0x191F1B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_17",
+        "rva": "0x191F1B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_18",
+        "rva": "0x191F1C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_19",
+        "rva": "0x191F1D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_20",
+        "rva": "0x191F1DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_21",
+        "rva": "0x191F1E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_22",
+        "rva": "0x191F1F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_23",
+        "rva": "0x191F200",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_24",
+        "rva": "0x191F20C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_25",
+        "rva": "0x191F218",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_26",
+        "rva": "0x191F224",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_27",
+        "rva": "0x191F230",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_28",
+        "rva": "0x191F290",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_29",
+        "rva": "0x191F2F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_30",
+        "rva": "0x191F434",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__33_0",
+        "rva": "0x191F578",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__29_8",
+        "rva": "0x1920690",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__29_9",
+        "rva": "0x1920724",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__29_11",
+        "rva": "0x19207B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__29_12",
+        "rva": "0x1920888",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass66_0.<SetScp>b__0",
+        "rva": "0x1920960",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass84_0.<InitRadioBtn>b__0",
+        "rva": "0x1920A68",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass87_0.<ShowAchievementScp>b__0",
+        "rva": "0x1920AAC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass87_0.<ShowAchievementScp>b__1",
+        "rva": "0x1920BF0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass92_0.<ShowModel>b__0",
+        "rva": "0x1920D3C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChatPanel",
+      "InforPanelChangePanel",
+      "InforRenamePanel",
+      "InforSelfdomPanel",
+      "MainTimeMallShowPanel",
+      "ReportPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AchievementLevelEffectCfg",
+    "cfg.AchievementTaskCfg",
+    "cfg.DrawingCfg",
+    "cfg.EquipSkinCfg",
+    "cfg.FriendRelationshipCfg",
+    "cfg.GliderCfg",
+    "cfg.InforPanelModelPosCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleHeadFrameCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::infor_panel",
+    "plugin": "InforPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

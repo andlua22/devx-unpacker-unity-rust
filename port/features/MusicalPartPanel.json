@@ -1,0 +1,87 @@
+{
+  "id": "MusicalPartPanel",
+  "kind": "panel",
+  "title": "MusicalPartPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.MusicalPartPanel",
+    "methods": [
+      {
+        "name": "IsWhiteKey",
+        "rva": "0x18D706C",
+        "status": "todo"
+      },
+      {
+        "name": "Start",
+        "rva": "0x18D70CC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18D7450",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x18D74EC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18D7D6C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18D7ED8",
+        "status": "todo"
+      },
+      {
+        "name": "OnKeybordsClick",
+        "rva": "0x18D80DC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18D82A8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18D84F4",
+        "status": "todo"
+      },
+      {
+        "name": "<Start>b__7_1",
+        "rva": "0x18D8554",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<Start>b__7_0",
+        "rva": "0x18D864C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<onInit>b__0",
+        "rva": "0x18D869C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_1.<onInit>b__1",
+        "rva": "0x18D86DC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::musical_part_panel",
+    "plugin": "MusicalPartPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

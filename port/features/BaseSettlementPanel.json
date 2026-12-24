@@ -1,0 +1,74 @@
+{
+  "id": "BaseSettlementPanel",
+  "kind": "panel",
+  "title": "BaseSettlementPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseSettlementPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x147A0A0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x147A1EC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x147A5B0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x147A614",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x147A660",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x147A710",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x147A8A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x147A900",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x147A9E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__2_0",
+        "rva": "0x147AB5C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ShoppingPanelTaskPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::base_settlement_panel",
+    "plugin": "BaseSettlementPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

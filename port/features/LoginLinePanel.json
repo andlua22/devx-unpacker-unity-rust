@@ -1,0 +1,93 @@
+{
+  "id": "LoginLinePanel",
+  "kind": "panel",
+  "title": "LoginLinePanel",
+  "status": "installed",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/loginlinepanel.ab/CAB-00809f33dddfa455c13f2abc212105a7",
+    "class": "SC.UI.LoginLinePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17CEF3C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17CF25C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCancelWait",
+        "rva": "0x17CF344",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17CF3A8",
+        "status": "todo"
+      },
+      {
+        "name": "onSBattleLoginFinish",
+        "rva": "0x17CF64C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17CF6B0",
+        "status": "todo"
+      },
+      {
+        "name": "onSWaitRank",
+        "rva": "0x17CF794",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17CF904",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateWaitTime",
+        "rva": "0x17CF95C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17CFA40",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17CFC18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x17CFC70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x17CFD24",
+        "status": "todo"
+      },
+      {
+        "name": "<CloseImpl>b__1_0",
+        "rva": "0x17CFD9C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::login_line_panel",
+    "plugin": "LoginLinePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

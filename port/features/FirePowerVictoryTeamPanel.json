@@ -1,0 +1,90 @@
+{
+  "id": "FirePowerVictoryTeamPanel",
+  "kind": "panel",
+  "title": "FirePowerVictoryTeamPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerVictoryTeamPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1712600",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17126AC",
+        "status": "todo"
+      },
+      {
+        "name": "SetInfo",
+        "rva": "0x1712850",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1713034",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17130F8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1713144",
+        "status": "todo"
+      },
+      {
+        "name": "QuitTeam2",
+        "rva": "0x17132A0",
+        "status": "todo"
+      },
+      {
+        "name": "FillTeamCell",
+        "rva": "0x17133B4",
+        "status": "todo"
+      },
+      {
+        "name": "BackToTeam",
+        "rva": "0x171394C",
+        "status": "todo"
+      },
+      {
+        "name": "QuitTeam",
+        "rva": "0x17139EC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1713ADC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1713B28",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1714068",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_victory_team_panel",
+    "plugin": "FirePowerVictoryTeamPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

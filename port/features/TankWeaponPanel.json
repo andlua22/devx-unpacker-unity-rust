@@ -1,0 +1,308 @@
+{
+  "id": "TankWeaponPanel",
+  "kind": "panel",
+  "title": "TankWeaponPanel",
+  "status": "installed",
+  "priority": 999056,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/tankweaponpanel.ab/CAB-11f24592f13594f24e61c5182f1eedd2",
+    "class": "SC.UI.TankWeaponPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1565774",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSelect",
+        "rva": "0x1565CD4",
+        "status": "todo"
+      },
+      {
+        "name": "SetBulles",
+        "rva": "0x1565D1C",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnter",
+        "rva": "0x1565FEC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectIndex",
+        "rva": "0x1566050",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemSelect",
+        "rva": "0x1566110",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1566230",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1566280",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshData",
+        "rva": "0x156685C",
+        "status": "todo"
+      },
+      {
+        "name": "OnFarCar",
+        "rva": "0x1566A7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1566ACC",
+        "status": "todo"
+      },
+      {
+        "name": "GetDrawPanelItems",
+        "rva": "0x1566B10",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x1566D10",
+        "status": "todo"
+      },
+      {
+        "name": "SetWeaponInfo",
+        "rva": "0x1566FA4",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x15670D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x1567140",
+        "status": "todo"
+      },
+      {
+        "name": "ClearBoxBagItemData",
+        "rva": "0x15673D4",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x15674E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFromBagZone",
+        "rva": "0x1567C50",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBullet",
+        "rva": "0x1567D08",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDrag",
+        "rva": "0x1567E1C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFromBullletZone",
+        "rva": "0x1567EC0",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1568094",
+        "status": "todo"
+      },
+      {
+        "name": "GetClipItemId",
+        "rva": "0x1568184",
+        "status": "todo"
+      },
+      {
+        "name": "IsFillClip",
+        "rva": "0x1568264",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeBullet",
+        "rva": "0x15683A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x156841C",
+        "status": "todo"
+      },
+      {
+        "name": "SetIcon",
+        "rva": "0x15684F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragMask",
+        "rva": "0x1568614",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x15687DC",
+        "status": "todo"
+      },
+      {
+        "name": "UndateBagNoposData",
+        "rva": "0x15688B0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellData",
+        "rva": "0x1568970",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1568B9C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1568F20",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickAllBullet",
+        "rva": "0x1568F64",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPermissions",
+        "rva": "0x1568FBC",
+        "status": "todo"
+      },
+      {
+        "name": "LoadBullet",
+        "rva": "0x1569014",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x1569504",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveBullet",
+        "rva": "0x15698D0",
+        "status": "todo"
+      },
+      {
+        "name": "DoUpdateTankWeaponInfo",
+        "rva": "0x15699DC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1569B58",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1569BA8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x156A41C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__19_0",
+        "rva": "0x156A564",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__19_4",
+        "rva": "0x156A570",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__19_5",
+        "rva": "0x156A574",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__19_6",
+        "rva": "0x156A580",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<onInit>b__1",
+        "rva": "0x156A5B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<onInit>b__2",
+        "rva": "0x156A698",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<onInit>b__3",
+        "rva": "0x156A6C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBoxBagItemData>b__0",
+        "rva": "0x156A798",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBoxBagItemData>b__1",
+        "rva": "0x156A7BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBoxBagItemData>b__2",
+        "rva": "0x156A890",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBoxBagItemData>b__3",
+        "rva": "0x156A8C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBoxBagItemData>b__4",
+        "rva": "0x156A8D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<FillBoxBagItemData>b__5",
+        "rva": "0x156A958",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::tank_weapon_panel",
+    "plugin": "TankWeaponPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

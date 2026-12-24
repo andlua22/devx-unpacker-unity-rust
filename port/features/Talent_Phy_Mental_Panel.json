@@ -1,0 +1,179 @@
+{
+  "id": "Talent_Phy_Mental_Panel",
+  "kind": "panel",
+  "title": "Talent_Phy_Mental_Panel",
+  "status": "todo",
+  "priority": 2029,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.Talent_Phy_Mental_Panel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1ABBE44",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1ABC428",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1ABC478",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1ABC9EC",
+        "status": "todo"
+      },
+      {
+        "name": "InitRelatedItems",
+        "rva": "0x1ABCD14",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x1ABD2D0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1ABD320",
+        "status": "todo"
+      },
+      {
+        "name": "OnStoreItemChange",
+        "rva": "0x1ABD870",
+        "status": "todo"
+      },
+      {
+        "name": "SetPhy",
+        "rva": "0x1ABD9AC",
+        "status": "todo"
+      },
+      {
+        "name": "SetMental",
+        "rva": "0x1ABE610",
+        "status": "todo"
+      },
+      {
+        "name": "SetCombineTalent",
+        "rva": "0x1ABF0F8",
+        "status": "todo"
+      },
+      {
+        "name": "SetTalentCell",
+        "rva": "0x1ABF584",
+        "status": "todo"
+      },
+      {
+        "name": "SetStyleChart",
+        "rva": "0x1ABF9B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpPhy",
+        "rva": "0x1AC013C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpMental",
+        "rva": "0x1AC03B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyMental",
+        "rva": "0x1AC062C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyPhy",
+        "rva": "0x1AC07F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRefreshAll",
+        "rva": "0x1AC09BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickReset",
+        "rva": "0x1AC0D88",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshData",
+        "rva": "0x1AC0F24",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AC0F80",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AC1F8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x1AC2204",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_1",
+        "rva": "0x1AC229C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_2",
+        "rva": "0x1AC2308",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_3",
+        "rva": "0x1AC23D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnClickRefreshAll>b__26_0",
+        "rva": "0x1AC2478",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<SetTalentCell>b__0",
+        "rva": "0x1AC254C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_1.<SetCombineTalent>b__0",
+        "rva": "0x1AC25E4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "HelpPanel",
+      "TalentCombinePanel",
+      "TalentLevelConfirmPanel",
+      "TalentOperatePanel",
+      "TalentResetConfirmPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.TalentMentalCfg",
+    "cfg.TalentPhysiqueCfg"
+  ],
+  "target": {
+    "module": "ported::talent_phy_mental_panel",
+    "plugin": "Talent_Phy_Mental_PanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,72 @@
+{
+  "id": "AppealPopupPanel",
+  "kind": "panel",
+  "title": "AppealPopupPanel",
+  "status": "todo",
+  "priority": 5010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.AppealPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13FEEE8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13FF07C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13FF0DC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13FF134",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13FF178",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13FF1C8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13FF384",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x13FF3DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x13FF3E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_2",
+        "rva": "0x13FF47C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::appeal_popup_panel",
+    "plugin": "AppealPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

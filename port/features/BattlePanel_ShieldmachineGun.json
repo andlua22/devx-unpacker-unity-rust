@@ -1,0 +1,100 @@
+{
+  "id": "BattlePanel_ShieldmachineGun",
+  "kind": "panel",
+  "title": "BattlePanel_ShieldmachineGun",
+  "status": "installed",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlepanel_shieldmachinegun.ab/CAB-1d0d0999d79344c836488b494bcb8596",
+    "class": "SC.UI.BattlePanel_ShieldmachineGun",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B33FC8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B342D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickQuit",
+        "rva": "0x1B3431C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B34454",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBulletNum",
+        "rva": "0x1B34798",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x1B34878",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x1B34AA8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSlider",
+        "rva": "0x1B34B58",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownFire",
+        "rva": "0x1B34DB0",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpFire",
+        "rva": "0x1B34E70",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKaiJing",
+        "rva": "0x1B34F30",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBullets",
+        "rva": "0x1B3503C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B35650",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B35AF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<ShowBullets>b__0",
+        "rva": "0x1B35BB8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::battle_panel_shieldmachine_gun",
+    "plugin": "BattlePanel_ShieldmachineGunPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

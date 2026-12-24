@@ -1,0 +1,84 @@
+{
+  "id": "FacilityRenamePanel",
+  "kind": "panel",
+  "title": "FacilityRenamePanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FacilityRenamePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16C2F04",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16C306C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16C30BC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16C318C",
+        "status": "todo"
+      },
+      {
+        "name": "LengthString",
+        "rva": "0x16C31E4",
+        "status": "todo"
+      },
+      {
+        "name": "ContainSpecialCharacter",
+        "rva": "0x16C32A8",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x16C3384",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16C3498",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16C35E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x16C3698",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x16C36A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_2",
+        "rva": "0x16C38B0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "FacilityRenamePanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::facility_rename_panel",
+    "plugin": "FacilityRenamePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

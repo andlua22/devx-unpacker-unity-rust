@@ -1,0 +1,72 @@
+{
+  "id": "ActivityPanel",
+  "kind": "panel",
+  "title": "ActivityPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ActivityPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x139A368",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBtn",
+        "rva": "0x139A818",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x139AC40",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRedDot",
+        "rva": "0x139AE14",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x139B0E4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x139B3D8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x139B428",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x139B988",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x139BA6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_0.<onInit>b__1",
+        "rva": "0x139BA98",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::activity_panel",
+    "plugin": "ActivityPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

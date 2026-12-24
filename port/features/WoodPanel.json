@@ -1,0 +1,204 @@
+{
+  "id": "WoodPanel",
+  "kind": "panel",
+  "title": "WoodPanel",
+  "status": "todo",
+  "priority": 999036,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WoodPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C14F18",
+        "status": "todo"
+      },
+      {
+        "name": "set_ColorIndex",
+        "rva": "0x1C15360",
+        "status": "todo"
+      },
+      {
+        "name": "get_ColorIndex",
+        "rva": "0x1C153D0",
+        "status": "todo"
+      },
+      {
+        "name": "set_WordSize",
+        "rva": "0x1C15418",
+        "status": "todo"
+      },
+      {
+        "name": "get_WordSize",
+        "rva": "0x1C15498",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C154E0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C15A84",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C15AD4",
+        "status": "todo"
+      },
+      {
+        "name": "Clear",
+        "rva": "0x1C15DA0",
+        "status": "todo"
+      },
+      {
+        "name": "InitSetting",
+        "rva": "0x1C15E78",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C15EEC",
+        "status": "todo"
+      },
+      {
+        "name": "SUpdateBoardInfoHandle",
+        "rva": "0x1C160C0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1C16144",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMode",
+        "rva": "0x1C161F0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMode",
+        "rva": "0x1C16364",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshUi",
+        "rva": "0x1C163B0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAlignment",
+        "rva": "0x1C1647C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSize",
+        "rva": "0x1C165E0",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshColor",
+        "rva": "0x1C1664C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshText",
+        "rva": "0x1C16708",
+        "status": "todo"
+      },
+      {
+        "name": "Unmarshal",
+        "rva": "0x1C16764",
+        "status": "todo"
+      },
+      {
+        "name": "Marshal",
+        "rva": "0x1C168D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSizeChanged",
+        "rva": "0x1C16CEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnContentChanged",
+        "rva": "0x1C16DE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnInpuCallBack",
+        "rva": "0x1C16F0C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C16F74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_0",
+        "rva": "0x1C17010",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_1",
+        "rva": "0x1C1703C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_2",
+        "rva": "0x1C1706C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_3",
+        "rva": "0x1C1709C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_4",
+        "rva": "0x1C170C8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_5",
+        "rva": "0x1C170F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_6",
+        "rva": "0x1C17128",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__43_7",
+        "rva": "0x1C17134",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowMode>b__50_0",
+        "rva": "0x1C1729C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass43_0.<onInit>b__8",
+        "rva": "0x1C174E0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BuildPart"
+  ],
+  "target": {
+    "module": "ported::wood_panel",
+    "plugin": "WoodPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

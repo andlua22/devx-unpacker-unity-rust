@@ -1,0 +1,100 @@
+{
+  "id": "TalentSkillPanel",
+  "kind": "panel",
+  "title": "TalentSkillPanel",
+  "status": "installed",
+  "priority": 2015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talentskillpanel.ab/CAB-03d99bef6a5326f5cdb3358d2a7a3b2a",
+    "class": "SC.UI.TalentSkillPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AB9970",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AB9B38",
+        "status": "todo"
+      },
+      {
+        "name": "SetSkillList",
+        "rva": "0x1AB9DD0",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x1AB9EBC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1ABA15C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1ABA29C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1ABA2E8",
+        "status": "todo"
+      },
+      {
+        "name": "FillSkillCell",
+        "rva": "0x1ABA338",
+        "status": "todo"
+      },
+      {
+        "name": "OnEquipBtnClicked",
+        "rva": "0x1ABA668",
+        "status": "todo"
+      },
+      {
+        "name": "OnUnEquipBtnClicked",
+        "rva": "0x1ABA84C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateTalentSkill",
+        "rva": "0x1ABAA30",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1ABABE4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1ABAECC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1ABAF24",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<FillSkillCell>b__0",
+        "rva": "0x1ABAF58",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ActiveSkillCfg"
+  ],
+  "target": {
+    "module": "ported::talent_skill_panel",
+    "plugin": "TalentSkillPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

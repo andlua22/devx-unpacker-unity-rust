@@ -1,0 +1,141 @@
+{
+  "id": "PetCombinePanel",
+  "kind": "panel",
+  "title": "PetCombinePanel",
+  "status": "todo",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetCombinePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18E1F28",
+        "status": "todo"
+      },
+      {
+        "name": "SetMainPetProp",
+        "rva": "0x18E217C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelectMajorPet",
+        "rva": "0x18E2414",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelectMinorPet",
+        "rva": "0x18E2654",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateResultGene",
+        "rva": "0x18E2850",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMats",
+        "rva": "0x18E2C04",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18E3098",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18E30E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetEmpty",
+        "rva": "0x18E32D8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18E35D8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeSuccessRate",
+        "rva": "0x18E385C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18E3EA4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18E46E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x18E4810",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_2",
+        "rva": "0x18E4918",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18E4A20",
+        "status": "todo"
+      },
+      {
+        "name": "<OnSelectMajorPet>b__2_0",
+        "rva": "0x18E4B94",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateResultGene>b__5_1",
+        "rva": "0x18E4D90",
+        "status": "todo"
+      },
+      {
+        "name": "<RefreshMats>b__11_0",
+        "rva": "0x18E5048",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass2_0.<OnSelectMajorPet>b__1",
+        "rva": "0x18E53A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<UpdateResultGene>b__5_0",
+        "rva": "0x18E55B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<RefreshMats>b__1",
+        "rva": "0x18E55D4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "PetListPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.PetCfg",
+    "cfg.PetCompoundCfg",
+    "cfg.PetEvolutionCfg",
+    "cfg.PetGeneCfg"
+  ],
+  "target": {
+    "module": "ported::pet_combine_panel",
+    "plugin": "PetCombinePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

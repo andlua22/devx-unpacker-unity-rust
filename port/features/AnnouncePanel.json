@@ -1,0 +1,83 @@
+{
+  "id": "AnnouncePanel",
+  "kind": "panel",
+  "title": "AnnouncePanel",
+  "status": "installed",
+  "priority": 2012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/announcepanel.ab/CAB-7171262c66629da1f3b30514e2979480",
+    "class": "SC.UI.AnnouncePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18D871C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18D8A18",
+        "status": "todo"
+      },
+      {
+        "name": "NoticeChange",
+        "rva": "0x18D8FDC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x18D91C0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18D9360",
+        "status": "todo"
+      },
+      {
+        "name": "LoadInfoFileComplete",
+        "rva": "0x18D95CC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNextPage",
+        "rva": "0x18D97C8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18D99AC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18D9C00",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x18D9C64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x18D9C70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x18D9C8C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::announce_panel",
+    "plugin": "AnnouncePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

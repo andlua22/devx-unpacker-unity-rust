@@ -1,0 +1,209 @@
+{
+  "id": "PrivilegePanel",
+  "kind": "panel",
+  "title": "PrivilegePanel",
+  "status": "installed",
+  "priority": 1035,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/privilegepanel.ab/CAB-7b128ead1f702a31e1c77d407fedd520",
+    "class": "SC.UI.PrivilegePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19282EC",
+        "status": "todo"
+      },
+      {
+        "name": "SetPrice",
+        "rva": "0x19288F4",
+        "status": "todo"
+      },
+      {
+        "name": "BuyAction",
+        "rva": "0x19289A8",
+        "status": "todo"
+      },
+      {
+        "name": "SetPrice",
+        "rva": "0x1928DA8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAlert",
+        "rva": "0x1929080",
+        "status": "todo"
+      },
+      {
+        "name": "ShowTips",
+        "rva": "0x1929300",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19293D4",
+        "status": "todo"
+      },
+      {
+        "name": "ShuaXinGouMai",
+        "rva": "0x1929700",
+        "status": "todo"
+      },
+      {
+        "name": "ShuaXinJiKeHuoDe",
+        "rva": "0x1929F58",
+        "status": "todo"
+      },
+      {
+        "name": "ShuaXinMeiRiLingQu",
+        "rva": "0x192A0E4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRemainTimeText",
+        "rva": "0x192A3B4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x192A710",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x192A9C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBuyMonthlyPaymentDailyItem",
+        "rva": "0x192AA14",
+        "status": "todo"
+      },
+      {
+        "name": "OnSMonthlyPaymentInfo",
+        "rva": "0x192AADC",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x192AB58",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetMonthlyPaymentDailyGift",
+        "rva": "0x192ABE0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLingQuPanel",
+        "rva": "0x192AC40",
+        "status": "todo"
+      },
+      {
+        "name": "FillLingQuCell",
+        "rva": "0x192ADA0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateJiKePanel",
+        "rva": "0x192B098",
+        "status": "todo"
+      },
+      {
+        "name": "FillJiKeCell",
+        "rva": "0x192B1F8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x192B3FC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x192B94C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x192B9A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_4",
+        "rva": "0x192B9B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_5",
+        "rva": "0x192BDF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_6",
+        "rva": "0x192BDF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_7",
+        "rva": "0x192C178",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_0",
+        "rva": "0x192C5D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_2",
+        "rva": "0x192C6A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_3",
+        "rva": "0x192C928",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__6_8",
+        "rva": "0x192C9F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_0.<BuyAction>b__0",
+        "rva": "0x192CBDC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillLingQuCell>b__0",
+        "rva": "0x192CCB0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillJiKeCell>b__0",
+        "rva": "0x192CD8C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AnnouncePanel",
+      "HelpPanel",
+      "PrivilegeConfirmPanel",
+      "ShopOutBattlePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DropItemCfg",
+    "cfg.ItemCfg",
+    "cfg.MonthlyPaymentDayBuyCfg",
+    "cfg.MonthlyPaymentDayGiftCfg",
+    "cfg.RechargeCfg"
+  ],
+  "target": {
+    "module": "ported::privilege_panel",
+    "plugin": "PrivilegePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

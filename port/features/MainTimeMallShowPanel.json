@@ -1,0 +1,198 @@
+{
+  "id": "MainTimeMallShowPanel",
+  "kind": "panel",
+  "title": "MainTimeMallShowPanel",
+  "status": "todo",
+  "priority": 2032,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.MainTimeMallShowPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AF1AE4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AF1F90",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x1AF1FE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x1AF2204",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x1AF22E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMax",
+        "rva": "0x1AF2378",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1AF243C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AF2650",
+        "status": "todo"
+      },
+      {
+        "name": "SetBtnCallBack",
+        "rva": "0x1AF3870",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefresh",
+        "rva": "0x1AF3F00",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItemDes",
+        "rva": "0x1AF45E8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowModel",
+        "rva": "0x1AF5020",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x1AF5394",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTryOnRoleTips",
+        "rva": "0x1AF53F0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWayDesc",
+        "rva": "0x1AF5508",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x1AF55F0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x1AF59B4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x1AF5E34",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AF677C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1AF6C98",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AF6CE4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AF77BC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x1AF785C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_4",
+        "rva": "0x1AF7FF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_5",
+        "rva": "0x1AF80D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x1AF81B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_3",
+        "rva": "0x1AF81C0",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__17_0",
+        "rva": "0x1AF8220",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__10_2",
+        "rva": "0x1AF92C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass20_1.<SetBtnCallBack>b__0",
+        "rva": "0x1AF939C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<FillCell>b__0",
+        "rva": "0x1AF9710",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass26_0.<ShowHeroSkin>b__0",
+        "rva": "0x1AF9760",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.EquipSkinCfg",
+    "cfg.EquipSuitSkinCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.GiftBoxCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.ItemGetWayCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.SkinLabelCfg"
+  ],
+  "target": {
+    "module": "ported::main_time_mall_show_panel",
+    "plugin": "MainTimeMallShowPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

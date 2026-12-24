@@ -1,0 +1,126 @@
+{
+  "id": "TurretSplitPanel",
+  "kind": "panel",
+  "title": "TurretSplitPanel",
+  "status": "todo",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TurretSplitPanel",
+    "methods": [
+      {
+        "name": "add_OnPanelHide",
+        "rva": "0x1B2DBCC",
+        "status": "todo"
+      },
+      {
+        "name": "remove_OnPanelHide",
+        "rva": "0x1B2FC5C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSplitPanel",
+        "rva": "0x1B2FF44",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSplitPanel",
+        "rva": "0x1B30640",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B32F34",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B33218",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B33268",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x1B334AC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B33568",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B33610",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp",
+        "rva": "0x1B33654",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDown",
+        "rva": "0x1B33778",
+        "status": "todo"
+      },
+      {
+        "name": "OnSldValueChange",
+        "rva": "0x1B3387C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x1B33984",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSplitPanel",
+        "rva": "0x1B339E8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B33B18",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B33E40",
+        "status": "todo"
+      },
+      {
+        "name": "TurretSplitPanelCallBack.Invoke",
+        "rva": "0x1B33EC8",
+        "status": "todo"
+      },
+      {
+        "name": "TurretSplitPanelCallBack.BeginInvoke",
+        "rva": "0x1B33EDC",
+        "status": "todo"
+      },
+      {
+        "name": "TurretSplitPanelCallBack.EndInvoke",
+        "rva": "0x1B33FBC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "TurretSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::turret_split_panel",
+    "plugin": "TurretSplitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,78 @@
+{
+  "id": "NoticePanel",
+  "kind": "panel",
+  "title": "NoticePanel",
+  "status": "installed",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/noticepanel.ab/CAB-9367d6df549401ece7ce20ba37146eaf",
+    "class": "SC.UI.NoticePanel",
+    "methods": [
+      {
+        "name": "Show",
+        "rva": "0x18D9CC8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18D9DDC",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x18D9E20",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18D9ED0",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnimation",
+        "rva": "0x18DA0B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18DA2F0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x18DA354",
+        "status": "todo"
+      },
+      {
+        "name": "PlayNext",
+        "rva": "0x18DA3A8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18DA604",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18DA770",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass7_0.<PlayAnimation>b__0",
+        "rva": "0x18DA7F0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::notice_panel",
+    "plugin": "NoticePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

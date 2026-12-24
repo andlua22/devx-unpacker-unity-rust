@@ -1,0 +1,89 @@
+{
+  "id": "UseTimePanel",
+  "kind": "panel",
+  "title": "UseTimePanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.UseTimePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x14FF5AC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14FF6B4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14FFA44",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x14FFC10",
+        "status": "todo"
+      },
+      {
+        "name": "OnKeyDown",
+        "rva": "0x14FFD04",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x14FFD64",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14FFDA8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUseTimePanel",
+        "rva": "0x14FFE08",
+        "status": "todo"
+      },
+      {
+        "name": "HideUseTimePanel",
+        "rva": "0x14FFF1C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1500040",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15001F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x15002CC",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__8_0",
+        "rva": "0x15002D8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "UseTimePanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::use_time_panel",
+    "plugin": "UseTimePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

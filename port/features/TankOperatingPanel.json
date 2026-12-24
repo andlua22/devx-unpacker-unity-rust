@@ -1,0 +1,190 @@
+{
+  "id": "TankOperatingPanel",
+  "kind": "panel",
+  "title": "TankOperatingPanel",
+  "status": "installed",
+  "priority": 999032,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/tankoperatingpanel.ab/CAB-8f9be34515a442c44f4d994ff6cd75b6",
+    "class": "SC.UI.TankOperatingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15623CC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1562814",
+        "status": "todo"
+      },
+      {
+        "name": "GetVehicleCfg",
+        "rva": "0x1563244",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeToTab",
+        "rva": "0x15633DC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1563638",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1563B58",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x1563BA4",
+        "status": "todo"
+      },
+      {
+        "name": "FillComponentCell",
+        "rva": "0x1563D04",
+        "status": "todo"
+      },
+      {
+        "name": "CanUseVehicleBox",
+        "rva": "0x1563FB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUseTank",
+        "rva": "0x1564104",
+        "status": "todo"
+      },
+      {
+        "name": "OnFarCar",
+        "rva": "0x15643EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickAddBoxLock",
+        "rva": "0x156443C",
+        "status": "todo"
+      },
+      {
+        "name": "BoxLockOperation",
+        "rva": "0x156449C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickChangeBoxPassword",
+        "rva": "0x15649DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInputBoxPassword",
+        "rva": "0x1564A3C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRemoveBoxLock",
+        "rva": "0x1564A9C",
+        "status": "todo"
+      },
+      {
+        "name": "HasLock",
+        "rva": "0x1564AFC",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchUI",
+        "rva": "0x1564B7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetVehicleBoxLockInfoHandeler",
+        "rva": "0x1564DB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRemoveVehicleBoxHandler",
+        "rva": "0x1564E14",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSetVehicleBoxPasswordHandler",
+        "rva": "0x1564EA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLockVehicleBoxHandler",
+        "rva": "0x1564F30",
+        "status": "todo"
+      },
+      {
+        "name": "OnSInputVehicleBoxPasswordHandler",
+        "rva": "0x1564FC0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1565050",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15650A0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x156545C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x15654BC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x15654C8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_2",
+        "rva": "0x15654D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<FillComponentCell>b__0",
+        "rva": "0x15654F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<FillComponentCell>b__1",
+        "rva": "0x1565614",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<BoxLockOperation>b__26_0",
+        "rva": "0x15656A8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LockPanel",
+      "TankWeaponPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.PlaneCfg",
+    "cfg.TankCfg"
+  ],
+  "target": {
+    "module": "ported::tank_operating_panel",
+    "plugin": "TankOperatingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

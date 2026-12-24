@@ -1,0 +1,304 @@
+{
+  "id": "DrawPanel",
+  "kind": "panel",
+  "title": "DrawPanel",
+  "status": "todo",
+  "priority": 999055,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DrawPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16A1F78",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAssist",
+        "rva": "0x16A27D4",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveNecessary",
+        "rva": "0x16A29B0",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveOriginal",
+        "rva": "0x16A2B80",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16A2DB8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16A2E08",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x16A38BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x16A3900",
+        "status": "todo"
+      },
+      {
+        "name": "SWorkbenchErrorHandle",
+        "rva": "0x16A3AF4",
+        "status": "todo"
+      },
+      {
+        "name": "SGetResearchItemHandle",
+        "rva": "0x16A3B4C",
+        "status": "todo"
+      },
+      {
+        "name": "ClearResearchServerInfo",
+        "rva": "0x16A3D9C",
+        "status": "todo"
+      },
+      {
+        "name": "SResearchInfoHandle",
+        "rva": "0x16A3E4C",
+        "status": "todo"
+      },
+      {
+        "name": "FixResearchServerInfo",
+        "rva": "0x16A4264",
+        "status": "todo"
+      },
+      {
+        "name": "GetDrawPanelItems",
+        "rva": "0x16A4310",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x16A47CC",
+        "status": "todo"
+      },
+      {
+        "name": "SetOriginalData",
+        "rva": "0x16A48B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetNecessaryData",
+        "rva": "0x16A50F4",
+        "status": "todo"
+      },
+      {
+        "name": "SetAssistData",
+        "rva": "0x16A593C",
+        "status": "todo"
+      },
+      {
+        "name": "SetProductionData",
+        "rva": "0x16A5980",
+        "status": "todo"
+      },
+      {
+        "name": "SetCkbAddAssist",
+        "rva": "0x16A5DF0",
+        "status": "todo"
+      },
+      {
+        "name": "RegisterCountDown",
+        "rva": "0x16A5E98",
+        "status": "todo"
+      },
+      {
+        "name": "UnregisterCountDown",
+        "rva": "0x16A6134",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16A61F0",
+        "status": "todo"
+      },
+      {
+        "name": "Clear",
+        "rva": "0x16A66A8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x16A676C",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x16A67B0",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x16A680C",
+        "status": "todo"
+      },
+      {
+        "name": "UndateBagNoposData",
+        "rva": "0x16A68F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellData",
+        "rva": "0x16A69B4",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveAllSelect",
+        "rva": "0x16A6C24",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveCellSelect",
+        "rva": "0x16A6CE4",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x16A6E3C",
+        "status": "todo"
+      },
+      {
+        "name": "AddOriginal",
+        "rva": "0x16A74D8",
+        "status": "todo"
+      },
+      {
+        "name": "AddNecessary",
+        "rva": "0x16A7A10",
+        "status": "todo"
+      },
+      {
+        "name": "AutoAddNecessary",
+        "rva": "0x16A7E5C",
+        "status": "todo"
+      },
+      {
+        "name": "AddAssist",
+        "rva": "0x16A847C",
+        "status": "todo"
+      },
+      {
+        "name": "AutoAddAssist",
+        "rva": "0x16A888C",
+        "status": "todo"
+      },
+      {
+        "name": "ClearProduction",
+        "rva": "0x16A88D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnStart",
+        "rva": "0x16A8A84",
+        "status": "todo"
+      },
+      {
+        "name": "Cancel",
+        "rva": "0x16A8EF0",
+        "status": "todo"
+      },
+      {
+        "name": "Get",
+        "rva": "0x16A9008",
+        "status": "todo"
+      },
+      {
+        "name": "TiemCountCallBack",
+        "rva": "0x16A9364",
+        "status": "todo"
+      },
+      {
+        "name": "Tick1",
+        "rva": "0x16A9498",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x16A9534",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16A95EC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16A9A88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_0",
+        "rva": "0x16A9C24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_1",
+        "rva": "0x16A9C30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_2",
+        "rva": "0x16A9C6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_3",
+        "rva": "0x16A9E48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_4",
+        "rva": "0x16A9F40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__0",
+        "rva": "0x16AB01C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__1",
+        "rva": "0x16AB244",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBoxBagItemData>b__2",
+        "rva": "0x16AB2C4",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick1>d__68.MoveNext",
+        "rva": "0x16AB30C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "GainPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CivilizationResearchCfg",
+    "cfg.ItemCfg",
+    "cfg.ResearchCfg"
+  ],
+  "target": {
+    "module": "ported::draw_panel",
+    "plugin": "DrawPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,102 @@
+{
+  "id": "ResRepairPanel",
+  "kind": "panel",
+  "title": "ResRepairPanel",
+  "status": "todo",
+  "priority": 4016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ResRepairPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B4A534",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B4A944",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B4A994",
+        "status": "todo"
+      },
+      {
+        "name": "SetPageNormalStatus",
+        "rva": "0x1B4AB88",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x1B4AC60",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B4AE24",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B4AE7C",
+        "status": "todo"
+      },
+      {
+        "name": "SetPageFixingStatus",
+        "rva": "0x1B4AEC0",
+        "status": "todo"
+      },
+      {
+        "name": "SelectRepairType",
+        "rva": "0x1B4AFB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRepair",
+        "rva": "0x1B4B010",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B4B100",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B4B4A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1B4B4FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x1B4B508",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickRepair>b__12_0",
+        "rva": "0x1B4B514",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<onInit>b__2",
+        "rva": "0x1B4B71C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::res_repair_panel",
+    "plugin": "ResRepairPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

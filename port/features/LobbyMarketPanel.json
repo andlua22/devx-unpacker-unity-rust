@@ -1,0 +1,298 @@
+{
+  "id": "LobbyMarketPanel",
+  "kind": "panel",
+  "title": "LobbyMarketPanel",
+  "status": "installed",
+  "priority": 1053,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/lobbymarketpanel.ab/CAB-08935ccf55647aa8888e31d149e7004e",
+    "class": "SC.UI.LobbyMarketPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x144D608",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeIsPublic",
+        "rva": "0x144DDB0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeMoneyType",
+        "rva": "0x144E19C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSearch",
+        "rva": "0x144E734",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x144EA04",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x144EAA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshLobbyMarketRed",
+        "rva": "0x144F830",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x144F974",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMarketUI",
+        "rva": "0x144FB70",
+        "status": "todo"
+      },
+      {
+        "name": "ShowVendingUI",
+        "rva": "0x1450250",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLobbyMarketPutAwayItem",
+        "rva": "0x14507D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnVendingUpItemPageHide",
+        "rva": "0x1450890",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScpHeight",
+        "rva": "0x1450ADC",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetItmes",
+        "rva": "0x1450C30",
+        "status": "todo"
+      },
+      {
+        "name": "FillMarketItemCell",
+        "rva": "0x1450E48",
+        "status": "todo"
+      },
+      {
+        "name": "OnInputValueChange",
+        "rva": "0x14512F8",
+        "status": "todo"
+      },
+      {
+        "name": "FillMarketSearchMenu",
+        "rva": "0x1451350",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfMarketItems",
+        "rva": "0x1451554",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdatePutOnItem",
+        "rva": "0x1451720",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSellItemScroll",
+        "rva": "0x145176C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshShowItem",
+        "rva": "0x1451904",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItemScroll",
+        "rva": "0x1451B94",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanShowBagItem",
+        "rva": "0x1451D24",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x1451D94",
+        "status": "todo"
+      },
+      {
+        "name": "FillSellItemCell",
+        "rva": "0x14525B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1452EBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshLobbyMarketCount",
+        "rva": "0x1452F18",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14537D0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1454288",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14543A0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14543F0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1454794",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x1454880",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x145488C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_4",
+        "rva": "0x1454B30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_5",
+        "rva": "0x1454C70",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_6",
+        "rva": "0x1454C74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_7",
+        "rva": "0x1454D24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_9",
+        "rva": "0x1454EA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_10",
+        "rva": "0x1454FF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_12",
+        "rva": "0x145513C",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateScpHeight>b__23_0",
+        "rva": "0x1455328",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_1",
+        "rva": "0x14564A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_2",
+        "rva": "0x1456570",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_8",
+        "rva": "0x14565DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_11",
+        "rva": "0x14566A8",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__16.MoveNext",
+        "rva": "0x14567A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass25_0.<FillMarketItemCell>b__0",
+        "rva": "0x145689C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillMarketSearchMenu>b__0",
+        "rva": "0x14569BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillBagItemCell>b__0",
+        "rva": "0x1456B88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass36_0.<FillSellItemCell>b__1",
+        "rva": "0x14577C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass36_0.<FillSellItemCell>b__2",
+        "rva": "0x1457888",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass36_0.<FillSellItemCell>b__0",
+        "rva": "0x1457960",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "MarketItemInfoPanel",
+      "PrivilegePanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg",
+    "cfg.LobbyMarketItemCfg"
+  ],
+  "target": {
+    "module": "ported::lobby_market_panel",
+    "plugin": "LobbyMarketPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

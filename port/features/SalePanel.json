@@ -1,0 +1,309 @@
+{
+  "id": "SalePanel",
+  "kind": "panel",
+  "title": "SalePanel",
+  "status": "todo",
+  "priority": 999055,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SalePanel",
+    "methods": [
+      {
+        "name": "get_SelectIndex",
+        "rva": "0x1A14398",
+        "status": "todo"
+      },
+      {
+        "name": "set_SelectIndex",
+        "rva": "0x1A143E0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectCanBuyNum",
+        "rva": "0x1A14448",
+        "status": "todo"
+      },
+      {
+        "name": "GetIndexLimitNum",
+        "rva": "0x1A145D4",
+        "status": "todo"
+      },
+      {
+        "name": "GetShopCfgByIndex",
+        "rva": "0x1A146C0",
+        "status": "todo"
+      },
+      {
+        "name": "GetOneCost",
+        "rva": "0x1A14768",
+        "status": "todo"
+      },
+      {
+        "name": "GetAutoMatRefreshInfo",
+        "rva": "0x1A1491C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1A14C04",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A15268",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFixedIndex",
+        "rva": "0x1A152B8",
+        "status": "todo"
+      },
+      {
+        "name": "MoveForward",
+        "rva": "0x1A155F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDrag",
+        "rva": "0x1A15774",
+        "status": "todo"
+      },
+      {
+        "name": "SexNotAllow",
+        "rva": "0x1A15820",
+        "status": "todo"
+      },
+      {
+        "name": "CheckMoneyEnough",
+        "rva": "0x1A15A08",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrag",
+        "rva": "0x1A15BB8",
+        "status": "todo"
+      },
+      {
+        "name": "SetTotalCost",
+        "rva": "0x1A15D20",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1A1616C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A16230",
+        "status": "todo"
+      },
+      {
+        "name": "GetFirstCanBuy",
+        "rva": "0x1A16958",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x1A16B38",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTimeShopPanel",
+        "rva": "0x1A174F4",
+        "status": "todo"
+      },
+      {
+        "name": "SetRefreshInfo",
+        "rva": "0x1A1774C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1A17A2C",
+        "status": "todo"
+      },
+      {
+        "name": "ResetBadgeItemNum",
+        "rva": "0x1A17CC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnGsItemChange",
+        "rva": "0x1A17E48",
+        "status": "todo"
+      },
+      {
+        "name": "IsSellCountNoLimit",
+        "rva": "0x1A17EA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnTimeShopRefreshIndex",
+        "rva": "0x1A17F9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnTimeShopRefreshAll",
+        "rva": "0x1A180E8",
+        "status": "todo"
+      },
+      {
+        "name": "GetNextTimeRefresh",
+        "rva": "0x1A181F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnTimeShopRefreshAll",
+        "rva": "0x1A18330",
+        "status": "todo"
+      },
+      {
+        "name": "GetRefreshPriceInfo",
+        "rva": "0x1A183B8",
+        "status": "todo"
+      },
+      {
+        "name": "GetRefreshIndex",
+        "rva": "0x1A18484",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A184D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSServerRefreshAutoMat",
+        "rva": "0x1A18A9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x1A18BD4",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1A18C80",
+        "status": "todo"
+      },
+      {
+        "name": "OnTimeShopRefreshIndex",
+        "rva": "0x1A18D6C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTimeShopPanel",
+        "rva": "0x1A18F1C",
+        "status": "todo"
+      },
+      {
+        "name": "FillTimeShopCell",
+        "rva": "0x1A18F78",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeModel",
+        "rva": "0x1A19D68",
+        "status": "todo"
+      },
+      {
+        "name": "LoadModelCallBack",
+        "rva": "0x1A1A45C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A1A61C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A1AF90",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_0",
+        "rva": "0x1A1B030",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_1",
+        "rva": "0x1A1B0E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_2",
+        "rva": "0x1A1B0F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_3",
+        "rva": "0x1A1B1F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_4",
+        "rva": "0x1A1B294",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_5",
+        "rva": "0x1A1B2C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_6",
+        "rva": "0x1A1B5D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_9",
+        "rva": "0x1A1B95C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<onInit>b__8",
+        "rva": "0x1A1BA58",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__24_7",
+        "rva": "0x1A1BBB0",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__33.MoveNext",
+        "rva": "0x1A1BC20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass55_0.<FillTimeShopCell>b__0",
+        "rva": "0x1A1BCC8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AutoMatCfg",
+    "cfg.AutoMatRefreshCfg",
+    "cfg.AutoMatRefreshPriceCfg",
+    "cfg.DrawingCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::sale_panel",
+    "plugin": "SalePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

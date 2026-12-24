@@ -1,0 +1,278 @@
+{
+  "id": "TalentPanel1",
+  "kind": "panel",
+  "title": "TalentPanel1",
+  "status": "installed",
+  "priority": 1047,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talentpanel1.ab/CAB-e3136cdee5aa22fd6a62d72aa2f2bad5",
+    "class": "SC.UI.TalentPanel1",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AAF7D0",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x1AB0264",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AB045C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBaseInfo",
+        "rva": "0x1AB0BB0",
+        "status": "todo"
+      },
+      {
+        "name": "SetTalentSkill",
+        "rva": "0x1AB1808",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1AB1C1C",
+        "status": "todo"
+      },
+      {
+        "name": "InitRelatedItems",
+        "rva": "0x1AB1F44",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AB2500",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AB2B04",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x1AB2B50",
+        "status": "todo"
+      },
+      {
+        "name": "OnStoreItemChange",
+        "rva": "0x1AB2BD4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTalentTitle",
+        "rva": "0x1AB2D10",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x1AB2F18",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCacheGroup",
+        "rva": "0x1AB3550",
+        "status": "todo"
+      },
+      {
+        "name": "SetTalentCell",
+        "rva": "0x1AB3638",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTalentCell",
+        "rva": "0x1AB4190",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickGroup",
+        "rva": "0x1AB4A3C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickGroupConfirm",
+        "rva": "0x1AB4BF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpPhy",
+        "rva": "0x1AB4D7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpMental",
+        "rva": "0x1AB4FF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyMental",
+        "rva": "0x1AB526C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyPhy",
+        "rva": "0x1AB5434",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickReset",
+        "rva": "0x1AB55FC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBaseLevel",
+        "rva": "0x1AB56D0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTalentCellLevel",
+        "rva": "0x1AB5768",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTalentEquip",
+        "rva": "0x1AB57C0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllTalentEquip",
+        "rva": "0x1AB582C",
+        "status": "todo"
+      },
+      {
+        "name": "ResetAllTalent",
+        "rva": "0x1AB5884",
+        "status": "todo"
+      },
+      {
+        "name": "SetSchemeScp",
+        "rva": "0x1AB58DC",
+        "status": "todo"
+      },
+      {
+        "name": "FillSchemeCell",
+        "rva": "0x1AB5A7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AB5E48",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AB6E24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__19_7",
+        "rva": "0x1AB7008",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<onInit>b__8",
+        "rva": "0x1AB702C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_0",
+        "rva": "0x1AB7340",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_1",
+        "rva": "0x1AB73AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_2",
+        "rva": "0x1AB7478",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_3",
+        "rva": "0x1AB750C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_4",
+        "rva": "0x1AB75B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_5",
+        "rva": "0x1AB7644",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__19_6",
+        "rva": "0x1AB777C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass33_0.<InitRadioBtn>b__0",
+        "rva": "0x1AB7810",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<SetTalentCell>b__0",
+        "rva": "0x1AB7840",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass53_0.<FillSchemeCell>g__OnClickLock|0",
+        "rva": "0x1AB7860",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass53_0.<FillSchemeCell>b__1",
+        "rva": "0x1AB7B68",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass53_1.<FillSchemeCell>b__2",
+        "rva": "0x1AB7D24",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass53_1.<FillSchemeCell>b__3",
+        "rva": "0x1AB7FF4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "HelpPanel",
+      "TalentCombinePanel",
+      "TalentGetPanel",
+      "TalentLevelConfirmPanel",
+      "TalentOperatePanel",
+      "TalentResetConfirmPanel",
+      "TalentSkillPanel",
+      "TalentTitlePanel",
+      "Talent_Phy_Mental_Panel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ActiveSkillCfg",
+    "cfg.GsStoreItemJumpCfg",
+    "cfg.ItemCfg",
+    "cfg.TalentMentalCfg",
+    "cfg.TalentPhysiqueCfg",
+    "cfg.TalentSchemeUnlockCfg",
+    "cfg.TalentTitleSuffixCfg"
+  ],
+  "target": {
+    "module": "ported::talent_panel1",
+    "plugin": "TalentPanel1Plugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

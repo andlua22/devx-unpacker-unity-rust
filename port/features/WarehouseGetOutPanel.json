@@ -1,0 +1,183 @@
+{
+  "id": "WarehouseGetOutPanel",
+  "kind": "panel",
+  "title": "WarehouseGetOutPanel",
+  "status": "todo",
+  "priority": 999031,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WarehouseGetOutPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AFDF30",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AFE228",
+        "status": "todo"
+      },
+      {
+        "name": "SetStoreScp",
+        "rva": "0x1AFE4A4",
+        "status": "todo"
+      },
+      {
+        "name": "SetTransScp",
+        "rva": "0x1AFEA48",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCost",
+        "rva": "0x1AFED80",
+        "status": "todo"
+      },
+      {
+        "name": "CountDown",
+        "rva": "0x1AFEE18",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x1AFEEB4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1AFF0B4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AFF100",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInfo",
+        "rva": "0x1AFF150",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x1AFF1F4",
+        "status": "todo"
+      },
+      {
+        "name": "FillStoreData",
+        "rva": "0x1AFF258",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickStoreCell",
+        "rva": "0x1AFF68C",
+        "status": "todo"
+      },
+      {
+        "name": "FillTransData",
+        "rva": "0x1AFFE98",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTransCell",
+        "rva": "0x1B001D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCancel",
+        "rva": "0x1B00510",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x1B0083C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B00DA4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B013D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x1B01470",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_1",
+        "rva": "0x1B01510",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetStoreScp>b__12_0",
+        "rva": "0x1B015DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillStoreData>b__13_0",
+        "rva": "0x1B015FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<FillStoreData>g__FillCellData|1",
+        "rva": "0x1B0161C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_1.<FillStoreData>b__2",
+        "rva": "0x1B01924",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_1.<FillStoreData>b__3",
+        "rva": "0x1B01EA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_2.<FillStoreData>b__4",
+        "rva": "0x1B01FA4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillTransData>g__FillCellData|0",
+        "rva": "0x1B01FB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_1.<FillTransData>b__1",
+        "rva": "0x1B02354",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_1.<FillTransData>b__2",
+        "rva": "0x1B0262C",
+        "status": "todo"
+      },
+      {
+        "name": "<CountDown>d__23.MoveNext",
+        "rva": "0x1B02730",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "WarehouseInfoPanel",
+      "WarehouseSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.TransferWarehouseRuleCfg"
+  ],
+  "target": {
+    "module": "ported::warehouse_get_out_panel",
+    "plugin": "WarehouseGetOutPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

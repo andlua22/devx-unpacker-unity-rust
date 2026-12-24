@@ -1,0 +1,103 @@
+{
+  "id": "BattlePanel_Talent",
+  "kind": "panel",
+  "title": "BattlePanel_Talent",
+  "status": "installed",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlepanel_talent.ab/CAB-2720f4952a093de7b04a71149892c0ce",
+    "class": "SC.UI.BattlePanel_Talent",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A9E720",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A9EC00",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A9EC44",
+        "status": "todo"
+      },
+      {
+        "name": "OnExitCustomSettingPanel",
+        "rva": "0x1A9EDD8",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchPanelShow",
+        "rva": "0x1A9F52C",
+        "status": "todo"
+      },
+      {
+        "name": "SetCells",
+        "rva": "0x1A9F610",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A9FC28",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateData",
+        "rva": "0x1A9FD98",
+        "status": "todo"
+      },
+      {
+        "name": "SetDetails",
+        "rva": "0x1A9FDFC",
+        "status": "todo"
+      },
+      {
+        "name": "SetCell",
+        "rva": "0x1A9FFA0",
+        "status": "todo"
+      },
+      {
+        "name": "SetDetailCell",
+        "rva": "0x1AA0368",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSwitch",
+        "rva": "0x1AA08C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetCanvasEnable",
+        "rva": "0x1AA0938",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AA0A70",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AA0E88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1AA0F28",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_panel_talent",
+    "plugin": "BattlePanel_TalentPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,200 @@
+{
+  "id": "BaseUpgradePanel",
+  "kind": "panel",
+  "title": "BaseUpgradePanel",
+  "status": "todo",
+  "priority": 999034,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseUpgradePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x147ACD4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x147AF90",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x147B38C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowQueueUI",
+        "rva": "0x147B588",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBuildUpgradeUI",
+        "rva": "0x147B968",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateBuildSelected",
+        "rva": "0x147BA5C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBuildUpgradeInfoUI",
+        "rva": "0x147BB88",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfQueueAndLv",
+        "rva": "0x147C88C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshMusic",
+        "rva": "0x147C940",
+        "status": "todo"
+      },
+      {
+        "name": "FillQueueCell",
+        "rva": "0x147CAB4",
+        "status": "todo"
+      },
+      {
+        "name": "GetBuildUpgradeIds",
+        "rva": "0x147D0D0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBuildUpgradeCell",
+        "rva": "0x147D4B4",
+        "status": "todo"
+      },
+      {
+        "name": "BuildIslock",
+        "rva": "0x147DBD0",
+        "status": "todo"
+      },
+      {
+        "name": "WaitComfirmHide",
+        "rva": "0x147DD24",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x147DE08",
+        "status": "todo"
+      },
+      {
+        "name": "FillConsumItemCell",
+        "rva": "0x147DF64",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x147E30C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x147E610",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x147E65C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x147E6AC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x147E9F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x147EA90",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__10_1",
+        "rva": "0x147EB30",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__10_2",
+        "rva": "0x147EBFC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<GetBuildUpgradeIds>b__17_0",
+        "rva": "0x147EC68",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<FillQueueCell>b__0",
+        "rva": "0x147EDCC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_1.<FillQueueCell>b__1",
+        "rva": "0x147F750",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillBuildUpgradeCell>b__0",
+        "rva": "0x147F8A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<ShowBuildUpgradeInfoUI>b__0",
+        "rva": "0x147F8E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<ShowBuildUpgradeInfoUI>b__1",
+        "rva": "0x147FB6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_1.<ShowBuildUpgradeInfoUI>b__2",
+        "rva": "0x1480524",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<WaitComfirmHide>b__0",
+        "rva": "0x1480568",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitComfirmHide>d__23.MoveNext",
+        "rva": "0x14806F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillConsumItemCell>b__0",
+        "rva": "0x1480BEC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "ShoppingPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseQueueCfg",
+    "cfg.BaseUpgradeCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::base_upgrade_panel",
+    "plugin": "BaseUpgradePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

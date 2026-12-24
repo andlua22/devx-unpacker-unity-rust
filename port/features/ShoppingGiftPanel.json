@@ -1,0 +1,113 @@
+{
+  "id": "ShoppingGiftPanel",
+  "kind": "panel",
+  "title": "ShoppingGiftPanel",
+  "status": "todo",
+  "priority": 999017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ShoppingGiftPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A4219C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A42460",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A424B0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x1A42970",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTicketInfo",
+        "rva": "0x1A42A5C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A431F0",
+        "status": "todo"
+      },
+      {
+        "name": "FillItemCell",
+        "rva": "0x1A432BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetTotalCost",
+        "rva": "0x1A43628",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A43A94",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A43F0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x1A43F64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x1A4433C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x1A44348",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_3",
+        "rva": "0x1A4444C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_5",
+        "rva": "0x1A44654",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_4",
+        "rva": "0x1A4473C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_6",
+        "rva": "0x1A44A28",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CouponsChoosePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DropItemCfg",
+    "cfg.ItemCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::shopping_gift_panel",
+    "plugin": "ShoppingGiftPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

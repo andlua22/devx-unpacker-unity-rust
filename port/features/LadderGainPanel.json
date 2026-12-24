@@ -1,0 +1,99 @@
+{
+  "id": "LadderGainPanel",
+  "kind": "panel",
+  "title": "LadderGainPanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LadderGainPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17AE384",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x17AE5F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17AE658",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItem",
+        "rva": "0x17AE8B0",
+        "status": "todo"
+      },
+      {
+        "name": "Animation",
+        "rva": "0x17AEC00",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAwardPreview",
+        "rva": "0x17AEC98",
+        "status": "todo"
+      },
+      {
+        "name": "InitAwardItem",
+        "rva": "0x17AF13C",
+        "status": "todo"
+      },
+      {
+        "name": "InitPreviewAwardItem",
+        "rva": "0x17AF2E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClose",
+        "rva": "0x17AF494",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17AF4F8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17AF53C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17AF594",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17AF5E4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17AF920",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x17AF9F0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LadderBuyTypePanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::ladder_gain_panel",
+    "plugin": "LadderGainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

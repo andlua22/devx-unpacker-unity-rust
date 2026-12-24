@@ -1,0 +1,103 @@
+{
+  "id": "CheatPanelOne",
+  "kind": "panel",
+  "title": "CheatPanelOne",
+  "status": "installed",
+  "priority": 1016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/cheatpanelone.ab/CAB-ae5b2217c41160350602a032541c6b14",
+    "class": "SC.UI.CheatPanelOne",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x199E008",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x199E3F0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x199E440",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x199E5F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshAwardList",
+        "rva": "0x199EC44",
+        "status": "todo"
+      },
+      {
+        "name": "FillAwardCell",
+        "rva": "0x199ED34",
+        "status": "todo"
+      },
+      {
+        "name": "OnFinishFaceAuth",
+        "rva": "0x199EF8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnGoToFaceToken",
+        "rva": "0x199F0AC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x199F1C8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x199F594",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x199F5E0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x199F95C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x199F9D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x199F9E4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x199FC80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_3",
+        "rva": "0x19A0134",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::cheat_panel_one",
+    "plugin": "CheatPanelOnePlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

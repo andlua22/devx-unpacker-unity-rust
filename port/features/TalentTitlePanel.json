@@ -1,0 +1,91 @@
+{
+  "id": "TalentTitlePanel",
+  "kind": "panel",
+  "title": "TalentTitlePanel",
+  "status": "installed",
+  "priority": 2013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/talenttitlepanel.ab/CAB-2437d11126ca448340fd88cd8ee7b1ad",
+    "class": "SC.UI.TalentTitlePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1ABAF7C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1ABB184",
+        "status": "todo"
+      },
+      {
+        "name": "SetData",
+        "rva": "0x1ABB250",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1ABB3B0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1ABB45C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1ABB4A8",
+        "status": "todo"
+      },
+      {
+        "name": "FillPrefixItem",
+        "rva": "0x1ABB4F8",
+        "status": "todo"
+      },
+      {
+        "name": "FillSuffixItem",
+        "rva": "0x1ABB6B8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1ABB854",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1ABBC68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1ABBCC0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x1ABBCCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_2",
+        "rva": "0x1ABBD74",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.TalentTitlePrefixCfg",
+    "cfg.TalentTitleSuffixCfg"
+  ],
+  "target": {
+    "module": "ported::talent_title_panel",
+    "plugin": "TalentTitlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

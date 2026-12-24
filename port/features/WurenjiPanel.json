@@ -1,0 +1,221 @@
+{
+  "id": "WurenjiPanel",
+  "kind": "panel",
+  "title": "WurenjiPanel",
+  "status": "todo",
+  "priority": 999038,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WurenjiPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x157B0A8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowInspector",
+        "rva": "0x157B6C4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x157B778",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x157B7BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetHp",
+        "rva": "0x157BDA8",
+        "status": "todo"
+      },
+      {
+        "name": "InitComponent",
+        "rva": "0x157BFD0",
+        "status": "todo"
+      },
+      {
+        "name": "SetWRJAddPanelPos",
+        "rva": "0x157C5E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefresh",
+        "rva": "0x157C7D4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x157CA18",
+        "status": "todo"
+      },
+      {
+        "name": "Confirm",
+        "rva": "0x157CE98",
+        "status": "todo"
+      },
+      {
+        "name": "SetSpeed",
+        "rva": "0x157D420",
+        "status": "todo"
+      },
+      {
+        "name": "SetDurationCost",
+        "rva": "0x157DA24",
+        "status": "todo"
+      },
+      {
+        "name": "ClickComponent",
+        "rva": "0x157DFF8",
+        "status": "todo"
+      },
+      {
+        "name": "GetWuRenJiPart",
+        "rva": "0x157E278",
+        "status": "todo"
+      },
+      {
+        "name": "FillWrjJiShen",
+        "rva": "0x157E4CC",
+        "status": "todo"
+      },
+      {
+        "name": "FillWrjAddCell",
+        "rva": "0x157E674",
+        "status": "todo"
+      },
+      {
+        "name": "ViewChange",
+        "rva": "0x157E7E0",
+        "status": "todo"
+      },
+      {
+        "name": "InitCell",
+        "rva": "0x157E990",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelect",
+        "rva": "0x157EDDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenWuRenJiBox",
+        "rva": "0x157F708",
+        "status": "todo"
+      },
+      {
+        "name": "OnSWuRenJiDisappear",
+        "rva": "0x157FAA8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDurationCost",
+        "rva": "0x157FB84",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x157FF00",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x158060C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_0",
+        "rva": "0x158073C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_2",
+        "rva": "0x1580748",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_3",
+        "rva": "0x158074C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_4",
+        "rva": "0x1580750",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_5",
+        "rva": "0x1580758",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_6",
+        "rva": "0x1580760",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_7",
+        "rva": "0x1580768",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__23_8",
+        "rva": "0x15807F8",
+        "status": "todo"
+      },
+      {
+        "name": "<Confirm>b__28_0",
+        "rva": "0x158088C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__23_1",
+        "rva": "0x1580A34",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<Confirm>b__1",
+        "rva": "0x1580B00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillWrjJiShen>b__0",
+        "rva": "0x1580C04",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass38_0.<InitCell>b__0",
+        "rva": "0x1580E54",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass38_0.<InitCell>b__1",
+        "rva": "0x1580E74",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BattleMapPanel",
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BuildPart",
+    "cfg.BuildSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.WuRenJiCfg",
+    "cfg.WuRenJiPartCfg"
+  ],
+  "target": {
+    "module": "ported::wurenji_panel",
+    "plugin": "WurenjiPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,125 @@
+{
+  "id": "BattleTankPanel_MachineGun",
+  "kind": "panel",
+  "title": "BattleTankPanel_MachineGun",
+  "status": "installed",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battletankpanel_machinegun.ab/CAB-4cc5ddf48c0eb94d44948c209e27bb9f",
+    "class": "SC.UI.BattleTankPanel_MachineGun",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x154A16C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x154A4EC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBulletNum",
+        "rva": "0x154A998",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x154AA78",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x154ABA4",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x154ABF0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSlider",
+        "rva": "0x154AF30",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownFire",
+        "rva": "0x154B0E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpFire",
+        "rva": "0x154B2B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKaiJing",
+        "rva": "0x154B484",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHuanZuo",
+        "rva": "0x154B71C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInCarDrive",
+        "rva": "0x154B940",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickQuit",
+        "rva": "0x154BAFC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBullets",
+        "rva": "0x154BFCC",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x154C750",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x154C994",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x154C9E0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x154CEAC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<ShowBullets>b__0",
+        "rva": "0x154CF74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<PcBind>b__0",
+        "rva": "0x154D090",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::battle_tank_panel_machine_gun",
+    "plugin": "BattleTankPanel_MachineGunPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

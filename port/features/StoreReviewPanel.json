@@ -1,0 +1,82 @@
+{
+  "id": "StoreReviewPanel",
+  "kind": "panel",
+  "title": "StoreReviewPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.StoreReviewPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A87ADC",
+        "status": "todo"
+      },
+      {
+        "name": "SetStar",
+        "rva": "0x1A88164",
+        "status": "todo"
+      },
+      {
+        "name": "DoReview",
+        "rva": "0x1A88288",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A88698",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A886E8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A888A4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A88908",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A88CF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1A88DC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x1A88DD0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_2",
+        "rva": "0x1A88DDC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<onInit>b__3",
+        "rva": "0x1A88F90",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::store_review_panel",
+    "plugin": "StoreReviewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

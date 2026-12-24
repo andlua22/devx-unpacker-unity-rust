@@ -1,0 +1,178 @@
+{
+  "id": "TankBoxBagPanel",
+  "kind": "panel",
+  "title": "TankBoxBagPanel",
+  "status": "todo",
+  "priority": 999030,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TankBoxBagPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x155DD48",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x155DF3C",
+        "status": "todo"
+      },
+      {
+        "name": "GetBagItem",
+        "rva": "0x155E884",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x155F018",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxData",
+        "rva": "0x155F3AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x155F5F8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshQuickUse",
+        "rva": "0x155F63C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x155F68C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshVehicleBox",
+        "rva": "0x155FB6C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxNoposData",
+        "rva": "0x155FD14",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x155FF60",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x15602F4",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseDataFormBag",
+        "rva": "0x1560388",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x15604AC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1560510",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x1560554",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxItemData",
+        "rva": "0x1560F3C",
+        "status": "todo"
+      },
+      {
+        "name": "GetBottleValue",
+        "rva": "0x1561844",
+        "status": "todo"
+      },
+      {
+        "name": "OnSVehicleBoxUpdateHandler",
+        "rva": "0x15618FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdatePartHp",
+        "rva": "0x1561AF0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1561B9C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1561BEC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1561E98",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__11_0",
+        "rva": "0x1561EF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillBoxBagItemData>b__0",
+        "rva": "0x1561F2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillBoxBagItemData>b__1",
+        "rva": "0x156224C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<FillBoxBagItemData>b__2",
+        "rva": "0x156226C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBoxItemData>b__0",
+        "rva": "0x1562288",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBoxItemData>b__1",
+        "rva": "0x1562390",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass27_0.<FillBoxItemData>b__2",
+        "rva": "0x15623B0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg",
+    "cfg.SavingBoxCfg",
+    "cfg.VehicleSavingBoxCfg"
+  ],
+  "target": {
+    "module": "ported::tank_box_bag_panel",
+    "plugin": "TankBoxBagPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

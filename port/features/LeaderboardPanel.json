@@ -1,0 +1,200 @@
+{
+  "id": "LeaderboardPanel",
+  "kind": "panel",
+  "title": "LeaderboardPanel",
+  "status": "installed",
+  "priority": 1034,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/leaderboardpanel.ab/CAB-6d777de49f9767bb6984558fae25ee6d",
+    "class": "SC.UI.LeaderboardPanel",
+    "methods": [
+      {
+        "name": "get_SelectRoleId",
+        "rva": "0x17B4C20",
+        "status": "todo"
+      },
+      {
+        "name": "set_SelectRoleId",
+        "rva": "0x17B4C68",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x17B4DD0",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x17B520C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17B58C0",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfCurWeaponItemId",
+        "rva": "0x17B5F5C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x17B6108",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17B66E0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17B6A5C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCare",
+        "rva": "0x17B6AAC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x17B6B0C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeAnim",
+        "rva": "0x17B6C70",
+        "status": "todo"
+      },
+      {
+        "name": "OnRankList",
+        "rva": "0x17B6EA0",
+        "status": "todo"
+      },
+      {
+        "name": "OnRoleSkin",
+        "rva": "0x17B6F8C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x17B7078",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x17B7730",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeModelWeapon",
+        "rva": "0x17B7A78",
+        "status": "todo"
+      },
+      {
+        "name": "SendRequestRankType",
+        "rva": "0x17B7B24",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSelfInfo",
+        "rva": "0x17B7BD8",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfRank",
+        "rva": "0x17B817C",
+        "status": "todo"
+      },
+      {
+        "name": "GetColoredRank",
+        "rva": "0x17B84A4",
+        "status": "todo"
+      },
+      {
+        "name": "SendRequestRoleSkins",
+        "rva": "0x17B85CC",
+        "status": "todo"
+      },
+      {
+        "name": "FillRankRoleCell",
+        "rva": "0x17B8680",
+        "status": "todo"
+      },
+      {
+        "name": "WaitSendMsg",
+        "rva": "0x17B9028",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17B90D0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17B98EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_0",
+        "rva": "0x17B9B1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_2",
+        "rva": "0x17B9B28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_3",
+        "rva": "0x17B9B30",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<onInit>b__4",
+        "rva": "0x17B9C30",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__18_1",
+        "rva": "0x17B9CE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillRankRoleCell>b__0",
+        "rva": "0x17B9D5C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<FillRankRoleCell>b__1",
+        "rva": "0x17B9D8C",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitSendMsg>d__38.MoveNext",
+        "rva": "0x17B9E9C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LeaderPopupPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.EquipSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleSuitSkinCfg"
+  ],
+  "target": {
+    "module": "ported::leaderboard_panel",
+    "plugin": "LeaderboardPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

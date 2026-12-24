@@ -1,0 +1,97 @@
+{
+  "id": "LockPanel",
+  "kind": "panel",
+  "title": "LockPanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LockPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17C647C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17C6784",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPassword",
+        "rva": "0x17C67D4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17C69C0",
+        "status": "todo"
+      },
+      {
+        "name": "Clear",
+        "rva": "0x17C7300",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x17C7394",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17C7458",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17C74B0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17C76B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_1",
+        "rva": "0x17C7710",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_2",
+        "rva": "0x17C7714",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_3",
+        "rva": "0x17C7720",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_4",
+        "rva": "0x17C7780",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_0.<onInit>b__0",
+        "rva": "0x17C7800",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__9.MoveNext",
+        "rva": "0x17C79C8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::lock_panel",
+    "plugin": "LockPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

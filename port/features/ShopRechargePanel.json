@@ -1,0 +1,106 @@
+{
+  "id": "ShopRechargePanel",
+  "kind": "panel",
+  "title": "ShopRechargePanel",
+  "status": "installed",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/shoprechargepanel.ab/CAB-96845337c840e665b2eca477aac57cf0",
+    "class": "SC.UI.ShopRechargePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A4D614",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1A4D8F0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A4D9B4",
+        "status": "todo"
+      },
+      {
+        "name": "FilterInfoList",
+        "rva": "0x1A4DD1C",
+        "status": "todo"
+      },
+      {
+        "name": "OnTokenMoneyChange",
+        "rva": "0x1A4E118",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllCell",
+        "rva": "0x1A4E284",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A4E38C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A4E580",
+        "status": "todo"
+      },
+      {
+        "name": "OnSChargeSuccess",
+        "rva": "0x1A4E5D0",
+        "status": "todo"
+      },
+      {
+        "name": "FillRechargeCell",
+        "rva": "0x1A4E638",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A4F208",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A4F440",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1A4F4A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__3_1",
+        "rva": "0x1A4F538",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__4.MoveNext",
+        "rva": "0x1A4F608",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<FillRechargeCell>b__0",
+        "rva": "0x1A4F704",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AnnouncePanel",
+      "ShopRechargePanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::shop_recharge_panel",
+    "plugin": "ShopRechargePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

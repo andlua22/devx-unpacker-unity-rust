@@ -1,0 +1,249 @@
+{
+  "id": "RareItemLuckTurntablePanel",
+  "kind": "panel",
+  "title": "RareItemLuckTurntablePanel",
+  "status": "todo",
+  "priority": 999043,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.RareItemLuckTurntablePanel",
+    "methods": [
+      {
+        "name": "SendGetReward",
+        "rva": "0x1B1FCB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnIgnoreReceiving",
+        "rva": "0x1B1FF4C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B204FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B21A40",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x1B21A90",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B21BC4",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1B22744",
+        "status": "todo"
+      },
+      {
+        "name": "InterruptRotating",
+        "rva": "0x1B227E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B22848",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateButtonState",
+        "rva": "0x1B22B60",
+        "status": "todo"
+      },
+      {
+        "name": "TurnOffAllTurnable2",
+        "rva": "0x1B22F48",
+        "status": "todo"
+      },
+      {
+        "name": "OpenRareItemChoicePanel",
+        "rva": "0x1B23124",
+        "status": "todo"
+      },
+      {
+        "name": "StopAllParticles",
+        "rva": "0x1B232A8",
+        "status": "todo"
+      },
+      {
+        "name": "StartAllParticles",
+        "rva": "0x1B23518",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B236FC",
+        "status": "todo"
+      },
+      {
+        "name": "WaitAlertBox",
+        "rva": "0x1B23CE0",
+        "status": "todo"
+      },
+      {
+        "name": "WaitStartAllParticles",
+        "rva": "0x1B23D9C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCapsuleState",
+        "rva": "0x1B23E58",
+        "status": "todo"
+      },
+      {
+        "name": "onBtnAddConsum",
+        "rva": "0x1B24190",
+        "status": "todo"
+      },
+      {
+        "name": "onBtnGoToConvert",
+        "rva": "0x1B24270",
+        "status": "todo"
+      },
+      {
+        "name": "onBtnPreview",
+        "rva": "0x1B244F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnStart",
+        "rva": "0x1B245FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSStartLuckydraw",
+        "rva": "0x1B2486C",
+        "status": "todo"
+      },
+      {
+        "name": "StartRotating",
+        "rva": "0x1B249C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnAdd",
+        "rva": "0x1B25284",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnProtectiveAdd",
+        "rva": "0x1B25474",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAddLuckydraw",
+        "rva": "0x1B25790",
+        "status": "todo"
+      },
+      {
+        "name": "OnRotatingFinished",
+        "rva": "0x1B259B4",
+        "status": "todo"
+      },
+      {
+        "name": "TurnOnCurrentTurnable2",
+        "rva": "0x1B25D44",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnReward",
+        "rva": "0x1B26194",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCapsuleLuckyDrawAwardInfo",
+        "rva": "0x1B26274",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetCapsuleLuckyDrawAward",
+        "rva": "0x1B262E4",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1B2648C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B268D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B26E5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__35_0",
+        "rva": "0x1B26FA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__35_4",
+        "rva": "0x1B26FB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__35_1",
+        "rva": "0x1B270AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__35_2",
+        "rva": "0x1B27150",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__35_3",
+        "rva": "0x1B271F4",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__43.MoveNext",
+        "rva": "0x1B272EC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitAlertBox>d__44.MoveNext",
+        "rva": "0x1B273CC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitStartAllParticles>d__45.MoveNext",
+        "rva": "0x1B2754C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "ConvertShopPanel",
+      "GainPanel",
+      "HelpPanel",
+      "RareItemChoicePanel",
+      "Xiyouzp_Jiangliyy"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BlockStarCfg",
+    "cfg.BlockTypeInfoCfg",
+    "cfg.ItemCfg",
+    "cfg.SoundCfg"
+  ],
+  "target": {
+    "module": "ported::rare_item_luck_turntable_panel",
+    "plugin": "RareItemLuckTurntablePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

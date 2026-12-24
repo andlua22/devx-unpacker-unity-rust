@@ -1,0 +1,62 @@
+{
+  "id": "SettlePanelTwo",
+  "kind": "panel",
+  "title": "SettlePanelTwo",
+  "status": "todo",
+  "priority": 999008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SettlePanelTwo",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1541B54",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1541B98",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1542664",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15426BC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1542700",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15427A4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1542A6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__1_0",
+        "rva": "0x1542B58",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::settle_panel_two",
+    "plugin": "SettlePanelTwoPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

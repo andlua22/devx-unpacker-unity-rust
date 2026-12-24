@@ -1,0 +1,1597 @@
+{
+  "id": "StorePanel",
+  "kind": "panel",
+  "title": "StorePanel",
+  "status": "installed",
+  "priority": 1306,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/storepanel.ab/CAB-9a8be183d43c134f983d0968b34a4960",
+    "class": "SC.UI.StorePanel",
+    "methods": [
+      {
+        "name": "get_GunTypeList",
+        "rva": "0x182D1D0",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x182D218",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllWeaponTypeList",
+        "rva": "0x182EFA8",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllWeaponList",
+        "rva": "0x182FCDC",
+        "status": "todo"
+      },
+      {
+        "name": "initNearWeaponIDList",
+        "rva": "0x182FE80",
+        "status": "todo"
+      },
+      {
+        "name": "initAllPenQiList",
+        "rva": "0x18300A4",
+        "status": "todo"
+      },
+      {
+        "name": "initAllActionList",
+        "rva": "0x1830234",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseWeapomScp",
+        "rva": "0x1830284",
+        "status": "todo"
+      },
+      {
+        "name": "InitRadioBtn",
+        "rva": "0x18303C0",
+        "status": "todo"
+      },
+      {
+        "name": "InitSingletonSkinList",
+        "rva": "0x18307BC",
+        "status": "todo"
+      },
+      {
+        "name": "get_RoleGroup",
+        "rva": "0x1830928",
+        "status": "todo"
+      },
+      {
+        "name": "GetGoodsCellNum",
+        "rva": "0x1830970",
+        "status": "todo"
+      },
+      {
+        "name": "LiteHide",
+        "rva": "0x1830A58",
+        "status": "todo"
+      },
+      {
+        "name": "InitStoreMgr",
+        "rva": "0x1830AF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnToggleValueChange",
+        "rva": "0x1830D70",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleTextureActive",
+        "rva": "0x1831338",
+        "status": "todo"
+      },
+      {
+        "name": "FillFirstGunSkinData",
+        "rva": "0x183145C",
+        "status": "todo"
+      },
+      {
+        "name": "FillFirstNearSkin",
+        "rva": "0x1831C90",
+        "status": "todo"
+      },
+      {
+        "name": "FillBuildSubScp",
+        "rva": "0x18323E4",
+        "status": "todo"
+      },
+      {
+        "name": "SetActionData",
+        "rva": "0x1832DB4",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleList",
+        "rva": "0x183300C",
+        "status": "todo"
+      },
+      {
+        "name": "SetShiZhuangSuitData",
+        "rva": "0x18336F0",
+        "status": "todo"
+      },
+      {
+        "name": "SetFashionBag",
+        "rva": "0x18338C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnFashionClick",
+        "rva": "0x18342B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowArmorSuitSkin",
+        "rva": "0x18343E0",
+        "status": "todo"
+      },
+      {
+        "name": "SetSingletonRoleSkin",
+        "rva": "0x18345C8",
+        "status": "todo"
+      },
+      {
+        "name": "SetEffectSkin",
+        "rva": "0x1834D3C",
+        "status": "todo"
+      },
+      {
+        "name": "SetPenQiData",
+        "rva": "0x1835108",
+        "status": "todo"
+      },
+      {
+        "name": "SetBaseEnterData",
+        "rva": "0x1835374",
+        "status": "todo"
+      },
+      {
+        "name": "SetAccessorySkinData",
+        "rva": "0x18357B0",
+        "status": "todo"
+      },
+      {
+        "name": "SetParachuteData",
+        "rva": "0x1835B24",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowSwimSuitSkin",
+        "rva": "0x1835D8C",
+        "status": "todo"
+      },
+      {
+        "name": "SetSwimEquipSkin",
+        "rva": "0x1835F74",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowGunToggleValueChange",
+        "rva": "0x18366E4",
+        "status": "todo"
+      },
+      {
+        "name": "SetDate",
+        "rva": "0x183680C",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x1836C28",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowGunInHand",
+        "rva": "0x1836EA0",
+        "status": "todo"
+      },
+      {
+        "name": "CameraReset",
+        "rva": "0x18371C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetGoodsData",
+        "rva": "0x1837294",
+        "status": "todo"
+      },
+      {
+        "name": "SetWeaponDate",
+        "rva": "0x1837674",
+        "status": "todo"
+      },
+      {
+        "name": "SetShiZhuangData",
+        "rva": "0x1837A4C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBulidData",
+        "rva": "0x1837E78",
+        "status": "todo"
+      },
+      {
+        "name": "SetArmorSuit",
+        "rva": "0x1838164",
+        "status": "todo"
+      },
+      {
+        "name": "SetCustomData",
+        "rva": "0x183862C",
+        "status": "todo"
+      },
+      {
+        "name": "SetSwimSuit",
+        "rva": "0x18386DC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1838A64",
+        "status": "todo"
+      },
+      {
+        "name": "SetCurrentAction",
+        "rva": "0x1839AEC",
+        "status": "todo"
+      },
+      {
+        "name": "InitRedDot",
+        "rva": "0x1839D54",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoleModel",
+        "rva": "0x183A384",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x183A9A8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTime",
+        "rva": "0x183AC40",
+        "status": "todo"
+      },
+      {
+        "name": "OutTimeJudge",
+        "rva": "0x183ACDC",
+        "status": "todo"
+      },
+      {
+        "name": "SetStoreNoPosData",
+        "rva": "0x183AD78",
+        "status": "todo"
+      },
+      {
+        "name": "InitActionMgrScp",
+        "rva": "0x183B38C",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleData",
+        "rva": "0x183B4A0",
+        "status": "todo"
+      },
+      {
+        "name": "OnArmorSubABtnClick",
+        "rva": "0x183B6CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSwimSkinBtnClick",
+        "rva": "0x183B91C",
+        "status": "todo"
+      },
+      {
+        "name": "SetAccessorySkinList",
+        "rva": "0x183BB70",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellTimeAndNewVisible",
+        "rva": "0x183C504",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellTimeAndNewVisible",
+        "rva": "0x183C810",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellTimeAndNewVisible",
+        "rva": "0x183CB1C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellTimeAndNewVisible",
+        "rva": "0x183CE28",
+        "status": "todo"
+      },
+      {
+        "name": "FillStoreItemData",
+        "rva": "0x183D134",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGoodsCellData",
+        "rva": "0x183D89C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChooseScpRedDot",
+        "rva": "0x183D9F8",
+        "status": "todo"
+      },
+      {
+        "name": "RemoveRedDot",
+        "rva": "0x183DCC8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRedDot",
+        "rva": "0x183E2A8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshStoreDelegate",
+        "rva": "0x183E388",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshInUseDelegate",
+        "rva": "0x183E3F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInUse",
+        "rva": "0x183E670",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateInUse_goods",
+        "rva": "0x183E8B8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x183EC3C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x183FAAC",
+        "status": "todo"
+      },
+      {
+        "name": "SetTryOnTextActivitySelfHandle",
+        "rva": "0x183FAFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDrag",
+        "rva": "0x183FB94",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDrag",
+        "rva": "0x183FD24",
+        "status": "todo"
+      },
+      {
+        "name": "LoadWeapon",
+        "rva": "0x183FF9C",
+        "status": "todo"
+      },
+      {
+        "name": "LoadNearWeapon",
+        "rva": "0x1840224",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBackDesc",
+        "rva": "0x18404C8",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseSexScp",
+        "rva": "0x1840560",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseArmor",
+        "rva": "0x1840698",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseArmorSuitType",
+        "rva": "0x18406F4",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseArmorType",
+        "rva": "0x1840840",
+        "status": "todo"
+      },
+      {
+        "name": "SetSexThirdTag",
+        "rva": "0x184098C",
+        "status": "todo"
+      },
+      {
+        "name": "FillSexTag",
+        "rva": "0x1840B0C",
+        "status": "todo"
+      },
+      {
+        "name": "FillArmotSuitType",
+        "rva": "0x1840FF8",
+        "status": "todo"
+      },
+      {
+        "name": "FillChooseArmorType",
+        "rva": "0x18414B4",
+        "status": "todo"
+      },
+      {
+        "name": "FillGunTag",
+        "rva": "0x1841970",
+        "status": "todo"
+      },
+      {
+        "name": "IfHaveSkin",
+        "rva": "0x1841D2C",
+        "status": "todo"
+      },
+      {
+        "name": "FillGunParentScpData",
+        "rva": "0x18420A0",
+        "status": "todo"
+      },
+      {
+        "name": "IfHaveNewSkin",
+        "rva": "0x18424D8",
+        "status": "todo"
+      },
+      {
+        "name": "FillNearWeaponParentScpData",
+        "rva": "0x184281C",
+        "status": "todo"
+      },
+      {
+        "name": "updateSecondScpCell",
+        "rva": "0x1842B74",
+        "status": "todo"
+      },
+      {
+        "name": "updateSecondScpCell_near",
+        "rva": "0x1842D1C",
+        "status": "todo"
+      },
+      {
+        "name": "FillOtherScpData",
+        "rva": "0x1842E34",
+        "status": "todo"
+      },
+      {
+        "name": "updateOtherScpCell",
+        "rva": "0x18438F0",
+        "status": "todo"
+      },
+      {
+        "name": "GetDay",
+        "rva": "0x1843B38",
+        "status": "todo"
+      },
+      {
+        "name": "GetHour",
+        "rva": "0x1843BEC",
+        "status": "todo"
+      },
+      {
+        "name": "GetMinute",
+        "rva": "0x1843D04",
+        "status": "todo"
+      },
+      {
+        "name": "intTimeToString",
+        "rva": "0x1843E34",
+        "status": "todo"
+      },
+      {
+        "name": "BulidSkinIsDiff",
+        "rva": "0x1844174",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRoleAllRedDot",
+        "rva": "0x1844314",
+        "status": "todo"
+      },
+      {
+        "name": "SetRandomSkin",
+        "rva": "0x1845088",
+        "status": "todo"
+      },
+      {
+        "name": "SetBulidParentScp",
+        "rva": "0x18453CC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBuildParentDot",
+        "rva": "0x18457E0",
+        "status": "todo"
+      },
+      {
+        "name": "updateBuildParentCell",
+        "rva": "0x1845CBC",
+        "status": "todo"
+      },
+      {
+        "name": "FillBuildSkinData",
+        "rva": "0x1845DF8",
+        "status": "todo"
+      },
+      {
+        "name": "updateOtherScpCell_build",
+        "rva": "0x184673C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBuildSkinLVScp",
+        "rva": "0x1846984",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCustomSubRedDot",
+        "rva": "0x1846B00",
+        "status": "todo"
+      },
+      {
+        "name": "setPenQiList",
+        "rva": "0x1846C18",
+        "status": "todo"
+      },
+      {
+        "name": "SetPenQiScp",
+        "rva": "0x1847520",
+        "status": "todo"
+      },
+      {
+        "name": "updatePenQiCell",
+        "rva": "0x1847CFC",
+        "status": "todo"
+      },
+      {
+        "name": "InitAccessoryTypeNameToIcon",
+        "rva": "0x1848028",
+        "status": "todo"
+      },
+      {
+        "name": "FillAccessorySkinType",
+        "rva": "0x1848320",
+        "status": "todo"
+      },
+      {
+        "name": "SetAccessorySkinScp",
+        "rva": "0x18486C4",
+        "status": "todo"
+      },
+      {
+        "name": "ReupdateAccessorySkinScp",
+        "rva": "0x1848F4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnScpAccessorySkinItemClicked",
+        "rva": "0x1849234",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePropertyInfo",
+        "rva": "0x18498C8",
+        "status": "todo"
+      },
+      {
+        "name": "GetSexString",
+        "rva": "0x1849FC8",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagScp",
+        "rva": "0x184A190",
+        "status": "todo"
+      },
+      {
+        "name": "SetFashionSkin",
+        "rva": "0x184AA8C",
+        "status": "todo"
+      },
+      {
+        "name": "FashionSort",
+        "rva": "0x184B494",
+        "status": "todo"
+      },
+      {
+        "name": "SetFashionScp",
+        "rva": "0x184B750",
+        "status": "todo"
+      },
+      {
+        "name": "CheckGetDressSuit",
+        "rva": "0x184C0E4",
+        "status": "todo"
+      },
+      {
+        "name": "CheckGetDressRole",
+        "rva": "0x184C468",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFasionCell",
+        "rva": "0x184C4E4",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleScp",
+        "rva": "0x184C868",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRoleCell",
+        "rva": "0x184D1D4",
+        "status": "todo"
+      },
+      {
+        "name": "InitAllSuitList",
+        "rva": "0x184D5FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildSubBtnClick",
+        "rva": "0x184DA3C",
+        "status": "todo"
+      },
+      {
+        "name": "GetArmorSuitSkinList",
+        "rva": "0x184DD1C",
+        "status": "todo"
+      },
+      {
+        "name": "SetEquipSuitSkinScp",
+        "rva": "0x184E0E0",
+        "status": "todo"
+      },
+      {
+        "name": "IfTryWearSuit",
+        "rva": "0x184ED0C",
+        "status": "todo"
+      },
+      {
+        "name": "SetEquipSuitSkinSubScp",
+        "rva": "0x184F338",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSuitScp",
+        "rva": "0x184F488",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseSwimSuitType",
+        "rva": "0x184F6C8",
+        "status": "todo"
+      },
+      {
+        "name": "FillSwimSuitType",
+        "rva": "0x184F814",
+        "status": "todo"
+      },
+      {
+        "name": "GetSwimSuitSkinList",
+        "rva": "0x184FBD4",
+        "status": "todo"
+      },
+      {
+        "name": "InitChooseSwimClothType",
+        "rva": "0x184FF94",
+        "status": "todo"
+      },
+      {
+        "name": "FillChooseSwimType",
+        "rva": "0x18500E0",
+        "status": "todo"
+      },
+      {
+        "name": "SetTryOnTipsText",
+        "rva": "0x1850484",
+        "status": "todo"
+      },
+      {
+        "name": "PutOnSkin",
+        "rva": "0x1850794",
+        "status": "todo"
+      },
+      {
+        "name": "SetBombEffectList",
+        "rva": "0x1850808",
+        "status": "todo"
+      },
+      {
+        "name": "SetGunEffectList",
+        "rva": "0x185113C",
+        "status": "todo"
+      },
+      {
+        "name": "SetEfData",
+        "rva": "0x1851A68",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEfSkinCell",
+        "rva": "0x185237C",
+        "status": "todo"
+      },
+      {
+        "name": "ActionChangeHandle",
+        "rva": "0x18526F8",
+        "status": "todo"
+      },
+      {
+        "name": "SetActionList",
+        "rva": "0x1852958",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateActionText",
+        "rva": "0x1853158",
+        "status": "todo"
+      },
+      {
+        "name": "SetActionScp",
+        "rva": "0x1853490",
+        "status": "todo"
+      },
+      {
+        "name": "DelayPlayIdelAnia",
+        "rva": "0x1853E1C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateActionCell",
+        "rva": "0x1853F90",
+        "status": "todo"
+      },
+      {
+        "name": "IfInMgr",
+        "rva": "0x18541B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDrag",
+        "rva": "0x18542DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragMask",
+        "rva": "0x18543E0",
+        "status": "todo"
+      },
+      {
+        "name": "ClearDrag",
+        "rva": "0x18545A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterStore",
+        "rva": "0x185467C",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterMgr",
+        "rva": "0x18546D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetActionMgrScp",
+        "rva": "0x1854740",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateActionMgrScp",
+        "rva": "0x1854FF0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1855310",
+        "status": "todo"
+      },
+      {
+        "name": "UseItem",
+        "rva": "0x1855478",
+        "status": "todo"
+      },
+      {
+        "name": "JumpTo",
+        "rva": "0x18568A0",
+        "status": "todo"
+      },
+      {
+        "name": "SellItem",
+        "rva": "0x1856960",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChooseScpRedDot",
+        "rva": "0x1856DE4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBuildTypeRedDot",
+        "rva": "0x18571EC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWeaponCounter",
+        "rva": "0x18572EC",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1857568",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x185798C",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1857A34",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x1857AB8",
+        "status": "todo"
+      },
+      {
+        "name": "SortGuneffect",
+        "rva": "0x1857B60",
+        "status": "todo"
+      },
+      {
+        "name": "SortBombeffect",
+        "rva": "0x18581BC",
+        "status": "todo"
+      },
+      {
+        "name": "SortPenqieffect",
+        "rva": "0x1858818",
+        "status": "todo"
+      },
+      {
+        "name": "SortJDPeffect",
+        "rva": "0x1858E84",
+        "status": "todo"
+      },
+      {
+        "name": "FashionSort",
+        "rva": "0x18594E0",
+        "status": "todo"
+      },
+      {
+        "name": "Sortfashion",
+        "rva": "0x18597BC",
+        "status": "todo"
+      },
+      {
+        "name": "GetListBySex",
+        "rva": "0x1859EA8",
+        "status": "todo"
+      },
+      {
+        "name": "SortSuitCfg",
+        "rva": "0x185A2BC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGunInHandHandle",
+        "rva": "0x185A4D8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoleModelHandle",
+        "rva": "0x185AA88",
+        "status": "todo"
+      },
+      {
+        "name": "SetRandomSkin",
+        "rva": "0x185AF04",
+        "status": "todo"
+      },
+      {
+        "name": "SetIsShowFashion",
+        "rva": "0x185B0BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleBg",
+        "rva": "0x185B260",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleBGDelegate",
+        "rva": "0x185B564",
+        "status": "todo"
+      },
+      {
+        "name": "OnWearSuit",
+        "rva": "0x185B734",
+        "status": "todo"
+      },
+      {
+        "name": "CameraMove",
+        "rva": "0x185B7BC",
+        "status": "todo"
+      },
+      {
+        "name": "UseFashionBagHandle",
+        "rva": "0x185B898",
+        "status": "todo"
+      },
+      {
+        "name": "LoopEffectActiveSelf",
+        "rva": "0x185B904",
+        "status": "todo"
+      },
+      {
+        "name": "LoopEF",
+        "rva": "0x185B9B8",
+        "status": "todo"
+      },
+      {
+        "name": "GetShopCfg",
+        "rva": "0x185BA44",
+        "status": "todo"
+      },
+      {
+        "name": "InitCustomSubRedDot",
+        "rva": "0x185BB4C",
+        "status": "todo"
+      },
+      {
+        "name": "SetBaseSkinList",
+        "rva": "0x185BFF0",
+        "status": "todo"
+      },
+      {
+        "name": "SetParachuteList",
+        "rva": "0x185C630",
+        "status": "todo"
+      },
+      {
+        "name": "SetParachuteScp",
+        "rva": "0x185C884",
+        "status": "todo"
+      },
+      {
+        "name": "SetBaseSignSkinScp",
+        "rva": "0x185CD7C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBaseSignSkinCell",
+        "rva": "0x185D51C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateParachuteCell",
+        "rva": "0x185D7D4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateParachuteCell_Unused",
+        "rva": "0x185DA44",
+        "status": "todo"
+      },
+      {
+        "name": "OnWeaponPreviewToggleChange",
+        "rva": "0x185DC14",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x185DEAC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x185E034",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1860D80",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_2",
+        "rva": "0x18615DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_3",
+        "rva": "0x18617AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_4",
+        "rva": "0x18617B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_5",
+        "rva": "0x1861818",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_6",
+        "rva": "0x1861878",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_7",
+        "rva": "0x1861894",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_8",
+        "rva": "0x18618B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_9",
+        "rva": "0x18618D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_10",
+        "rva": "0x18618F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_11",
+        "rva": "0x1861914",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_12",
+        "rva": "0x186191C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_13",
+        "rva": "0x1861924",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_14",
+        "rva": "0x186192C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_15",
+        "rva": "0x1861934",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_16",
+        "rva": "0x186193C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_17",
+        "rva": "0x1861958",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_18",
+        "rva": "0x1861978",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_19",
+        "rva": "0x1861984",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_20",
+        "rva": "0x1861990",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_21",
+        "rva": "0x186199C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_22",
+        "rva": "0x18619A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_23",
+        "rva": "0x18619AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_24",
+        "rva": "0x18619CC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_25",
+        "rva": "0x18619EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_26",
+        "rva": "0x1861A0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_27",
+        "rva": "0x1861A2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_28",
+        "rva": "0x1861A4C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_29",
+        "rva": "0x1861A6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_30",
+        "rva": "0x1861A88",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_31",
+        "rva": "0x1861A8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_32",
+        "rva": "0x1861A94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_33",
+        "rva": "0x1861A9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_34",
+        "rva": "0x1861AA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_35",
+        "rva": "0x1861AA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_36",
+        "rva": "0x1861AA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_37",
+        "rva": "0x1861AAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_38",
+        "rva": "0x1861AB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_40",
+        "rva": "0x1861ABC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_41",
+        "rva": "0x1861B64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_45",
+        "rva": "0x1861BC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__91_47",
+        "rva": "0x1861C78",
+        "status": "todo"
+      },
+      {
+        "name": "<DelayPlayIdelAnia>b__256_0",
+        "rva": "0x1861D8C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetParachuteList>b__325_0",
+        "rva": "0x1861E88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_0",
+        "rva": "0x1867798",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_1",
+        "rva": "0x18678E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_39",
+        "rva": "0x1867A28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_42",
+        "rva": "0x1867A94",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_43",
+        "rva": "0x1867B60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_44",
+        "rva": "0x1867C2C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__91_46",
+        "rva": "0x1867CC0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<UseItem>b__268_0",
+        "rva": "0x1867D8C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<UseItem>b__268_1",
+        "rva": "0x1867E70",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SellItem>b__270_0",
+        "rva": "0x1867F54",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_0.<InitRadioBtn>b__0",
+        "rva": "0x1868040",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass107_0.<FillStoreItemData>b__0",
+        "rva": "0x18680E8",
+        "status": "todo"
+      },
+      {
+        "name": "<OutTimeJudge>d__123.MoveNext",
+        "rva": "0x1868BA8",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateTime>d__128.MoveNext",
+        "rva": "0x1869450",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass140_0.<FillSexTag>b__0",
+        "rva": "0x1869D6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass142_0.<FillArmotSuitType>b__0",
+        "rva": "0x1869E88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass144_0.<FillChooseArmorType>b__0",
+        "rva": "0x1869F98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass145_0.<FillGunTag>b__0",
+        "rva": "0x186A0AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass147_1.<FillGunParentScpData>b__0",
+        "rva": "0x186A470",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass148_0.<FillNearWeaponParentScpData>b__0",
+        "rva": "0x186B180",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass151_0.<FillOtherScpData>b__0",
+        "rva": "0x186BC58",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass164_0.<SetBulidParentScp>b__0",
+        "rva": "0x186C738",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass167_0.<FillBuildSkinData>b__0",
+        "rva": "0x186CACC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass169_0.<SetBuildSkinLVScp>b__0",
+        "rva": "0x186D3E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass169_1.<SetBuildSkinLVScp>b__1",
+        "rva": "0x186D5CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass175_0.<SetPenQiScp>b__0",
+        "rva": "0x186D718",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass180_0.<FillAccessorySkinType>b__0",
+        "rva": "0x186DEAC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass185_0.<SetAccessorySkinScp>b__0",
+        "rva": "0x186DED8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass190_0.<SetBagScp>b__0",
+        "rva": "0x186DF08",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass195_0.<SetFashionScp>b__0",
+        "rva": "0x186E788",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass202_0.<SetRoleScp>b__0",
+        "rva": "0x186F290",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass214_0.<SetEquipSuitSkinScp>b__0",
+        "rva": "0x186FCE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass215_0.<SetEquipSuitSkinSubScp>b__0",
+        "rva": "0x1870724",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass218_0.<FillSwimSuitType>b__0",
+        "rva": "0x1870810",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass223_0.<FillChooseSwimType>b__0",
+        "rva": "0x1870920",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass234_0.<SetEfData>b__0",
+        "rva": "0x18709C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__0",
+        "rva": "0x1871134",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__1",
+        "rva": "0x1871C78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__2",
+        "rva": "0x1871EC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__3",
+        "rva": "0x18720C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__4",
+        "rva": "0x1872134",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__5",
+        "rva": "0x18721A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass255_0.<SetActionScp>b__6",
+        "rva": "0x1872224",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__0",
+        "rva": "0x187224C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__1",
+        "rva": "0x18722B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__2",
+        "rva": "0x1872324",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__3",
+        "rva": "0x1872390",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__4",
+        "rva": "0x18723B8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__5",
+        "rva": "0x18723D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__6",
+        "rva": "0x1872AE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__7",
+        "rva": "0x1872BC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__8",
+        "rva": "0x1872D14",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__9",
+        "rva": "0x1872D98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__10",
+        "rva": "0x1872E04",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass264_0.<SetActionMgrScp>b__11",
+        "rva": "0x1872E70",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass309_0.<SetRoleBg>b__0",
+        "rva": "0x1872EA0",
+        "status": "todo"
+      },
+      {
+        "name": "<LoopEffectActiveSelf>d__314.MoveNext",
+        "rva": "0x1872FB0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass326_0.<SetParachuteScp>b__0",
+        "rva": "0x1873334",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass329_0.<SetBaseSignSkinScp>b__0",
+        "rva": "0x1873A2C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagUseTwoPanel",
+      "ChatPanel",
+      "EstablishPanel",
+      "FriendSendGiftPanel",
+      "GiftInfoPanel",
+      "HelpPanel",
+      "InforRenamePanel",
+      "JuntuanRenamePanel",
+      "MainTimeMallShowPanel",
+      "StoreSalePanel",
+      "StoreSaleTcPanel",
+      "TalentPanel1",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AccessorySkinCfg",
+    "cfg.ActionCfg",
+    "cfg.ArmyGroupPower",
+    "cfg.AssembledMechaComCfg",
+    "cfg.BaseSignSkinCfg",
+    "cfg.BombEffectSkinCfg",
+    "cfg.BuildSkinCfg",
+    "cfg.BuildSkinTypeCfg",
+    "cfg.CloseWeaponCfg",
+    "cfg.DeformedWeaponCfg",
+    "cfg.EquipSkinCfg",
+    "cfg.EquipSuitSkinCfg",
+    "cfg.FriendRelationshipItemCfg",
+    "cfg.GsStoreItemJumpCfg",
+    "cfg.GunCfg",
+    "cfg.GunEffectSkinCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.PenQiSkinCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.SkinExperienceCardCfg",
+    "cfg.SkinLabelCfg",
+    "cfg.SkinUpgradeAttribute",
+    "cfg.SkinUpgradeCfg",
+    "cfg.SwimSkinCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::store_panel",
+    "plugin": "StorePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

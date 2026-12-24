@@ -1,0 +1,77 @@
+{
+  "id": "ChestPopupPanel",
+  "kind": "panel",
+  "title": "ChestPopupPanel",
+  "status": "todo",
+  "priority": 3011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ChestPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15C1600",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15C1760",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15C17B0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItem",
+        "rva": "0x15C1A8C",
+        "status": "todo"
+      },
+      {
+        "name": "Animation",
+        "rva": "0x15C1B50",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15C1BE8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15C1C4C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15C1C98",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15C1E94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x15C1EEC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x15C1EF8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::chest_popup_panel",
+    "plugin": "ChestPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

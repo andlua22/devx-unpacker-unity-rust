@@ -1,0 +1,62 @@
+{
+  "id": "ZhuanJuHuaPanel",
+  "kind": "panel",
+  "title": "ZhuanJuHuaPanel",
+  "status": "todo",
+  "priority": 2008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ZhuanJuHuaPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x182BC68",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x182BCAC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x182BEB8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x182BF64",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x182BFA8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x182BFEC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x182C0F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__1_0",
+        "rva": "0x182C148",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::zhuan_ju_hua_panel",
+    "plugin": "ZhuanJuHuaPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

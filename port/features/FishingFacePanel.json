@@ -1,0 +1,57 @@
+{
+  "id": "FishingFacePanel",
+  "kind": "panel",
+  "title": "FishingFacePanel",
+  "status": "todo",
+  "priority": 999007,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FishingFacePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15321E8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1532328",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1532550",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickClose",
+        "rva": "0x15325B4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1532618",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1532668",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1532940",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fishing_face_panel",
+    "plugin": "FishingFacePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

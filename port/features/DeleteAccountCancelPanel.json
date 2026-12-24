@@ -1,0 +1,87 @@
+{
+  "id": "DeleteAccountCancelPanel",
+  "kind": "panel",
+  "title": "DeleteAccountCancelPanel",
+  "status": "todo",
+  "priority": 1013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DeleteAccountCancelPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1375658",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1375798",
+        "status": "todo"
+      },
+      {
+        "name": "_TimeClocker",
+        "rva": "0x1375900",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x137599C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnReloginButtonClick",
+        "rva": "0x1375AE4",
+        "status": "todo"
+      },
+      {
+        "name": "_OnEnterButtonClick",
+        "rva": "0x1375BF0",
+        "status": "todo"
+      },
+      {
+        "name": "_SCancelDeleteAccount",
+        "rva": "0x1375CC4",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowTime",
+        "rva": "0x1375E10",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1376300",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1376344",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13764B8",
+        "status": "todo"
+      },
+      {
+        "name": "<_TimeClocker>d__7.MoveNext",
+        "rva": "0x138C9F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<_ShowTime>b__8_0",
+        "rva": "0x138CB4C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::delete_account_cancel_panel",
+    "plugin": "DeleteAccountCancelPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

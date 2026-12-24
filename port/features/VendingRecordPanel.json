@@ -1,0 +1,109 @@
+{
+  "id": "VendingRecordPanel",
+  "kind": "panel",
+  "title": "VendingRecordPanel",
+  "status": "todo",
+  "priority": 999017,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VendingRecordPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B5B590",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B5B750",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1B5B7A0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B5B864",
+        "status": "todo"
+      },
+      {
+        "name": "GetAllEarning",
+        "rva": "0x1B5BCB0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRecordScroll",
+        "rva": "0x1B5BE58",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B5C028",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAllInfo",
+        "rva": "0x1B5C2E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetEarning",
+        "rva": "0x1B5C464",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRecordScroll",
+        "rva": "0x1B5C5A0",
+        "status": "todo"
+      },
+      {
+        "name": "FillRecordCell",
+        "rva": "0x1B5C6D8",
+        "status": "todo"
+      },
+      {
+        "name": "GetTime",
+        "rva": "0x1B5CBE8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B5CEA0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B5D140",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1B5D198",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x1B5D1A4",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__4.MoveNext",
+        "rva": "0x1B5D2A4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::vending_record_panel",
+    "plugin": "VendingRecordPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

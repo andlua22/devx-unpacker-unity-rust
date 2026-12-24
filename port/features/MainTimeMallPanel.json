@@ -1,0 +1,197 @@
+{
+  "id": "MainTimeMallPanel",
+  "kind": "panel",
+  "title": "MainTimeMallPanel",
+  "status": "todo",
+  "priority": 999033,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.MainTimeMallPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AEBA64",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLeft",
+        "rva": "0x1AEBE60",
+        "status": "todo"
+      },
+      {
+        "name": "CheckHasSuperItem",
+        "rva": "0x1AEBFB0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1AEC2AC",
+        "status": "todo"
+      },
+      {
+        "name": "StartCountDown",
+        "rva": "0x1AEC2F4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AEC5D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1AECA8C",
+        "status": "todo"
+      },
+      {
+        "name": "Tick",
+        "rva": "0x1AECCA0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRight",
+        "rva": "0x1AECD3C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AED588",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshItemByIndex",
+        "rva": "0x1AED600",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefresh",
+        "rva": "0x1AED6D8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowItemDetail",
+        "rva": "0x1AED728",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshConsum",
+        "rva": "0x1AED854",
+        "status": "todo"
+      },
+      {
+        "name": "FillMallCell",
+        "rva": "0x1AEE29C",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateDropSelected",
+        "rva": "0x1AEF244",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AEF370",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AEF7DC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AEFC6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_1",
+        "rva": "0x1AEFD14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_5",
+        "rva": "0x1AF0420",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_2",
+        "rva": "0x1AF0688",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_8",
+        "rva": "0x1AF0D94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_3",
+        "rva": "0x1AF0FFC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_4",
+        "rva": "0x1AF1008",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick>b__25_0",
+        "rva": "0x1AF10B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_0",
+        "rva": "0x1AF11A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_7",
+        "rva": "0x1AF1270",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_6",
+        "rva": "0x1AF13E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_10",
+        "rva": "0x1AF1550",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__17_9",
+        "rva": "0x1AF16C0",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick>d__25.MoveNext",
+        "rva": "0x1AF1834",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<FillMallCell>b__0",
+        "rva": "0x1AF1AA0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "MainTimeMallShowPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.ShopActivityCfg",
+    "cfg.ShopActivityRefreshPriceCfg",
+    "cfg.ShopCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::main_time_mall_panel",
+    "plugin": "MainTimeMallPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

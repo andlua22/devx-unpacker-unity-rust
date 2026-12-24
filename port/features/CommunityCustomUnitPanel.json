@@ -1,0 +1,119 @@
+{
+  "id": "CommunityCustomUnitPanel",
+  "kind": "panel",
+  "title": "CommunityCustomUnitPanel",
+  "status": "todo",
+  "priority": 999019,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityCustomUnitPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x160E858",
+        "status": "todo"
+      },
+      {
+        "name": "InitcreateItemTypeDic",
+        "rva": "0x160EB80",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x160ED18",
+        "status": "todo"
+      },
+      {
+        "name": "SetSubCreate",
+        "rva": "0x160EF38",
+        "status": "todo"
+      },
+      {
+        "name": "SetCreateScp",
+        "rva": "0x160F244",
+        "status": "todo"
+      },
+      {
+        "name": "SetCreatesubScp",
+        "rva": "0x160F424",
+        "status": "todo"
+      },
+      {
+        "name": "CreateItem",
+        "rva": "0x160F604",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x160F6D4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x160F738",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x160F788",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x160FB28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x160FC10",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x160FD8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x160FE94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_3",
+        "rva": "0x1610010",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_4",
+        "rva": "0x1610118",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_5",
+        "rva": "0x1610124",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<SetCreateScp>b__0",
+        "rva": "0x1610150",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<SetCreatesubScp>b__0",
+        "rva": "0x1610244",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.DataEditorItemCfg"
+  ],
+  "target": {
+    "module": "ported::community_custom_unit_panel",
+    "plugin": "CommunityCustomUnitPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,57 @@
+{
+  "id": "LadderPopupPanel",
+  "kind": "panel",
+  "title": "LadderPopupPanel",
+  "status": "todo",
+  "priority": 999007,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LadderPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x177C834",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x177C94C",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnim",
+        "rva": "0x177C990",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x177CD74",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x177CEA0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x177CEF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<PlayAnim>b__2_0",
+        "rva": "0x177CF78",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::ladder_popup_panel",
+    "plugin": "LadderPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

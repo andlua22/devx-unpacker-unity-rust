@@ -1,0 +1,187 @@
+{
+  "id": "PetEvoPanel",
+  "kind": "panel",
+  "title": "PetEvoPanel",
+  "status": "todo",
+  "priority": 999032,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetEvoPanel",
+    "methods": [
+      {
+        "name": "get_IsCombineMode",
+        "rva": "0x18EA880",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x18EA98C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18EAEB4",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeEvoType",
+        "rva": "0x18EB308",
+        "status": "todo"
+      },
+      {
+        "name": "ShowPetList",
+        "rva": "0x18EBA44",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshView",
+        "rva": "0x18EC040",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnable",
+        "rva": "0x18EC15C",
+        "status": "todo"
+      },
+      {
+        "name": "Tick",
+        "rva": "0x18EC1B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetInfoData",
+        "rva": "0x18EC250",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18EC6E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnPetSelected",
+        "rva": "0x18EC990",
+        "status": "todo"
+      },
+      {
+        "name": "FillPetsList",
+        "rva": "0x18ECB70",
+        "status": "todo"
+      },
+      {
+        "name": "PetCanCombine",
+        "rva": "0x18ECDFC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18ED218",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18ED268",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18ED6FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x18ED754",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_1",
+        "rva": "0x18ED760",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_2",
+        "rva": "0x18ED768",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_3",
+        "rva": "0x18ED770",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_4",
+        "rva": "0x18ED77C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_5",
+        "rva": "0x18ED788",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_6",
+        "rva": "0x18ED794",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_7",
+        "rva": "0x18ED7A0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_8",
+        "rva": "0x18EDAC0",
+        "status": "todo"
+      },
+      {
+        "name": "<SetInfoData>b__12_0",
+        "rva": "0x18EDACC",
+        "status": "todo"
+      },
+      {
+        "name": "<SetInfoData>b__12_1",
+        "rva": "0x18EDBBC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_9",
+        "rva": "0x18EED38",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowPetList>b__18_0",
+        "rva": "0x18EEEB0",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick>d__8.MoveNext",
+        "rva": "0x18EEF00",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<FillPetsList>b__0",
+        "rva": "0x18EF0D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<ShowPetList>b__1",
+        "rva": "0x18EF1D8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "PetFacePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.PetCompoundCfg"
+  ],
+  "target": {
+    "module": "ported::pet_evo_panel",
+    "plugin": "PetEvoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

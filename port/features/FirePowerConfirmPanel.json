@@ -1,0 +1,92 @@
+{
+  "id": "FirePowerConfirmPanel",
+  "kind": "panel",
+  "title": "FirePowerConfirmPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerConfirmPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x16E3760",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16E3938",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16E397C",
+        "status": "todo"
+      },
+      {
+        "name": "_ChangeConfirmBtnStatus",
+        "rva": "0x16E4390",
+        "status": "todo"
+      },
+      {
+        "name": "_Clocker",
+        "rva": "0x16E44EC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16E4588",
+        "status": "todo"
+      },
+      {
+        "name": "_OnConfirmBtnClick",
+        "rva": "0x16E4940",
+        "status": "todo"
+      },
+      {
+        "name": "_SomeoneConfirmCallback",
+        "rva": "0x16E4A4C",
+        "status": "todo"
+      },
+      {
+        "name": "_EveryoneConfirmTimeOutCallback",
+        "rva": "0x16E4D2C",
+        "status": "todo"
+      },
+      {
+        "name": "_CreateServerCallback",
+        "rva": "0x16E4DF8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16E4EEC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16E515C",
+        "status": "todo"
+      },
+      {
+        "name": "<_Clocker>d__15.MoveNext",
+        "rva": "0x16E52A4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "FirePowerLoadingPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.MatchmakingCfg",
+    "cfg.SoundCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_confirm_panel",
+    "plugin": "FirePowerConfirmPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

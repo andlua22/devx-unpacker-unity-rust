@@ -1,0 +1,127 @@
+{
+  "id": "SettingPcKeyGuidePanel",
+  "kind": "panel",
+  "title": "SettingPcKeyGuidePanel",
+  "status": "todo",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SettingPcKeyGuidePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x19C99E4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19C9ECC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowContent",
+        "rva": "0x19C9F60",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19CAC70",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19CAEC8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19CAF2C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19CAF78",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19CB92C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x19CBA10",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_1",
+        "rva": "0x19CBA6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_2",
+        "rva": "0x19CBA74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_3",
+        "rva": "0x19CBA7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_4",
+        "rva": "0x19CBA84",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_5",
+        "rva": "0x19CBA8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_6",
+        "rva": "0x19CBA94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_7",
+        "rva": "0x19CBA9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_8",
+        "rva": "0x19CBAA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_9",
+        "rva": "0x19CBAAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_10",
+        "rva": "0x19CBAB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_11",
+        "rva": "0x19CBABC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_12",
+        "rva": "0x19CBAC4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::setting_pc_key_guide_panel",
+    "plugin": "SettingPcKeyGuidePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

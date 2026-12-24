@@ -1,0 +1,77 @@
+{
+  "id": "BluePrintBuildSaveAlert",
+  "kind": "panel",
+  "title": "BluePrintBuildSaveAlert",
+  "status": "todo",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BluePrintBuildSaveAlert",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x151BA44",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x151BC38",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x151BC88",
+        "status": "todo"
+      },
+      {
+        "name": "Save",
+        "rva": "0x151BDFC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x151BFD8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x151C1F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x151C250",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x151C25C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_2",
+        "rva": "0x151C264",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_3",
+        "rva": "0x151C26C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<Save>b__0",
+        "rva": "0x151C290",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::blue_print_build_save_alert",
+    "plugin": "BluePrintBuildSaveAlertPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

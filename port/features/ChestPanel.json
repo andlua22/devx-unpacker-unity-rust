@@ -1,0 +1,297 @@
+{
+  "id": "ChestPanel",
+  "kind": "panel",
+  "title": "ChestPanel",
+  "status": "todo",
+  "priority": 2051,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ChestPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15B71B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15B750C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x15B7F10",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxList",
+        "rva": "0x15B8090",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxContent",
+        "rva": "0x15B8224",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateSelected",
+        "rva": "0x15B9720",
+        "status": "todo"
+      },
+      {
+        "name": "UpDateDropSelected",
+        "rva": "0x15B9854",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x15B9AEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTryOnRoleTips",
+        "rva": "0x15B9B48",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15B9C60",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15BA2E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshActivity",
+        "rva": "0x15BA334",
+        "status": "todo"
+      },
+      {
+        "name": "ShowChestActivityContent",
+        "rva": "0x15BA38C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBoxList",
+        "rva": "0x15BA704",
+        "status": "todo"
+      },
+      {
+        "name": "IsShowActivityMark",
+        "rva": "0x15BA74C",
+        "status": "todo"
+      },
+      {
+        "name": "IsContianBox",
+        "rva": "0x15BA8F0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxCell",
+        "rva": "0x15BAADC",
+        "status": "todo"
+      },
+      {
+        "name": "ClearEquipMarkData",
+        "rva": "0x15BAEA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfConsumTypeMoney",
+        "rva": "0x15BAF34",
+        "status": "todo"
+      },
+      {
+        "name": "GetBoxDropItems",
+        "rva": "0x15BB320",
+        "status": "todo"
+      },
+      {
+        "name": "SetEquipMarkId",
+        "rva": "0x15BB9C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfGiftPreview",
+        "rva": "0x15BBDF4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxDropModel",
+        "rva": "0x15BC4BC",
+        "status": "todo"
+      },
+      {
+        "name": "OpenBoxByType",
+        "rva": "0x15BCCC8",
+        "status": "todo"
+      },
+      {
+        "name": "GetOpenBoxNodeInfos",
+        "rva": "0x15BD334",
+        "status": "todo"
+      },
+      {
+        "name": "FillActivityCell",
+        "rva": "0x15BD6EC",
+        "status": "todo"
+      },
+      {
+        "name": "FillActivityBoxCell",
+        "rva": "0x15BDB80",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxDropsCell",
+        "rva": "0x15BDF88",
+        "status": "todo"
+      },
+      {
+        "name": "IsEquipById",
+        "rva": "0x15BE7AC",
+        "status": "todo"
+      },
+      {
+        "name": "FillGiftCell",
+        "rva": "0x15BE8BC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x15BEC88",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x15BF6C4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15BFAFC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15C0208",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_0",
+        "rva": "0x15C033C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__22_2",
+        "rva": "0x15C0348",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__22_1",
+        "rva": "0x15C0580",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowBoxContent>b__35_1",
+        "rva": "0x15C064C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass32_0.<FillBoxCell>b__0",
+        "rva": "0x15C06C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__0",
+        "rva": "0x15C0718",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__2",
+        "rva": "0x15C07FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__3",
+        "rva": "0x15C0840",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__4",
+        "rva": "0x15C0910",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__5",
+        "rva": "0x15C09A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__6",
+        "rva": "0x15C0A38",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowBoxContent>b__7",
+        "rva": "0x15C0A60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<FillActivityBoxCell>b__0",
+        "rva": "0x15C0A88",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass45_0.<FillBoxDropsCell>b__0",
+        "rva": "0x15C0D78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass45_0.<FillBoxDropsCell>b__1",
+        "rva": "0x15C0E6C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass50_0.<FillGiftCell>b__0",
+        "rva": "0x15C0EEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass52_0.<ShowHeroSkin>b__0",
+        "rva": "0x15C0F38",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestDescribePanel",
+      "ChestPopupPanel",
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.EquipSuitSkinCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.GiftBoxCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.TimeLimitActivityCfg",
+    "cfg.TimeLimitOpenBoxCfg",
+    "cfg.TreasureBoxBaoDiCfg",
+    "cfg.TreasureBoxCfg",
+    "cfg.TreasureBoxPriceCfg"
+  ],
+  "target": {
+    "module": "ported::chest_panel",
+    "plugin": "ChestPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

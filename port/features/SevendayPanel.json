@@ -1,0 +1,91 @@
+{
+  "id": "SevendayPanel",
+  "kind": "panel",
+  "title": "SevendayPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.SevendayPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13B1E18",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13B1F54",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePanel",
+        "rva": "0x13B2050",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13B211C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13B21E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnLobbySevenDayRefresh",
+        "rva": "0x13B2238",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x13B2280",
+        "status": "todo"
+      },
+      {
+        "name": "AttachEffectToIcon",
+        "rva": "0x13B2874",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13B2B74",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13B2EC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x13B2F64",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<FillCell>b__0",
+        "rva": "0x13B2F90",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<AttachEffectToIcon>b__0",
+        "rva": "0x13B314C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.EffectCfg",
+    "cfg.ItemCfg",
+    "cfg.SevenDaysSignInCfg"
+  ],
+  "target": {
+    "module": "ported::sevenday_panel",
+    "plugin": "SevendayPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

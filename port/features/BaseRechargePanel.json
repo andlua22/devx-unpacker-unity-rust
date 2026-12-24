@@ -1,0 +1,99 @@
+{
+  "id": "BaseRechargePanel",
+  "kind": "panel",
+  "title": "BaseRechargePanel",
+  "status": "todo",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BaseRechargePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x147714C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1477458",
+        "status": "todo"
+      },
+      {
+        "name": "SetCountDown",
+        "rva": "0x1477C58",
+        "status": "todo"
+      },
+      {
+        "name": "FillAwardItem",
+        "rva": "0x1477EF0",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1478230",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x147839C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1478408",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1478454",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14784A4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1478824",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x147887C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_1",
+        "rva": "0x1478888",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__4_2",
+        "rva": "0x1478A1C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillAwardItem>b__0",
+        "rva": "0x1478AE8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AnnouncePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BaseRechargeCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RechargeCfg"
+  ],
+  "target": {
+    "module": "ported::base_recharge_panel",
+    "plugin": "BaseRechargePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

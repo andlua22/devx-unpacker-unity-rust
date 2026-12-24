@@ -1,0 +1,152 @@
+{
+  "id": "WarChoiceConfirmPanel",
+  "kind": "panel",
+  "title": "WarChoiceConfirmPanel",
+  "status": "installed",
+  "priority": 1024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/warchoiceconfirmpanel.ab/CAB-d5a849df10c59c84cfcf6beac5471a4f",
+    "class": "SC.UI.WarChoiceConfirmPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1814A64",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1814E2C",
+        "status": "todo"
+      },
+      {
+        "name": "GetAreaName",
+        "rva": "0x18161E0",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshMasterInfo",
+        "rva": "0x181644C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1816B20",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1816DCC",
+        "status": "todo"
+      },
+      {
+        "name": "_CloseBtnClick",
+        "rva": "0x1816E18",
+        "status": "todo"
+      },
+      {
+        "name": "_ChangeModeBtnClick",
+        "rva": "0x1816EC0",
+        "status": "todo"
+      },
+      {
+        "name": "_LikeBtnClick",
+        "rva": "0x1816FC0",
+        "status": "todo"
+      },
+      {
+        "name": "_UnlikeBtnClick",
+        "rva": "0x18170D0",
+        "status": "todo"
+      },
+      {
+        "name": "_ShareBtnClick",
+        "rva": "0x18171E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x18172F0",
+        "status": "todo"
+      },
+      {
+        "name": "_ConfirmBtnClick",
+        "rva": "0x18177DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickJuBao",
+        "rva": "0x181849C",
+        "status": "todo"
+      },
+      {
+        "name": "_PasswordInpChanged",
+        "rva": "0x1818658",
+        "status": "todo"
+      },
+      {
+        "name": "OnCommunityGatePanelShow",
+        "rva": "0x1818764",
+        "status": "todo"
+      },
+      {
+        "name": "OnWarChoicePanelShow",
+        "rva": "0x181889C",
+        "status": "todo"
+      },
+      {
+        "name": "_SLoginFinished",
+        "rva": "0x1818A68",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAlertCustomReportStatus",
+        "rva": "0x1818B10",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1818E30",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x181921C",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickConfirm>b__13_0",
+        "rva": "0x1819274",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<_ConfirmBtnClick>b__0",
+        "rva": "0x18193D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<_ConfirmBtnClick>b__14_1",
+        "rva": "0x18196B8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CommunityGatePanel",
+      "WarChoicePanel",
+      "ZhuanJuHuaPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CompetionInfoCfg",
+    "cfg.MapCfg",
+    "cfg.ZhanJuCfg",
+    "cfg.ZhanjuRegionCfg"
+  ],
+  "target": {
+    "module": "ported::war_choice_confirm_panel",
+    "plugin": "WarChoiceConfirmPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

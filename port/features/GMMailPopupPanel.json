@@ -1,0 +1,84 @@
+{
+  "id": "GMMailPopupPanel",
+  "kind": "panel",
+  "title": "GMMailPopupPanel",
+  "status": "todo",
+  "priority": 3012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GMMailPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17469A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1746C20",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetRolesName",
+        "rva": "0x1746C70",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x17471B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1747348",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1747C48",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1747CAC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1747CF8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1747FC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x17480AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_1",
+        "rva": "0x17480B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_2",
+        "rva": "0x17480C4",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.GMMailChannelCfg"
+  ],
+  "target": {
+    "module": "ported::gm_mail_popup_panel",
+    "plugin": "GMMailPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

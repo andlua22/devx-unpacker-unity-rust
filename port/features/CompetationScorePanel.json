@@ -1,0 +1,104 @@
+{
+  "id": "CompetationScorePanel",
+  "kind": "panel",
+  "title": "CompetationScorePanel",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CompetationScorePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1670F48",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16710B0",
+        "status": "todo"
+      },
+      {
+        "name": "_Clocker",
+        "rva": "0x1671290",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x167132C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16714EC",
+        "status": "todo"
+      },
+      {
+        "name": "_OnCloseBtnClick",
+        "rva": "0x1671538",
+        "status": "todo"
+      },
+      {
+        "name": "_OnHelpBtnClick",
+        "rva": "0x16715E0",
+        "status": "todo"
+      },
+      {
+        "name": "_SwitchTeamAndMembers",
+        "rva": "0x16716C8",
+        "status": "todo"
+      },
+      {
+        "name": "_ClearTeamScoreCell",
+        "rva": "0x1671B60",
+        "status": "todo"
+      },
+      {
+        "name": "_FillTeamScoreCell",
+        "rva": "0x1671C28",
+        "status": "todo"
+      },
+      {
+        "name": "_STopTenScore",
+        "rva": "0x16723A8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1672874",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1672ABC",
+        "status": "todo"
+      },
+      {
+        "name": "<_Clocker>d__8.MoveNext",
+        "rva": "0x1673BEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass15_0.<_FillTeamScoreCell>b__0",
+        "rva": "0x1674110",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.CompetionCompCost",
+    "cfg.CompetionInfoCfg",
+    "cfg.CompetitionReward",
+    "cfg.CompetitionTicketInfo"
+  ],
+  "target": {
+    "module": "ported::competation_score_panel",
+    "plugin": "CompetationScorePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

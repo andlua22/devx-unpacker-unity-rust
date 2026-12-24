@@ -1,0 +1,103 @@
+{
+  "id": "Xiyouzp_Jiangliyy",
+  "kind": "panel",
+  "title": "Xiyouzp_Jiangliyy",
+  "status": "todo",
+  "priority": 999015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.Xiyouzp_Jiangliyy",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B27650",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllTexts",
+        "rva": "0x1B27E1C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B27F80",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B27FD0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateUi",
+        "rva": "0x1B280E0",
+        "status": "todo"
+      },
+      {
+        "name": "PreviewButton.UpdateItem",
+        "rva": "0x1B28918",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B289B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B28A18",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B2919C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1B29240",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x1B2924C",
+        "status": "todo"
+      },
+      {
+        "name": "PreviewButton.Awake",
+        "rva": "0x1B292B8",
+        "status": "todo"
+      },
+      {
+        "name": "PreviewButton.SetIcon",
+        "rva": "0x1B294C4",
+        "status": "todo"
+      },
+      {
+        "name": "PreviewButton.SetName",
+        "rva": "0x1B2967C",
+        "status": "todo"
+      },
+      {
+        "name": "PreviewButton.onClick",
+        "rva": "0x1B2974C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BlockTypeInfoCfg",
+    "cfg.DrawLackyAwardCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::xiyouzp_jiangliyy",
+    "plugin": "Xiyouzp_JiangliyyPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

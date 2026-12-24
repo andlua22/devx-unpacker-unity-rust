@@ -1,0 +1,341 @@
+{
+  "id": "CarDiyTuZhianel",
+  "kind": "panel",
+  "title": "CarDiyTuZhianel",
+  "status": "todo",
+  "priority": 999062,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyTuZhianel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BA4A40",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BA579C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BA6368",
+        "status": "todo"
+      },
+      {
+        "name": "get_ShowPoint",
+        "rva": "0x1BA63B8",
+        "status": "todo"
+      },
+      {
+        "name": "set_ShowPoint",
+        "rva": "0x1BA63C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetAllPointMode",
+        "rva": "0x1BA63CC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowInfo",
+        "rva": "0x1BA64CC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BA658C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1BA6754",
+        "status": "todo"
+      },
+      {
+        "name": "OnAssemblyTypeClick",
+        "rva": "0x1BA6AC4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BA6C68",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1BA6D34",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x1BA6E24",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab2",
+        "rva": "0x1BA6EEC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x1BA71B4",
+        "status": "todo"
+      },
+      {
+        "name": "SortComponent",
+        "rva": "0x1BA7334",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x1BA750C",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x1BA78D4",
+        "status": "todo"
+      },
+      {
+        "name": "FillComponentCell",
+        "rva": "0x1BA7C80",
+        "status": "todo"
+      },
+      {
+        "name": "FillCellData2",
+        "rva": "0x1BA804C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMaterialScroll",
+        "rva": "0x1BA8420",
+        "status": "todo"
+      },
+      {
+        "name": "ParseStr",
+        "rva": "0x1BA8578",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialCell",
+        "rva": "0x1BA8658",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialCellMecha",
+        "rva": "0x1BA88DC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BA8B60",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_0",
+        "rva": "0x1BA8C44",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_1",
+        "rva": "0x1BA8C50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_2",
+        "rva": "0x1BA8CCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_3",
+        "rva": "0x1BA8D48",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_4",
+        "rva": "0x1BA8DF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_5",
+        "rva": "0x1BA8DF4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_6",
+        "rva": "0x1BA8DFC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_7",
+        "rva": "0x1BA8E04",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_8",
+        "rva": "0x1BA8E0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_9",
+        "rva": "0x1BA8E14",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_10",
+        "rva": "0x1BA8E1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_11",
+        "rva": "0x1BA8E24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_12",
+        "rva": "0x1BA8E2C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_13",
+        "rva": "0x1BA8E34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_14",
+        "rva": "0x1BA8E3C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_15",
+        "rva": "0x1BA8E44",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_16",
+        "rva": "0x1BA8E4C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_17",
+        "rva": "0x1BA8E54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_18",
+        "rva": "0x1BA8E5C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_19",
+        "rva": "0x1BA8E64",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_20",
+        "rva": "0x1BA8E6C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_21",
+        "rva": "0x1BA8E74",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_22",
+        "rva": "0x1BA8E7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_23",
+        "rva": "0x1BA8E84",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_24",
+        "rva": "0x1BA8E8C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_25",
+        "rva": "0x1BA8E94",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_26",
+        "rva": "0x1BA8E9C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_27",
+        "rva": "0x1BA8EA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_28",
+        "rva": "0x1BA8EAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__117_29",
+        "rva": "0x1BA8FCC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass131_0.<ChangeTab>b__0",
+        "rva": "0x1BA90D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass133_0.<FillComponentCell>b__0",
+        "rva": "0x1BA90F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass134_0.<FillCellData2>b__0",
+        "rva": "0x1BA9124",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass135_0.<SelectItem>b__0",
+        "rva": "0x1BA9154",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass136_0.<SelectItem>b__0",
+        "rva": "0x1BA93C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass139_0.<FillMaterialCell>b__0",
+        "rva": "0x1BA95A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass140_0.<FillMaterialCellMecha>b__0",
+        "rva": "0x1BA9640",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "CarDiyComponentInfoPanel",
+      "ChestSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AssembledMechaComCfg",
+    "cfg.AssembledVehicleComCfg",
+    "cfg.ItemCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_tu_zhianel",
+    "plugin": "CarDiyTuZhianelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

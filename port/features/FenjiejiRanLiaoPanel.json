@@ -1,0 +1,312 @@
+{
+  "id": "FenjiejiRanLiaoPanel",
+  "kind": "panel",
+  "title": "FenjiejiRanLiaoPanel",
+  "status": "todo",
+  "priority": 999056,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FenjiejiRanLiaoPanel",
+    "methods": [
+      {
+        "name": "NewEnergyInit",
+        "rva": "0x16C7DD0",
+        "status": "todo"
+      },
+      {
+        "name": "NewEnergyShow",
+        "rva": "0x16C81C0",
+        "status": "todo"
+      },
+      {
+        "name": "NewEnergyHide",
+        "rva": "0x16C84DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTab",
+        "rva": "0x16C8534",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16C867C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x16C86CC",
+        "status": "todo"
+      },
+      {
+        "name": "SetStupidSplitNum",
+        "rva": "0x16C8BB4",
+        "status": "todo"
+      },
+      {
+        "name": "GetStupidSplitNum",
+        "rva": "0x16C8C34",
+        "status": "todo"
+      },
+      {
+        "name": "BagCapacityEnough",
+        "rva": "0x16C8CF0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16C9318",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x16C99D4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshAllData",
+        "rva": "0x16C9A18",
+        "status": "todo"
+      },
+      {
+        "name": "SetProductionCellShow",
+        "rva": "0x16C9BB8",
+        "status": "todo"
+      },
+      {
+        "name": "SetFuelCellShow",
+        "rva": "0x16C9CC4",
+        "status": "todo"
+      },
+      {
+        "name": "JuDian",
+        "rva": "0x16C9DD0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16C9F54",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBag",
+        "rva": "0x16CA414",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBagItemScroll",
+        "rva": "0x16CA480",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x16CA6CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingInfo",
+        "rva": "0x16CA80C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMaterialScroll",
+        "rva": "0x16CA950",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateProductionScroll",
+        "rva": "0x16CAAA4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFuelScroll",
+        "rva": "0x16CABD8",
+        "status": "todo"
+      },
+      {
+        "name": "FillFuelCell",
+        "rva": "0x16CAD04",
+        "status": "todo"
+      },
+      {
+        "name": "FirstIndex",
+        "rva": "0x16CB140",
+        "status": "todo"
+      },
+      {
+        "name": "FillMaterialCell",
+        "rva": "0x16CB2D4",
+        "status": "todo"
+      },
+      {
+        "name": "FillProductionCells",
+        "rva": "0x16CB764",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateBagItem",
+        "rva": "0x16CBB40",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateBagFuel",
+        "rva": "0x16CC154",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagFuelCell",
+        "rva": "0x16CC768",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x16CCC34",
+        "status": "todo"
+      },
+      {
+        "name": "JiaRanLiao",
+        "rva": "0x16CD100",
+        "status": "todo"
+      },
+      {
+        "name": "JiaDongXi",
+        "rva": "0x16CD14C",
+        "status": "todo"
+      },
+      {
+        "name": "JiaYuanLiao",
+        "rva": "0x16CD770",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16CD7BC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16CE014",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_0",
+        "rva": "0x16CE1A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_1",
+        "rva": "0x16CE1B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_2",
+        "rva": "0x16CE3C0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_3",
+        "rva": "0x16CE49C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_4",
+        "rva": "0x16CE628",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_5",
+        "rva": "0x16CE6F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_6",
+        "rva": "0x16CE70C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__17_7",
+        "rva": "0x16CE728",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<NewEnergyInit>b__0",
+        "rva": "0x16CE764",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass30_0.<FillFuelCell>b__0",
+        "rva": "0x16CE7C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass32_0.<FillMaterialCell>b__0",
+        "rva": "0x16CE970",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass36_0.<FillProductionCells>b__0",
+        "rva": "0x16CEB20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FiltrateBagItem>b__37_0",
+        "rva": "0x16CEDA8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FiltrateBagItem>b__37_1",
+        "rva": "0x16CEDC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FiltrateBagFuel>b__38_0",
+        "rva": "0x16CEDE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FiltrateBagFuel>b__38_1",
+        "rva": "0x16CEE08",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBagFuelCell>b__0",
+        "rva": "0x16CEE28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillBagFuelCell>b__1",
+        "rva": "0x16CF14C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<FillBagItemCell>b__0",
+        "rva": "0x16CF1BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass41_0.<FillBagItemCell>b__1",
+        "rva": "0x16CF4E0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "BagSplitPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BuildPart",
+    "cfg.FunctionFacilityDescCfg",
+    "cfg.GNSSCapacityCfg",
+    "cfg.GNSSFuelCfg",
+    "cfg.GNSSMaterialCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::fenjieji_ran_liao_panel",
+    "plugin": "FenjiejiRanLiaoPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

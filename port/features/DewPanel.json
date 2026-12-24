@@ -1,0 +1,146 @@
+{
+  "id": "DewPanel",
+  "kind": "panel",
+  "title": "DewPanel",
+  "status": "todo",
+  "priority": 999024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.DewPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x169CE24",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x169D08C",
+        "status": "todo"
+      },
+      {
+        "name": "PutDewToBottle",
+        "rva": "0x169D0DC",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x169D610",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x169D6D4",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBottleList",
+        "rva": "0x169DD88",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x169E24C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDcData",
+        "rva": "0x169E4C8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x169E844",
+        "status": "todo"
+      },
+      {
+        "name": "OnSPutDewToBottle",
+        "rva": "0x169EE54",
+        "status": "todo"
+      },
+      {
+        "name": "OnSDrinkFromDew",
+        "rva": "0x169EF8C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBagNoPos",
+        "rva": "0x169F018",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFacilityBuildingUpdate",
+        "rva": "0x169F064",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x169F258",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagItemCell",
+        "rva": "0x169F2C0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetDewCollectorInfo",
+        "rva": "0x169F62C",
+        "status": "todo"
+      },
+      {
+        "name": "SelfDown",
+        "rva": "0x169F6B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x169F728",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x169FA34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x169FB18",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_1",
+        "rva": "0x169FB24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_2",
+        "rva": "0x169FC7C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_3",
+        "rva": "0x169FC80",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__7.MoveNext",
+        "rva": "0x169FCA8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.DewCollectorCapacityCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::dew_panel",
+    "plugin": "DewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

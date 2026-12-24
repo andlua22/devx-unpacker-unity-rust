@@ -1,0 +1,175 @@
+{
+  "id": "OneyuanRechargePanel",
+  "kind": "panel",
+  "title": "OneyuanRechargePanel",
+  "status": "todo",
+  "priority": 999029,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.OneyuanRechargePanel",
+    "methods": [
+      {
+        "name": "set_NowTime",
+        "rva": "0x13F06B8",
+        "status": "todo"
+      },
+      {
+        "name": "get_NowTime",
+        "rva": "0x13F0714",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x13F0784",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13F0C90",
+        "status": "todo"
+      },
+      {
+        "name": "InitEF",
+        "rva": "0x13F0FC8",
+        "status": "todo"
+      },
+      {
+        "name": "InitLeftReward",
+        "rva": "0x13F10C0",
+        "status": "todo"
+      },
+      {
+        "name": "InitRightReward",
+        "rva": "0x13F1434",
+        "status": "todo"
+      },
+      {
+        "name": "InitRechargeAndChouJiangInfo",
+        "rva": "0x13F1AA4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13F2994",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13F2BEC",
+        "status": "todo"
+      },
+      {
+        "name": "GetCanRewardNum",
+        "rva": "0x13F2C30",
+        "status": "todo"
+      },
+      {
+        "name": "SetLeftRewardScp",
+        "rva": "0x13F2F6C",
+        "status": "todo"
+      },
+      {
+        "name": "GetOuqiDay",
+        "rva": "0x13F32C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetReward",
+        "rva": "0x13F3350",
+        "status": "todo"
+      },
+      {
+        "name": "OnRecharge",
+        "rva": "0x13F3460",
+        "status": "todo"
+      },
+      {
+        "name": "SetRightRewardScp",
+        "rva": "0x13F3648",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshOneYuanPanel",
+        "rva": "0x13F3A3C",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenCloseActivity",
+        "rva": "0x13F3A8C",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x13F3BB4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13F3C64",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13F3CB4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13F4408",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_0",
+        "rva": "0x13F4460",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_1",
+        "rva": "0x13F446C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__10_2",
+        "rva": "0x13F4478",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__10_3",
+        "rva": "0x13F45A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__10_4",
+        "rva": "0x13F4638",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<SetLeftRewardScp>b__0",
+        "rva": "0x13F4704",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<SetRightRewardScp>b__0",
+        "rva": "0x13F482C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AnnouncePanel",
+      "OneyuanRewardPanel",
+      "OneyuanRulePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.OneYuanCfg",
+    "cfg.QualityCfg"
+  ],
+  "target": {
+    "module": "ported::oneyuan_recharge_panel",
+    "plugin": "OneyuanRechargePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

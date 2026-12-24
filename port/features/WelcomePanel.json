@@ -1,0 +1,89 @@
+{
+  "id": "WelcomePanel",
+  "kind": "panel",
+  "title": "WelcomePanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.WelcomePanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C141A4",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C144DC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C14780",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoAcceptApply1",
+        "rva": "0x1C147C4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtn",
+        "rva": "0x1C14840",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoAcceptApply2",
+        "rva": "0x1C148E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoAcceptApply3",
+        "rva": "0x1C1495C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C149D8",
+        "status": "todo"
+      },
+      {
+        "name": "ChoosePattern",
+        "rva": "0x1C14CD0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C14DE0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1C14E44",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C14E90",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__24_0",
+        "rva": "0x1C14EE8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.WelcomeCfg"
+  ],
+  "target": {
+    "module": "ported::welcome_panel",
+    "plugin": "WelcomePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

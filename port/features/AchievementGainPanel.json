@@ -1,0 +1,79 @@
+{
+  "id": "AchievementGainPanel",
+  "kind": "panel",
+  "title": "AchievementGainPanel",
+  "status": "todo",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.AchievementGainPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x138D7A0",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x138D8B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshList",
+        "rva": "0x138DA04",
+        "status": "todo"
+      },
+      {
+        "name": "FillAchievementTaskCell",
+        "rva": "0x138DCC8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x138E40C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x138E548",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x138E594",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x138E5E4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x138E78C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x138E7E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass5_0.<FillAchievementTaskCell>b__0",
+        "rva": "0x138E818",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.TaskCfg"
+  ],
+  "target": {
+    "module": "ported::achievement_gain_panel",
+    "plugin": "AchievementGainPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

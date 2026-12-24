@@ -1,0 +1,99 @@
+{
+  "id": "AppealPanel",
+  "kind": "panel",
+  "title": "AppealPanel",
+  "status": "todo",
+  "priority": 4015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.AppealPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13FD91C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13FDC98",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13FDF9C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13FE0C8",
+        "status": "todo"
+      },
+      {
+        "name": "Submit",
+        "rva": "0x13FE10C",
+        "status": "todo"
+      },
+      {
+        "name": "SendMsg",
+        "rva": "0x13FE358",
+        "status": "todo"
+      },
+      {
+        "name": "AppealTips",
+        "rva": "0x13FE3FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnHttpRequestDone",
+        "rva": "0x13FE5B4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13FE770",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13FE7C0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13FEA30",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x13FEADC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x13FEAE8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x13FEAF4",
+        "status": "todo"
+      },
+      {
+        "name": "<SendMsg>d__15.MoveNext",
+        "rva": "0x13FEB2C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "AppealPopupPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::appeal_panel",
+    "plugin": "AppealPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

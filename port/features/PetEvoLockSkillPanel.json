@@ -1,0 +1,84 @@
+{
+  "id": "PetEvoLockSkillPanel",
+  "kind": "panel",
+  "title": "PetEvoLockSkillPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetEvoLockSkillPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18E5770",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18E58BC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18E5D28",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18E5DE0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18E5E30",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18E630C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x18E63F0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x18E63FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_0.<onShow>b__1",
+        "rva": "0x18E6428",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_1.<onShow>b__2",
+        "rva": "0x18E6704",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass1_2.<onShow>b__3",
+        "rva": "0x18E682C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__1_0",
+        "rva": "0x18E69C0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.PetGeneCfg"
+  ],
+  "target": {
+    "module": "ported::pet_evo_lock_skill_panel",
+    "plugin": "PetEvoLockSkillPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

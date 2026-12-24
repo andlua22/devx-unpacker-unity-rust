@@ -1,0 +1,119 @@
+{
+  "id": "BattleWatchPanel",
+  "kind": "panel",
+  "title": "BattleWatchPanel",
+  "status": "todo",
+  "priority": 999019,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.BattleWatchPanel",
+    "methods": [
+      {
+        "name": "get_txt_curLookIndexObj",
+        "rva": "0x1512518",
+        "status": "todo"
+      },
+      {
+        "name": "get_btn_showLookPlayersObj",
+        "rva": "0x1512560",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15125A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowLookPlayers",
+        "rva": "0x1512944",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTeamateList",
+        "rva": "0x1512A50",
+        "status": "todo"
+      },
+      {
+        "name": "FillLookModelTeamPlayer",
+        "rva": "0x1512C20",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCurLookInfo",
+        "rva": "0x1512FC0",
+        "status": "todo"
+      },
+      {
+        "name": "LookModelCameraStateChange",
+        "rva": "0x15132A0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLookPlayer",
+        "rva": "0x1513500",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCurLookPlayerHp",
+        "rva": "0x151371C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1513908",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1513A9C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1513AF4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1513BF8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1514044",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__5_0",
+        "rva": "0x1514128",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__5_1",
+        "rva": "0x151419C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__5_2",
+        "rva": "0x1514304",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<FillLookModelTeamPlayer>b__0",
+        "rva": "0x15144D8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BattleMapPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::battle_watch_panel",
+    "plugin": "BattleWatchPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

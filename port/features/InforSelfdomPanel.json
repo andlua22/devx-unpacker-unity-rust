@@ -1,0 +1,150 @@
+{
+  "id": "InforSelfdomPanel",
+  "kind": "panel",
+  "title": "InforSelfdomPanel",
+  "status": "todo",
+  "priority": 999025,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.InforSelfdomPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1924484",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1924730",
+        "status": "todo"
+      },
+      {
+        "name": "SetHead",
+        "rva": "0x1924918",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadFrame",
+        "rva": "0x19249F8",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadData",
+        "rva": "0x1924ADC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1924BE4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1924C34",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1924C8C",
+        "status": "todo"
+      },
+      {
+        "name": "FillHeadItemData",
+        "rva": "0x1924CD0",
+        "status": "todo"
+      },
+      {
+        "name": "IsLockHead",
+        "rva": "0x1925028",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateHeadData",
+        "rva": "0x1925084",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateHeadItemData",
+        "rva": "0x1925144",
+        "status": "todo"
+      },
+      {
+        "name": "SetFrameData",
+        "rva": "0x19252B8",
+        "status": "todo"
+      },
+      {
+        "name": "FillFrameItemData",
+        "rva": "0x19253B4",
+        "status": "todo"
+      },
+      {
+        "name": "IsLockFrame",
+        "rva": "0x1925658",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFrameData",
+        "rva": "0x19256B4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFrameItemData",
+        "rva": "0x1925774",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x1925854",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19259D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1925DD0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1925E28",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_1",
+        "rva": "0x1925E34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x1925E3C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass13_0.<FillHeadItemData>b__0",
+        "rva": "0x1925E70",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillFrameItemData>b__0",
+        "rva": "0x1925EA8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.RoleHeadCfg",
+    "cfg.RoleHeadFrameCfg"
+  ],
+  "target": {
+    "module": "ported::infor_selfdom_panel",
+    "plugin": "InforSelfdomPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

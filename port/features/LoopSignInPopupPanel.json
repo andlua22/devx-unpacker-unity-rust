@@ -1,0 +1,69 @@
+{
+  "id": "LoopSignInPopupPanel",
+  "kind": "panel",
+  "title": "LoopSignInPopupPanel",
+  "status": "todo",
+  "priority": 3009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LoopSignInPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13EC350",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13EC4A0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13EC66C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13EC6D0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13EC71C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13EC76C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13EC99C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x13EC9F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x13ECA00",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::loop_sign_in_popup_panel",
+    "plugin": "LoopSignInPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

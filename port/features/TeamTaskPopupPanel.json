@@ -1,0 +1,79 @@
+{
+  "id": "TeamTaskPopupPanel",
+  "kind": "panel",
+  "title": "TeamTaskPopupPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.TeamTaskPopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1AE3CAC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1AE3E58",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1AE3EFC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1AE3F40",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1AE4038",
+        "status": "todo"
+      },
+      {
+        "name": "Reset",
+        "rva": "0x1AE409C",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x1AE4110",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBack",
+        "rva": "0x1AE427C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickConfirm",
+        "rva": "0x1AE4328",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AE43D4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AE4590",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "TeamTaskPopupPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::team_task_popup_panel",
+    "plugin": "TeamTaskPopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

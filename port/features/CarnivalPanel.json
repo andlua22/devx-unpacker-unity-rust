@@ -1,0 +1,155 @@
+{
+  "id": "CarnivalPanel",
+  "kind": "panel",
+  "title": "CarnivalPanel",
+  "status": "todo",
+  "priority": 999025,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarnivalPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15A405C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15A4350",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x15A4824",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLeftContent",
+        "rva": "0x15A4990",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRightContent",
+        "rva": "0x15A50C0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15A5214",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTaskContent",
+        "rva": "0x15A5264",
+        "status": "todo"
+      },
+      {
+        "name": "SortTask",
+        "rva": "0x15A5438",
+        "status": "todo"
+      },
+      {
+        "name": "InitTaskItem",
+        "rva": "0x15A571C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAwardModel",
+        "rva": "0x15A6520",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x15A68C8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15A6924",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15A6CFC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x15A6D48",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x15A71D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTryOnRoleTips",
+        "rva": "0x15A7504",
+        "status": "todo"
+      },
+      {
+        "name": "ModelShowFinish",
+        "rva": "0x15A7564",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15A7C5C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15A81FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x15A8254",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__5_1",
+        "rva": "0x15A82F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__5_2",
+        "rva": "0x15A83C0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_0.<InitTaskItem>b__0",
+        "rva": "0x15A8540",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass11_1.<InitTaskItem>b__1",
+        "rva": "0x15A861C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass18_0.<ShowHeroSkin>b__0",
+        "rva": "0x15A86F8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.TaskCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::carnival_panel",
+    "plugin": "CarnivalPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

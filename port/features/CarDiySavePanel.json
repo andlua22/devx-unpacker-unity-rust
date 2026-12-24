@@ -1,0 +1,133 @@
+{
+  "id": "CarDiySavePanel",
+  "kind": "panel",
+  "title": "CarDiySavePanel",
+  "status": "todo",
+  "priority": 999021,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiySavePanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1BA229C",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1BA248C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1BA262C",
+        "status": "todo"
+      },
+      {
+        "name": "SendSaveOffacial",
+        "rva": "0x1BA267C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1BA2774",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDrawList",
+        "rva": "0x1BA2984",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1BA2B58",
+        "status": "todo"
+      },
+      {
+        "name": "ToClickClose",
+        "rva": "0x1BA2D08",
+        "status": "todo"
+      },
+      {
+        "name": "OnSAssembledVehicleUnlockDrawCapacity",
+        "rva": "0x1BA2DF8",
+        "status": "todo"
+      },
+      {
+        "name": "FillDraw",
+        "rva": "0x1BA2E58",
+        "status": "todo"
+      },
+      {
+        "name": "Unlock",
+        "rva": "0x1BA35BC",
+        "status": "todo"
+      },
+      {
+        "name": "GetCostStr",
+        "rva": "0x1BA3688",
+        "status": "todo"
+      },
+      {
+        "name": "MoneyEnough",
+        "rva": "0x1BA38BC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1BA3D4C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_0",
+        "rva": "0x1BA3DA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__9_1",
+        "rva": "0x1BA3DB0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillDraw>b__2",
+        "rva": "0x1BA45A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillDraw>b__0",
+        "rva": "0x1BA45D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<FillDraw>b__1",
+        "rva": "0x1BA45F8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_1.<FillDraw>b__3",
+        "rva": "0x1BA4900",
+        "status": "todo"
+      },
+      {
+        "name": "<Unlock>d__18.MoveNext",
+        "rva": "0x1BA493C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CarDiyBuildPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AssembledMechaUnlockDrawCfg",
+    "cfg.AssembledUnlockDrawCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_save_panel",
+    "plugin": "CarDiySavePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,69 @@
+{
+  "id": "LadderLevelUpPanel",
+  "kind": "panel",
+  "title": "LadderLevelUpPanel",
+  "status": "todo",
+  "priority": 999009,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LadderLevelUpPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17B0C58",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17B0D98",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17B0DE8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17B10DC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17B1134",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17B1178",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17B135C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x17B13B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_1",
+        "rva": "0x17B13C0",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LadderTaskPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::ladder_level_up_panel",
+    "plugin": "LadderLevelUpPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

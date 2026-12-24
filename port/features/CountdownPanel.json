@@ -1,0 +1,80 @@
+{
+  "id": "CountdownPanel",
+  "kind": "panel",
+  "title": "CountdownPanel",
+  "status": "todo",
+  "priority": 2011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CountdownPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17DBF30",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17DC048",
+        "status": "todo"
+      },
+      {
+        "name": "SetList",
+        "rva": "0x17DC194",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x17DC980",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTime",
+        "rva": "0x17DCBE0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17DCDF0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17DCF34",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17DCF80",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17DCFD0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17DD2FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x17DD39C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ZhanJuCfg",
+    "cfg.ZhanjuRegionCfg"
+  ],
+  "target": {
+    "module": "ported::countdown_panel",
+    "plugin": "CountdownPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,104 @@
+{
+  "id": "LossPanel",
+  "kind": "panel",
+  "title": "LossPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LossPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17D6D30",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17D7080",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17D70D0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeToPage",
+        "rva": "0x17D7248",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17D733C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCurTab",
+        "rva": "0x17D7468",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCurTab",
+        "rva": "0x17D74B4",
+        "status": "todo"
+      },
+      {
+        "name": "FiltrateList",
+        "rva": "0x17D77CC",
+        "status": "todo"
+      },
+      {
+        "name": "FillInfoCell",
+        "rva": "0x17D7974",
+        "status": "todo"
+      },
+      {
+        "name": "GetTime",
+        "rva": "0x17D80F0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17D83A8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17D87B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_0",
+        "rva": "0x17D8854",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__6_1",
+        "rva": "0x17D8860",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass14_0.<FillInfoCell>b__1",
+        "rva": "0x17D8888",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<FillInfoCell>b__14_0",
+        "rva": "0x17D89D0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.MapCfg"
+  ],
+  "target": {
+    "module": "ported::loss_panel",
+    "plugin": "LossPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

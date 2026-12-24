@@ -1,0 +1,62 @@
+{
+  "id": "OneyuanRulePanel",
+  "kind": "panel",
+  "title": "OneyuanRulePanel",
+  "status": "todo",
+  "priority": 999008,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.OneyuanRulePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13F566C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13F574C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13F57AC",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13F5804",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13F5848",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13F5898",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13F5A0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x13F5A64",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::oneyuan_rule_panel",
+    "plugin": "OneyuanRulePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

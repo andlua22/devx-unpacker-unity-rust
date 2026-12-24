@@ -1,0 +1,3077 @@
+{
+  "id": "BattlePanel",
+  "kind": "panel",
+  "title": "BattlePanel",
+  "status": "installed",
+  "priority": 999597,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/battlepanel.ab/CAB-4e1ab971ec73d024c6999c29f26daeaa",
+    "class": "SC.UI.BattlePanel",
+    "methods": [
+      {
+        "name": "get_m_compassImageObj",
+        "rva": "0x149FD54",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_marksArray",
+        "rva": "0x149FD9C",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_footSoundObj",
+        "rva": "0x149FDE4",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_vehicleSoundObj",
+        "rva": "0x149FE2C",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_gunSoundObj",
+        "rva": "0x149FE74",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_airdropSoundObj",
+        "rva": "0x149FEBC",
+        "status": "todo"
+      },
+      {
+        "name": "get_m_wurenjiSoundObj",
+        "rva": "0x149FF04",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x149FF4C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseGm",
+        "rva": "0x14A6B7C",
+        "status": "todo"
+      },
+      {
+        "name": "InitKaijing",
+        "rva": "0x14A6CD4",
+        "status": "todo"
+      },
+      {
+        "name": "ResetBuildsBts",
+        "rva": "0x14A6F6C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshQuickUseItems",
+        "rva": "0x14A7100",
+        "status": "todo"
+      },
+      {
+        "name": "AimInit",
+        "rva": "0x14A7FC0",
+        "status": "todo"
+      },
+      {
+        "name": "OnClearBtns",
+        "rva": "0x14A8304",
+        "status": "todo"
+      },
+      {
+        "name": "AttachNonCombatBtnEvent",
+        "rva": "0x14A8538",
+        "status": "todo"
+      },
+      {
+        "name": "SkillInit",
+        "rva": "0x14A8CAC",
+        "status": "todo"
+      },
+      {
+        "name": "InitDrinkWater",
+        "rva": "0x14A8F50",
+        "status": "todo"
+      },
+      {
+        "name": "InitPc",
+        "rva": "0x14A9030",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshBaseUpgradeEffect",
+        "rva": "0x14AA8E0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCompetitionRed",
+        "rva": "0x14AAA4C",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerPlayerInWater",
+        "rva": "0x14AAC20",
+        "status": "todo"
+      },
+      {
+        "name": "_onInitQuickMark",
+        "rva": "0x14AAFC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDesotryEwall",
+        "rva": "0x14AB358",
+        "status": "todo"
+      },
+      {
+        "name": "OnRemoveEwall",
+        "rva": "0x14AB464",
+        "status": "todo"
+      },
+      {
+        "name": "OnInstallEwall",
+        "rva": "0x14AB570",
+        "status": "todo"
+      },
+      {
+        "name": "OnCompetitionScoreRankBtnClicked",
+        "rva": "0x14AB708",
+        "status": "todo"
+      },
+      {
+        "name": "OnFinishHuntBaseMonster",
+        "rva": "0x14AB7DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpChangeSkin",
+        "rva": "0x14AB884",
+        "status": "todo"
+      },
+      {
+        "name": "OnRequestBaseMonster",
+        "rva": "0x14AB9D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSMonsterRetreatTime",
+        "rva": "0x14ABBFC",
+        "status": "todo"
+      },
+      {
+        "name": "UptateMonsterReTreatTime",
+        "rva": "0x14ABCAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPermit_vehicle",
+        "rva": "0x14ABDE8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOperate_vehicle",
+        "rva": "0x14ABF84",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickWarRank",
+        "rva": "0x14AC120",
+        "status": "todo"
+      },
+      {
+        "name": "OnPressedSwimUp",
+        "rva": "0x14AC22C",
+        "status": "todo"
+      },
+      {
+        "name": "OnPressedSwimDown",
+        "rva": "0x14AC3A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSyncAimRadius",
+        "rva": "0x14AC51C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateZhunxingPos",
+        "rva": "0x14AC780",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLookedRadius",
+        "rva": "0x14AC948",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPenqi",
+        "rva": "0x14AC98C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCZWrj",
+        "rva": "0x14ACC24",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBaseBossTime",
+        "rva": "0x14ACF8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfRoleExpIcon",
+        "rva": "0x14AD098",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeExpCardTime",
+        "rva": "0x14AD758",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLoadSawOil",
+        "rva": "0x14AD7F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterSafeZone",
+        "rva": "0x14AD850",
+        "status": "todo"
+      },
+      {
+        "name": "HideSafe_tips",
+        "rva": "0x14AD9D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnLeaveSafeZone",
+        "rva": "0x14ADB3C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateQuickChatCd",
+        "rva": "0x14ADCC4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePenQiCd",
+        "rva": "0x14ADE2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSendShortCutKey",
+        "rva": "0x14ADF94",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshQuickChatPos",
+        "rva": "0x14AE964",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickQuickChat",
+        "rva": "0x14AEE4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFreeBuildModel",
+        "rva": "0x14AEF7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeLanguageEvent",
+        "rva": "0x14AF0E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x14AF650",
+        "status": "todo"
+      },
+      {
+        "name": "OnToolBoxMaterialChange",
+        "rva": "0x14B050C",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemListChange",
+        "rva": "0x14B066C",
+        "status": "todo"
+      },
+      {
+        "name": "GetBuildCutdownTime",
+        "rva": "0x14B0A64",
+        "status": "todo"
+      },
+      {
+        "name": "OnESCSetting",
+        "rva": "0x14B0CD8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSetting",
+        "rva": "0x14B0F98",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x14B10A8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGm",
+        "rva": "0x14B31E0",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllKillItem",
+        "rva": "0x14B334C",
+        "status": "todo"
+      },
+      {
+        "name": "HideSaveSelfPanel",
+        "rva": "0x14B3500",
+        "status": "todo"
+      },
+      {
+        "name": "HideWaterEffect",
+        "rva": "0x14B35DC",
+        "status": "todo"
+      },
+      {
+        "name": "AimShow",
+        "rva": "0x14B3674",
+        "status": "todo"
+      },
+      {
+        "name": "SkillShow",
+        "rva": "0x14B36BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetLevel",
+        "rva": "0x14B375C",
+        "status": "todo"
+      },
+      {
+        "name": "SetRadiation",
+        "rva": "0x14B4400",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshEnterRadiation",
+        "rva": "0x14B4648",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGunImages",
+        "rva": "0x14B4A00",
+        "status": "todo"
+      },
+      {
+        "name": "ZeroOneSecondTick",
+        "rva": "0x14B4B7C",
+        "status": "todo"
+      },
+      {
+        "name": "ZeroThreeSecondTick",
+        "rva": "0x14B4C18",
+        "status": "todo"
+      },
+      {
+        "name": "ZeroFiveSecondTick",
+        "rva": "0x14B4CB4",
+        "status": "todo"
+      },
+      {
+        "name": "OneSecondTick",
+        "rva": "0x14B4D50",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfHpChange",
+        "rva": "0x14B4DEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnEpChange",
+        "rva": "0x14B53E4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSaveSelfPanel",
+        "rva": "0x14B5444",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeHandGun",
+        "rva": "0x14B55BC",
+        "status": "todo"
+      },
+      {
+        "name": "InitEquipInfo",
+        "rva": "0x14B574C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnPosBySetting",
+        "rva": "0x14B5790",
+        "status": "todo"
+      },
+      {
+        "name": "AttachRedDotEvent",
+        "rva": "0x14B6608",
+        "status": "todo"
+      },
+      {
+        "name": "intTimeToString",
+        "rva": "0x14B74C4",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTime",
+        "rva": "0x14B783C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBaseZhanLiChange",
+        "rva": "0x14B78D8",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLookModel",
+        "rva": "0x14B7AF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfBaseRankRed",
+        "rva": "0x14B7C44",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCiviInfo",
+        "rva": "0x14B7E18",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshCiviLevelInfo",
+        "rva": "0x14B8440",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfShieldChange",
+        "rva": "0x14B8694",
+        "status": "todo"
+      },
+      {
+        "name": "FirePowerHideBtn",
+        "rva": "0x14B8900",
+        "status": "todo"
+      },
+      {
+        "name": "_onShowQuickMark",
+        "rva": "0x14B8B8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSubscribe",
+        "rva": "0x14B8CF0",
+        "status": "todo"
+      },
+      {
+        "name": "SetPcHidePos",
+        "rva": "0x14B8E00",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x14B90E4",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x14B9270",
+        "status": "todo"
+      },
+      {
+        "name": "PcBind",
+        "rva": "0x14B94AC",
+        "status": "todo"
+      },
+      {
+        "name": "PcUpdate",
+        "rva": "0x14B96FC",
+        "status": "todo"
+      },
+      {
+        "name": "HasKillRank",
+        "rva": "0x14B98E4",
+        "status": "todo"
+      },
+      {
+        "name": "SetBattleWatchPanelVisible",
+        "rva": "0x14B9BE4",
+        "status": "todo"
+      },
+      {
+        "name": "HideLookModelGo",
+        "rva": "0x14B9D8C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLookModelGo",
+        "rva": "0x14BA48C",
+        "status": "todo"
+      },
+      {
+        "name": "LookModelCameraStateChange",
+        "rva": "0x14BA66C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLookPlayer",
+        "rva": "0x14BA950",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeLookPlayerFinish",
+        "rva": "0x14BAA40",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHitSmallFront",
+        "rva": "0x14BAAE8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHitFront",
+        "rva": "0x14BAB74",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHitBigFront",
+        "rva": "0x14BAED0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBlueHitFront",
+        "rva": "0x14BAF5C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGrayHitFront",
+        "rva": "0x14BAFE8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGreenHitFront",
+        "rva": "0x14BB074",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSmartUseFood",
+        "rva": "0x14BB100",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSmartUseHp",
+        "rva": "0x14BB354",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSmartDrinkWater",
+        "rva": "0x14BB618",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHeadInfo",
+        "rva": "0x14BB7CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnNaiJiuChange",
+        "rva": "0x14BB90C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBullets",
+        "rva": "0x14BBBC4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBulletsSelectPanel",
+        "rva": "0x14BC1E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpMove",
+        "rva": "0x14BC9BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpRotate",
+        "rva": "0x14BCC64",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpRepair",
+        "rva": "0x14BCF64",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpRecycle",
+        "rva": "0x14BD0F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnPreviewCanceled",
+        "rva": "0x14BD2C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRemoveExtraBtn",
+        "rva": "0x14BD4EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRequestTimeToGrow",
+        "rva": "0x14BD63C",
+        "status": "todo"
+      },
+      {
+        "name": "SetAimedPlantGrowFinishTime",
+        "rva": "0x14BD89C",
+        "status": "todo"
+      },
+      {
+        "name": "OnAddExtraBtn",
+        "rva": "0x14BDB04",
+        "status": "todo"
+      },
+      {
+        "name": "GetSameNameExtraBtn",
+        "rva": "0x14BEEB0",
+        "status": "todo"
+      },
+      {
+        "name": "GetOneExtraBtn",
+        "rva": "0x14BF0B0",
+        "status": "todo"
+      },
+      {
+        "name": "GetCurExtraBtnCount",
+        "rva": "0x14BF2C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetAimedTimeInfo",
+        "rva": "0x14BF468",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickChangeBullet",
+        "rva": "0x14BF674",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpUp",
+        "rva": "0x14BF93C",
+        "status": "todo"
+      },
+      {
+        "name": "GetLessMaterilInfo",
+        "rva": "0x14BFCDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnteredBuildState",
+        "rva": "0x14BFE20",
+        "status": "todo"
+      },
+      {
+        "name": "SetFirePowerBuildLimit",
+        "rva": "0x14BFF40",
+        "status": "todo"
+      },
+      {
+        "name": "ResetScpBagBuilds",
+        "rva": "0x14C0448",
+        "status": "todo"
+      },
+      {
+        "name": "OnExitedBuildState",
+        "rva": "0x14C0590",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnteredBuildStateFromQuickUse",
+        "rva": "0x14C0690",
+        "status": "todo"
+      },
+      {
+        "name": "OnExitedBuildStateFromQuickUse",
+        "rva": "0x14C0778",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuildDestory",
+        "rva": "0x14C0868",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x14C097C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBagBuilds",
+        "rva": "0x14C09FC",
+        "status": "todo"
+      },
+      {
+        "name": "GetOperatesPanelHeight",
+        "rva": "0x14C0BDC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePickPanelPos",
+        "rva": "0x14C0CF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnKeepOperatesPanelOpen",
+        "rva": "0x14C0E98",
+        "status": "todo"
+      },
+      {
+        "name": "OnStopKeepingOperatesPanelOpen",
+        "rva": "0x14C0F28",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateOperatesPanel",
+        "rva": "0x14C0FF0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBuildBasebtn",
+        "rva": "0x14C1A10",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllBuildBaseBtns",
+        "rva": "0x14C2490",
+        "status": "todo"
+      },
+      {
+        "name": "OnBulletChange",
+        "rva": "0x14C256C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChatPos",
+        "rva": "0x14C25CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnThirstyChange",
+        "rva": "0x14C2710",
+        "status": "todo"
+      },
+      {
+        "name": "SetSliderValueColor",
+        "rva": "0x14C2B38",
+        "status": "todo"
+      },
+      {
+        "name": "PlayThirstySound",
+        "rva": "0x14C2CBC",
+        "status": "todo"
+      },
+      {
+        "name": "HideCurActiveBuildPartBtnToggle",
+        "rva": "0x14C2F50",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBagAdd",
+        "rva": "0x14C305C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickChat",
+        "rva": "0x14C3340",
+        "status": "todo"
+      },
+      {
+        "name": "FillBagBuild",
+        "rva": "0x14C33EC",
+        "status": "todo"
+      },
+      {
+        "name": "GetABagItemInsId",
+        "rva": "0x14C37EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnQuickUseItemChanged",
+        "rva": "0x14C3BE0",
+        "status": "todo"
+      },
+      {
+        "name": "CheckBuildChildsClose",
+        "rva": "0x14C3C28",
+        "status": "todo"
+      },
+      {
+        "name": "SetQuickUseSawWeaponItems",
+        "rva": "0x14C4050",
+        "status": "todo"
+      },
+      {
+        "name": "SetQuickUseBottomItems",
+        "rva": "0x14C43BC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateQuickUseItemHightLignt",
+        "rva": "0x14C457C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickChangeButton",
+        "rva": "0x14C5008",
+        "status": "todo"
+      },
+      {
+        "name": "BuildBaseLabelIsShow",
+        "rva": "0x14C522C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBuildModeChanged",
+        "rva": "0x14C527C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFundation",
+        "rva": "0x14C53A8",
+        "status": "todo"
+      },
+      {
+        "name": "FillBuildChildsIcons",
+        "rva": "0x14C54A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickWall",
+        "rva": "0x14C5B68",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickStair",
+        "rva": "0x14C5BD4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickFloor",
+        "rva": "0x14C5C40",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickWindow",
+        "rva": "0x14C5CAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDoor",
+        "rva": "0x14C5D18",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickObstacle",
+        "rva": "0x14C5D84",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBluePrint",
+        "rva": "0x14C5DF0",
+        "status": "todo"
+      },
+      {
+        "name": "FillBuildChildIconsBP",
+        "rva": "0x14C5E58",
+        "status": "todo"
+      },
+      {
+        "name": "MailRedDotCountChange",
+        "rva": "0x14C6784",
+        "status": "todo"
+      },
+      {
+        "name": "GetBasePartCanBuildCout",
+        "rva": "0x14C67DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuild",
+        "rva": "0x14C6920",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWhyCantBuild",
+        "rva": "0x14C7350",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfDown",
+        "rva": "0x14C7658",
+        "status": "todo"
+      },
+      {
+        "name": "Tick5",
+        "rva": "0x14C7710",
+        "status": "todo"
+      },
+      {
+        "name": "CheckHoldView",
+        "rva": "0x14C77AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBsPublicMsg",
+        "rva": "0x14C79D0",
+        "status": "todo"
+      },
+      {
+        "name": "SPublicMsgHandle",
+        "rva": "0x14C7AE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnPrivateMsg",
+        "rva": "0x14C7E74",
+        "status": "todo"
+      },
+      {
+        "name": "SetMainChat",
+        "rva": "0x14C7F74",
+        "status": "todo"
+      },
+      {
+        "name": "SetChat",
+        "rva": "0x14C80A8",
+        "status": "todo"
+      },
+      {
+        "name": "GetSmallcircleTeamString",
+        "rva": "0x14C814C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickExitGame",
+        "rva": "0x14C8418",
+        "status": "todo"
+      },
+      {
+        "name": "OnExitCustomSettingPanel",
+        "rva": "0x14C8470",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpFire",
+        "rva": "0x14C851C",
+        "status": "todo"
+      },
+      {
+        "name": "OnAccDolphinBoat",
+        "rva": "0x14C86CC",
+        "status": "todo"
+      },
+      {
+        "name": "IncreaseClickFireNum",
+        "rva": "0x14C87D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownFire",
+        "rva": "0x14C8828",
+        "status": "todo"
+      },
+      {
+        "name": "CheckCanFlyWuRenJi",
+        "rva": "0x14C9D30",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownQuanTou",
+        "rva": "0x14C9F10",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWrj",
+        "rva": "0x14CA1E0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCarriageWrj",
+        "rva": "0x14CA3A8",
+        "status": "todo"
+      },
+      {
+        "name": "HideWrj",
+        "rva": "0x14CA4CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBattleWuRenJiPanelActiveSwitch",
+        "rva": "0x14CA5A8",
+        "status": "todo"
+      },
+      {
+        "name": "OnScrollPageChangedSame",
+        "rva": "0x14CADA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBag",
+        "rva": "0x14CAF78",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownAuto",
+        "rva": "0x14CB040",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateGunFireType",
+        "rva": "0x14CB0DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownLianfa",
+        "rva": "0x14CB184",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownDanfa",
+        "rva": "0x14CB24C",
+        "status": "todo"
+      },
+      {
+        "name": "GetBestHpItem",
+        "rva": "0x14CB338",
+        "status": "todo"
+      },
+      {
+        "name": "GetBestHpItemId",
+        "rva": "0x14CB4D8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePulmonaryPanel",
+        "rva": "0x14CB6A4",
+        "status": "todo"
+      },
+      {
+        "name": "HidePulmonaryPanel",
+        "rva": "0x14CB764",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFireBtn",
+        "rva": "0x14CB7FC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBuildBtn",
+        "rva": "0x14CBA60",
+        "status": "todo"
+      },
+      {
+        "name": "CheckAutoRun",
+        "rva": "0x14CBB78",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSmartHpItem",
+        "rva": "0x14CBC2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarAddSpeed",
+        "rva": "0x14CBCEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarAddSpeed",
+        "rva": "0x14CBDBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarGasInput",
+        "rva": "0x14CBE8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarGasInput",
+        "rva": "0x14CBF7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarBake",
+        "rva": "0x14CC06C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarBake",
+        "rva": "0x14CC13C",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarBack",
+        "rva": "0x14CC20C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarBack",
+        "rva": "0x14CC2FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDowncarSteerRightInput",
+        "rva": "0x14CC3EC",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpcarSteerRightInput",
+        "rva": "0x14CC4DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownCarSteerLeftInput",
+        "rva": "0x14CC5CC",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpCarSteerLeftInput",
+        "rva": "0x14CC6BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCarHorn",
+        "rva": "0x14CC7AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCarTanShen",
+        "rva": "0x14CC94C",
+        "status": "todo"
+      },
+      {
+        "name": "InCraftShowShootPanel",
+        "rva": "0x14CCAD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragFire",
+        "rva": "0x14CCB70",
+        "status": "todo"
+      },
+      {
+        "name": "SetFireCirclePos",
+        "rva": "0x14CCD08",
+        "status": "todo"
+      },
+      {
+        "name": "SetDragCirclePos",
+        "rva": "0x14CCD58",
+        "status": "todo"
+      },
+      {
+        "name": "SetQuickLookCirclePos",
+        "rva": "0x14CD008",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMap",
+        "rva": "0x14CD058",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownYaogan",
+        "rva": "0x14CD318",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpYaogan",
+        "rva": "0x14CD3D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragYaogan",
+        "rva": "0x14CD498",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpTouchPad",
+        "rva": "0x14CD684",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownTouchPad",
+        "rva": "0x14CD834",
+        "status": "todo"
+      },
+      {
+        "name": "SetFireBtnPos",
+        "rva": "0x14CD9DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragTouchPad",
+        "rva": "0x14CDBC4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateKillMePanel",
+        "rva": "0x14CDD2C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateKillMeHp",
+        "rva": "0x14CDD84",
+        "status": "todo"
+      },
+      {
+        "name": "SetVipLevel",
+        "rva": "0x14CDDDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfDie",
+        "rva": "0x14CDE3C",
+        "status": "todo"
+      },
+      {
+        "name": "HideWatch",
+        "rva": "0x14CDEB4",
+        "status": "todo"
+      },
+      {
+        "name": "HideBulletClothIcon",
+        "rva": "0x14CDFCC",
+        "status": "todo"
+      },
+      {
+        "name": "OnHitOtherPlayer",
+        "rva": "0x14CE010",
+        "status": "todo"
+      },
+      {
+        "name": "OnHited",
+        "rva": "0x14CE1B8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDropItem",
+        "rva": "0x14CE2E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetoutVehicle",
+        "rva": "0x14CE344",
+        "status": "todo"
+      },
+      {
+        "name": "ShowChangeType2",
+        "rva": "0x14CE430",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetInVehicle",
+        "rva": "0x14CE690",
+        "status": "todo"
+      },
+      {
+        "name": "GetPlayerEmitter",
+        "rva": "0x14CE7A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetOutTurretWeapon",
+        "rva": "0x14CE874",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetInTurretWeapon",
+        "rva": "0x14CE938",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterCrouch",
+        "rva": "0x14CE9FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterPa",
+        "rva": "0x14CEAA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnEnterStand",
+        "rva": "0x14CEB4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangePart",
+        "rva": "0x14CEBF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnPickItem",
+        "rva": "0x14CEC3C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseJiMiao",
+        "rva": "0x14CEC84",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenJiMiao",
+        "rva": "0x14CECC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnTanShenStateChange",
+        "rva": "0x14CED0C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x14CEDAC",
+        "status": "todo"
+      },
+      {
+        "name": "DetachRedDotEvent",
+        "rva": "0x14CFA1C",
+        "status": "todo"
+      },
+      {
+        "name": "AimHide",
+        "rva": "0x14D0468",
+        "status": "todo"
+      },
+      {
+        "name": "SkillHide",
+        "rva": "0x14D0644",
+        "status": "todo"
+      },
+      {
+        "name": "_onHideQuickMark",
+        "rva": "0x14D0814",
+        "status": "todo"
+      },
+      {
+        "name": "OnEquipHpChange",
+        "rva": "0x14D0938",
+        "status": "todo"
+      },
+      {
+        "name": "OnPickEquip",
+        "rva": "0x14D09A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDropEquip",
+        "rva": "0x14D0A04",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEquipInfoIcon",
+        "rva": "0x14D0A6C",
+        "status": "todo"
+      },
+      {
+        "name": "SetEquipInfoImageColor",
+        "rva": "0x14D0AF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnOperationModelChange",
+        "rva": "0x14D0D20",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateOperationModel",
+        "rva": "0x14D0D80",
+        "status": "todo"
+      },
+      {
+        "name": "OnSKillPlayer",
+        "rva": "0x14D0DDC",
+        "status": "todo"
+      },
+      {
+        "name": "FillKillPlayerOnlyOnce",
+        "rva": "0x14D107C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateKillItem",
+        "rva": "0x14D15FC",
+        "status": "todo"
+      },
+      {
+        "name": "DequeueKillItem",
+        "rva": "0x14D1B0C",
+        "status": "todo"
+      },
+      {
+        "name": "FillKillPlayer",
+        "rva": "0x14D1BA8",
+        "status": "todo"
+      },
+      {
+        "name": "LoadKillBroadEffect",
+        "rva": "0x14D29F8",
+        "status": "todo"
+      },
+      {
+        "name": "LoadSpecialWeaponKillBroadEffect",
+        "rva": "0x14D2B50",
+        "status": "todo"
+      },
+      {
+        "name": "LoadKillBroadCast",
+        "rva": "0x14D2BF4",
+        "status": "todo"
+      },
+      {
+        "name": "LoadKillBroadEffectBykillBroadId",
+        "rva": "0x14D2CD8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSOwnDiePlayer",
+        "rva": "0x14D2F80",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfKilledSelf",
+        "rva": "0x14D2FD8",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenKaiJing",
+        "rva": "0x14D301C",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenKaiJingBase",
+        "rva": "0x14D30E4",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseKaiJing",
+        "rva": "0x14D3784",
+        "status": "todo"
+      },
+      {
+        "name": "OnPlayerDie",
+        "rva": "0x14D3874",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKillOk",
+        "rva": "0x14D395C",
+        "status": "todo"
+      },
+      {
+        "name": "OnPlayerReBirth",
+        "rva": "0x14D39BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHuanZuo",
+        "rva": "0x14D3AC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickRepairCar",
+        "rva": "0x14D3C08",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickResetCarPos",
+        "rva": "0x14D4074",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickAddCarFuel",
+        "rva": "0x14D4608",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInCarDrive",
+        "rva": "0x14D474C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUpCar",
+        "rva": "0x14D485C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateEpIcon",
+        "rva": "0x14D49CC",
+        "status": "todo"
+      },
+      {
+        "name": "IsCanOpneJiMiao",
+        "rva": "0x14D4A24",
+        "status": "todo"
+      },
+      {
+        "name": "OnUiShow",
+        "rva": "0x14D4C2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHuanZidan",
+        "rva": "0x14D4D78",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSwimClimb",
+        "rva": "0x14D4F4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCrouch2",
+        "rva": "0x14D53C8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickUp2",
+        "rva": "0x14D56F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnNaGunFinish",
+        "rva": "0x14D61FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnCurLoadBulletNumChange",
+        "rva": "0x14D6258",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x14D66C4",
+        "status": "todo"
+      },
+      {
+        "name": "AimDestroy",
+        "rva": "0x14D9C0C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfGetOnEscapePlane",
+        "rva": "0x14D9D34",
+        "status": "todo"
+      },
+      {
+        "name": "OnThrowLeiFinish",
+        "rva": "0x14D9DEC",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowEscapeTime",
+        "rva": "0x14D9EA4",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x14DA014",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdateQuickMarkPos",
+        "rva": "0x14DA9D4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAimPoint",
+        "rva": "0x14DB1D4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateJingPos",
+        "rva": "0x14DB59C",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshLookModlNameLabel",
+        "rva": "0x14DB764",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMarketRed",
+        "rva": "0x14DB944",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateJuDianTurretTips",
+        "rva": "0x14DBA88",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateProtectionTips",
+        "rva": "0x14DC218",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x14DCB48",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshNameLabelPos",
+        "rva": "0x14DCB98",
+        "status": "todo"
+      },
+      {
+        "name": "MoveCamera",
+        "rva": "0x14DD514",
+        "status": "todo"
+      },
+      {
+        "name": "KeyBoard",
+        "rva": "0x14DD79C",
+        "status": "todo"
+      },
+      {
+        "name": "HideZhunxing",
+        "rva": "0x14DD800",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPa",
+        "rva": "0x14DD8E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLying",
+        "rva": "0x14DDC58",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCrouch",
+        "rva": "0x14DDD9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickStand",
+        "rva": "0x14DDF50",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBaseBossRefreshTime",
+        "rva": "0x14DE0F4",
+        "status": "todo"
+      },
+      {
+        "name": "CheckClickNumMore",
+        "rva": "0x14DE224",
+        "status": "todo"
+      },
+      {
+        "name": "ReportClickMore",
+        "rva": "0x14DE470",
+        "status": "todo"
+      },
+      {
+        "name": "AutoClickFire",
+        "rva": "0x14DE56C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateJumpImageOrPatiziImage",
+        "rva": "0x14DE5C8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAutoRunImage",
+        "rva": "0x14DEAF0",
+        "status": "todo"
+      },
+      {
+        "name": "SetCheTiImageColor",
+        "rva": "0x14DEC98",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChangeBulletBtn",
+        "rva": "0x14DEDE8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCustomGunImage",
+        "rva": "0x14DEF38",
+        "status": "todo"
+      },
+      {
+        "name": "CurrentWeaponIsTranformWeapon",
+        "rva": "0x14DEFDC",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshOnePlayerNameLabelPos",
+        "rva": "0x14DF068",
+        "status": "todo"
+      },
+      {
+        "name": "OnRoleNameChanged",
+        "rva": "0x14DFD30",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSwimPanel",
+        "rva": "0x14DFEA4",
+        "status": "todo"
+      },
+      {
+        "name": "HideSwimPanel",
+        "rva": "0x14DFF4C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowOrHideDolphinBtn",
+        "rva": "0x14E00A0",
+        "status": "todo"
+      },
+      {
+        "name": "CheckShowSavePeopleBtn",
+        "rva": "0x14E01E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnlyShowSomething",
+        "rva": "0x14E03C8",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllChild",
+        "rva": "0x14E057C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowMap",
+        "rva": "0x14E06C8",
+        "status": "todo"
+      },
+      {
+        "name": "FillRoleChatCell",
+        "rva": "0x14E0760",
+        "status": "todo"
+      },
+      {
+        "name": "GetChatText",
+        "rva": "0x14E08E8",
+        "status": "todo"
+      },
+      {
+        "name": "HideRoot",
+        "rva": "0x14E0B88",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoot",
+        "rva": "0x14E0C20",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAllUi",
+        "rva": "0x14E0CB8",
+        "status": "todo"
+      },
+      {
+        "name": "HideAllUi",
+        "rva": "0x14E0F40",
+        "status": "todo"
+      },
+      {
+        "name": "HideUi",
+        "rva": "0x14E111C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLevelUpEffect",
+        "rva": "0x14E130C",
+        "status": "todo"
+      },
+      {
+        "name": "CheckInRadiation",
+        "rva": "0x14E1434",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshTBossChargeState",
+        "rva": "0x14E169C",
+        "status": "todo"
+      },
+      {
+        "name": "OnTrusteeshipFire",
+        "rva": "0x14E17EC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateExcapeTimeCoolDown",
+        "rva": "0x14E1858",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWaterEffect",
+        "rva": "0x14E19F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDrinkWater",
+        "rva": "0x14E1A90",
+        "status": "todo"
+      },
+      {
+        "name": "OnNearWater",
+        "rva": "0x14E1AF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSelfAim",
+        "rva": "0x14E1C6C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSLeaveEscapeZone",
+        "rva": "0x14E1E40",
+        "status": "todo"
+      },
+      {
+        "name": "OnSEnterEscapeZone",
+        "rva": "0x14E1FBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpUp2",
+        "rva": "0x14E221C",
+        "status": "todo"
+      },
+      {
+        "name": "OnLongPressUp2",
+        "rva": "0x14E22F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickOpenGlider",
+        "rva": "0x14E29AC",
+        "status": "todo"
+      },
+      {
+        "name": "CheakShowOpenGliderBtn",
+        "rva": "0x14E2A64",
+        "status": "todo"
+      },
+      {
+        "name": "OnSHasNoVehiclePassword",
+        "rva": "0x14E2BAC",
+        "status": "todo"
+      },
+      {
+        "name": "InputCarPassword",
+        "rva": "0x14E2CA8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeVehiclePassword",
+        "rva": "0x14E2D6C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeVehiclePassword",
+        "rva": "0x14E2EB4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSRequestBatteryQuantity",
+        "rva": "0x14E2F78",
+        "status": "todo"
+      },
+      {
+        "name": "RebindKeyEvent",
+        "rva": "0x14E3220",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRankBtn",
+        "rva": "0x14E3270",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshBattleLog",
+        "rva": "0x14E35C0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfGetInQiuQian",
+        "rva": "0x14E404C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSelfGetOutQiuQian",
+        "rva": "0x14E40F4",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownSwingChairForward",
+        "rva": "0x14E419C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpSwingChairForward",
+        "rva": "0x14E42F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownSwingChairBack",
+        "rva": "0x14E43D0",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpSwingChairBack",
+        "rva": "0x14E4524",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCiviBtn",
+        "rva": "0x14E4604",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickCiviNewBtn",
+        "rva": "0x14E46D8",
+        "status": "todo"
+      },
+      {
+        "name": "WaitOpenCiviInfoPanel",
+        "rva": "0x14E4A44",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchCiviShow",
+        "rva": "0x14E4ADC",
+        "status": "todo"
+      },
+      {
+        "name": "get_DisableDragCamera",
+        "rva": "0x14E4BC0",
+        "status": "todo"
+      },
+      {
+        "name": "set_DisableDragCamera",
+        "rva": "0x14E4BC8",
+        "status": "todo"
+      },
+      {
+        "name": "OpenCameraDrag",
+        "rva": "0x14E4BD4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCarInfo",
+        "rva": "0x14E4C74",
+        "status": "todo"
+      },
+      {
+        "name": "GetSwimSuitOilRate",
+        "rva": "0x14E4DD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnAccBtnState",
+        "rva": "0x14E4F80",
+        "status": "todo"
+      },
+      {
+        "name": "HideOnBushState",
+        "rva": "0x14E516C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickHelp",
+        "rva": "0x14E530C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x14E53AC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBossInfo",
+        "rva": "0x14E54B0",
+        "status": "todo"
+      },
+      {
+        "name": "SetAimSlider",
+        "rva": "0x14E5878",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAimInfo",
+        "rva": "0x14E5990",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadInfoShowScreenNotPlayer",
+        "rva": "0x14E9230",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeadInfoShowZero",
+        "rva": "0x14E92DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSHpchange",
+        "rva": "0x14E9474",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePlayerHpSliderInLookModel",
+        "rva": "0x14E957C",
+        "status": "todo"
+      },
+      {
+        "name": "SetHpSlider",
+        "rva": "0x14E9770",
+        "status": "todo"
+      },
+      {
+        "name": "SetHpColor",
+        "rva": "0x14E9888",
+        "status": "todo"
+      },
+      {
+        "name": "SetAimColor",
+        "rva": "0x14E9A0C",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowQuickMark",
+        "rva": "0x14E9B80",
+        "status": "todo"
+      },
+      {
+        "name": "_GetQuickMarkBgName",
+        "rva": "0x14EA154",
+        "status": "todo"
+      },
+      {
+        "name": "_PopQuickMarkStyle",
+        "rva": "0x14EA240",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMark",
+        "rva": "0x14EA2FC",
+        "status": "todo"
+      },
+      {
+        "name": "_RealCreateQuickMarkPoint",
+        "rva": "0x14EA3E4",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkAttack2",
+        "rva": "0x14EA5B8",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkAssemble",
+        "rva": "0x14EA634",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkAttack",
+        "rva": "0x14EA694",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkEquip",
+        "rva": "0x14EA6F4",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkMedicine",
+        "rva": "0x14EA754",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkVehicle",
+        "rva": "0x14EA7B4",
+        "status": "todo"
+      },
+      {
+        "name": "_PutOneQuickMarkDefend",
+        "rva": "0x14EA814",
+        "status": "todo"
+      },
+      {
+        "name": "_NoticeRedUsersEnterArea",
+        "rva": "0x14EA874",
+        "status": "todo"
+      },
+      {
+        "name": "_NoticeMyRedUserLevelChange",
+        "rva": "0x14EAD04",
+        "status": "todo"
+      },
+      {
+        "name": "get_Minimap",
+        "rva": "0x14EB1A0",
+        "status": "todo"
+      },
+      {
+        "name": "HandlerKaijingType",
+        "rva": "0x14EB1E8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKaiJing",
+        "rva": "0x14EB44C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKaiJing",
+        "rva": "0x14EB4C0",
+        "status": "todo"
+      },
+      {
+        "name": "OnLongPressKaijing",
+        "rva": "0x14EB630",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateJingBtn",
+        "rva": "0x14EBD64",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSkillInfo",
+        "rva": "0x14EBFA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickSkill",
+        "rva": "0x14EC188",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSkillBtn",
+        "rva": "0x14EC308",
+        "status": "todo"
+      },
+      {
+        "name": "OnNotifySkillToNormal",
+        "rva": "0x14EC768",
+        "status": "todo"
+      },
+      {
+        "name": "LoadEmoji",
+        "rva": "0x14EC808",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickDiuShiDongxi",
+        "rva": "0x14EC9C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickZhizao",
+        "rva": "0x14ECA98",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickPack",
+        "rva": "0x14ECC68",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickWelfare",
+        "rva": "0x14ECDF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBaseUpgrade",
+        "rva": "0x14ECFD8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickInfo",
+        "rva": "0x14ED1BC",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickLifemanual",
+        "rva": "0x14ED2D4",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickGameInfo",
+        "rva": "0x14ED598",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickckb_trusteeship",
+        "rva": "0x14ED6A8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateFriendRedDotAct",
+        "rva": "0x14ED810",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateActivityRedDotAct",
+        "rva": "0x14ED854",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateLifeManualRedDotAct",
+        "rva": "0x14EDE30",
+        "status": "todo"
+      },
+      {
+        "name": "UnionRedDotCountChange",
+        "rva": "0x14EE35C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShopActivityTag",
+        "rva": "0x14EE6F0",
+        "status": "todo"
+      },
+      {
+        "name": "SetHeatText",
+        "rva": "0x14EE734",
+        "status": "todo"
+      },
+      {
+        "name": "ResetEmoji",
+        "rva": "0x14EE8A8",
+        "status": "todo"
+      },
+      {
+        "name": "GuideHideBtn",
+        "rva": "0x14EEAC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetRoleLevelReward",
+        "rva": "0x14EEBF0",
+        "status": "todo"
+      },
+      {
+        "name": "OnMapImageRemove",
+        "rva": "0x14EEC4C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMapImageShow",
+        "rva": "0x14EECBC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCardBuilding",
+        "rva": "0x14EED2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnNewClient",
+        "rva": "0x14EED7C",
+        "status": "todo"
+      },
+      {
+        "name": "OnReadAllClient",
+        "rva": "0x14EEE64",
+        "status": "todo"
+      },
+      {
+        "name": "OnTrusteeshipOnOff",
+        "rva": "0x14EEEFC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLifeManualEffect",
+        "rva": "0x14EEFB4",
+        "status": "todo"
+      },
+      {
+        "name": "GuideFinishShowBtn",
+        "rva": "0x14EF04C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x14EF2D0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x14F3668",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_0",
+        "rva": "0x14F4C78",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_1",
+        "rva": "0x14F4FA4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_2",
+        "rva": "0x14F5024",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_3",
+        "rva": "0x14F50AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_4",
+        "rva": "0x14F5308",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_5",
+        "rva": "0x14F5500",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_6",
+        "rva": "0x14F5568",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_7",
+        "rva": "0x14F55CC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_8",
+        "rva": "0x14F5648",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_9",
+        "rva": "0x14F5C1C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_10",
+        "rva": "0x14F60AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_11",
+        "rva": "0x14F60B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_12",
+        "rva": "0x14F60D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_14",
+        "rva": "0x14F6264",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_16",
+        "rva": "0x14F63F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_18",
+        "rva": "0x14F6584",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_20",
+        "rva": "0x14F6714",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_22",
+        "rva": "0x14F68A4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__68_23",
+        "rva": "0x14F6904",
+        "status": "todo"
+      },
+      {
+        "name": "<HideSafe_tips>b__97_0",
+        "rva": "0x14F6964",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_0",
+        "rva": "0x14F6A38",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_1",
+        "rva": "0x14F6AE0",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_2",
+        "rva": "0x14F6B7C",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_3",
+        "rva": "0x14F6C24",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_4",
+        "rva": "0x14F6CC0",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_5",
+        "rva": "0x14F6D68",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_6",
+        "rva": "0x14F6E04",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_7",
+        "rva": "0x14F6EAC",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_8",
+        "rva": "0x14F6F48",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_9",
+        "rva": "0x14F6F78",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_10",
+        "rva": "0x14F6FD0",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_11",
+        "rva": "0x14F7028",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_12",
+        "rva": "0x14F7080",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_13",
+        "rva": "0x14F70D8",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_14",
+        "rva": "0x14F7130",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_15",
+        "rva": "0x14F7188",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_16",
+        "rva": "0x14F71E0",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_18",
+        "rva": "0x14F7238",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_19",
+        "rva": "0x14F72EC",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_20",
+        "rva": "0x14F73A0",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_21",
+        "rva": "0x14F7454",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_22",
+        "rva": "0x14F7508",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_23",
+        "rva": "0x14F75BC",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_24",
+        "rva": "0x14F7670",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_25",
+        "rva": "0x14F7724",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_26",
+        "rva": "0x14F77D8",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_27",
+        "rva": "0x14F7848",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_28",
+        "rva": "0x14F7884",
+        "status": "todo"
+      },
+      {
+        "name": "<InitPc>b__116_29",
+        "rva": "0x14F78C0",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowBullets>b__146_0",
+        "rva": "0x14F79E4",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckHoldView>b__228_0",
+        "rva": "0x14F79EC",
+        "status": "todo"
+      },
+      {
+        "name": "<OnDownFire>b__243_1",
+        "rva": "0x14F7A8C",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickBag>b__252_0",
+        "rva": "0x14F7BC0",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateProtectionTips>b__391_0",
+        "rva": "0x14F7C1C",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateProtectionTips>b__391_1",
+        "rva": "0x14F7C7C",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateProtectionTips>b__391_2",
+        "rva": "0x14F7CDC",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateProtectionTips>b__391_3",
+        "rva": "0x14F7D3C",
+        "status": "todo"
+      },
+      {
+        "name": "<CheckShowSavePeopleBtn>b__436_0",
+        "rva": "0x14F7D9C",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowLevelUpEffect>b__450_0",
+        "rva": "0x14F7DFC",
+        "status": "todo"
+      },
+      {
+        "name": "<SetLevel>b__451_1",
+        "rva": "0x14F7E1C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetLevel>b__451_2",
+        "rva": "0x14F7F64",
+        "status": "todo"
+      },
+      {
+        "name": "<SetLevel>b__451_3",
+        "rva": "0x14F7FC4",
+        "status": "todo"
+      },
+      {
+        "name": "<OnRefreshEnterRadiation>b__455_0",
+        "rva": "0x14F8024",
+        "status": "todo"
+      },
+      {
+        "name": "<OnAccBtnState>b__509_0",
+        "rva": "0x14F8084",
+        "status": "todo"
+      },
+      {
+        "name": "<OnAccBtnState>b__509_1",
+        "rva": "0x14F811C",
+        "status": "todo"
+      },
+      {
+        "name": "<HideOnBushState>b__512_0",
+        "rva": "0x14F81EC",
+        "status": "todo"
+      },
+      {
+        "name": "<ShowBossInfo>b__528_0",
+        "rva": "0x14F824C",
+        "status": "todo"
+      },
+      {
+        "name": "<_NoticeRedUsersEnterArea>b__557_0",
+        "rva": "0x14F8254",
+        "status": "todo"
+      },
+      {
+        "name": "<_NoticeMyRedUserLevelChange>b__558_0",
+        "rva": "0x14F82B4",
+        "status": "todo"
+      },
+      {
+        "name": "<HandlerKaijingType>b__562_0",
+        "rva": "0x14F8314",
+        "status": "todo"
+      },
+      {
+        "name": "<HandlerKaijingType>b__562_1",
+        "rva": "0x14F831C",
+        "status": "todo"
+      },
+      {
+        "name": "<HandlerKaijingType>b__562_4",
+        "rva": "0x14F8324",
+        "status": "todo"
+      },
+      {
+        "name": "<AttachNonCombatBtnEvent>b__581_0",
+        "rva": "0x14F8430",
+        "status": "todo"
+      },
+      {
+        "name": "<AttachNonCombatBtnEvent>b__581_4",
+        "rva": "0x14F849C",
+        "status": "todo"
+      },
+      {
+        "name": "<AttachNonCombatBtnEvent>b__581_5",
+        "rva": "0x14F8924",
+        "status": "todo"
+      },
+      {
+        "name": "<OnClickckb_trusteeship>b__590_0",
+        "rva": "0x14F8984",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadEmoji>b__605_0",
+        "rva": "0x14F89EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_13",
+        "rva": "0x1509BE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_15",
+        "rva": "0x1509C60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_17",
+        "rva": "0x1509CD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_19",
+        "rva": "0x1509D50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_21",
+        "rva": "0x1509DC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_24",
+        "rva": "0x1509E40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_25",
+        "rva": "0x1509F78",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_26",
+        "rva": "0x150A0B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_27",
+        "rva": "0x150A144",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__68_28",
+        "rva": "0x150A210",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__113_0",
+        "rva": "0x150A3B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<InitPc>b__116_17",
+        "rva": "0x150A4A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowBullets>b__146_1",
+        "rva": "0x150A510",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowBullets>b__146_2",
+        "rva": "0x150A57C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<ShowBullets>b__146_3",
+        "rva": "0x150A594",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnDownFire>b__243_2",
+        "rva": "0x150A668",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnSelfHpChange>b__374_0",
+        "rva": "0x150A78C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<InitKaijing>b__561_0",
+        "rva": "0x150A804",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<AttachNonCombatBtnEvent>b__581_1",
+        "rva": "0x150A89C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<AttachNonCombatBtnEvent>b__581_2",
+        "rva": "0x150A930",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<AttachNonCombatBtnEvent>b__581_3",
+        "rva": "0x150A9C4",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeExpCardTime>d__93.MoveNext",
+        "rva": "0x150AABC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass109_0.<OnItemListChange>b__0",
+        "rva": "0x150B004",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass119_0.<PcBind>b__0",
+        "rva": "0x150B388",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass120_0.<PcBind>b__0",
+        "rva": "0x150B434",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass148_1.<ShowBulletsSelectPanel>b__0",
+        "rva": "0x150B4E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass157_0.<OnAddExtraBtn>b__0",
+        "rva": "0x150B59C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass157_0.<OnAddExtraBtn>b__1",
+        "rva": "0x150B6E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass186_0.<PlayThirstySound>b__0",
+        "rva": "0x150B7DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass193_0.<FillBagBuild>b__0",
+        "rva": "0x150B8A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass198_0.<RefreshQuickUseItems>b__1",
+        "rva": "0x150BA98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass198_1.<RefreshQuickUseItems>b__0",
+        "rva": "0x150BBE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass216_0.<FillBuildChildsIcons>b__1",
+        "rva": "0x150C480",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass216_1.<FillBuildChildsIcons>b__0",
+        "rva": "0x150C5EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass218_0.<FillBuildChildIconsBP>b__1",
+        "rva": "0x150C72C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass218_1.<FillBuildChildIconsBP>b__0",
+        "rva": "0x150C898",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick5>d__227.MoveNext",
+        "rva": "0x150C9EC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass243_0.<OnDownFire>b__0",
+        "rva": "0x150CAA0",
+        "status": "todo"
+      },
+      {
+        "name": "<DequeueKillItem>d__345.MoveNext",
+        "rva": "0x150CB9C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass352_0.<LoadKillBroadEffectBykillBroadId>b__0",
+        "rva": "0x150CCE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass361_0.<OnOpenKaiJing>b__0",
+        "rva": "0x150D028",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass362_0.<OnOpenKaiJingBase>b__0",
+        "rva": "0x150D284",
+        "status": "todo"
+      },
+      {
+        "name": "<ZeroOneSecondTick>d__406.MoveNext",
+        "rva": "0x150D420",
+        "status": "todo"
+      },
+      {
+        "name": "<ZeroThreeSecondTick>d__408.MoveNext",
+        "rva": "0x150D57C",
+        "status": "todo"
+      },
+      {
+        "name": "<ZeroFiveSecondTick>d__410.MoveNext",
+        "rva": "0x150D700",
+        "status": "todo"
+      },
+      {
+        "name": "<OneSecondTick>d__412.MoveNext",
+        "rva": "0x150D8C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass435_0.<ShowChangeType2>b__0",
+        "rva": "0x150DA08",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass451_0.<SetLevel>b__0",
+        "rva": "0x150DAD0",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeTime>d__459.MoveNext",
+        "rva": "0x150DC20",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass471_0.<OnSEnterEscapeZone>b__0",
+        "rva": "0x150DDEC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitOpenCiviInfoPanel>d__497.MoveNext",
+        "rva": "0x150DEEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass562_0.<HandlerKaijingType>b__2",
+        "rva": "0x150E0B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass562_0.<HandlerKaijingType>b__3",
+        "rva": "0x150E148",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass565_0.<OnLongPressKaijing>b__0",
+        "rva": "0x150E19C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass565_0.<OnLongPressKaijing>b__1",
+        "rva": "0x150E208",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagAndBuildPanel",
+      "BaseLeaderboardPanel",
+      "BaseUpgradePanel",
+      "BattleCarPanel",
+      "BattleInfoPanel",
+      "BattleInfoPanelTwoPanel",
+      "BattleMapPanel",
+      "BattleSaveSelfPanel",
+      "BattleSelfAimPanel",
+      "BattleWatchPanel",
+      "BattleWuRenJiPanel",
+      "CarDiyOperatingPanel",
+      "CarDiyPermitPanel",
+      "ChangesingleskinPanel",
+      "ChatPanel",
+      "CivilizationInfoPanel",
+      "CompetationScorePanel",
+      "CompetitionMessagePanel",
+      "EffectPanel",
+      "FastchatPanel",
+      "FirePowerFacePanel",
+      "GMCommunityPanel",
+      "GMPanel",
+      "HelpPanel",
+      "LockPanel",
+      "LossPanel",
+      "SettingPanel",
+      "SettingPcKeyGuidePanel",
+      "ShoppingPanel",
+      "SurvivalGuidePanel",
+      "TeamTaskPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AirDropBoxCfg",
+    "cfg.BatteryCapacityCfg",
+    "cfg.BattleLevelCfg",
+    "cfg.BottleCapacityCfg",
+    "cfg.BoxCfg",
+    "cfg.BuildPart",
+    "cfg.ClueCfg",
+    "cfg.CountingGun",
+    "cfg.CutPlantCfg",
+    "cfg.DeformedWeaponCfg",
+    "cfg.DoButtonCfg",
+    "cfg.DrawingCfg",
+    "cfg.EffectCfg",
+    "cfg.ExpCardCfg",
+    "cfg.FirePowerConstantCfg",
+    "cfg.ItemCfg",
+    "cfg.KillBroadcastCfg",
+    "cfg.MineCfg",
+    "cfg.NearWeaponPartCfg",
+    "cfg.PCEscNoHidePanelCfg",
+    "cfg.PCHideCfg",
+    "cfg.RadiationPointCfg",
+    "cfg.RedNameCfg",
+    "cfg.RoleHeadCfg",
+    "cfg.SawOilCfg",
+    "cfg.ShortCutKeysCfg",
+    "cfg.SkinUpgradeCfg",
+    "cfg.SoundCfg",
+    "cfg.SpecialWeaponCfg",
+    "cfg.SwimmingSuitSlotOilCfg",
+    "cfg.TurretCfg",
+    "cfg.WuRenJiCfg",
+    "cfg.ZhanJuCfg",
+    "cfg.ZhanJuMarkCfg",
+    "cfg.ZhanjuRegionCfg",
+    "cfg.lookmodelhidecfg"
+  ],
+  "target": {
+    "module": "ported::battle_panel",
+    "plugin": "BattlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

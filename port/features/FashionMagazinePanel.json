@@ -1,0 +1,326 @@
+{
+  "id": "FashionMagazinePanel",
+  "kind": "panel",
+  "title": "FashionMagazinePanel",
+  "status": "todo",
+  "priority": 1058,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FashionMagazinePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13A4DF4",
+        "status": "todo"
+      },
+      {
+        "name": "InitWeapon",
+        "rva": "0x13A555C",
+        "status": "todo"
+      },
+      {
+        "name": "SetRoleBg",
+        "rva": "0x13A58F0",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnShouye",
+        "rva": "0x13A5BD8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMagazineDateUI",
+        "rva": "0x13A5CFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnBenqi",
+        "rva": "0x13A606C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShopPage",
+        "rva": "0x13A61FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnXiaqi",
+        "rva": "0x13A68C4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnCharacterSkin",
+        "rva": "0x13A6A54",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnWeaponSkin",
+        "rva": "0x13A6AC4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnArchitecturalSkin",
+        "rva": "0x13A6B38",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13A6BAC",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x13A7C58",
+        "status": "todo"
+      },
+      {
+        "name": "GetPriceText",
+        "rva": "0x13A7CF4",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x13A802C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSkinMonthInfoChanged",
+        "rva": "0x13A8384",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickedShopIcon",
+        "rva": "0x13A8BD0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoleModel",
+        "rva": "0x13A90B0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13A9714",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshStore",
+        "rva": "0x13A9B7C",
+        "status": "todo"
+      },
+      {
+        "name": "FillShopIcon",
+        "rva": "0x13A9CA0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShopIconWithCfg",
+        "rva": "0x13A9ED8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShopIcon",
+        "rva": "0x13AA3B4",
+        "status": "todo"
+      },
+      {
+        "name": "CheckOwned",
+        "rva": "0x13AA4B4",
+        "status": "todo"
+      },
+      {
+        "name": "GetDownloadPathList",
+        "rva": "0x13AAA40",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRoleModel",
+        "rva": "0x13AAE58",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWeaponModel",
+        "rva": "0x13AB158",
+        "status": "todo"
+      },
+      {
+        "name": "OnCanChangeSkinDelegate",
+        "rva": "0x13AB5AC",
+        "status": "todo"
+      },
+      {
+        "name": "GetEquipSuitIdFromRoleSuitId",
+        "rva": "0x13AB728",
+        "status": "todo"
+      },
+      {
+        "name": "ResetRoleModel",
+        "rva": "0x13AB8C0",
+        "status": "todo"
+      },
+      {
+        "name": "InitWeaponBg",
+        "rva": "0x13ABA88",
+        "status": "todo"
+      },
+      {
+        "name": "OnLoadWeaponFinished",
+        "rva": "0x13ABC48",
+        "status": "todo"
+      },
+      {
+        "name": "OnBeginDragWeaponTex",
+        "rva": "0x13ABDA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDragWeaponTex",
+        "rva": "0x13ABE5C",
+        "status": "todo"
+      },
+      {
+        "name": "OnEndDragWeaponTex",
+        "rva": "0x13AC198",
+        "status": "todo"
+      },
+      {
+        "name": "OnOpenHelpInfo",
+        "rva": "0x13AC33C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnBack",
+        "rva": "0x13AC424",
+        "status": "todo"
+      },
+      {
+        "name": "GetShopIdFromItemId",
+        "rva": "0x13AC488",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnDailyItem",
+        "rva": "0x13AC618",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnAddCoupon",
+        "rva": "0x13AC83C",
+        "status": "todo"
+      },
+      {
+        "name": "OnReceiveDailyItem",
+        "rva": "0x13AC948",
+        "status": "todo"
+      },
+      {
+        "name": "OnReceiveDailyItemFree",
+        "rva": "0x13ACBB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnBuyYuekan",
+        "rva": "0x13ACD40",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnBuyJikan",
+        "rva": "0x13ACE74",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnExchange",
+        "rva": "0x13ACFA8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSkinExchangeReward",
+        "rva": "0x13AD4D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnDestroy",
+        "rva": "0x13AD5C8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13AD750",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13AD7A0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13AE2D8",
+        "status": "todo"
+      },
+      {
+        "name": "<OnBtnExchange>b__72_0",
+        "rva": "0x13AE514",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__36.MoveNext",
+        "rva": "0x13AE5DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<FillShopIcon>b__0",
+        "rva": "0x13AE690",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<FillShopIcon>b__1",
+        "rva": "0x13AE6D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass46_1.<OnClickedShopIcon>b__0",
+        "rva": "0x13AE714",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass46_2.<OnClickedShopIcon>b__1",
+        "rva": "0x13AE794",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass52_0.<SetRoleBg>b__0",
+        "rva": "0x13AE810",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass54_0.<InitWeaponBg>b__0",
+        "rva": "0x13AE8E8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "HelpPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BuildSkinCfg",
+    "cfg.EquipSuitSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.RechargeCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.SkinMonthCfg",
+    "cfg.SkinMonthInfoCfg",
+    "cfg.SoundCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::fashion_magazine_panel",
+    "plugin": "FashionMagazinePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

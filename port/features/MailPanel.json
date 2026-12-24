@@ -1,0 +1,143 @@
+{
+  "id": "MailPanel",
+  "kind": "panel",
+  "title": "MailPanel",
+  "status": "installed",
+  "priority": 1024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/mailpanel.ab/CAB-999701f65a0c9bc012d160c8b751ec26",
+    "class": "SC.UI.MailPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17D89D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnHrefClick",
+        "rva": "0x17D8CE8",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x17D8E90",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17D8F54",
+        "status": "todo"
+      },
+      {
+        "name": "FillMailList",
+        "rva": "0x17D9310",
+        "status": "todo"
+      },
+      {
+        "name": "FillMailInfo",
+        "rva": "0x17D9498",
+        "status": "todo"
+      },
+      {
+        "name": "OnDeleteAllRead",
+        "rva": "0x17D9E2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetReward",
+        "rva": "0x17DA0E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetAllAward",
+        "rva": "0x17DA2FC",
+        "status": "todo"
+      },
+      {
+        "name": "OnAllDelete",
+        "rva": "0x17DA75C",
+        "status": "todo"
+      },
+      {
+        "name": "OnMailNumChange",
+        "rva": "0x17DA958",
+        "status": "todo"
+      },
+      {
+        "name": "OnMailContentChange",
+        "rva": "0x17DABD0",
+        "status": "todo"
+      },
+      {
+        "name": "FillMailListOne",
+        "rva": "0x17DAC98",
+        "status": "todo"
+      },
+      {
+        "name": "GetSuitableStrById",
+        "rva": "0x17DB388",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickMailListOne",
+        "rva": "0x17DB5C8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17DB6D4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17DB8AC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17DB8FC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17DBCC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__5_0",
+        "rva": "0x17DBD20",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__7.MoveNext",
+        "rva": "0x17DBD50",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnDeleteAllRead>b__9_0",
+        "rva": "0x17DBEB8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnGetAllAward>b__11_0",
+        "rva": "0x17DBEE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<OnAllDelete>b__12_0",
+        "rva": "0x17DBF00",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::mail_panel",
+    "plugin": "MailPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

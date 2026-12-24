@@ -1,0 +1,224 @@
+{
+  "id": "JunTuanInforPanel",
+  "kind": "panel",
+  "title": "JunTuanInforPanel",
+  "status": "installed",
+  "priority": 1038,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/juntuaninforpanel.ab/CAB-674838da3387b1fc7d181f89d9bf93ff",
+    "class": "SC.UI.JunTuanInforPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B3E0D8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B3EC40",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B3EC90",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1B3F5D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshSelfJob",
+        "rva": "0x1B3F61C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x1B3F7E4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRightUI",
+        "rva": "0x1B3F938",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfApplyJoinList",
+        "rva": "0x1B40320",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfUnionName",
+        "rva": "0x1B4046C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B405B8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B40E94",
+        "status": "todo"
+      },
+      {
+        "name": "ShowUnionMember",
+        "rva": "0x1B40EE0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowGroupHappenInfo",
+        "rva": "0x1B411C0",
+        "status": "todo"
+      },
+      {
+        "name": "FillUnionRankCell",
+        "rva": "0x1B41334",
+        "status": "todo"
+      },
+      {
+        "name": "SetHead",
+        "rva": "0x1B4184C",
+        "status": "todo"
+      },
+      {
+        "name": "GetOffTimeString",
+        "rva": "0x1B41904",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetHappenInfo",
+        "rva": "0x1B41BB4",
+        "status": "todo"
+      },
+      {
+        "name": "FillUnionHappenCell",
+        "rva": "0x1B41D70",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseUI",
+        "rva": "0x1B4258C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshNotice",
+        "rva": "0x1B425DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfUnionMemberList",
+        "rva": "0x1B42680",
+        "status": "todo"
+      },
+      {
+        "name": "OnGroupLevelChange",
+        "rva": "0x1B426D8",
+        "status": "todo"
+      },
+      {
+        "name": "OnAutoAcceptApply",
+        "rva": "0x1B42720",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshAutoPass",
+        "rva": "0x1B428F0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B42998",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B42F0C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_0",
+        "rva": "0x1B42FF0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_1",
+        "rva": "0x1B42FFC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_2",
+        "rva": "0x1B43004",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__12_8",
+        "rva": "0x1B4300C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<onInit>b__10",
+        "rva": "0x1B43180",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_3",
+        "rva": "0x1B432BC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_4",
+        "rva": "0x1B43350",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_5",
+        "rva": "0x1B433E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_6",
+        "rva": "0x1B43478",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_7",
+        "rva": "0x1B4386C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__12_9",
+        "rva": "0x1B439B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass23_0.<FillUnionRankCell>b__0",
+        "rva": "0x1B43D78",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "JunTuanApplyPanel",
+      "JunTuanCleanPanel",
+      "JunTuanNoticePanel",
+      "JuntuanRenamePanel",
+      "ShopOutBattlePanel",
+      "UnionMemberInfo"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ArmyGroupLevel",
+    "cfg.ArmyGroupPower",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::jun_tuan_infor_panel",
+    "plugin": "JunTuanInforPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

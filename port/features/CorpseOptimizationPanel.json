@@ -1,0 +1,101 @@
+{
+  "id": "CorpseOptimizationPanel",
+  "kind": "panel",
+  "title": "CorpseOptimizationPanel",
+  "status": "todo",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CorpseOptimizationPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1504870",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15049FC",
+        "status": "todo"
+      },
+      {
+        "name": "FillScpWaves",
+        "rva": "0x1504B5C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateItemSelection",
+        "rva": "0x15053B4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelection",
+        "rva": "0x15054B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnClose",
+        "rva": "0x150559C",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnOK",
+        "rva": "0x1505600",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15057A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15057F8",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1505844",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1505AA0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_0.<FillScpWaves>b__0",
+        "rva": "0x1505B60",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_0.<FillScpWaves>b__1",
+        "rva": "0x1505B84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass4_0.<FillScpWaves>b__2",
+        "rva": "0x1505BF4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "MonsterInfoMultiPanel",
+      "ShoppingRandomDropPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.AirDropBoxCfg",
+    "cfg.AirDropPlaneCfg",
+    "cfg.BaseRefreshMonsterCfg",
+    "cfg.BaseRefreshMonsterRoundCfg",
+    "cfg.DropItemCfg"
+  ],
+  "target": {
+    "module": "ported::corpse_optimization_panel",
+    "plugin": "CorpseOptimizationPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

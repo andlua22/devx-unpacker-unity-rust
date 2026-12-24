@@ -1,0 +1,661 @@
+{
+  "id": "ActivityNewPanel",
+  "kind": "panel",
+  "title": "ActivityNewPanel",
+  "status": "installed",
+  "priority": 1123,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/activitynewpanel.ab/CAB-54a04b4e7bcd4e74a019fb2f39cb6c24",
+    "class": "SC.UI.ActivityNewPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13CB280",
+        "status": "todo"
+      },
+      {
+        "name": "InitTopBtn",
+        "rva": "0x13CBAF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateSeason",
+        "rva": "0x13CC040",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13CC16C",
+        "status": "todo"
+      },
+      {
+        "name": "SetMonthlySignin",
+        "rva": "0x13CCB30",
+        "status": "todo"
+      },
+      {
+        "name": "HideBtn",
+        "rva": "0x13CCC94",
+        "status": "todo"
+      },
+      {
+        "name": "ChooseTopBtn",
+        "rva": "0x13CCD90",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshRedDot",
+        "rva": "0x13CCEE8",
+        "status": "todo"
+      },
+      {
+        "name": "JumpToAnActivity",
+        "rva": "0x13CD024",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13CD258",
+        "status": "todo"
+      },
+      {
+        "name": "HideAll",
+        "rva": "0x13CD710",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13CD8A0",
+        "status": "todo"
+      },
+      {
+        "name": "SetTopPage",
+        "rva": "0x13CD8F0",
+        "status": "todo"
+      },
+      {
+        "name": "InitLeftBtns",
+        "rva": "0x13CE1F4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAnnounce",
+        "rva": "0x13CE3C8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowCdk",
+        "rva": "0x13CE5B0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowShare",
+        "rva": "0x13CE714",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRecruit",
+        "rva": "0x13CE848",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPanel",
+        "rva": "0x13CE904",
+        "status": "todo"
+      },
+      {
+        "name": "SetDate",
+        "rva": "0x13CE954",
+        "status": "todo"
+      },
+      {
+        "name": "HideMonthlySignin",
+        "rva": "0x13CECC0",
+        "status": "todo"
+      },
+      {
+        "name": "SetXianShiLeiChong",
+        "rva": "0x13CED68",
+        "status": "todo"
+      },
+      {
+        "name": "SetZhouMoDengLu",
+        "rva": "0x13CF408",
+        "status": "todo"
+      },
+      {
+        "name": "SetOnLineData",
+        "rva": "0x13CF638",
+        "status": "todo"
+      },
+      {
+        "name": "SetKaiXiangData",
+        "rva": "0x13CFAF0",
+        "status": "todo"
+      },
+      {
+        "name": "SetFenXiangData",
+        "rva": "0x13CFD30",
+        "status": "todo"
+      },
+      {
+        "name": "SetShopActivity",
+        "rva": "0x13CFF28",
+        "status": "todo"
+      },
+      {
+        "name": "SetQiRiQianDao",
+        "rva": "0x13D00BC",
+        "status": "todo"
+      },
+      {
+        "name": "SetDuiHuanData",
+        "rva": "0x13D0154",
+        "status": "todo"
+      },
+      {
+        "name": "SetLJXHData",
+        "rva": "0x13D04F0",
+        "status": "todo"
+      },
+      {
+        "name": "SetAssignDay",
+        "rva": "0x13D09B0",
+        "status": "todo"
+      },
+      {
+        "name": "SetLJLogin",
+        "rva": "0x13D0BE0",
+        "status": "todo"
+      },
+      {
+        "name": "SetTaskActivity",
+        "rva": "0x13D10A4",
+        "status": "todo"
+      },
+      {
+        "name": "FillLeftBtnScp",
+        "rva": "0x13D1340",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRedDot",
+        "rva": "0x13D1724",
+        "status": "todo"
+      },
+      {
+        "name": "GetDateString",
+        "rva": "0x13D1884",
+        "status": "todo"
+      },
+      {
+        "name": "SetPublicScpData",
+        "rva": "0x13D1A6C",
+        "status": "todo"
+      },
+      {
+        "name": "GetKey",
+        "rva": "0x13D2590",
+        "status": "todo"
+      },
+      {
+        "name": "SetPublicSubScpData",
+        "rva": "0x13D2734",
+        "status": "todo"
+      },
+      {
+        "name": "SetDengluData",
+        "rva": "0x13D2ABC",
+        "status": "todo"
+      },
+      {
+        "name": "GetKey",
+        "rva": "0x13D33E8",
+        "status": "todo"
+      },
+      {
+        "name": "SetDengluSubScpData",
+        "rva": "0x13D358C",
+        "status": "todo"
+      },
+      {
+        "name": "SetXianshiDengluData",
+        "rva": "0x13D3914",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13D42D0",
+        "status": "todo"
+      },
+      {
+        "name": "SetOLScpData",
+        "rva": "0x13D43E0",
+        "status": "todo"
+      },
+      {
+        "name": "SetOLSubData",
+        "rva": "0x13D4EC0",
+        "status": "todo"
+      },
+      {
+        "name": "SetKaiXiangScp",
+        "rva": "0x13D5248",
+        "status": "todo"
+      },
+      {
+        "name": "SetKaixiangSubScp",
+        "rva": "0x13D5DA4",
+        "status": "todo"
+      },
+      {
+        "name": "PictureActivityBtnOnClick",
+        "rva": "0x13D612C",
+        "status": "todo"
+      },
+      {
+        "name": "SetFenxiangData",
+        "rva": "0x13D646C",
+        "status": "todo"
+      },
+      {
+        "name": "GetKey",
+        "rva": "0x13D6798",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x13D693C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateTopRedDot",
+        "rva": "0x13D69CC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCellRedDot",
+        "rva": "0x13D6D3C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRadioButton",
+        "rva": "0x13D6E5C",
+        "status": "todo"
+      },
+      {
+        "name": "OpenCloseActivity",
+        "rva": "0x13D6F6C",
+        "status": "todo"
+      },
+      {
+        "name": "SetAnnounceData",
+        "rva": "0x13D6FBC",
+        "status": "todo"
+      },
+      {
+        "name": "SetAnnounceData",
+        "rva": "0x13D7608",
+        "status": "todo"
+      },
+      {
+        "name": "IfShowRichangTopBtn",
+        "rva": "0x13D7808",
+        "status": "todo"
+      },
+      {
+        "name": "IfShowXianshiTopBtn",
+        "rva": "0x13D7A50",
+        "status": "todo"
+      },
+      {
+        "name": "SetCDKData",
+        "rva": "0x13D7C94",
+        "status": "todo"
+      },
+      {
+        "name": "OnConvertCDK",
+        "rva": "0x13D7F48",
+        "status": "todo"
+      },
+      {
+        "name": "SetZhuanPanData",
+        "rva": "0x13D80DC",
+        "status": "todo"
+      },
+      {
+        "name": "IfExchangeAndEquip",
+        "rva": "0x13D8390",
+        "status": "todo"
+      },
+      {
+        "name": "SetduihuanParentScp",
+        "rva": "0x13D849C",
+        "status": "todo"
+      },
+      {
+        "name": "SetduihuanSubScpDataTemp",
+        "rva": "0x13D9530",
+        "status": "todo"
+      },
+      {
+        "name": "IfCanExchange",
+        "rva": "0x13D96E4",
+        "status": "todo"
+      },
+      {
+        "name": "GetExchangeTimes",
+        "rva": "0x13D9BBC",
+        "status": "todo"
+      },
+      {
+        "name": "GetMoneyNum",
+        "rva": "0x13D9EDC",
+        "status": "todo"
+      },
+      {
+        "name": "SetduihuanSubScpData",
+        "rva": "0x13DA19C",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x13DAA0C",
+        "status": "todo"
+      },
+      {
+        "name": "SetLJXHScpData",
+        "rva": "0x13DB760",
+        "status": "todo"
+      },
+      {
+        "name": "SetLJXHSubData",
+        "rva": "0x13DC250",
+        "status": "todo"
+      },
+      {
+        "name": "JumpToAnActivity",
+        "rva": "0x13DC5D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetLJLoginData",
+        "rva": "0x13DC814",
+        "status": "todo"
+      },
+      {
+        "name": "SetLjLoginSubScpData",
+        "rva": "0x13DD308",
+        "status": "todo"
+      },
+      {
+        "name": "OnShareRedDotChange",
+        "rva": "0x13DD690",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x13DD730",
+        "status": "todo"
+      },
+      {
+        "name": "ToRecharge",
+        "rva": "0x13DD8D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetTaskScp",
+        "rva": "0x13DDC40",
+        "status": "todo"
+      },
+      {
+        "name": "GetSortPos",
+        "rva": "0x13DE5A4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13DE6E8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13DFAD8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_0",
+        "rva": "0x13DFCA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_1",
+        "rva": "0x13DFCB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__29_3",
+        "rva": "0x13DFD84",
+        "status": "todo"
+      },
+      {
+        "name": "<SetDengluData>b__48_0",
+        "rva": "0x13DFD88",
+        "status": "todo"
+      },
+      {
+        "name": "<SetCDKData>b__83_0",
+        "rva": "0x13DFE5C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetZhuanPanData>b__86_0",
+        "rva": "0x13DFED4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__29_2",
+        "rva": "0x13DFFE0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__29_4",
+        "rva": "0x13E0074",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<SetduihuanSubScpDataTemp>b__92_3",
+        "rva": "0x13E01DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass34_0.<InitTopBtn>b__0",
+        "rva": "0x13E01E8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass40_0.<FillLeftBtnScp>b__0",
+        "rva": "0x13E0224",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass45_0.<SetPublicScpData>b__0",
+        "rva": "0x13E0264",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass46_0.<SetPublicSubScpData>b__0",
+        "rva": "0x13E034C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass49_0.<SetDengluSubScpData>b__0",
+        "rva": "0x13E0448",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass51_0.<SetXianshiDengluData>b__0",
+        "rva": "0x13E0544",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass54_0.<SetOLScpData>b__0",
+        "rva": "0x13E06FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass55_0.<SetOLSubData>b__0",
+        "rva": "0x13E07E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass57_0.<SetKaiXiangScp>b__0",
+        "rva": "0x13E08E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass58_0.<SetKaixiangSubScp>b__0",
+        "rva": "0x13E09CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass60_0.<PictureActivityBtnOnClick>b__0",
+        "rva": "0x13E0AC8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass62_0.<SetFenxiangData>b__0",
+        "rva": "0x13E0C64",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass75_0.<SetAnnounceData>b__0",
+        "rva": "0x13E0D94",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__0",
+        "rva": "0x13E0DCC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__6",
+        "rva": "0x13E11DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__1",
+        "rva": "0x13E12F4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__2",
+        "rva": "0x13E1430",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__3",
+        "rva": "0x13E1540",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__4",
+        "rva": "0x13E1620",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass91_0.<SetduihuanParentScp>b__5",
+        "rva": "0x13E1898",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass92_0.<SetduihuanSubScpDataTemp>b__0",
+        "rva": "0x13E199C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass92_1.<SetduihuanSubScpDataTemp>b__1",
+        "rva": "0x13E25FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass92_2.<SetduihuanSubScpDataTemp>b__2",
+        "rva": "0x13E26F0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_0.<SetduihuanSubScpData>b__0",
+        "rva": "0x13E27D4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass94_1.<SetduihuanSubScpData>b__1",
+        "rva": "0x13E28D0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass99_0.<SetLJXHScpData>b__0",
+        "rva": "0x13E29B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass100_0.<SetLJXHSubData>b__0",
+        "rva": "0x13E2A9C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass104_0.<SetLJLoginData>b__0",
+        "rva": "0x13E2B98",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass105_0.<SetLjLoginSubScpData>b__0",
+        "rva": "0x13E2C80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_0.<SetTaskScp>b__0",
+        "rva": "0x13E2D7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass111_1.<SetTaskScp>b__1",
+        "rva": "0x13E2E60",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ActivitySharePanel",
+      "CivilizationCardPanel",
+      "LoopSignInPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ActivityPanelTaskCfg",
+    "cfg.AssignDayCfg",
+    "cfg.CivilizationCardCfg",
+    "cfg.CouponLJXHCfg",
+    "cfg.ExchangeItemCfg",
+    "cfg.HelpInfoCfg",
+    "cfg.ItemCfg",
+    "cfg.LJLoginCfg",
+    "cfg.OnlineTimeCfg",
+    "cfg.PictureActivityCfg",
+    "cfg.QualityCfg",
+    "cfg.SeasonCfg",
+    "cfg.ShareActivityCfg",
+    "cfg.TaskCfg",
+    "cfg.TimeLimitActivityCfg",
+    "cfg.TimeLimitChargeCfg",
+    "cfg.TimeLimitLoginCfg",
+    "cfg.TimeLimitOpenBoxCfg"
+  ],
+  "target": {
+    "module": "ported::activity_new_panel",
+    "plugin": "ActivityNewPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

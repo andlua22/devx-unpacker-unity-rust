@@ -1,0 +1,95 @@
+{
+  "id": "AlertBoxTwo",
+  "kind": "panel",
+  "title": "AlertBoxTwo",
+  "status": "installed",
+  "priority": 999014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/alertboxtwo.ab/CAB-315d7596bf15a690f1dba8ab109f8110",
+    "class": "SC.UI.AlertBoxTwo",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13FBDAC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13FBEC0",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnimation",
+        "rva": "0x13FC294",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13FC348",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x13FC474",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x13FC630",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x13FC768",
+        "status": "todo"
+      },
+      {
+        "name": "OnClick",
+        "rva": "0x13FC874",
+        "status": "todo"
+      },
+      {
+        "name": "myHide",
+        "rva": "0x13FC8D8",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13FC928",
+        "status": "todo"
+      },
+      {
+        "name": "GetTxtAlertBox",
+        "rva": "0x13FC96C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13FC9B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13FC9F8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13FCB6C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ImageAndTextReminderCfg"
+  ],
+  "target": {
+    "module": "ported::alert_box_two",
+    "plugin": "AlertBoxTwoPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

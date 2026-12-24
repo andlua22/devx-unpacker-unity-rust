@@ -1,0 +1,145 @@
+{
+  "id": "PickPanel",
+  "kind": "panel",
+  "title": "PickPanel",
+  "status": "todo",
+  "priority": 999024,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PickPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1524B8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnExitCustomSettingPanel",
+        "rva": "0x1524E04",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x152564C",
+        "status": "todo"
+      },
+      {
+        "name": "NeedHide",
+        "rva": "0x1525690",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15259E0",
+        "status": "todo"
+      },
+      {
+        "name": "OnHidePickPanel",
+        "rva": "0x1525ED4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnActives",
+        "rva": "0x1525F6C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateDropPanel",
+        "rva": "0x1526140",
+        "status": "todo"
+      },
+      {
+        "name": "OnShowPickPanel",
+        "rva": "0x1526404",
+        "status": "todo"
+      },
+      {
+        "name": "SetPosOffset",
+        "rva": "0x1526618",
+        "status": "todo"
+      },
+      {
+        "name": "OnChangeGunMode",
+        "rva": "0x15266C4",
+        "status": "todo"
+      },
+      {
+        "name": "DropNumChange",
+        "rva": "0x1526720",
+        "status": "todo"
+      },
+      {
+        "name": "FillDropCell",
+        "rva": "0x15268E0",
+        "status": "todo"
+      },
+      {
+        "name": "PickItem",
+        "rva": "0x15273F0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1527790",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1527B64",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x1527CC8",
+        "status": "todo"
+      },
+      {
+        "name": "GetCellByIndex",
+        "rva": "0x1527F7C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1527FE4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x152821C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__14_0",
+        "rva": "0x15282B0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__14_1",
+        "rva": "0x152838C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass32_0.<FillDropCell>b__0",
+        "rva": "0x15284AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass32_0.<FillDropCell>b__1",
+        "rva": "0x15285EC",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BoxCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::pick_panel",
+    "plugin": "PickPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

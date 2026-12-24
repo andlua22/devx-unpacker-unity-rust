@@ -1,0 +1,157 @@
+{
+  "id": "CarDiyOperatingPanel",
+  "kind": "panel",
+  "title": "CarDiyOperatingPanel",
+  "status": "todo",
+  "priority": 999026,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CarDiyOperatingPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1B9BC18",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1B9BF50",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B9C248",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B9C298",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateMecahCompoent",
+        "rva": "0x1B9C95C",
+        "status": "todo"
+      },
+      {
+        "name": "GetVehicleComponent",
+        "rva": "0x1B9CC1C",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeToTab",
+        "rva": "0x1B9CD40",
+        "status": "todo"
+      },
+      {
+        "name": "Tick",
+        "rva": "0x1B9CE84",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B9CF48",
+        "status": "todo"
+      },
+      {
+        "name": "DeselectBox",
+        "rva": "0x1B9D10C",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSelect",
+        "rva": "0x1B9D214",
+        "status": "todo"
+      },
+      {
+        "name": "OnHpChange",
+        "rva": "0x1B9D340",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeShaderBrightness",
+        "rva": "0x1B9D4BC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x1B9D654",
+        "status": "todo"
+      },
+      {
+        "name": "FillComponentCell",
+        "rva": "0x1B9D7B4",
+        "status": "todo"
+      },
+      {
+        "name": "OnBtnUse",
+        "rva": "0x1B9DA9C",
+        "status": "todo"
+      },
+      {
+        "name": "CanUseBox",
+        "rva": "0x1B9DDA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnUseSelectedBox",
+        "rva": "0x1B9DDEC",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeShaderBrightness",
+        "rva": "0x1B9DECC",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B9DFCC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__28_0",
+        "rva": "0x1B9E068",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__28_1",
+        "rva": "0x1B9E074",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__28_2",
+        "rva": "0x1B9E07C",
+        "status": "todo"
+      },
+      {
+        "name": "<Tick>d__31.MoveNext",
+        "rva": "0x1B9E0A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass37_0.<FillComponentCell>b__0",
+        "rva": "0x1B9E2AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass37_0.<FillComponentCell>b__1",
+        "rva": "0x1B9E464",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.AssembledMechaComCfg",
+    "cfg.BuildPart",
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::car_diy_operating_panel",
+    "plugin": "CarDiyOperatingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

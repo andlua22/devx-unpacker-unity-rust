@@ -1,0 +1,84 @@
+{
+  "id": "GMCommunityPanel",
+  "kind": "panel",
+  "title": "GMCommunityPanel",
+  "status": "todo",
+  "priority": 999012,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.GMCommunityPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1666104",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1666460",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16664C0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1666510",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1666574",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16665C0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x166677C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x16667D4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x16667E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__1_2",
+        "rva": "0x1666974",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__1_3",
+        "rva": "0x1666A08",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__1_4",
+        "rva": "0x1666BA8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "CommunityWebPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::gm_community_panel",
+    "plugin": "GMCommunityPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

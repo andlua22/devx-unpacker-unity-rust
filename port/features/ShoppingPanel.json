@@ -1,0 +1,223 @@
+{
+  "id": "ShoppingPanel",
+  "kind": "panel",
+  "title": "ShoppingPanel",
+  "status": "todo",
+  "priority": 999039,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ShoppingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1A44B50",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1A45D54",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1A45DA4",
+        "status": "todo"
+      },
+      {
+        "name": "OnRedDotChange",
+        "rva": "0x1A477A0",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNewBieShop",
+        "rva": "0x1A47C44",
+        "status": "todo"
+      },
+      {
+        "name": "ChangePage",
+        "rva": "0x1A4814C",
+        "status": "todo"
+      },
+      {
+        "name": "OnTokenMoneyChange",
+        "rva": "0x1A48618",
+        "status": "todo"
+      },
+      {
+        "name": "IsHaveRandomItemInfoWithTab",
+        "rva": "0x1A488B0",
+        "status": "todo"
+      },
+      {
+        "name": "OnHideUI",
+        "rva": "0x1A48BC8",
+        "status": "todo"
+      },
+      {
+        "name": "OnJumpToRechargePage",
+        "rva": "0x1A48C18",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShopActivityTag",
+        "rva": "0x1A48CBC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1A4900C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetRoleLevelReward",
+        "rva": "0x1A495F8",
+        "status": "todo"
+      },
+      {
+        "name": "IsNewBie",
+        "rva": "0x1A49744",
+        "status": "todo"
+      },
+      {
+        "name": "OnRefreshPanel",
+        "rva": "0x1A498C4",
+        "status": "todo"
+      },
+      {
+        "name": "GetRandomShopInfo",
+        "rva": "0x1A49F40",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1A4A194",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1A4B2FC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x1A4B3E0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_2",
+        "rva": "0x1A4B3EC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_3",
+        "rva": "0x1A4B3F8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_4",
+        "rva": "0x1A4B404",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_5",
+        "rva": "0x1A4B410",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_6",
+        "rva": "0x1A4B41C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_7",
+        "rva": "0x1A4B428",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_8",
+        "rva": "0x1A4B434",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_9",
+        "rva": "0x1A4B440",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_10",
+        "rva": "0x1A4B44C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_11",
+        "rva": "0x1A4B458",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_12",
+        "rva": "0x1A4B464",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_13",
+        "rva": "0x1A4B470",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_14",
+        "rva": "0x1A4B47C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_15",
+        "rva": "0x1A4B488",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_16",
+        "rva": "0x1A4B494",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_17",
+        "rva": "0x1A4B4A0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_1",
+        "rva": "0x1A4B538",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_18",
+        "rva": "0x1A4B5CC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_19",
+        "rva": "0x1A4B698",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__7_20",
+        "rva": "0x1A4B704",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ExchangePanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.BattleLevelCfg",
+    "cfg.RandomShopRefreshCfg"
+  ],
+  "target": {
+    "module": "ported::shopping_panel",
+    "plugin": "ShoppingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

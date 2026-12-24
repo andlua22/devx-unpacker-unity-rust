@@ -1,0 +1,74 @@
+{
+  "id": "FirePowerMvpPanel",
+  "kind": "panel",
+  "title": "FirePowerMvpPanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerMvpPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1703868",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17038B4",
+        "status": "todo"
+      },
+      {
+        "name": "SetInfo",
+        "rva": "0x1703BE4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1703F8C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1703FF0",
+        "status": "todo"
+      },
+      {
+        "name": "ModelComplete",
+        "rva": "0x170403C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickContinue",
+        "rva": "0x17040F0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1704278",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17042C4",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1704564",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "FirePowerResultPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fire_power_mvp_panel",
+    "plugin": "FirePowerMvpPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

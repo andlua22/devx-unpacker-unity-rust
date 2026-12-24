@@ -1,0 +1,72 @@
+{
+  "id": "FriendRenamePanel",
+  "kind": "panel",
+  "title": "FriendRenamePanel",
+  "status": "todo",
+  "priority": 999010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FriendRenamePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1724418",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x172458C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1724690",
+        "status": "todo"
+      },
+      {
+        "name": "CheckName",
+        "rva": "0x1724738",
+        "status": "todo"
+      },
+      {
+        "name": "ContainSpecialCharacter",
+        "rva": "0x1724918",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17249F4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1724A44",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1724C40",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x1724CEC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x1724CF8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::friend_rename_panel",
+    "plugin": "FriendRenamePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

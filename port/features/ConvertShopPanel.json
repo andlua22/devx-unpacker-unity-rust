@@ -1,0 +1,268 @@
+{
+  "id": "ConvertShopPanel",
+  "kind": "panel",
+  "title": "ConvertShopPanel",
+  "status": "todo",
+  "priority": 2046,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ConvertShopPanel",
+    "methods": [
+      {
+        "name": "get_SelectId",
+        "rva": "0x19DED78",
+        "status": "todo"
+      },
+      {
+        "name": "set_SelectId",
+        "rva": "0x19DEDC0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSelectCanBuyNum",
+        "rva": "0x19DEE28",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x19DF168",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyBtn",
+        "rva": "0x19DF680",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyConfirmed",
+        "rva": "0x19DF984",
+        "status": "todo"
+      },
+      {
+        "name": "SendBuyShopMsg",
+        "rva": "0x19DFC68",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x19DFD3C",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x19E04F4",
+        "status": "todo"
+      },
+      {
+        "name": "ShowRight",
+        "rva": "0x19E0590",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x19E05DC",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x19E0E58",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x19E1720",
+        "status": "todo"
+      },
+      {
+        "name": "OnNormalShopRefreshAll",
+        "rva": "0x19E177C",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateShopPanel",
+        "rva": "0x19E17E4",
+        "status": "todo"
+      },
+      {
+        "name": "FillTimeShopCell",
+        "rva": "0x19E1B44",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllCellForSelect",
+        "rva": "0x19E2218",
+        "status": "todo"
+      },
+      {
+        "name": "FillTimeShopCellSelect",
+        "rva": "0x19E22D8",
+        "status": "todo"
+      },
+      {
+        "name": "SetTotalCost",
+        "rva": "0x19E2408",
+        "status": "todo"
+      },
+      {
+        "name": "ShowSuitLable",
+        "rva": "0x19E2E90",
+        "status": "todo"
+      },
+      {
+        "name": "SetItemDescData",
+        "rva": "0x19E36DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfGiftPreview",
+        "rva": "0x19E3830",
+        "status": "todo"
+      },
+      {
+        "name": "ShowAwardModel",
+        "rva": "0x19E3EF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTryOnRoleTips",
+        "rva": "0x19E41DC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x19E42F4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x19E4948",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickBuyLadderLevel",
+        "rva": "0x19E4994",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x19E4A68",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x19E565C",
+        "status": "todo"
+      },
+      {
+        "name": "FillGiftCell",
+        "rva": "0x19E5B18",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x19E5EDC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x19E5F2C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x19E6A34",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_0",
+        "rva": "0x19E6AF8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_1",
+        "rva": "0x19E6BAC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_2",
+        "rva": "0x19E6CB4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_3",
+        "rva": "0x19E6D50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_4",
+        "rva": "0x19E6D80",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__15_5",
+        "rva": "0x19E6D84",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_6",
+        "rva": "0x19FBC7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__15_7",
+        "rva": "0x19FBD48",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass17_0.<OnClickBuyConfirmed>b__0",
+        "rva": "0x19FBDBC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__22.MoveNext",
+        "rva": "0x19FBE14",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillTimeShopCell>b__0",
+        "rva": "0x19FBED0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass44_0.<FillGiftCell>b__0",
+        "rva": "0x19FBF0C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass45_0.<ShowHeroSkin>b__0",
+        "rva": "0x19FBF5C",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LadderBuyLevelPanel",
+      "VendingExchangePanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.DropItemCfg",
+    "cfg.EquipSuitSkinCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.GiftBoxCfg",
+    "cfg.GunSkinCfg",
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.ShopCfg",
+    "cfg.SkinLabelCfg"
+  ],
+  "target": {
+    "module": "ported::convert_shop_panel",
+    "plugin": "ConvertShopPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,251 @@
+{
+  "id": "QitianlePanel",
+  "kind": "panel",
+  "title": "QitianlePanel",
+  "status": "todo",
+  "priority": 999043,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.QitianlePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1ACA378",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1ACA9C8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1ACAA18",
+        "status": "todo"
+      },
+      {
+        "name": "WaitHide",
+        "rva": "0x1ACBC54",
+        "status": "todo"
+      },
+      {
+        "name": "SetBigAward",
+        "rva": "0x1ACBCF0",
+        "status": "todo"
+      },
+      {
+        "name": "InitProgressUI",
+        "rva": "0x1ACC0AC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1ACCA8C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetQitianleInfo",
+        "rva": "0x1ACCF18",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateProgressUI",
+        "rva": "0x1ACD564",
+        "status": "todo"
+      },
+      {
+        "name": "GetTodayTimeLimit",
+        "rva": "0x1ACD7EC",
+        "status": "todo"
+      },
+      {
+        "name": "GetCanOneKeyoReceiveItem",
+        "rva": "0x1ACD858",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfActionCd",
+        "rva": "0x1ACDD8C",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x1ACDDE8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x1ACE740",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfTryOnRoleTips",
+        "rva": "0x1ACEA70",
+        "status": "todo"
+      },
+      {
+        "name": "OpenGetWayUiHideParent",
+        "rva": "0x1ACEAD0",
+        "status": "todo"
+      },
+      {
+        "name": "OnProgressIconClick",
+        "rva": "0x1ACECD4",
+        "status": "todo"
+      },
+      {
+        "name": "FillScpDay",
+        "rva": "0x1ACED4C",
+        "status": "todo"
+      },
+      {
+        "name": "GetDayHasRedDot",
+        "rva": "0x1ACF2F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBtnDayHasRedDot",
+        "rva": "0x1ACF758",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshScpTask",
+        "rva": "0x1ACF8F8",
+        "status": "todo"
+      },
+      {
+        "name": "FillScpTask",
+        "rva": "0x1AD0198",
+        "status": "todo"
+      },
+      {
+        "name": "SetTaskIcons",
+        "rva": "0x1AD08E8",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelectedTimeLimit",
+        "rva": "0x1AD0D44",
+        "status": "todo"
+      },
+      {
+        "name": "GetMainTimeMallShowPanelVisible",
+        "rva": "0x1AD0DD8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1AD0FBC",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetTotalReward",
+        "rva": "0x1AD134C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetQitianleProgressReward",
+        "rva": "0x1AD1440",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetTaskReward",
+        "rva": "0x1AD15AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetGsTaskReward",
+        "rva": "0x1AD16AC",
+        "status": "todo"
+      },
+      {
+        "name": "OnGetOneKeyReward",
+        "rva": "0x1AD1894",
+        "status": "todo"
+      },
+      {
+        "name": "OnSGetQitianleOneKeyReward",
+        "rva": "0x1AD1974",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1AD1B3C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1AD2270",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__25_0",
+        "rva": "0x1AD231C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__27_0",
+        "rva": "0x1AD23B4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<RefreshScpTask>b__46_0",
+        "rva": "0x1AD23BC",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitHide>d__29.MoveNext",
+        "rva": "0x1AD2430",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass35_0.<ShowHeroSkin>b__0",
+        "rva": "0x1AD24E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<FillScpDay>b__0",
+        "rva": "0x1AD2AC4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<FillScpDay>b__1",
+        "rva": "0x1AD2AF4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass47_0.<FillScpTask>b__0",
+        "rva": "0x1AD2D48",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass48_0.<SetTaskIcons>b__0",
+        "rva": "0x1AD2D68",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "BagItemInfoPanel",
+      "GainPanel",
+      "MainTimeMallShowPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.ItemCfg",
+    "cfg.QitianleCfg",
+    "cfg.QitianleTaskCfg",
+    "cfg.QualityCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.TaskCfg",
+    "cfg.TimeLimitActivityCfg"
+  ],
+  "target": {
+    "module": "ported::qitianle_panel",
+    "plugin": "QitianlePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

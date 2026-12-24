@@ -1,0 +1,91 @@
+{
+  "id": "FirePowerLoadingPanel",
+  "kind": "panel",
+  "title": "FirePowerLoadingPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerLoadingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1700EE4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17012D4",
+        "status": "todo"
+      },
+      {
+        "name": "_TipsAutoChange",
+        "rva": "0x1701BD4",
+        "status": "todo"
+      },
+      {
+        "name": "enterGameCallback",
+        "rva": "0x1701C70",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1702098",
+        "status": "todo"
+      },
+      {
+        "name": "closePage",
+        "rva": "0x17022AC",
+        "status": "todo"
+      },
+      {
+        "name": "_OnChangeTipsBtnClick",
+        "rva": "0x1702370",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowTips",
+        "rva": "0x17023FC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1702624",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1702668",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x170293C",
+        "status": "todo"
+      },
+      {
+        "name": "<closePage>d__7.MoveNext",
+        "rva": "0x1702A08",
+        "status": "todo"
+      },
+      {
+        "name": "<_TipsAutoChange>d__13.MoveNext",
+        "rva": "0x1702BBC",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "MainPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.FirePowerConstantCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_loading_panel",
+    "plugin": "FirePowerLoadingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,89 @@
+{
+  "id": "JunTuanApplyPanel",
+  "kind": "panel",
+  "title": "JunTuanApplyPanel",
+  "status": "todo",
+  "priority": 2013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.JunTuanApplyPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B3C488",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B3C5F8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B3C648",
+        "status": "todo"
+      },
+      {
+        "name": "ShowApplyList",
+        "rva": "0x1B3C808",
+        "status": "todo"
+      },
+      {
+        "name": "FillApplyCell",
+        "rva": "0x1B3C99C",
+        "status": "todo"
+      },
+      {
+        "name": "OnRfApplyJoinList",
+        "rva": "0x1B3CD14",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1B3CD5C",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x1B3CF08",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B3CF54",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B3D120",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__2_0",
+        "rva": "0x1B3D178",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillApplyCell>b__0",
+        "rva": "0x1B3D1AC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillApplyCell>b__1",
+        "rva": "0x1B3D424",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ArmyGroupLevel"
+  ],
+  "target": {
+    "module": "ported::jun_tuan_apply_panel",
+    "plugin": "JunTuanApplyPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,610 @@
+{
+  "id": "ChatPanel",
+  "kind": "panel",
+  "title": "ChatPanel",
+  "status": "installed",
+  "priority": 1116,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/chatpanel.ab/CAB-a9493128379e8fc240a2912af92b272b",
+    "class": "SC.UI.ChatPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x158A494",
+        "status": "todo"
+      },
+      {
+        "name": "LoadEmoji",
+        "rva": "0x158B474",
+        "status": "todo"
+      },
+      {
+        "name": "InitCompetion",
+        "rva": "0x158B5AC",
+        "status": "todo"
+      },
+      {
+        "name": "ResetSCPRect",
+        "rva": "0x158B8AC",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x158B9E8",
+        "status": "todo"
+      },
+      {
+        "name": "AnimHide",
+        "rva": "0x158BA40",
+        "status": "todo"
+      },
+      {
+        "name": "OnBasicInfoUpdateEvent",
+        "rva": "0x158BADC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBigHornMsg",
+        "rva": "0x158C148",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePlayerBtns",
+        "rva": "0x158C4B0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCompetionAllCell",
+        "rva": "0x158C93C",
+        "status": "todo"
+      },
+      {
+        "name": "SetOnlineNumText",
+        "rva": "0x158C9FC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateNewMsgBtn",
+        "rva": "0x158CD50",
+        "status": "todo"
+      },
+      {
+        "name": "OnSpublicMsg",
+        "rva": "0x158CFB0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRedDot",
+        "rva": "0x158D284",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChatMsgPanel",
+        "rva": "0x158D81C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCompetionSpublicMsg",
+        "rva": "0x158DCDC",
+        "status": "todo"
+      },
+      {
+        "name": "OnTranslateFinished",
+        "rva": "0x158DDB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnSSelfPrivateMsg",
+        "rva": "0x158DEE0",
+        "status": "todo"
+      },
+      {
+        "name": "OnSBsPublicMsg",
+        "rva": "0x158DF5C",
+        "status": "todo"
+      },
+      {
+        "name": "FillEmojiCell",
+        "rva": "0x158E22C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x158E424",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateRolePanel",
+        "rva": "0x158F870",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateChatInput",
+        "rva": "0x158FA48",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateAllRedDots",
+        "rva": "0x158FD68",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickTab",
+        "rva": "0x158FE20",
+        "status": "todo"
+      },
+      {
+        "name": "OnCompetionShow",
+        "rva": "0x158FFAC",
+        "status": "todo"
+      },
+      {
+        "name": "OnItemChange",
+        "rva": "0x159019C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCloseBigHorn",
+        "rva": "0x1590410",
+        "status": "todo"
+      },
+      {
+        "name": "ClearInput",
+        "rva": "0x15904BC",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchTabPage",
+        "rva": "0x159054C",
+        "status": "todo"
+      },
+      {
+        "name": "SortPrivateChat",
+        "rva": "0x159170C",
+        "status": "todo"
+      },
+      {
+        "name": "FillRoleCell",
+        "rva": "0x1591954",
+        "status": "todo"
+      },
+      {
+        "name": "OnSPrivateMsg",
+        "rva": "0x15920A4",
+        "status": "todo"
+      },
+      {
+        "name": "_getCurSendRemainTime",
+        "rva": "0x159221C",
+        "status": "todo"
+      },
+      {
+        "name": "updateSendRemainTime",
+        "rva": "0x1592380",
+        "status": "todo"
+      },
+      {
+        "name": "_SendRemainActive",
+        "rva": "0x1592514",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x15925C8",
+        "status": "todo"
+      },
+      {
+        "name": "ClearChatInfoCell",
+        "rva": "0x1592688",
+        "status": "todo"
+      },
+      {
+        "name": "WaitShowBigHorn",
+        "rva": "0x1592844",
+        "status": "todo"
+      },
+      {
+        "name": "OnBigHornMsgHandle",
+        "rva": "0x15928E0",
+        "status": "todo"
+      },
+      {
+        "name": "UnlockScreen",
+        "rva": "0x1592994",
+        "status": "todo"
+      },
+      {
+        "name": "AttachEffect",
+        "rva": "0x1592B94",
+        "status": "todo"
+      },
+      {
+        "name": "AttachEffectNextFrame",
+        "rva": "0x1592C9C",
+        "status": "todo"
+      },
+      {
+        "name": "ParseStr",
+        "rva": "0x1592D80",
+        "status": "todo"
+      },
+      {
+        "name": "StrPerfectWidth",
+        "rva": "0x1592E60",
+        "status": "todo"
+      },
+      {
+        "name": "FillWorlChatCell",
+        "rva": "0x1592F3C",
+        "status": "todo"
+      },
+      {
+        "name": "GetFixedTranslateText",
+        "rva": "0x15951FC",
+        "status": "todo"
+      },
+      {
+        "name": "SetTranslateButtonDisplay",
+        "rva": "0x1595318",
+        "status": "todo"
+      },
+      {
+        "name": "FillFirePowerChatCell",
+        "rva": "0x159555C",
+        "status": "todo"
+      },
+      {
+        "name": "FillZhanJuCell",
+        "rva": "0x15960F4",
+        "status": "todo"
+      },
+      {
+        "name": "FillJunTuanChatCell",
+        "rva": "0x1596C9C",
+        "status": "todo"
+      },
+      {
+        "name": "FillRoleChatCell",
+        "rva": "0x1597AB0",
+        "status": "todo"
+      },
+      {
+        "name": "FillTeamInviteCell",
+        "rva": "0x15985FC",
+        "status": "todo"
+      },
+      {
+        "name": "FillJunTuanInviteCell",
+        "rva": "0x1598DCC",
+        "status": "todo"
+      },
+      {
+        "name": "onSendMsg",
+        "rva": "0x1599578",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x159A2DC",
+        "status": "todo"
+      },
+      {
+        "name": "OnCompetitionHide",
+        "rva": "0x159ACEC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x159AE80",
+        "status": "todo"
+      },
+      {
+        "name": "ReportPlayerChat",
+        "rva": "0x159AED0",
+        "status": "todo"
+      },
+      {
+        "name": "GetSecret",
+        "rva": "0x159AF94",
+        "status": "todo"
+      },
+      {
+        "name": "GetToCryptoStr",
+        "rva": "0x159B12C",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x159B764",
+        "status": "todo"
+      },
+      {
+        "name": "SetPosNextFrame",
+        "rva": "0x159B88C",
+        "status": "todo"
+      },
+      {
+        "name": "SetDataNextFrame",
+        "rva": "0x159B944",
+        "status": "todo"
+      },
+      {
+        "name": "HidePanel",
+        "rva": "0x159B9E8",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchCompetionPanel",
+        "rva": "0x159BAC0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateCompetionMsgPanel",
+        "rva": "0x159BBA4",
+        "status": "todo"
+      },
+      {
+        "name": "FillCompetionCell",
+        "rva": "0x159BCAC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x159C378",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x159D280",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_0",
+        "rva": "0x159D5B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_1",
+        "rva": "0x159D5C4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_2",
+        "rva": "0x159D5D0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_3",
+        "rva": "0x159D5DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_4",
+        "rva": "0x159D65C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_5",
+        "rva": "0x159D67C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_6",
+        "rva": "0x159D6DC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_7",
+        "rva": "0x159D80C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_8",
+        "rva": "0x159D8F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_9",
+        "rva": "0x159DBE0",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_10",
+        "rva": "0x159DCC8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__31_11",
+        "rva": "0x159DD08",
+        "status": "todo"
+      },
+      {
+        "name": "<>n__0",
+        "rva": "0x159DEF8",
+        "status": "todo"
+      },
+      {
+        "name": "<LoadEmoji>b__35_0",
+        "rva": "0x159DF00",
+        "status": "todo"
+      },
+      {
+        "name": "<UpdateChatInput>b__56_0",
+        "rva": "0x159E1B4",
+        "status": "todo"
+      },
+      {
+        "name": "<onSendMsg>b__89_0",
+        "rva": "0x159E28C",
+        "status": "todo"
+      },
+      {
+        "name": "<onSendMsg>b__89_1",
+        "rva": "0x159E478",
+        "status": "todo"
+      },
+      {
+        "name": "<onSendMsg>b__89_2",
+        "rva": "0x159E5AC",
+        "status": "todo"
+      },
+      {
+        "name": "<InitCompetion>b__121_0",
+        "rva": "0x159E630",
+        "status": "todo"
+      },
+      {
+        "name": "<InitCompetion>b__121_1",
+        "rva": "0x159E63C",
+        "status": "todo"
+      },
+      {
+        "name": "<InitCompetion>b__121_2",
+        "rva": "0x159E644",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass31_0.<onInit>b__12",
+        "rva": "0x15AC82C",
+        "status": "todo"
+      },
+      {
+        "name": "<AnimHide>d__33.MoveNext",
+        "rva": "0x15AC8A4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass42_0.<FillEmojiCell>b__0",
+        "rva": "0x15AC9E0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass54_0.<FillRoleCell>b__0",
+        "rva": "0x15ACBE8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass54_0.<FillRoleCell>b__1",
+        "rva": "0x15ACD68",
+        "status": "todo"
+      },
+      {
+        "name": "<WaitShowBigHorn>d__66.MoveNext",
+        "rva": "0x15ACFEC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass74_0.<AttachEffectNextFrame>b__0",
+        "rva": "0x15AD12C",
+        "status": "todo"
+      },
+      {
+        "name": "<AttachEffectNextFrame>d__74.MoveNext",
+        "rva": "0x15AD544",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<FillWorlChatCell>b__1",
+        "rva": "0x15ADA10",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<FillWorlChatCell>b__2",
+        "rva": "0x15ADCD4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_0.<FillWorlChatCell>b__0",
+        "rva": "0x15ADE10",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass78_1.<FillWorlChatCell>b__3",
+        "rva": "0x15ADEB4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass79_0.<FillFirePowerChatCell>b__0",
+        "rva": "0x15AE134",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass80_0.<FillZhanJuCell>b__0",
+        "rva": "0x15AE1D8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass81_0.<FillJunTuanChatCell>b__0",
+        "rva": "0x15AE27C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass82_0.<FillRoleChatCell>b__0",
+        "rva": "0x15AE320",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass83_0.<FillTeamInviteCell>b__0",
+        "rva": "0x15AE3C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass83_0.<FillTeamInviteCell>b__1",
+        "rva": "0x15AE460",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass84_0.<FillJunTuanInviteCell>b__0",
+        "rva": "0x15AE638",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass84_0.<FillJunTuanInviteCell>b__1",
+        "rva": "0x15AE6D4",
+        "status": "todo"
+      },
+      {
+        "name": "<ReportPlayerChat>d__97.MoveNext",
+        "rva": "0x15AE908",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass114_0.<SetTranslateButtonDisplay>b__0",
+        "rva": "0x15AF7E0",
+        "status": "todo"
+      },
+      {
+        "name": "<SetPosNextFrame>d__116.MoveNext",
+        "rva": "0x15AF99C",
+        "status": "todo"
+      },
+      {
+        "name": "<SetDataNextFrame>d__117.MoveNext",
+        "rva": "0x15AFB80",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass128_0.<FillCompetionCell>b__0",
+        "rva": "0x15AFC68",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ChestSplitPanel",
+      "ShoujihyzPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.ChatBubbleCfg",
+    "cfg.EffectCfg",
+    "cfg.ShopCfg"
+  ],
+  "target": {
+    "module": "ported::chat_panel",
+    "plugin": "ChatPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

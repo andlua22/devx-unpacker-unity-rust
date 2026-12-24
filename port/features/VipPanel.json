@@ -1,0 +1,172 @@
+{
+  "id": "VipPanel",
+  "kind": "panel",
+  "title": "VipPanel",
+  "status": "todo",
+  "priority": 1028,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.VipPanel",
+    "methods": [
+      {
+        "name": "Awake",
+        "rva": "0x1C0C140",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x1C0C84C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1C0CD58",
+        "status": "todo"
+      },
+      {
+        "name": "JumpToLevel",
+        "rva": "0x1C0CDA8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowVipInfo",
+        "rva": "0x1C0CE1C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1C0D1C8",
+        "status": "todo"
+      },
+      {
+        "name": "ShowExclusiveCustomerService",
+        "rva": "0x1C0D964",
+        "status": "todo"
+      },
+      {
+        "name": "OnMoneyChange",
+        "rva": "0x1C0DBEC",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateVipRed",
+        "rva": "0x1C0DE84",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxList",
+        "rva": "0x1C0E140",
+        "status": "todo"
+      },
+      {
+        "name": "ShowLevelDes",
+        "rva": "0x1C0E3D8",
+        "status": "todo"
+      },
+      {
+        "name": "SelectItem",
+        "rva": "0x1C0EB84",
+        "status": "todo"
+      },
+      {
+        "name": "FillAwardCell",
+        "rva": "0x1C0EE18",
+        "status": "todo"
+      },
+      {
+        "name": "ShowBoxDropModel",
+        "rva": "0x1C0F064",
+        "status": "todo"
+      },
+      {
+        "name": "ShowNoHeroSkinModel",
+        "rva": "0x1C0F334",
+        "status": "todo"
+      },
+      {
+        "name": "ShowHeroSkin",
+        "rva": "0x1C0F664",
+        "status": "todo"
+      },
+      {
+        "name": "OnTaskComplete",
+        "rva": "0x1C10174",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1C10278",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1C10658",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__58_0",
+        "rva": "0x1C10708",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__58_1",
+        "rva": "0x1C10714",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__58_2",
+        "rva": "0x1C10748",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__58_5",
+        "rva": "0x1C1077C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__58_6",
+        "rva": "0x1C107DC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__58_3",
+        "rva": "0x1C108C8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__58_4",
+        "rva": "0x1C1095C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass66_0.<FillAwardCell>b__0",
+        "rva": "0x1C10A28",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass69_0.<ShowHeroSkin>b__0",
+        "rva": "0x1C10A64",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "VipTaskPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.DrawingCfg",
+    "cfg.GiftBagModelCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleSuitSkinCfg",
+    "cfg.VipAwardCfg",
+    "cfg.VipLevelCfg"
+  ],
+  "target": {
+    "module": "ported::vip_panel",
+    "plugin": "VipPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

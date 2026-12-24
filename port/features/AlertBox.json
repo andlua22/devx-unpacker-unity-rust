@@ -1,0 +1,103 @@
+{
+  "id": "AlertBox",
+  "kind": "panel",
+  "title": "AlertBox",
+  "status": "installed",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/alertbox.ab/CAB-e2b3792e94de1696eae3463a1d5abac8",
+    "class": "SC.UI.AlertBox",
+    "methods": [
+      {
+        "name": "Show",
+        "rva": "0x13FA978",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x13FB0C4",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13FB220",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnimation",
+        "rva": "0x13FB4C4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13FB578",
+        "status": "todo"
+      },
+      {
+        "name": "Show",
+        "rva": "0x13FB70C",
+        "status": "todo"
+      },
+      {
+        "name": "ForceShow",
+        "rva": "0x13FB820",
+        "status": "todo"
+      },
+      {
+        "name": "OnClick",
+        "rva": "0x13FB97C",
+        "status": "todo"
+      },
+      {
+        "name": "myHide",
+        "rva": "0x13FB9E0",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13FBA30",
+        "status": "todo"
+      },
+      {
+        "name": "GetTxtAlertBox",
+        "rva": "0x13FBA74",
+        "status": "todo"
+      },
+      {
+        "name": "_SetRenderSort",
+        "rva": "0x13FBABC",
+        "status": "todo"
+      },
+      {
+        "name": "ShowWhenDebug",
+        "rva": "0x13FBB20",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13FBB6C",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13FBBB0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13FBD00",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::alert_box",
+    "plugin": "AlertBoxPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

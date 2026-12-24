@@ -1,0 +1,134 @@
+{
+  "id": "FlakOperatePanel",
+  "kind": "panel",
+  "title": "FlakOperatePanel",
+  "status": "todo",
+  "priority": 999022,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FlakOperatePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1B29824",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1B29B2C",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickQuit",
+        "rva": "0x1B29B78",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1B29CB0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateBulletNum",
+        "rva": "0x1B2A224",
+        "status": "todo"
+      },
+      {
+        "name": "AutoChangeBullets",
+        "rva": "0x1B2A3B0",
+        "status": "todo"
+      },
+      {
+        "name": "Hide",
+        "rva": "0x1B2A654",
+        "status": "todo"
+      },
+      {
+        "name": "OnDisable",
+        "rva": "0x1B2A8B8",
+        "status": "todo"
+      },
+      {
+        "name": "Update",
+        "rva": "0x1B2A9AC",
+        "status": "todo"
+      },
+      {
+        "name": "LateUpdate",
+        "rva": "0x1B2AAE8",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateSlider",
+        "rva": "0x1B2AB98",
+        "status": "todo"
+      },
+      {
+        "name": "OnDownFire",
+        "rva": "0x1B2AEF8",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpFire",
+        "rva": "0x1B2AFB8",
+        "status": "todo"
+      },
+      {
+        "name": "OnClickKaiJing",
+        "rva": "0x1B2B078",
+        "status": "todo"
+      },
+      {
+        "name": "SendCChangeTWeaponUsedBullet",
+        "rva": "0x1B2B184",
+        "status": "todo"
+      },
+      {
+        "name": "ReloadBullets",
+        "rva": "0x1B2B290",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeGunBullet",
+        "rva": "0x1B2B8A4",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeBulletCoroutine",
+        "rva": "0x1B2BA20",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1B2BB04",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1B2BFAC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass22_0.<ReloadBullets>b__0",
+        "rva": "0x1B2C06C",
+        "status": "todo"
+      },
+      {
+        "name": "<ChangeBulletCoroutine>d__24.MoveNext",
+        "rva": "0x1B2C0F0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::flak_operate_panel",
+    "plugin": "FlakOperatePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

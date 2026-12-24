@@ -1,0 +1,99 @@
+{
+  "id": "LadderBuyTypePanel",
+  "kind": "panel",
+  "title": "LadderBuyTypePanel",
+  "status": "todo",
+  "priority": 2015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LadderBuyTypePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17AC098",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17AC56C",
+        "status": "todo"
+      },
+      {
+        "name": "OnUpdateSeason",
+        "rva": "0x17AC7D4",
+        "status": "todo"
+      },
+      {
+        "name": "PlayAnimation",
+        "rva": "0x17ACF48",
+        "status": "todo"
+      },
+      {
+        "name": "BuyTaskTypeSucess",
+        "rva": "0x17AD0D0",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17AD120",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x17AD370",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17AD3B4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17AD404",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17AD924",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_0",
+        "rva": "0x17AD9E8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_1",
+        "rva": "0x17AD9F4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_3",
+        "rva": "0x17ADDC4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_2",
+        "rva": "0x17ADEA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__8_4",
+        "rva": "0x17AE278",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.SeasonCfg"
+  ],
+  "target": {
+    "module": "ported::ladder_buy_type_panel",
+    "plugin": "LadderBuyTypePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

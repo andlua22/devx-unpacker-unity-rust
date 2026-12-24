@@ -1,0 +1,99 @@
+{
+  "id": "LoopSignInPanel",
+  "kind": "panel",
+  "title": "LoopSignInPanel",
+  "status": "todo",
+  "priority": 2014,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.LoopSignInPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13EA514",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13EA5F4",
+        "status": "todo"
+      },
+      {
+        "name": "UpdatePanel",
+        "rva": "0x13EA798",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x13EA920",
+        "status": "todo"
+      },
+      {
+        "name": "AttachEffectToIcon",
+        "rva": "0x13EB004",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSignInPanel",
+        "rva": "0x13EB3A8",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13EB3F4",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13EB524",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13EB568",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13EB5B8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13EB908",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x13EB9B0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<FillCell>b__0",
+        "rva": "0x13EB9E4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass8_0.<AttachEffectToIcon>b__0",
+        "rva": "0x13EBF00",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LoopSignInPopupPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.EffectCfg",
+    "cfg.ItemCfg",
+    "cfg.SevenDaysXHSignInCfg",
+    "cfg.SevenDaysXUBQSignInCfg"
+  ],
+  "target": {
+    "module": "ported::loop_sign_in_panel",
+    "plugin": "LoopSignInPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

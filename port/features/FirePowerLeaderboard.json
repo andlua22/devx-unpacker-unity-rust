@@ -1,0 +1,240 @@
+{
+  "id": "FirePowerLeaderboard",
+  "kind": "panel",
+  "title": "FirePowerLeaderboard",
+  "status": "todo",
+  "priority": 999041,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerLeaderboard",
+    "methods": [
+      {
+        "name": "get_SelectRoleId",
+        "rva": "0x16E7AB8",
+        "status": "todo"
+      },
+      {
+        "name": "set_SelectRoleId",
+        "rva": "0x16E7B00",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x16E7C68",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x16E80A4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x16E8524",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x16E8574",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfCurWeaponItemId",
+        "rva": "0x16E8FE8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeTab",
+        "rva": "0x16E9194",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshGloryRewardRed",
+        "rva": "0x16E9480",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x16E9640",
+        "status": "todo"
+      },
+      {
+        "name": "SendRequestRankType",
+        "rva": "0x16E9AC0",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateScroll",
+        "rva": "0x16E9B70",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshSelfInfo",
+        "rva": "0x16E9CD8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRewardTab",
+        "rva": "0x16EA1A4",
+        "status": "todo"
+      },
+      {
+        "name": "SetJiFenReward",
+        "rva": "0x16EA5BC",
+        "status": "todo"
+      },
+      {
+        "name": "GetColoredRank",
+        "rva": "0x16EAC00",
+        "status": "todo"
+      },
+      {
+        "name": "SetPaiMingReward",
+        "rva": "0x16EAD2C",
+        "status": "todo"
+      },
+      {
+        "name": "FillPaimingCell",
+        "rva": "0x16EAEE8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x16EB524",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeRoleModel",
+        "rva": "0x16EBAB0",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeModelWeapon",
+        "rva": "0x16EBDF8",
+        "status": "todo"
+      },
+      {
+        "name": "ChangeAnim",
+        "rva": "0x16EBEA4",
+        "status": "todo"
+      },
+      {
+        "name": "SendRequestRoleSkins",
+        "rva": "0x16EC0B0",
+        "status": "todo"
+      },
+      {
+        "name": "FillRankRoleCell",
+        "rva": "0x16EC164",
+        "status": "todo"
+      },
+      {
+        "name": "GetSelfRank",
+        "rva": "0x16EC9F8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRankList",
+        "rva": "0x16ECCD8",
+        "status": "todo"
+      },
+      {
+        "name": "OnRoleSkin",
+        "rva": "0x16ECD9C",
+        "status": "todo"
+      },
+      {
+        "name": "OnCare",
+        "rva": "0x16ECE88",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16ECEE8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16ED924",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_0",
+        "rva": "0x16EDB60",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_1",
+        "rva": "0x16EDB68",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_2",
+        "rva": "0x16EDBDC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_3",
+        "rva": "0x16EDBE4",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_4",
+        "rva": "0x16EDBEC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__18_5",
+        "rva": "0x16EDBF8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__18_6",
+        "rva": "0x170093C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass24_0.<SetJiFenReward>b__0",
+        "rva": "0x1700A10",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass28_0.<FillPaimingCell>b__0",
+        "rva": "0x1700CCC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass38_0.<FillRankRoleCell>b__0",
+        "rva": "0x1700DD0",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass38_0.<FillRankRoleCell>b__1",
+        "rva": "0x1700E00",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "HelpPanel",
+      "ShoppingPanelTaskPanel"
+    ]
+  },
+  "cfg_tables": [
+    "cfg.EffectCfg",
+    "cfg.EquipSkinCfg",
+    "cfg.FirePowerRankRewardCfg",
+    "cfg.FirePowerScoreRewardCfg",
+    "cfg.FirePowerSeasonTimeCfg",
+    "cfg.ItemCfg",
+    "cfg.RoleFashionCfg",
+    "cfg.RoleHeadFrameCfg",
+    "cfg.RoleSuitSkinCfg"
+  ],
+  "target": {
+    "module": "ported::fire_power_leaderboard",
+    "plugin": "FirePowerLeaderboardPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

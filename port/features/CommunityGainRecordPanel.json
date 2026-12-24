@@ -1,0 +1,102 @@
+{
+  "id": "CommunityGainRecordPanel",
+  "kind": "panel",
+  "title": "CommunityGainRecordPanel",
+  "status": "todo",
+  "priority": 999016,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.CommunityGainRecordPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x161032C",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x161046C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1610810",
+        "status": "todo"
+      },
+      {
+        "name": "_GetMoneyBtnClick",
+        "rva": "0x16109C0",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshEarningsListCallback",
+        "rva": "0x1610B04",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowEarningsList",
+        "rva": "0x1610F18",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowNavigatorListCell",
+        "rva": "0x161150C",
+        "status": "todo"
+      },
+      {
+        "name": "SelectFirst",
+        "rva": "0x16118C4",
+        "status": "todo"
+      },
+      {
+        "name": "_GetMoneyCallback",
+        "rva": "0x1611990",
+        "status": "todo"
+      },
+      {
+        "name": "_ShowEarningsListCell",
+        "rva": "0x1611AF4",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1612060",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x16120B0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x16123D8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x1612454",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass6_0.<_ShowNavigatorListCell>b__0",
+        "rva": "0x1612480",
+        "status": "todo"
+      },
+      {
+        "name": "<SelectFirst>d__7.MoveNext",
+        "rva": "0x16124A8",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::community_gain_record_panel",
+    "plugin": "CommunityGainRecordPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

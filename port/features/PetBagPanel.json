@@ -1,0 +1,126 @@
+{
+  "id": "PetBagPanel",
+  "kind": "panel",
+  "title": "PetBagPanel",
+  "status": "todo",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PetBagPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x18DEEE8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x18DF060",
+        "status": "todo"
+      },
+      {
+        "name": "GetBagItem",
+        "rva": "0x18DF584",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagData",
+        "rva": "0x18DF760",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxData",
+        "rva": "0x18DFAF4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x18DFD40",
+        "status": "todo"
+      },
+      {
+        "name": "RefreshPetBox",
+        "rva": "0x18DFF38",
+        "status": "todo"
+      },
+      {
+        "name": "SetBoxNoposData",
+        "rva": "0x18E00E0",
+        "status": "todo"
+      },
+      {
+        "name": "Sort",
+        "rva": "0x18E032C",
+        "status": "todo"
+      },
+      {
+        "name": "SItemChangedHandle",
+        "rva": "0x18E03C0",
+        "status": "todo"
+      },
+      {
+        "name": "SetBagNoposData",
+        "rva": "0x18E0424",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxBagItemData",
+        "rva": "0x18E07B8",
+        "status": "todo"
+      },
+      {
+        "name": "FillBoxItemData",
+        "rva": "0x18E108C",
+        "status": "todo"
+      },
+      {
+        "name": "GetBottleValue",
+        "rva": "0x18E18A0",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x18E1958",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x18E19A8",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x18E1C54",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__7_0",
+        "rva": "0x18E1CAC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass16_0.<FillBoxBagItemData>b__0",
+        "rva": "0x18E1CD8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass19_0.<FillBoxItemData>b__0",
+        "rva": "0x18E1E3C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.BottleCapacityCfg",
+    "cfg.GunCfg",
+    "cfg.ItemCfg"
+  ],
+  "target": {
+    "module": "ported::pet_bag_panel",
+    "plugin": "PetBagPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

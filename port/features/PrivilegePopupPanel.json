@@ -1,0 +1,77 @@
+{
+  "id": "PrivilegePopupPanel",
+  "kind": "panel",
+  "title": "PrivilegePopupPanel",
+  "status": "todo",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.PrivilegePopupPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x192CE68",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x192D0B8",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x192D108",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x192D5A4",
+        "status": "todo"
+      },
+      {
+        "name": "OnSMonthlyPaymentInfo",
+        "rva": "0x192D78C",
+        "status": "todo"
+      },
+      {
+        "name": "OnSCancelMonthlyPayment",
+        "rva": "0x192D7F0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x192D854",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x192DA50",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__0_0",
+        "rva": "0x192DAA8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_1",
+        "rva": "0x192DB40",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__0_2",
+        "rva": "0x192DC0C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::privilege_popup_panel",
+    "plugin": "PrivilegePopupPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

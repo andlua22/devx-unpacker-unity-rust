@@ -1,0 +1,76 @@
+{
+  "id": "ChestDescribePanel",
+  "kind": "panel",
+  "title": "ChestDescribePanel",
+  "status": "todo",
+  "priority": 3010,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ChestDescribePanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x15AFF90",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15B0158",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15B01A8",
+        "status": "todo"
+      },
+      {
+        "name": "FillCell",
+        "rva": "0x15B079C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15B0A68",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x15B0ACC",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15B0B18",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15B0DA8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x15B0EDC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onShow>b__6_0",
+        "rva": "0x15B0F7C",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.ItemCfg",
+    "cfg.QualityCfg",
+    "cfg.TreasureBoxCfg"
+  ],
+  "target": {
+    "module": "ported::chest_describe_panel",
+    "plugin": "ChestDescribePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -5,7 +5,8 @@ use devx_scripts::index::ScriptIndex;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 
-fn file_digest(path: &Path) -> std::io::Result<String> {
+/// SHA-256 of a file's contents, in hex.
+pub fn file_digest(path: &Path) -> std::io::Result<String> {
     let mut file = std::fs::File::open(path)?;
     let mut hasher = Sha256::new();
     let mut block = vec![0u8; 1 << 20];

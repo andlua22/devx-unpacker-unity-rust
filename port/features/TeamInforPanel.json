@@ -1,0 +1,90 @@
+{
+  "id": "TeamInforPanel",
+  "kind": "panel",
+  "title": "TeamInforPanel",
+  "status": "installed",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/teaminforpanel.ab/CAB-5309b828f74593c6fbc54837503a346e",
+    "class": "SC.UI.TeamInforPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1ADB4AC",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1ADB720",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1ADB834",
+        "status": "todo"
+      },
+      {
+        "name": "UpdateApplicationList",
+        "rva": "0x1ADB8AC",
+        "status": "todo"
+      },
+      {
+        "name": "ClearInviteCell",
+        "rva": "0x1ADBAD4",
+        "status": "todo"
+      },
+      {
+        "name": "FillApplicationCell",
+        "rva": "0x1ADBB88",
+        "status": "todo"
+      },
+      {
+        "name": "FillInviteCell",
+        "rva": "0x1ADC1A4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x1ADC818",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1ADC87C",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1ADCA24",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__4_0",
+        "rva": "0x1ADCA7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass9_0.<FillApplicationCell>b__0",
+        "rva": "0x1ADCB7C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass10_0.<FillInviteCell>b__0",
+        "rva": "0x1ADCEC0",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.RoleHeadFrameCfg"
+  ],
+  "target": {
+    "module": "ported::team_infor_panel",
+    "plugin": "TeamInforPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

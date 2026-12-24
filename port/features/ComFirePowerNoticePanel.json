@@ -1,0 +1,99 @@
+{
+  "id": "ComFirePowerNoticePanel",
+  "kind": "panel",
+  "title": "ComFirePowerNoticePanel",
+  "status": "todo",
+  "priority": 2015,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.ComFirePowerNoticePanel",
+    "methods": [
+      {
+        "name": "_SetPanelBtns",
+        "rva": "0x15F1E00",
+        "status": "todo"
+      },
+      {
+        "name": "_FillInviteInfo",
+        "rva": "0x15F2010",
+        "status": "todo"
+      },
+      {
+        "name": "_RefreshInviteScp",
+        "rva": "0x15F23B0",
+        "status": "todo"
+      },
+      {
+        "name": "onInit",
+        "rva": "0x15F2690",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x15F274C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x15F2A4C",
+        "status": "todo"
+      },
+      {
+        "name": "_OnClickRefuseAll",
+        "rva": "0x15F2B78",
+        "status": "todo"
+      },
+      {
+        "name": "_OnNoticeDataChanged",
+        "rva": "0x15F2DA8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x15F2F08",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x15F2F58",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x15F316C",
+        "status": "todo"
+      },
+      {
+        "name": "<_SetPanelBtns>b__2_0",
+        "rva": "0x15F31C4",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<_SetPanelBtns>b__2_1",
+        "rva": "0x15F325C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<_FillInviteInfo>b__0",
+        "rva": "0x15F3330",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass3_0.<_FillInviteInfo>b__1",
+        "rva": "0x15F3520",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "ComFirePowerPasswordPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::com_fire_power_notice_panel",
+    "plugin": "ComFirePowerNoticePanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

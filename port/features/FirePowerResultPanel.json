@@ -1,0 +1,125 @@
+{
+  "id": "FirePowerResultPanel",
+  "kind": "panel",
+  "title": "FirePowerResultPanel",
+  "status": "todo",
+  "priority": 999020,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FirePowerResultPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x1710C34",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x1710CD8",
+        "status": "todo"
+      },
+      {
+        "name": "SetInfo",
+        "rva": "0x1710E94",
+        "status": "todo"
+      },
+      {
+        "name": "SwitchCellState",
+        "rva": "0x17110EC",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17111B0",
+        "status": "todo"
+      },
+      {
+        "name": "_FillMyTeamPlayer",
+        "rva": "0x1711214",
+        "status": "todo"
+      },
+      {
+        "name": "_FillTeamPlayer",
+        "rva": "0x1711284",
+        "status": "todo"
+      },
+      {
+        "name": "_FillEnemyTeamPlayer",
+        "rva": "0x17118EC",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdatePlayerData",
+        "rva": "0x1711964",
+        "status": "todo"
+      },
+      {
+        "name": "_UpdatePlayerInfo",
+        "rva": "0x1711C60",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x1711DB4",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x1711E64",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x1712110",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__8_0",
+        "rva": "0x171217C",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__8_1",
+        "rva": "0x1712184",
+        "status": "todo"
+      },
+      {
+        "name": "<onShow>b__8_2",
+        "rva": "0x171218C",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<_FillTeamPlayer>b__0",
+        "rva": "0x17122FC",
+        "status": "todo"
+      },
+      {
+        "name": "<>c__DisplayClass12_0.<_FillTeamPlayer>b__1",
+        "rva": "0x1712450",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<_UpdatePlayerData>b__13_0",
+        "rva": "0x17125A8",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<_UpdatePlayerData>b__13_1",
+        "rva": "0x17125D4",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "FirePowerVictoryTeamPanel",
+      "ReportPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::fire_power_result_panel",
+    "plugin": "FirePowerResultPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

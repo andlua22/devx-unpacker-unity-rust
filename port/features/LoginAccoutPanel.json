@@ -1,0 +1,80 @@
+{
+  "id": "LoginAccoutPanel",
+  "kind": "panel",
+  "title": "LoginAccoutPanel",
+  "status": "installed",
+  "priority": 999011,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "bundle": "lite4.0.apk/assets/ui/loginaccoutpanel.ab/CAB-975f5cd9d19c2c1c98aa67bd314c03e2",
+    "class": "SC.UI.LoginAccoutPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x17CE410",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x17CE600",
+        "status": "todo"
+      },
+      {
+        "name": "ResetCacheName",
+        "rva": "0x17CE6C8",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x17CE834",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x17CE878",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x17CE920",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x17CEAB8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x17CEB10",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x17CEBB0",
+        "status": "todo"
+      },
+      {
+        "name": "<ResetCacheName>b__3_0",
+        "rva": "0x17CED74",
+        "status": "todo"
+      },
+      {
+        "name": "<>c.<onInit>b__1_2",
+        "rva": "0x17CEEA8",
+        "status": "todo"
+      }
+    ],
+    "opens": [
+      "LoginPanel"
+    ]
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::login_accout_panel",
+    "plugin": "LoginAccoutPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

@@ -1,0 +1,89 @@
+{
+  "id": "FriendBuildRelationshipPanel",
+  "kind": "panel",
+  "title": "FriendBuildRelationshipPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.FriendBuildRelationshipPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x171ADFC",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x171B174",
+        "status": "todo"
+      },
+      {
+        "name": "SetRemainNumAndBtn",
+        "rva": "0x171B85C",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x171BAFC",
+        "status": "todo"
+      },
+      {
+        "name": "OnSFriendBuildRelationship_ob5",
+        "rva": "0x171BC3C",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x171C070",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x171C0C0",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x171C40C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_0",
+        "rva": "0x171C4AC",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_1",
+        "rva": "0x171C4B8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_2",
+        "rva": "0x171C590",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_3",
+        "rva": "0x171C668",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__3_4",
+        "rva": "0x171C740",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [
+    "cfg.FriendRelationshipCfg"
+  ],
+  "target": {
+    "module": "ported::friend_build_relationship_panel",
+    "plugin": "FriendBuildRelationshipPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}

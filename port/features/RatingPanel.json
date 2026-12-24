@@ -1,0 +1,87 @@
+{
+  "id": "RatingPanel",
+  "kind": "panel",
+  "title": "RatingPanel",
+  "status": "todo",
+  "priority": 999013,
+  "deps": [],
+  "source": {
+    "apk_sha256": "2e480f42335ef1eb73fa54743f7511757211f3bc62af7114820f6410387ba3df",
+    "class": "SC.UI.RatingPanel",
+    "methods": [
+      {
+        "name": "onInit",
+        "rva": "0x13F5A98",
+        "status": "todo"
+      },
+      {
+        "name": "onShow",
+        "rva": "0x13F5CD4",
+        "status": "todo"
+      },
+      {
+        "name": "onHide",
+        "rva": "0x13F5D98",
+        "status": "todo"
+      },
+      {
+        "name": "onDestroy",
+        "rva": "0x13F5DF0",
+        "status": "todo"
+      },
+      {
+        "name": "Comment",
+        "rva": "0x13F5E34",
+        "status": "todo"
+      },
+      {
+        "name": "CloseImpl",
+        "rva": "0x13F5FC0",
+        "status": "todo"
+      },
+      {
+        "name": "Awake",
+        "rva": "0x13F6010",
+        "status": "todo"
+      },
+      {
+        "name": ".ctor",
+        "rva": "0x13F61A8",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_0",
+        "rva": "0x13F622C",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_1",
+        "rva": "0x13F6238",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_2",
+        "rva": "0x13F6240",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_3",
+        "rva": "0x13F6248",
+        "status": "todo"
+      },
+      {
+        "name": "<onInit>b__1_4",
+        "rva": "0x13F6250",
+        "status": "todo"
+      }
+    ],
+    "opens": []
+  },
+  "cfg_tables": [],
+  "target": {
+    "module": "ported::rating_panel",
+    "plugin": "RatingPanelPlugin"
+  },
+  "checks": [],
+  "unknowns": []
+}
