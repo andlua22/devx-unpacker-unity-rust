@@ -16,6 +16,7 @@ use crate::store_mgr::StoreMgr;
 use crate::ui::panel_loader::{
     AspectFitIcon, BoundUiClick, UiPanelDoc, UiPanelGraphicDto, UiPanelNodeDto, UiRetainedOptions,
     UiTextureDto, compute_panel_canvas_metrics, find_panel_node_mut, load_ui_panel_doc,
+    probe_png_dimensions,
     spawn_retained_panel_into, strip_rich_text_tags,
 };
 
@@ -423,6 +424,25 @@ fn ensure_tex_key(textures: &mut Vec<UiTextureDto>, rel_path: &str) -> String {
     key
 }
 
+/// [`set_node_image_path`] for art that fills its rectangle. The loader keeps
+/// the proportions of a texture it was given no size for, as item icons need,
+/// so this one is registered with its size.
+fn set_node_image_stretched(
+    node: &mut UiPanelNodeDto,
+    textures: &mut Vec<UiTextureDto>,
+    rel_path: &str,
+    color_rgba: [f32; 4],
+) {
+    set_node_image_path(node, textures, rel_path, color_rgba, false);
+    let key = ensure_tex_key(textures, rel_path);
+    if let Some([width, height]) = probe_png_dimensions(rel_path)
+        && let Some(texture) = textures.iter_mut().find(|t| t.key == key)
+    {
+        texture.width = width;
+        texture.height = height;
+    }
+}
+
 fn set_node_image_path(
     node: &mut UiPanelNodeDto,
     textures: &mut Vec<UiTextureDto>,
@@ -464,12 +484,11 @@ pub(crate) fn prepare_reward_panel_doc(doc: &mut UiPanelDoc, entry: &RewardShowE
     if let Some(rec) = find_panel_node_mut(&mut doc.root, "m_recording") {
         // Card body (`RawImage`) & title ribbon (`RawImage (1)`).
         if let Some(card) = rec.children.iter_mut().find(|c| c.name == "RawImage") {
-            set_node_image_path(
+            set_node_image_stretched(
                 card,
                 &mut doc.textures,
                 "ui/BagAndBuildPanel_bg_1.png",
                 [0.94, 0.96, 1.0, 0.97],
-                false,
             );
             if let Some(title_n) = find_panel_node_mut(card, "txt_task_name")
                 && let Some(UiPanelGraphicDto::Text {
@@ -617,12 +636,11 @@ pub(crate) fn prepare_reward_panel_doc(doc: &mut UiPanelDoc, entry: &RewardShowE
             }
         }
         if let Some(ribbon) = rec.children.iter_mut().find(|c| c.name == "RawImage (1)") {
-            set_node_image_path(
+            set_node_image_stretched(
                 ribbon,
                 &mut doc.textures,
                 "ui/new_rewardpanel_4.png",
                 [1.0, 1.0, 1.0, 1.0],
-                false,
             );
             if let Some(t) = find_panel_node_mut(ribbon, "Text")
                 && let Some(UiPanelGraphicDto::Text {
@@ -733,6 +751,54 @@ fn sync_reward_panel_overlay(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_card_and_the_ribbon_fill_their_rectangles() {
+        let mut app = App::new();
+        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .add_systems(
+                Startup,
+                |mut commands: Commands, assets: Res<AssetServer>| {
+                    let mut doc = load_ui_panel_doc("ui_panels/RewardPanel.json").unwrap();
+                    let entry = RewardShowEntry {
+                        title: String::new(),
+                        items: vec![RewardItemGrant {
+                            drop_type: 0,
+                            item_id: 1,
+                            count: 1,
+                            is_binding: false,
+                            name: "Gold".to_owned(),
+                            icon_path: None,
+                            quality: 3,
+                        }],
+                    };
+                    prepare_reward_panel_doc(&mut doc, &entry);
+                    let mut bound = None;
+                    commands.spawn(Node::default()).with_children(|root| {
+                        bound = Some(spawn_retained_panel_into(
+                            root,
+                            &doc,
+                            &assets,
+                            None,
+                            &FontSource::default(),
+                            &UiRetainedOptions::default(),
+                        ));
+                    });
+                    commands.insert_resource(Spawned(bound.unwrap()));
+                },
+            );
+        app.update();
+
+        #[derive(Resource)]
+        struct Spawned(crate::ui::panel_loader::BoundUiPanel);
+        for path in ["m_recording/RawImage", "m_recording/RawImage (1)"] {
+            let node = app.world().resource::<Spawned>().0.by_canvas_path(path);
+            // Art that keeps its proportions goes on a smaller child instead.
+            assert!(app.world().get::<ImageNode>(node.unwrap()).is_some(), "{path}");
+        }
+    }
 
     #[test]
     fn resolves_seven_day_signin_and_task_drops_into_real_items() {
