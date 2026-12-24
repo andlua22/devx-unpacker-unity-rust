@@ -76,8 +76,8 @@ pub struct BagMgr {
     pub max_hp_bonus: i32,
     pub equipped_optic_id: Option<i32>,
     last_inventory_snapshot: BTreeMap<i32, i32>,
-    /// Slot the last discard came from, until the server's inventory shows it.
-    discarded_from: Option<BagSelection>,
+    /// Slot, item and count of the last discard, until that item next goes down.
+    discarded_from: Option<(BagSelection, i32, i32)>,
 }
 
 impl Default for BagMgr {
@@ -304,12 +304,17 @@ impl BagMgr {
             let want = inventory.get(&item_id).copied().unwrap_or(0).max(0);
             if have > want {
                 let mut to_remove = have - want;
-                if let Some(sel) = self.discarded_from
-                    && let Some(slot_opt) = self.slot_mut(sel)
-                    && slot_opt.as_ref().is_some_and(|it| it.item_id == item_id)
+                if let Some((sel, marked, qty)) = self.discarded_from
+                    && marked == item_id
                 {
-                    Self::take_from(slot_opt, &mut to_remove);
                     self.discarded_from = None;
+                    // Any other amount is a different spend: the server refused the discard.
+                    if qty == to_remove
+                        && let Some(slot_opt) = self.slot_mut(sel)
+                        && slot_opt.as_ref().is_some_and(|it| it.item_id == item_id)
+                    {
+                        Self::take_from(slot_opt, &mut to_remove);
+                    }
                 }
                 for slot_opt in self
                     .bag_slots
@@ -751,9 +756,10 @@ impl BagMgr {
         let sel = self.selected?;
         let item = self.slot(sel)?.clone();
         // Deselect so that a second press cannot discard another stack.
-        self.discarded_from = Some(sel);
+        let qty = item.num.max(1);
+        self.discarded_from = Some((sel, item.item_id, qty));
         self.selected = None;
-        Some((item.item_id, item.num.clamp(1, 255)))
+        Some((item.item_id, qty))
     }
 
     pub fn can_use_item(item_id: i32, cfg: Option<&ItemCfgEntry>, craft: &CraftCatalog) -> bool {
@@ -897,5 +903,14 @@ mod tests {
         bag.sync_from_inventory(&BTreeMap::from([(55101, 10)]), &configs);
         assert!(bag.quick_use_slots[0].is_none());
         assert_eq!(bag.bag_slots[0].as_ref().map(|it| it.num), Some(10));
+
+        // A refused discard leaves the inventory alone; a later spend keeps the usual order.
+        bag.coffer_slots[0] = Some(bag.make_item(50001, 600, &configs));
+        bag.bag_slots[1] = Some(bag.make_item(50001, 600, &configs));
+        bag.selected = Some(BagSelection { zone: BagZone::Coffer, index: 0 });
+        assert_eq!(bag.discard_selected(), Some((50001, 600)));
+        bag.sync_from_inventory(&BTreeMap::from([(55101, 10), (50001, 1100)]), &configs);
+        assert_eq!(bag.coffer_slots[0].as_ref().map(|it| it.num), Some(600));
+        assert_eq!(bag.bag_slots[1].as_ref().map(|it| it.num), Some(500));
     }
 }

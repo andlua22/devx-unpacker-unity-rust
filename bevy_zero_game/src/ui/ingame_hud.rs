@@ -1843,8 +1843,13 @@ fn on_ingame_hud_action(
                 return;
             };
             if let Some((item_id, qty)) = bag.discard_selected() {
-                ctx.client
-                    .send_bag_action(item_id, BagAction::Discard, qty.clamp(1, i32::from(u8::MAX)) as u8);
+                // The op carries one byte, so a larger stack goes out in several sacks.
+                let mut left = qty;
+                while left > 0 {
+                    let part = left.min(i32::from(u8::MAX));
+                    ctx.client.send_bag_action(item_id, BagAction::Discard, part as u8);
+                    left -= part;
+                }
                 ctx.survival.status_banner = format!("Dropped item #{item_id} x{qty}");
                 ctx.survival.status_banner_secs = 2.5;
             }
