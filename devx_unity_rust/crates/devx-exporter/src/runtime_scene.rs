@@ -4,12 +4,16 @@ use crate::ui_canvas::{
     collect_children_refs, collect_go_component_refs, read_workspace_object as read,
     resolve_owning_game_object,
 };
-use devx_unity_io::{UnityObject, UnityValue, UnityWorkspaceData, unity_value_to_json};
+use devx_unity_io::{UnityObject, UnityValue, UnityWorkspaceData, losses, unity_value_to_json};
 use devx_unity_schema::{AssetRef, ObjectId, SCHEMA_VERSION, scene::*};
 use std::collections::BTreeSet;
 
 fn identity(ws: &UnityWorkspaceData, r: AssetRef) -> ObjectId {
     ObjectId::new(&ws.files[r.file_index].virtual_path, r.path_id)
+}
+fn lose(ws: &UnityWorkspaceData, r: AssetRef, class: &str, reason: &str) {
+    let file = &ws.files[r.file_index].virtual_path;
+    losses::record(file, r.path_id, class, "hierarchy", reason);
 }
 fn flag(obj: &UnityObject, name: &str) -> bool {
     !matches!(
@@ -34,11 +38,17 @@ fn controller(ws: &UnityWorkspaceData, r: AssetRef, obj: &UnityObject) -> Option
         reference.file_index,
         ws,
     )
+    .inspect_err(|e| lose(ws, reference, "AnimatorController", &format!("decode: {e}")))
     .ok()?;
     let clips = graph
         .clip_links
         .iter()
-        .map(|link| devx_codecs::animation::decode_animation_clip(&read(ws, link.asset_ref?)?).ok())
+        .map(|link| {
+            let clip = link.asset_ref?;
+            devx_codecs::animation::decode_animation_clip(&read(ws, clip)?)
+                .inspect_err(|e| lose(ws, clip, "AnimationClip", &format!("decode: {e}")))
+                .ok()
+        })
         .collect();
     Some(Controller { graph, clips })
 }
@@ -116,6 +126,7 @@ pub(crate) fn extract(
             continue;
         }
         let Some(obj) = read(ws, go) else {
+            lose(ws, go, "GameObject", "decode: the GameObject could not be read");
             scene
                 .warnings
                 .push(format!("Missing GameObject {:?}", identity(ws, go)));
@@ -135,12 +146,14 @@ pub(crate) fn extract(
             .and_then(UnityValue::as_array)
             .is_some_and(|a| a.len() != refs.len())
         {
+            lose(ws, go, "GameObject", "decode: a component reference did not resolve");
             scene
                 .warnings
                 .push(format!("Unresolved component on {:?}", data.id));
         }
         for r in refs {
             let Some(comp) = read(ws, r) else {
+                lose(ws, r, "Component", "decode: the component is missing or unreadable");
                 scene
                     .warnings
                     .push(format!("Missing component {:?}", identity(ws, r)));
@@ -158,6 +171,7 @@ pub(crate) fn extract(
                     .and_then(UnityValue::as_array)
                     .is_some_and(|a| a.len() != children.len())
                 {
+                    lose(ws, go, "GameObject", "decode: a child reference did not resolve");
                     scene
                         .warnings
                         .push(format!("Unresolved child on {:?}", data.id));
@@ -200,6 +214,7 @@ pub(crate) fn extract(
             if component.kind == "Terrain"
                 && let Some(terrain) = reference("m_TerrainData").and_then(|a| read(ws, a))
                 && let Ok(t) = devx_codecs::terrain::decode_terrain_data(&terrain)
+                    .inspect_err(|e| lose(ws, r, "Terrain", &format!("decode: heights: {e}")))
                 && t.width >= 2
             {
                 component.fields["size"] = serde_json::json!(t.size);
@@ -236,4 +251,4 @@ pub(crate) fn extract(
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

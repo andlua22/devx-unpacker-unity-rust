@@ -172,6 +172,7 @@ fn summary_from_scene_doc(scene: &SceneDocument) -> GltfSceneSummary {
         animation_count: scene.animations.len(),
         bone_names,
         animation_names,
+        written: Vec::new(),
     }
 }
 

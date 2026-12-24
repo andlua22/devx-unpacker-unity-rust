@@ -2,12 +2,13 @@
 //! PPtr traversal and sidecar writer without an editor installation or external assets.
 use super::*;
 use crate::bevy_export::{BevyExportManifest, BevyExportOptions, export_bevy_project};
-use devx_unity_io::{ContainerKind, vfs::ingest_bytes};
+use devx_unity_io::{ContainerKind, losses, read_object, vfs::ingest_bytes};
 use devx_unity_schema::ui::UiPanelDoc;
 use rabex::{
     files::serializedfile::{SerializedType, builder::SerializedFileBuilder},
     objects::{ClassId, PPtr},
     tpk::TpkTypeTreeBlob,
+    typetree::TypeTreeNode,
 };
 use std::{fs, path::PathBuf};
 
@@ -118,12 +119,12 @@ fn imports_stripped_hierarchy_and_preserves_unknown_component_payload() {
     let assets = out.join("assets");
     let mut options = BevyExportOptions {
         assets_only: true,
-        max_scenes: 0,
+        max_scenes: Some(0),
         ..Default::default()
     };
     let disabled = export_bevy_project(&mut workspace, out, &options).unwrap();
     assert!(disabled.manifest.runtime_scenes.is_empty());
-    options.max_scenes = 1;
+    options.max_scenes = Some(1);
     options.scene_filters = vec!["unrelated".into()];
     let filtered = export_bevy_project(&mut workspace, out, &options).unwrap();
     assert!(filtered.manifest.runtime_scenes.is_empty());
@@ -316,19 +317,23 @@ fn binary_lifecycle_reaches_the_bevy_asset_loader() {
     );
 }
 
-fn binary_canvas() -> Vec<u8> {
+pub(crate) fn binary_canvas() -> Vec<u8> {
+    canvas_with_buttons(1)
+}
+
+/// A canvas of `count` buttons. Button `n`, from 2, has GameObject `n` and RectTransform `n * 10`.
+pub(crate) fn canvas_with_buttons(count: i64) -> Vec<u8> {
     let version = "2021.3.23f1".parse().unwrap();
     let tpk = TpkTypeTreeBlob::embedded();
     let offsets = Default::default();
     let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
-    add(
-        &mut file,
-        ClassId::GameObject,
-        vec![
-            (1, object("Canvas", true, &[10, 11])),
-            (2, object("Button", true, &[20, 21, 23])),
-        ],
-    );
+    let buttons = 2..2 + count;
+    let mut objects = vec![(1, object("Canvas", true, &[10, 11]))];
+    objects.extend(buttons.clone().map(|n| {
+        let components = [n * 10, n * 10 + 1, n * 10 + 3];
+        (n, object("Button", true, &components))
+    }));
+    add(&mut file, ClassId::GameObject, objects);
     let rect = |go, parent, children: &[i64], w, h| {
         let mut bytes = transform(go, parent, children, [0.; 3], [1.; 3]);
         // Centered anchors, anchored position, size delta and pivot.
@@ -337,33 +342,20 @@ fn binary_canvas() -> Vec<u8> {
         }
         bytes
     };
-    add(
-        &mut file,
-        ClassId::RectTransform,
-        vec![
-            (10, rect(1, 0, &[20], 1920., 1080.)),
-            (20, rect(2, 10, &[], 480., 120.)),
-        ],
-    );
+    let children: Vec<_> = buttons.clone().map(|n| n * 10).collect();
+    let mut rects = vec![(10, rect(1, 0, &children, 1920., 1080.))];
+    rects.extend(buttons.clone().map(|n| (n * 10, rect(n, 10, &[], 480., 120.))));
+    add(&mut file, ClassId::RectTransform, rects);
     let mut canvas = vec![];
     pointer(&mut canvas, 1);
     canvas.push(1);
     canvas.resize(100, 0);
     add(&mut file, ClassId::Canvas, vec![(11, canvas)]);
-    add_script(
-        &mut file,
-        21,
-        "Button",
-        "UnityEngine.UI",
-        "UnityEngine.UI.dll",
-    );
-    add_script(
-        &mut file,
-        23,
-        "Image",
-        "UnityEngine.UI",
-        "UnityEngine.UI.dll",
-    );
+    for n in buttons {
+        let (engine, assembly) = ("UnityEngine.UI", "UnityEngine.UI.dll");
+        add_script(&mut file, n * 10 + 1, "Button", engine, assembly);
+        add_script(&mut file, n * 10 + 3, "Image", engine, assembly);
+    }
 
     file.write_vec().unwrap()
 }
@@ -470,4 +462,225 @@ fn standalone_schema_and_assets_only_merge_are_reproducible() {
         validation,
         fs::read(assets.join("validation.json")).unwrap()
     );
+}
+
+/// Serializes an object from its type tree. Fields that `value` does not name are zero or empty.
+fn encode(node: &TypeTreeNode, value: &serde_json::Value, out: &mut Vec<u8>) {
+    let int = value
+        .as_i64()
+        .unwrap_or_else(|| value.as_bool().map_or(0, i64::from));
+    let items = value.as_array().map_or(&[][..], Vec::as_slice);
+    match node.m_Type.as_str() {
+        "bool" | "char" | "UInt8" | "SInt8" => out.push(int as u8),
+        "UInt16" | "unsigned short" | "SInt16" | "short" => out.extend((int as u16).to_le_bytes()),
+        "int" | "SInt32" | "UInt32" | "unsigned int" | "Type*" => {
+            out.extend((int as u32).to_le_bytes())
+        }
+        "SInt64" | "long long" | "UInt64" | "unsigned long long" | "FileSize" => {
+            out.extend(int.to_le_bytes())
+        }
+        "float" => out.extend((value.as_f64().unwrap_or(0.) as f32).to_le_bytes()),
+        "double" => out.extend(value.as_f64().unwrap_or(0.).to_le_bytes()),
+        "string" => {
+            string(out, value.as_str().unwrap_or_default());
+        }
+        // A number stands for that many 0x7f bytes.
+        "TypelessData" if value.is_u64() => {
+            let len = value.as_u64().unwrap() as usize;
+            out.extend((len as i32).to_le_bytes());
+            out.resize(out.len() + len, 0x7f);
+        }
+        "TypelessData" => {
+            out.extend((items.len() as i32).to_le_bytes());
+            out.extend(items.iter().map(|byte| byte.as_u64().unwrap() as u8));
+        }
+        _ if node.children.len() == 1 && node.children[0].m_Type == "Array" => {
+            let array = &node.children[0];
+            out.extend((items.len() as i32).to_le_bytes());
+            for item in items {
+                encode(&array.children[1], item, out);
+            }
+            if array.requires_align() {
+                out.resize(out.len().next_multiple_of(4), 0);
+            }
+        }
+        _ => {
+            for child in &node.children {
+                encode(child, &value[child.m_Name.as_str()], out);
+            }
+        }
+    }
+    if node.requires_align() {
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+}
+
+pub(crate) fn assets_file(objects: Vec<(ClassId, i64, serde_json::Value)>) -> Vec<u8> {
+    assets_file_with_externals(&[], objects)
+}
+
+pub(crate) fn assets_file_with_externals(
+    externals: &[&str],
+    objects: Vec<(ClassId, i64, serde_json::Value)>,
+) -> Vec<u8> {
+    let version = "2021.3.23f1".parse().unwrap();
+    let tpk = TpkTypeTreeBlob::embedded();
+    let offsets = Default::default();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+    for external in externals {
+        file.get_or_insert_external(external);
+    }
+    for (class, id, value) in objects {
+        let mut bytes = Vec::new();
+        encode(&tpk.get_typetree_node(class, &version).unwrap(), &value, &mut bytes);
+        add(&mut file, class, vec![(id, bytes)]);
+    }
+    file.write_vec().unwrap()
+}
+
+/// A GameObject with a mesh renderer, at path ids `first..first + 4`.
+pub(crate) fn renderer(
+    first: i64,
+    mesh: i64,
+    materials: &[i64],
+) -> Vec<(ClassId, i64, serde_json::Value)> {
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    let materials: Vec<_> = materials.iter().map(|&id| to(id)).collect();
+    let components: Vec<_> = (1..4).map(|n| json!({"component": to(first + n)})).collect();
+    let one = json!({"x": 1.0, "y": 1.0, "z": 1.0});
+    vec![
+        (
+            ClassId::GameObject,
+            first,
+            json!({"m_Component": components, "m_Name": format!("Object{first}"), "m_IsActive": true}),
+        ),
+        (
+            ClassId::Transform,
+            first + 1,
+            json!({"m_GameObject": to(first), "m_LocalRotation": {"w": 1.0}, "m_LocalScale": one}),
+        ),
+        (
+            ClassId::MeshFilter,
+            first + 2,
+            json!({"m_GameObject": to(first), "m_Mesh": to(mesh)}),
+        ),
+        (
+            ClassId::MeshRenderer,
+            first + 3,
+            json!({"m_GameObject": to(first), "m_Enabled": true, "m_Materials": materials}),
+        ),
+    ]
+}
+
+pub(crate) fn triangle() -> serde_json::Value {
+    let vertices: Vec<u8> = [0_f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+        .into_iter()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    serde_json::json!({
+        "m_Name": "Triangle",
+        "m_SubMeshes": [{"indexCount": 3, "vertexCount": 3}],
+        "m_IndexBuffer": [0, 0, 1, 0, 2, 0],
+        "m_VertexData": {"m_VertexCount": 3, "m_Channels": [{"dimension": 3}], "m_DataSize": vertices},
+    })
+}
+
+#[test]
+fn bevy_export_losses_are_reported() {
+    use serde_json::json;
+    // One group with a good mesh, a broken mesh and a material whose texture is missing.
+    let mut first = renderer(1, 20, &[30]);
+    first.extend(renderer(5, 21, &[]));
+    first.push((ClassId::Mesh, 20, triangle()));
+    first.push((ClassId::Mesh, 21, json!({"m_Name": "Broken"})));
+    let texture = json!({"first": "_MainTex", "second": {"m_Texture": {"m_PathID": 999}}});
+    first.push((
+        ClassId::Material,
+        30,
+        json!({"m_Name": "Paint", "m_SavedProperties": {"m_TexEnvs": [texture]}}),
+    ));
+    // A second good group, which does not fit under a limit of one prop.
+    let mut second = renderer(1, 20, &[]);
+    second.push((ClassId::Mesh, 20, triangle()));
+
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    for (source, objects) in [("sample/a.assets", first), ("sample/b.assets", second)] {
+        let kind = ContainerKind::SerializedFile;
+        ingest_bytes(source, assets_file(objects), kind, &mut workspace).unwrap();
+    }
+    workspace.finalize_indices();
+
+    let tmp = tempfile::tempdir().unwrap();
+    let assets = tmp.path().join("assets");
+    let mut options = BevyExportOptions {
+        assets_only: true,
+        max_props: Some(1),
+        ..Default::default()
+    };
+    let report = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let found: Vec<_> = report
+        .losses
+        .iter()
+        .map(|l| {
+            let kind = l.reason.split(':').next().unwrap();
+            (l.source_file.as_str(), l.path_id, l.class.as_str(), l.stage.as_str(), kind)
+        })
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("sample/a.assets", 21, "Mesh", "mesh", "decode"),
+            ("sample/a.assets", 999, "Texture2D", "texture", "missing-texture"),
+            ("sample/b.assets", 2, "HierarchyGroup", "group", "cap"),
+            ("sample/b.assets", 20, "Mesh", "sweep", "cap"),
+        ],
+        "{:?}",
+        report.losses
+    );
+    assert_eq!(report.discovered_groups, 2);
+    assert_eq!(report.manifest.props.len(), 1);
+
+    let audit = devx_validation::audit(&assets).unwrap();
+    assert_eq!(audit.losses, report.losses);
+    assert!(audit.has_damage_losses());
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(assets.join("validation.json")).unwrap()).unwrap();
+    assert_eq!(saved["losses"], serde_json::to_value(&report.losses).unwrap());
+
+    // Without limits the second group is exported. Its earlier cap loss leaves `losses.json`.
+    options.remove_limits();
+    let unlimited = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    assert_eq!(unlimited.manifest.props.len(), 2);
+    assert_eq!(unlimited.losses, report.losses[..2]);
+    assert_eq!(devx_validation::audit(&assets).unwrap().losses, unlimited.losses);
+}
+
+#[test]
+fn type_tree_warnings_become_losses() {
+    let version = "2021.3.23f1".parse().unwrap();
+    let tpk = TpkTypeTreeBlob::embedded();
+    let offsets = Default::default();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+    // A component count far beyond the object's bytes.
+    let mut damaged = i32::MAX.to_le_bytes().to_vec();
+    damaged.extend([0; 32]);
+    add(&mut file, ClassId::GameObject, vec![(1, damaged)]);
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    ingest_bytes(
+        "sample/damaged.assets",
+        file.write_vec().unwrap(),
+        ContainerKind::SerializedFile,
+        &mut workspace,
+    )
+    .unwrap();
+    workspace.finalize_indices();
+
+    let scope = losses::LossScope::start();
+    let (loaded, info) = workspace.object_info(0, 1).unwrap();
+    let _ = read_object(loaded, info);
+    let found = scope.finish().losses;
+    assert!(!found.is_empty());
+    assert!(found.iter().all(|l| l.path_id == 1 && l.class == "GameObject"), "{found:?}");
+    assert!(found.iter().all(|l| !l.is_cap_or_filter()), "{found:?}");
 }

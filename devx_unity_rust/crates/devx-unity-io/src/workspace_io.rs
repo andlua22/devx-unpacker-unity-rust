@@ -55,6 +55,8 @@ pub struct UnityWorkspaceData {
     pub unitypackage_entries: Vec<UnityPackageEntry>,
     pub raw_artifacts: Vec<RawArtifact>,
     pub deferred_bundles: Vec<DeferredBundleEntry>,
+    /// Files and bundle entries that could not be read while loading.
+    pub load_losses: Vec<devx_unity_schema::Loss>,
     /// Fast O(1) lookup from lowercased virtual-path basename (e.g. `cab-...`) to `files` index.
     pub(crate) file_basename_index: HashMap<String, usize>,
     /// Lazy cache mapping lowercased internal `CAB-*` names to unloaded `deferred_bundles` indices.
@@ -71,6 +73,7 @@ impl UnityWorkspaceData {
             unitypackage_entries: Vec::new(),
             raw_artifacts: Vec::new(),
             deferred_bundles: Vec::new(),
+            load_losses: Vec::new(),
             file_basename_index: HashMap::new(),
             deferred_cab_index: None,
         }
@@ -242,23 +245,60 @@ pub struct PPtrLink {
 pub fn read_object(loaded: &LoadedAssetFile, info: &ObjectInfo) -> IoResult<UnityObject> {
     let mut obj = ObjectHandle::new(&loaded.file, info)
         .read_with_options(TypeTreeParseOptions::default())
-        .map_err(|e| IoError::UnityParse {
-            path: loaded.virtual_path.clone(),
-            message: e.to_string(),
+        .map_err(|e| {
+            record_read_loss(loaded, info, "read", format!("decode: {e}"));
+            IoError::UnityParse {
+                path: loaded.virtual_path.clone(),
+                message: e.to_string(),
+            }
         })?;
-    recover_oversized_typeless_data(&mut obj, info.type_id);
+    let recovered = recover_oversized_typeless_data(&mut obj, info.type_id);
+    crate::losses::read(&loaded.virtual_path, info.path_id);
+    record_type_tree_losses(loaded, info, &obj, recovered);
     Ok(obj)
 }
 
-/// `unity-asset-binary` caps `TypelessData` arrays at 1,000,000 bytes in lenient mode, dropping
-/// inline `"image data"` on large `Texture2D` (`28`) and `Cubemap` (`89`) objects. This helper
-/// recovers the exact inline byte slice from `obj.raw_data()` when `m_CompleteImageSize > 1_000_000`.
-fn recover_oversized_typeless_data(obj: &mut UnityObject, type_id: i32) {
-    if !matches!(type_id, 28 | 89) {
+fn record_read_loss(loaded: &LoadedAssetFile, info: &ObjectInfo, stage: &str, reason: String) {
+    if crate::losses::active() {
+        let class = class_name_for(info.type_id);
+        crate::losses::record(&loaded.virtual_path, info.path_id, &class, stage, reason);
+    }
+}
+
+/// The lenient parser returns an object even when fields are wrong or missing.
+fn record_type_tree_losses(
+    loaded: &LoadedAssetFile,
+    info: &ObjectInfo,
+    obj: &UnityObject,
+    recovered_image: bool,
+) {
+    if !crate::losses::active() {
         return;
     }
-    let has_inline_bytes = obj
-        .class
+    for warning in obj.typetree_warnings() {
+        // The capped image array was recovered from the raw bytes.
+        if matches!(info.type_id, 28 | 89)
+            && matches!(warning.field.as_str(), "image data" | "image_data")
+            && has_inline_image(obj)
+        {
+            continue;
+        }
+        // The parser reads `m_StreamData` from the wrong offset after the capped array. An
+        // image that is inline does not stream.
+        if recovered_image && warning.field == "m_StreamData" {
+            continue;
+        }
+        let reason = format!("type-tree: field `{}`: {}", warning.field, warning.error);
+        record_read_loss(loaded, info, "type-tree", reason);
+    }
+    if obj.typetree_warnings().is_empty() && obj.has_property("_raw_data_len") {
+        let reason = "type-tree: no type tree, so no field was parsed".to_owned();
+        record_read_loss(loaded, info, "type-tree", reason);
+    }
+}
+
+fn has_inline_image(obj: &UnityObject) -> bool {
+    obj.class
         .properties()
         .get("image data")
         .or_else(|| obj.class.properties().get("image_data"))
@@ -266,13 +306,19 @@ fn recover_oversized_typeless_data(obj: &mut UnityObject, type_id: i32) {
             UnityValue::Bytes(b) => !b.is_empty(),
             UnityValue::Array(a) => !a.is_empty(),
             _ => false,
-        });
-    if has_inline_bytes {
-        return;
+        })
+}
+
+/// `unity-asset-binary` caps `TypelessData` arrays at 1,000,000 bytes in lenient mode, dropping
+/// inline `"image data"` on large `Texture2D` (`28`) and `Cubemap` (`89`) objects. This helper
+/// recovers the exact inline byte slice from `obj.raw_data()` when `m_CompleteImageSize > 1_000_000`.
+fn recover_oversized_typeless_data(obj: &mut UnityObject, type_id: i32) -> bool {
+    if !matches!(type_id, 28 | 89) || has_inline_image(obj) {
+        return false;
     }
     let raw = obj.raw_data();
     if raw.len() <= 1_000_000 || raw.len() < 32 {
-        return;
+        return false;
     }
     let expected_len = obj
         .class
@@ -311,7 +357,9 @@ fn recover_oversized_typeless_data(obj: &mut UnityObject, type_id: i32) {
             sd.insert("size".to_owned(), UnityValue::Integer(0));
             sd.insert("path".to_owned(), UnityValue::String(String::new()));
         }
+        return true;
     }
+    false
 }
 
 /// Resolves streamed bytes (`m_StreamData` or `m_Resource`) from [`ResourceStreamStore`]

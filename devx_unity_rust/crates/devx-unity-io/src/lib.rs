@@ -3,6 +3,7 @@
 //! `unity-asset-binary` (bundles, serialized files, webfiles, TypeTree parsing).
 
 pub mod deps;
+pub mod losses;
 pub mod tpk_bridge;
 pub mod vfs;
 pub mod workspace_io;

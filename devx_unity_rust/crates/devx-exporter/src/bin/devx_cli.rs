@@ -28,6 +28,7 @@ use devx_scripts::{
     },
 };
 use devx_unity_io::{WorkspaceLoadOptions, load_path_with_options, read_object, unity_value_to_json};
+use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -65,7 +66,7 @@ Usage:
   devx_cli export-hierarchy <input> <out_dir> [--format glb|gltf|fbx|dae|obj] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--limit <N>] [--max-tex <px>]
   devx_cli export-prefab <input> <out_dir_or_pkg> [--name <stem>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--unitypackage] [--no-companions]
   devx_cli export-scene <input> <out_dir_or_pkg> [--name <stem>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--unitypackage] [--no-companions]
-  devx_cli export-bevy <input> <out_dir> [--name <pkg>] [--scene <substr>]... [--char <substr>]... [--prop <substr>]... [--anim <substr>]... [--audio <substr>]... [--ui-sprite <substr>]... [--ui-panel <substr>]... [--max-scenes <N>] [--max-chars <N>] [--max-props <N>] [--max-audio <N>] [--max-fonts <N>] [--max-ui-sprites <N>] [--max-ui-panels <N>] [--max-tex <px>] [--ui-sprite-subdirs] [--assets-only]
+  devx_cli export-bevy <input> <out_dir> [--name <pkg>] [--scene <substr>]... [--char <substr>]... [--prop <substr>]... [--anim <substr>]... [--audio <substr>]... [--ui-sprite <substr>]... [--ui-panel <substr>]... [--max-scenes <N>] [--max-chars <N>] [--max-props <N>] [--max-audio <N>] [--max-fonts <N>] [--max-ui-sprites <N>] [--max-ui-panels <N>] [--max-tex <px>] [--ui-sprite-subdirs] [--assets-only] [--all]
   devx_cli export-unity-project <input> <out_dir> [--bundle-filter <substr>] [--all-bundles] [--max-scenes <N>] [--max-prefabs <N>] [--no-scripts]
   devx_cli dump-il2cpp <input> <out_dir> [--disasm] [--pseudo-c] [--fold-ifix] [--full-dump] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--dummy-dll] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names] [--filter-asm <name>]... [--filter-type <name>]...
   devx_cli disasm-il2cpp <input> (--rva <0xHEX> | --type <TypeName>... | --search <substr>) [--method <MethodName>] [--asm <Assembly>] [--all] [--limit <N>] [--disasm] [--pseudo-c] [--fold-ifix] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names]
@@ -912,6 +913,52 @@ fn cmd_export_prefab_or_scene(args: &[String], is_scene: bool) -> Result<(), Str
     Ok(())
 }
 
+/// The options that the flags of `export-bevy` ask for.
+fn bevy_options(args: &[String]) -> Result<BevyExportOptions, String> {
+    let mut opts = BevyExportOptions::default();
+    if let Some(name) = flag_value(args, "--name")? {
+        opts.project_name = name;
+    }
+    opts.scene_filters = flag_values(args, "--scene")?;
+    opts.character_filters = flag_values(args, "--char")?;
+    opts.prop_filters = flag_values(args, "--prop")?;
+    opts.anim_filters = flag_values(args, "--anim")?;
+    opts.audio_filters = flag_values(args, "--audio")?;
+    opts.ui_sprite_filters = flag_values(args, "--ui-sprite")?;
+    opts.preserve_sprite_bundle_subdir = has_flag(args, "--ui-sprite-subdirs");
+    opts.ui_panel_filters = flag_values(args, "--ui-panel")?;
+    opts.assets_only = has_flag(args, "--assets-only");
+    // Explicit `--max-*` flags below still apply on top of `--all`.
+    if has_flag(args, "--all") {
+        opts.remove_limits();
+    }
+    if let Some(v) = flag_value(args, "--max-scenes")? {
+        opts.max_scenes = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-chars")? {
+        opts.max_characters = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-props")? {
+        opts.max_props = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-audio")? {
+        opts.max_audio = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-fonts")? {
+        opts.max_fonts = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-ui-sprites")? {
+        opts.max_ui_sprites = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-ui-panels")? {
+        opts.max_ui_panels = Some(v.parse::<usize>().map_err(|e| e.to_string())?);
+    }
+    if let Some(v) = flag_value(args, "--max-tex")? {
+        opts.max_texture_dim = Some(v.parse::<u32>().map_err(|e| e.to_string())?);
+    }
+    Ok(opts)
+}
+
 fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
     let pos = positional_args(
         args,
@@ -933,48 +980,12 @@ fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
             "--max-ui-panels",
             "--max-tex",
         ],
-        &["--assets-only", "--ui-sprite-subdirs"],
+        &["--all", "--assets-only", "--ui-sprite-subdirs"],
     );
     let input = pos.first().ok_or("export-bevy requires <input> <out_dir>")?;
     let out_dir = pos.get(1).ok_or("export-bevy requires <out_dir>")?;
 
-    let mut opts = BevyExportOptions::default();
-    if let Some(name) = flag_value(args, "--name")? {
-        opts.project_name = name;
-    }
-    opts.scene_filters = flag_values(args, "--scene")?;
-    opts.character_filters = flag_values(args, "--char")?;
-    opts.prop_filters = flag_values(args, "--prop")?;
-    opts.anim_filters = flag_values(args, "--anim")?;
-    opts.audio_filters = flag_values(args, "--audio")?;
-    opts.ui_sprite_filters = flag_values(args, "--ui-sprite")?;
-    opts.preserve_sprite_bundle_subdir = has_flag(args, "--ui-sprite-subdirs");
-    opts.ui_panel_filters = flag_values(args, "--ui-panel")?;
-    opts.assets_only = has_flag(args, "--assets-only");
-    if let Some(v) = flag_value(args, "--max-scenes")? {
-        opts.max_scenes = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-chars")? {
-        opts.max_characters = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-props")? {
-        opts.max_props = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-audio")? {
-        opts.max_audio = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-fonts")? {
-        opts.max_fonts = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-ui-sprites")? {
-        opts.max_ui_sprites = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-ui-panels")? {
-        opts.max_ui_panels = v.parse::<usize>().map_err(|e| e.to_string())?;
-    }
-    if let Some(v) = flag_value(args, "--max-tex")? {
-        opts.max_texture_dim = Some(v.parse::<u32>().map_err(|e| e.to_string())?);
-    }
+    let opts = bevy_options(args)?;
 
     let t0 = Instant::now();
     let mut ws = load_path_with_options(input, WorkspaceLoadOptions::default())
@@ -998,6 +1009,32 @@ fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
         m.ui_sprites.len(),
         m.ui_panels.len(),
     );
+    for (class, count) in &rep.object_counts {
+        println!(
+            "  {class}: {} discovered | {} written | {} lost",
+            count.discovered, count.written, count.lost,
+        );
+    }
+    let lost_groups = rep.losses.iter().filter(|l| l.stage == "group").count();
+    println!(
+        "  hierarchy groups: {} discovered | {} exported | {lost_groups} lost",
+        rep.discovered_groups,
+        m.scenes.len() + m.runtime_scenes.len() + m.characters.len() + m.props.len(),
+    );
+    let mut kinds = BTreeMap::new();
+    for loss in &rep.losses {
+        *kinds.entry(loss.reason.split(':').next().unwrap_or_default()).or_insert(0_usize) += 1;
+    }
+    let kinds: Vec<_> = kinds.iter().map(|(kind, n)| format!("{kind} {n}")).collect();
+    println!(
+        "  losses: {} [{}] -> {}",
+        rep.losses.len(),
+        kinds.join(", "),
+        rep.output_dir.join("assets/losses.json").display(),
+    );
+    for l in rep.losses.iter().filter(|l| !l.is_cap_or_filter()).take(10) {
+        eprintln!("  loss: {} {} {} ({}): {}", l.source_file, l.path_id, l.class, l.stage, l.reason);
+    }
     for w in rep.warnings.iter().take(10) {
         eprintln!("  warn: {w}");
     }
@@ -2106,7 +2143,9 @@ fn cmd_report(args: &[String]) -> Result<(), String> {
         if !coverage
             && (report.failed()
                 || has_flag(args, "--strict")
-                    && (!report.warnings.is_empty() || !report.unlisted_panels.is_empty()))
+                    && (!report.warnings.is_empty()
+                        || !report.unlisted_panels.is_empty()
+                        || report.has_damage_losses()))
         {
             return Err("validation failed".into());
         }
@@ -2362,13 +2401,13 @@ fn port_install(
     }
     let opts = BevyExportOptions {
         ui_panel_filters: vec![id.to_owned()],
-        max_scenes: 0,
-        max_characters: 0,
-        max_props: 0,
-        max_audio: 0,
-        max_fonts: 0,
-        max_ui_sprites: 0,
-        max_ui_panels: PANELS,
+        max_scenes: Some(0),
+        max_characters: Some(0),
+        max_props: Some(0),
+        max_audio: Some(0),
+        max_fonts: Some(0),
+        max_ui_sprites: Some(0),
+        max_ui_panels: Some(PANELS),
         assets_only: true,
         ..Default::default()
     };
@@ -2817,6 +2856,56 @@ public class Main : MonoBehaviour
         assert!(blocks[0].contains("[CompilerGenerated]"));
         assert!(blocks[0].contains("OnUserLogOut"));
         assert!(!blocks[0].contains("Awake"));
+    }
+
+    #[test]
+    fn export_bevy_all_lifts_every_limit() {
+        use super::{BevyExportOptions, bevy_options};
+        let args = |flags: &[&str]| -> Vec<String> {
+            let all = ["game.apk", "out"].iter().chain(flags);
+            all.map(|&arg| arg.to_owned()).collect()
+        };
+        // Every field is named, so a new limit cannot be left out of this test.
+        let BevyExportOptions {
+            all,
+            max_scenes,
+            max_characters,
+            max_props,
+            max_audio,
+            max_fonts,
+            max_ui_sprites,
+            max_ui_panels,
+            max_ui_nodes,
+            max_texture_dim,
+            project_name: _,
+            scene_filters: _,
+            character_filters: _,
+            prop_filters: _,
+            anim_filters: _,
+            audio_filters: _,
+            ui_sprite_filters: _,
+            preserve_sprite_bundle_subdir: _,
+            ui_panel_filters: _,
+            assets_only: _,
+        } = bevy_options(&args(&["--all"])).unwrap();
+        assert!(all);
+        let counts = [
+            max_scenes,
+            max_characters,
+            max_props,
+            max_audio,
+            max_fonts,
+            max_ui_sprites,
+            max_ui_panels,
+            max_ui_nodes,
+        ];
+        assert_eq!(counts, [None; 8]);
+        assert_eq!(max_texture_dim, None);
+
+        let capped = bevy_options(&args(&["--all", "--max-props", "3"])).unwrap();
+        assert_eq!((capped.max_props, capped.max_scenes), (Some(3), None));
+        let plain = bevy_options(&args(&[])).unwrap();
+        assert!(!plain.all && plain.max_props == Some(10) && plain.max_ui_nodes == Some(4096));
     }
 
     #[test]

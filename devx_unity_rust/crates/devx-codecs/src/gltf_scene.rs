@@ -18,7 +18,7 @@ use crate::{CodecError, CodecResult};
 use devx_plugin_api::{AssetRef, DecodedImage};
 use devx_unity_io::{
     UnityValue, UnityWorkspaceData, extract_bool_field, extract_i32_field, extract_i64_field,
-    read_object,
+    losses, read_object,
 };
 use gltf_json as json;
 use image::imageops::FilterType;
@@ -124,6 +124,10 @@ pub struct GltfSceneSummary {
     pub triangle_count: usize,
     pub bone_names: Vec<String>,
     pub animation_names: Vec<String>,
+    /// Meshes, textures and animation clips that are in the glTF buffer. External textures are
+    /// reported to [`losses::written`] as their files are written.
+    #[serde(skip)]
+    pub written: Vec<AssetRef>,
 }
 
 /// External `.gltf` bundle output containing JSON text, binary `.bin` buffer, and PNG textures.
@@ -139,6 +143,17 @@ pub struct GltfExternalBundle {
 enum GltfEmitMode {
     EmbeddedGlb,
     ExternalFiles,
+}
+
+const LOD_REASON: &str = "filter: a LOD1+ renderer; only LOD0 is exported";
+const DISABLED_REASON: &str = "filter: its renderer is disabled";
+
+/// The `m_FileID` and `m_PathID` of a non-null `PPtr`.
+fn pptr_ids(val: &UnityValue) -> Option<(i32, i64)> {
+    let obj = val.as_object()?;
+    let pid = obj.get("m_PathID").and_then(extract_i64_field)?;
+    let fid = obj.get("m_FileID").and_then(extract_i32_field).unwrap_or(0);
+    (pid != 0).then_some((fid, pid))
 }
 
 /// Exports one or more Unity hierarchy roots (Prefabs, Transforms, GameObjects,
@@ -196,6 +211,55 @@ pub fn export_hierarchy_to_gltf_files(
     })
 }
 
+/// The nodes an animation track can address on the model of some roots.
+pub struct ClipTargets {
+    hashes: HashMap<u32, usize>,
+    paths: HashMap<String, usize>,
+    root: usize,
+    draws: bool,
+}
+
+impl ClipTargets {
+    /// Whether the hierarchy has something to draw.
+    pub const fn draws(&self) -> bool {
+        self.draws
+    }
+
+    /// Walks the hierarchy of `roots` without reading meshes or textures.
+    pub fn of(
+        workspace: &UnityWorkspaceData,
+        roots: &[AssetRef],
+        opts: &GltfSceneOptions,
+    ) -> CodecResult<Self> {
+        let opts = GltfSceneOptions { skeleton_only: true, ..opts.clone() };
+        let mut ctx = GltfBuildCtx::new(workspace, &opts, GltfEmitMode::EmbeddedGlb, "");
+        let mut top_nodes = Vec::new();
+        for tr_ref in resolve_scene_root_transforms(workspace, roots) {
+            if let Some(node) = ctx.build_transform_subtree(tr_ref, true)? {
+                top_nodes.push(json::Index::new(node as u32));
+            }
+        }
+        ctx.index_avatars_if_none();
+        let (hashes, paths) = ctx.build_node_path_maps(&top_nodes);
+        let root = top_nodes.first().map_or(0, |index: &json::Index<json::Node>| index.value());
+        Ok(Self { hashes, paths, root, draws: ctx.draws })
+    }
+
+    /// How many tracks of `clip` address a node below the root. A track of the root itself
+    /// binds to every model, so it does not tell one model from another.
+    pub fn bound_tracks(&self, clip: &DecodedAnimationClip) -> usize {
+        clip.tracks
+            .iter()
+            .filter(|track| !track.times.is_empty())
+            .filter_map(|track| {
+                let by_path = || self.paths.get(track.path_name.as_ref()?);
+                self.hashes.get(&track.path_hash).or_else(by_path)
+            })
+            .filter(|&&node| node != self.root)
+            .count()
+    }
+}
+
 fn build_gltf_summary(ctx: &GltfBuildCtx<'_>) -> GltfSceneSummary {
     let bone_names: Vec<String> = ctx
         .bone_node_indices
@@ -230,6 +294,11 @@ fn build_gltf_summary(ctx: &GltfBuildCtx<'_>) -> GltfSceneSummary {
         triangle_count: ctx.triangle_count,
         bone_names,
         animation_names,
+        written: ctx
+            .written
+            .iter()
+            .map(|&(file_index, path_id)| AssetRef { file_index, path_id })
+            .collect(),
     }
 }
 
@@ -415,6 +484,9 @@ struct GltfBuildCtx<'a> {
     primary_lod_renderers: HashSet<UnityRef>,
     secondary_lod_renderers: HashSet<UnityRef>,
     triangle_count: usize,
+    written: BTreeSet<UnityRef>,
+    /// The hierarchy has an enabled renderer with a mesh, so a model is written for it.
+    draws: bool,
 }
 
 impl<'a> GltfBuildCtx<'a> {
@@ -468,6 +540,8 @@ impl<'a> GltfBuildCtx<'a> {
             primary_lod_renderers: HashSet::new(),
             secondary_lod_renderers: HashSet::new(),
             triangle_count: 0,
+            written: BTreeSet::new(),
+            draws: false,
         }
     }
 
@@ -515,20 +589,100 @@ impl<'a> GltfBuildCtx<'a> {
             .unwrap_or(&self.opts.fallback_unity_version)
     }
 
+    fn lose(&self, uref: UnityRef, class: &str, stage: &str, reason: impl Into<String>) {
+        let file = self.workspace.files.get(uref.0).map_or("", |f| f.virtual_path.as_str());
+        losses::record(file, uref.1, class, stage, reason);
+    }
+
     fn try_read_object(&self, uref: UnityRef) -> Option<UnityObject> {
-        let (loaded, info) = self.workspace.object_info(uref.0, uref.1)?;
+        let Some((loaded, info)) = self.workspace.object_info(uref.0, uref.1) else {
+            self.lose(uref, "Object", "read", "decode: the referenced object does not exist");
+            return None;
+        };
+        // `read_object` records its own failures.
         read_object(loaded, info).ok()
     }
 
-    fn resolve_pptr(&self, source_file: usize, val: &UnityValue) -> Option<UnityRef> {
-        let obj = val.as_object()?;
-        let pid = obj.get("m_PathID").and_then(extract_i64_field)?;
-        if pid == 0 {
+    /// Resolves a reference the export needs, and records it when its file is not loaded.
+    /// `class` is what the field points to.
+    fn resolve_pptr(&self, source_file: usize, val: &UnityValue, class: &str) -> Option<UnityRef> {
+        let (fid, pid) = pptr_ids(val)?;
+        let Some(target_file) = self.workspace.resolve_external_file(source_file, fid) else {
+            let reason = "decode: referenced, but this external file is not loaded";
+            self.lose_external(source_file, fid, pid, class, reason);
             return None;
-        }
-        let fid = obj.get("m_FileID").and_then(extract_i32_field).unwrap_or(0);
-        let target_file = self.workspace.resolve_external_file(source_file, fid)?;
+        };
         Some((target_file, pid))
+    }
+
+    /// Records a reference into a file that is not loaded, under that file's name.
+    fn lose_external(&self, source_file: usize, fid: i32, pid: i64, class: &str, reason: &str) {
+        match self.workspace.external_file_name(source_file, fid) {
+            Some(name) => losses::record(name, pid, class, "reference", reason),
+            None => {
+                let file = self.workspace.files.get(source_file).map_or("", |f| f.virtual_path.as_str());
+                losses::record(&format!("{file}#m_FileID={fid}"), pid, class, "reference", reason);
+            }
+        }
+    }
+
+    fn mesh_hint(&self, mesh: UnityRef, rank: u8, reason: &str) {
+        if let Some(file) = self.workspace.files.get(mesh.0) {
+            losses::hint(&file.virtual_path, mesh.1, rank, reason);
+        }
+    }
+
+    /// Notes why the meshes of an inactive subtree are not drawn. Records nothing itself.
+    fn hint_hidden_meshes(&self, tr_ref: UnityRef, seen: &mut HashSet<UnityRef>) {
+        let read = |uref: UnityRef| {
+            let (loaded, info) = self.workspace.object_info(uref.0, uref.1)?;
+            read_object(loaded, info).ok()
+        };
+        if !seen.insert(tr_ref) {
+            return;
+        }
+        let Some(transform) = read(tr_ref) else {
+            return;
+        };
+        let props = transform.class.properties();
+        if let Some(go_ref) = props
+            .get("m_GameObject")
+            .and_then(|v| self.resolve_optional_pptr(tr_ref.0, v))
+            && let Some(go) = read(go_ref)
+            && let Some(components) = go.class.properties().get("m_Component").and_then(|v| v.as_array())
+        {
+            for item in components {
+                let value = item
+                    .as_object()
+                    .and_then(|m| m.get("component").or_else(|| m.get("second")))
+                    .unwrap_or(item);
+                let Some(comp_ref) = self.resolve_optional_pptr(go_ref.0, value) else {
+                    continue;
+                };
+                if let Some(comp) = read(comp_ref)
+                    && matches!(comp.class_id(), 33 | 137)
+                    && let Some(mesh) = comp
+                        .class
+                        .properties()
+                        .get("m_Mesh")
+                        .and_then(|v| self.resolve_optional_pptr(comp_ref.0, v))
+                {
+                    let reason = "filter: only used under an inactive GameObject";
+                    self.mesh_hint(mesh, losses::HINT_RENDERER, reason);
+                }
+            }
+        }
+        for child in props.get("m_Children").and_then(|v| v.as_array()).into_iter().flatten() {
+            if let Some(child) = self.resolve_optional_pptr(tr_ref.0, child) {
+                self.hint_hidden_meshes(child, seen);
+            }
+        }
+    }
+
+    /// The same for a lookup the export can do without, such as a script name.
+    fn resolve_optional_pptr(&self, source_file: usize, val: &UnityValue) -> Option<UnityRef> {
+        let (fid, pid) = pptr_ids(val)?;
+        Some((self.workspace.resolve_external_file(source_file, fid)?, pid))
     }
 
     fn build_transform_subtree(
@@ -541,6 +695,7 @@ impl<'a> GltfBuildCtx<'a> {
         }
         if !self.visiting_transforms.insert(tr_ref) {
             // Cycle guard on malformed hierarchies.
+            self.lose(tr_ref, "Transform", "hierarchy", "decode: the Transform hierarchy has a cycle");
             return Ok(None);
         }
 
@@ -556,7 +711,7 @@ impl<'a> GltfBuildCtx<'a> {
         let mut go_components = Vec::new();
         if let Some(go_ref) = props
             .get("m_GameObject")
-            .and_then(|v| self.resolve_pptr(tr_ref.0, v))
+            .and_then(|v| self.resolve_pptr(tr_ref.0, v, "GameObject"))
             && let Some(go_obj) = self.try_read_object(go_ref)
         {
             if !is_root
@@ -567,6 +722,9 @@ impl<'a> GltfBuildCtx<'a> {
                     .and_then(extract_bool_field)
                     .is_some_and(|active| !active)
             {
+                if losses::active() {
+                    self.hint_hidden_meshes(tr_ref, &mut HashSet::new());
+                }
                 self.visiting_transforms.remove(&tr_ref);
                 return Ok(None);
             }
@@ -590,7 +748,7 @@ impl<'a> GltfBuildCtx<'a> {
                         .as_object()
                         .and_then(|m| m.get("component").or_else(|| m.get("second")))
                         .unwrap_or(item);
-                    if let Some(comp_ref) = self.resolve_pptr(go_ref.0, comp_val) {
+                    if let Some(comp_ref) = self.resolve_pptr(go_ref.0, comp_val, "Component") {
                         go_components.push(comp_ref);
                     }
                 }
@@ -623,7 +781,7 @@ impl<'a> GltfBuildCtx<'a> {
         let mut child_refs = Vec::new();
         if let Some(children) = props.get("m_Children").and_then(|v| v.as_array()) {
             for item in children {
-                if let Some(c_ref) = self.resolve_pptr(tr_ref.0, item) {
+                if let Some(c_ref) = self.resolve_pptr(tr_ref.0, item, "Transform") {
                     child_refs.push(c_ref);
                 }
             }
@@ -652,7 +810,7 @@ impl<'a> GltfBuildCtx<'a> {
         let props = tr_obj.class.properties();
         let father_ref = props
             .get("m_Father")
-            .and_then(|v| self.resolve_pptr(tr_ref.0, v));
+            .and_then(|v| self.resolve_pptr(tr_ref.0, v, "Transform"));
 
         let parent_idx = if let Some(f_ref) = father_ref {
             if self.visiting_transforms.contains(&f_ref) {
@@ -671,7 +829,7 @@ impl<'a> GltfBuildCtx<'a> {
         let mut node_name = format!("Bone_{}", tr_ref.1);
         if let Some(go_ref) = props
             .get("m_GameObject")
-            .and_then(|v| self.resolve_pptr(tr_ref.0, v))
+            .and_then(|v| self.resolve_pptr(tr_ref.0, v, "GameObject"))
             && let Some(go_obj) = self.try_read_object(go_ref)
             && let Some(n) = go_obj
                 .class
@@ -721,6 +879,7 @@ impl<'a> GltfBuildCtx<'a> {
         let mut mr_enabled = true;
         let mut mr_submesh_subset: Option<Vec<usize>> = None;
         let mut mr_batch_root_ref: Option<UnityRef> = None;
+        let mut mr_hidden = None;
 
         for &comp_ref in comp_refs {
             let Some(comp_obj) = self.try_read_object(comp_ref) else {
@@ -740,37 +899,69 @@ impl<'a> GltfBuildCtx<'a> {
                     // MeshFilter
                     if let Some(m_ref) = props
                         .get("m_Mesh")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Mesh"))
                     {
                         mf_mesh = Some(m_ref);
                     }
                 }
+                64 | 199 => {
+                    // MeshCollider and ParticleSystemRenderer meshes are not drawn.
+                    if let Some(m_ref) = props
+                        .get("m_Mesh")
+                        .and_then(|v| self.resolve_optional_pptr(comp_ref.0, v))
+                    {
+                        let reason = if comp_obj.class_id() == 64 {
+                            "filter: a MeshCollider mesh is not drawn"
+                        } else {
+                            "filter: particle meshes are not exported"
+                        };
+                        self.mesh_hint(m_ref, losses::HINT_USE, reason);
+                    }
+                }
                 23 => {
                     // MeshRenderer
-                    mr_enabled = !self.is_secondary_lod(comp_ref)
+                    let secondary = self.is_secondary_lod(comp_ref);
+                    mr_enabled = !secondary
                         && props
                             .get("m_Enabled")
                             .and_then(extract_bool_field)
                             .unwrap_or(true);
+                    if !mr_enabled {
+                        mr_hidden = Some(if secondary { LOD_REASON } else { DISABLED_REASON });
+                    }
                     mr_mats = Some(self.read_material_list(comp_ref.0, props));
                     mr_submesh_subset = extract_static_batch_submesh_indices(props);
                     mr_batch_root_ref = props
                         .get("m_StaticBatchRoot")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v));
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Transform"));
                 }
                 137 => {
                     // SkinnedMeshRenderer
-                    let enabled = !self.is_secondary_lod(comp_ref)
+                    let secondary = self.is_secondary_lod(comp_ref);
+                    let enabled = !secondary
                         && props
                             .get("m_Enabled")
                             .and_then(extract_bool_field)
                             .unwrap_or(true);
+                    if !enabled
+                        && let Some(m_ref) = props
+                            .get("m_Mesh")
+                            .and_then(|v| self.resolve_optional_pptr(comp_ref.0, v))
+                    {
+                        let reason = if secondary { LOD_REASON } else { DISABLED_REASON };
+                        self.mesh_hint(m_ref, losses::HINT_RENDERER, reason);
+                    }
+                    let has_mesh = props
+                        .get("m_Mesh")
+                        .and_then(|v| self.resolve_optional_pptr(comp_ref.0, v))
+                        .is_some();
+                    self.draws |= enabled && has_mesh;
                     if !enabled || self.opts.skeleton_only {
                         continue;
                     }
                     if let Some(m_ref) = props
                         .get("m_Mesh")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Mesh"))
                     {
                         let mats = self.read_material_list(comp_ref.0, props);
                         let built =
@@ -784,13 +975,13 @@ impl<'a> GltfBuildCtx<'a> {
                                 .and_then(|v| v.as_array())
                                 .map(|arr| {
                                     arr.iter()
-                                        .map(|item| self.resolve_pptr(comp_ref.0, item))
+                                        .map(|item| self.resolve_pptr(comp_ref.0, item, "Transform"))
                                         .collect::<Vec<_>>()
                                 })
                                 .unwrap_or_default();
                             let root_bone_ref = props
                                 .get("m_RootBone")
-                                .and_then(|v| self.resolve_pptr(comp_ref.0, v));
+                                .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Transform"));
                             if !bone_refs.is_empty() {
                                 self.pending_skins.push(PendingSkin {
                                     node_idx,
@@ -807,13 +998,13 @@ impl<'a> GltfBuildCtx<'a> {
                     // Animator -> m_Avatar + m_Controller
                     if let Some(avatar_ref) = props
                         .get("m_Avatar")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Avatar"))
                     {
                         self.collect_avatar_tos(avatar_ref);
                     }
                     if let Some(ctrl_ref) = props
                         .get("m_Controller")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v, "AnimatorController"))
                     {
                         self.collect_clips_from_controller(ctrl_ref);
                     }
@@ -822,13 +1013,13 @@ impl<'a> GltfBuildCtx<'a> {
                     // Legacy Animation component
                     if let Some(c_ref) = props
                         .get("m_Animation")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|v| self.resolve_pptr(comp_ref.0, v, "AnimationClip"))
                     {
                         self.collected_anim_clips.push(c_ref);
                     }
                     if let Some(arr) = props.get("m_Animations").and_then(|v| v.as_array()) {
                         for item in arr {
-                            if let Some(c_ref) = self.resolve_pptr(comp_ref.0, item) {
+                            if let Some(c_ref) = self.resolve_pptr(comp_ref.0, item, "AnimationClip") {
                                 self.collected_anim_clips.push(c_ref);
                             }
                         }
@@ -838,7 +1029,7 @@ impl<'a> GltfBuildCtx<'a> {
                     // MonoBehaviour: preserve `AutoRotation` axis/speed in RH glTF coordinates.
                     let is_auto_rotation = props
                         .get("m_Script")
-                        .and_then(|v| self.resolve_pptr(comp_ref.0, v))
+                        .and_then(|v| self.resolve_optional_pptr(comp_ref.0, v))
                         .and_then(|s_ref| self.try_read_object(s_ref))
                         .and_then(|s_obj| {
                             s_obj
@@ -882,12 +1073,24 @@ impl<'a> GltfBuildCtx<'a> {
             }
         }
 
+        if let Some(m_ref) = mf_mesh {
+            if let Some(reason) = mr_hidden {
+                self.mesh_hint(m_ref, losses::HINT_RENDERER, reason);
+            } else if mr_mats.is_none() {
+                let reason = "filter: its MeshFilter has no MeshRenderer";
+                self.mesh_hint(m_ref, losses::HINT_USE, reason);
+            }
+        }
+
+        self.draws |= mf_mesh.is_some() && mr_enabled && mr_mats.is_some();
+
         // Only export MeshFilter when an active MeshRenderer is present (skip invisible
         // MeshFilter + MeshCollider / unrendered helper GameObjects).
         if !self.opts.skeleton_only
             && let Some(m_ref) = mf_mesh
             && mr_enabled
             && let Some(mats) = mr_mats
+            // A mesh that fails is left out; `build_gltf_mesh` records it.
             && let Ok(built) =
                 self.build_gltf_mesh(m_ref, &mats, false, mr_submesh_subset.as_deref())
         {
@@ -978,13 +1181,30 @@ impl<'a> GltfBuildCtx<'a> {
             .and_then(|v| v.as_array())
             .map(|arr| {
                 arr.iter()
-                    .map(|item| self.resolve_pptr(source_file, item))
+                    .map(|item| self.resolve_pptr(source_file, item, "Material"))
                     .collect()
             })
             .unwrap_or_default()
     }
 
     fn build_gltf_mesh(
+        &mut self,
+        mesh_ref: UnityRef,
+        mat_refs: &[Option<UnityRef>],
+        want_skin: bool,
+        submesh_subset: Option<&[usize]>,
+    ) -> CodecResult<BuiltGltfMesh> {
+        let built = self.build_gltf_mesh_parts(mesh_ref, mat_refs, want_skin, submesh_subset);
+        match &built {
+            Ok(_) => {
+                self.written.insert(mesh_ref);
+            }
+            Err(e) => self.lose(mesh_ref, "Mesh", "mesh", format!("decode: {e}")),
+        }
+        built
+    }
+
+    fn build_gltf_mesh_parts(
         &mut self,
         mesh_ref: UnityRef,
         mat_refs: &[Option<UnityRef>],
@@ -1008,15 +1228,23 @@ impl<'a> GltfBuildCtx<'a> {
         let geo = if let Some(cached) = self.mesh_geo_cache.get(&mesh_ref) {
             cached.clone()
         } else {
-            let mesh_obj = self.try_read_object(mesh_ref).ok_or_else(|| {
+            let (loaded, info) = self.workspace.object_info(mesh_ref.0, mesh_ref.1).ok_or_else(|| {
                 CodecError::MalformedData(format!(
                     "Mesh {} missing from file #{}",
                     mesh_ref.1, mesh_ref.0
                 ))
             })?;
+            let mesh_obj = read_object(loaded, info)
+                .map_err(|e| CodecError::MalformedData(format!("Mesh {}: {e}", mesh_ref.1)))?;
             let ver = self.unity_version_for(mesh_ref.0).to_owned();
             let decoded = decode_mesh_full(&mesh_obj, &ver, &self.workspace.streams)?;
-            let cached = self.upload_mesh_geometry(&decoded)?;
+            // The decoder zero-fills positions it cannot read, for example from an unloaded `.resS`.
+            let positions = &decoded.base.positions;
+            if positions.len() > 1 && positions.iter().all(|p| *p == [0.0; 3]) {
+                let reason = "decode: every vertex position is zero, so the vertex data was not read";
+                self.lose(mesh_ref, "Mesh", "mesh", reason);
+            }
+            let cached = self.upload_mesh_geometry(&decoded, mesh_ref)?;
             self.mesh_geo_cache.insert(mesh_ref, cached.clone());
             cached
         };
@@ -1053,7 +1281,14 @@ impl<'a> GltfBuildCtx<'a> {
         let selected: Vec<(json::Index<json::Accessor>, usize)> = match submesh_subset {
             Some(subset) => subset
                 .iter()
-                .filter_map(|&idx| geo.submesh_indices.get(idx).copied())
+                .filter_map(|&idx| {
+                    let submesh = geo.submesh_indices.get(idx).copied();
+                    if submesh.is_none() {
+                        let reason = format!("decode: static batch submesh {idx} does not exist");
+                        self.lose(mesh_ref, "Mesh", "mesh", reason);
+                    }
+                    submesh
+                })
                 .collect(),
             None => geo.submesh_indices.clone(),
         };
@@ -1101,7 +1336,11 @@ impl<'a> GltfBuildCtx<'a> {
         })
     }
 
-    fn upload_mesh_geometry(&mut self, decoded: &DecodedMeshFull) -> CodecResult<CachedMeshGeometry> {
+    fn upload_mesh_geometry(
+        &mut self,
+        decoded: &DecodedMeshFull,
+        mesh_ref: UnityRef,
+    ) -> CodecResult<CachedMeshGeometry> {
         let base = &decoded.base;
         if base.positions.is_empty() || base.indices.is_empty() {
             return Err(CodecError::MalformedData(format!(
@@ -1230,6 +1469,13 @@ impl<'a> GltfBuildCtx<'a> {
                 );
                 (Some(j_acc), Some(w_acc), bp)
             } else {
+                let reason = format!(
+                    "decode: {} joints and {} weights for {} vertices, so the skin is dropped",
+                    skin.joints.len(),
+                    skin.weights.len(),
+                    base.positions.len()
+                );
+                self.lose(mesh_ref, "Mesh", "skin", reason);
                 (None, None, bp)
             }
         } else {
@@ -1251,14 +1497,18 @@ impl<'a> GltfBuildCtx<'a> {
         for slice in slices {
             let start = slice.first_index as usize;
             let end = start.saturating_add(slice.index_count as usize).min(base.indices.len());
-            if start + 3 > end {
+            let tri_len = end.saturating_sub(start) / 3 * 3;
+            if tri_len == 0 {
+                if slice.index_count > 0 {
+                    let reason = format!(
+                        "decode: submesh at index {start} with {} indices has no triangle",
+                        slice.index_count
+                    );
+                    self.lose(mesh_ref, "Mesh", "mesh", reason);
+                }
                 continue;
             }
             let raw = &base.indices[start..end];
-            let tri_len = (raw.len() / 3) * 3;
-            if tri_len == 0 {
-                continue;
-            }
             let idx_off = self.align_bin_4();
             for tri in raw[..tri_len].as_chunks::<3>().0 {
                 self.bin.extend_from_slice(&tri[0].to_le_bytes());
@@ -1387,6 +1637,13 @@ impl<'a> GltfBuildCtx<'a> {
                     joint_indices.push(json::Index::new(ps.node_idx as u32));
                 }
             }
+            if unresolved > 0 {
+                let reason = format!(
+                    "decode: {unresolved} of {} bones did not resolve",
+                    joint_indices.len()
+                );
+                self.lose(ps.mesh_ref, "Mesh", "skin", reason);
+            }
             if joint_indices.is_empty() || unresolved == joint_indices.len() {
                 continue;
             }
@@ -1447,11 +1704,31 @@ impl<'a> GltfBuildCtx<'a> {
         if let Some(&idx) = self.material_cache.get(&mat_ref) {
             return Some(idx);
         }
-        let mat_obj = self.try_read_object(mat_ref)?;
+        let Some((loaded, info)) = self.workspace.object_info(mat_ref.0, mat_ref.1) else {
+            let reason = "decode: the referenced material does not exist";
+            self.lose(mat_ref, "Material", "material", reason);
+            return None;
+        };
+        let mat_obj = read_object(loaded, info).ok()?;
         if mat_obj.class_id() != 21 {
+            let reason = format!("decode: class {} is not a Material", mat_obj.class_id());
+            self.lose(mat_ref, mat_obj.class_name(), "material", reason);
             return None;
         }
-        let decoded: DecodedMaterial = decode_material(&mat_obj).ok()?;
+        let decoded: DecodedMaterial = decode_material(&mat_obj)
+            .inspect_err(|e| self.lose(mat_ref, "Material", "material", format!("decode: {e}")))
+            .ok()?;
+        // Why a texture of this material is not written, unless a slot below takes it.
+        for slot in decoded.textures.iter().filter(|slot| slot.texture_path_id != 0) {
+            if let Some(file) = self.workspace.resolve_external_file(mat_ref.0, slot.texture_file_id)
+                && let Some(loaded) = self.workspace.files.get(file)
+            {
+                let property = &slot.property_name;
+                let reason = format!("filter: a material holds it in `{property}`, which is not exported");
+                let file = &loaded.virtual_path;
+                losses::hint(file, slot.texture_path_id, losses::HINT_USE, &reason);
+            }
+        }
         let terrain_extras = self.export_terrain_layer_metadata(mat_ref, &decoded);
         let shader = self.material_shader_name(mat_ref, &decoded);
         let simple = matches!(shader.as_deref(), Some("_URP/SimpleLit" | "_URP/Rock.SimpleLit"));
@@ -1666,8 +1943,11 @@ impl<'a> GltfBuildCtx<'a> {
     }
 
     fn material_shader_name(&self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<String> {
-        let shader = self.resolve_material_tex_pptr(mat_ref.0, material.shader_file_id, material.shader_path_id)?;
-        let shader = self.try_read_object(shader)?;
+        if material.shader_path_id == 0 {
+            return None;
+        }
+        let file = self.workspace.resolve_external_file(mat_ref.0, material.shader_file_id)?;
+        let shader = self.try_read_object((file, material.shader_path_id))?;
         shader.class.properties().get("m_ParsedForm")?.as_object()?.get("m_Name")?.as_str().map(str::to_owned)
     }
 
@@ -1680,7 +1960,11 @@ impl<'a> GltfBuildCtx<'a> {
         if path_id == 0 {
             return None;
         }
-        let f = self.workspace.resolve_external_file(source_file, file_id)?;
+        let Some(f) = self.workspace.resolve_external_file(source_file, file_id) else {
+            let reason = "missing-texture: referenced, but this external file is not loaded";
+            self.lose_external(source_file, file_id, path_id, "Texture2D", reason);
+            return None;
+        };
         Some((f, path_id))
     }
 
@@ -1711,6 +1995,7 @@ impl<'a> GltfBuildCtx<'a> {
             && let Some(rel_uri) = guard.get(&cache_key).cloned()
         {
             drop(guard);
+            self.written_external_texture(tex_ref, &rel_uri);
             let tex_obj = self.try_read_object(tex_ref);
             let tex_name = tex_obj
                 .as_ref()
@@ -1745,8 +2030,15 @@ impl<'a> GltfBuildCtx<'a> {
             return Some(tex_idx);
         }
 
-        let tex_obj = self.try_read_object(tex_ref)?;
+        let Some((loaded, info)) = self.workspace.object_info(tex_ref.0, tex_ref.1) else {
+            let reason = "missing-texture: the referenced texture does not exist";
+            self.lose(tex_ref, "Texture2D", "texture", reason);
+            return None;
+        };
+        let tex_obj = read_object(loaded, info).ok()?;
         if tex_obj.class_id() != 28 {
+            let reason = format!("missing-texture: class {} is not exported as a texture", tex_obj.class_id());
+            self.lose(tex_ref, tex_obj.class_name(), "texture", reason);
             return None;
         }
         let ver = self.unity_version_for(tex_ref.0).to_owned();
@@ -1759,6 +2051,7 @@ impl<'a> GltfBuildCtx<'a> {
                 ..Default::default()
             },
         )
+        .inspect_err(|e| self.lose(tex_ref, "Texture2D", "texture", format!("decode: {e}")))
         .ok()?;
 
         packing.convert(&mut decoded.rgba8);
@@ -1773,6 +2066,11 @@ impl<'a> GltfBuildCtx<'a> {
             && (decoded.width > max_dim || decoded.height > max_dim)
             && let Some(buf) = RgbaImage::from_raw(decoded.width, decoded.height, decoded.rgba8.clone())
         {
+            let reason = format!(
+                "cap: {}x{} downscaled to fit {max_dim} px",
+                decoded.width, decoded.height
+            );
+            self.lose(tex_ref, "Texture2D", "texture", reason);
             let dyn_img = DynamicImage::ImageRgba8(buf);
             let resized = dyn_img.resize(max_dim, max_dim, FilterType::Triangle).to_rgba8();
             decoded.width = resized.width();
@@ -1780,7 +2078,9 @@ impl<'a> GltfBuildCtx<'a> {
             decoded.rgba8 = resized.into_raw();
         }
 
-        let png_bytes = encode_png(&decoded).ok()?;
+        let png_bytes = encode_png(&decoded)
+            .inspect_err(|e| self.lose(tex_ref, "Texture2D", "texture", format!("decode: {e}")))
+            .ok()?;
         let tex_name = tex_obj
             .name()
             .unwrap_or_else(|| format!("Texture_{}", tex_ref.1));
@@ -1806,9 +2106,13 @@ impl<'a> GltfBuildCtx<'a> {
                     let fname = format!("{stem}_{hash:016x}.png");
                     let rel_uri = format!("textures/{fname}");
                     let disk_path = ext_dir.join(&fname);
-                    if !disk_path.exists() {
-                        let _ = std::fs::create_dir_all(ext_dir);
-                        let _ = std::fs::write(&disk_path, &png_bytes);
+                    if !disk_path.exists()
+                        && let Err(e) = std::fs::create_dir_all(ext_dir)
+                            .and_then(|()| std::fs::write(&disk_path, &png_bytes))
+                    {
+                        self.lose(tex_ref, "Texture2D", "texture", format!("write: {rel_uri}: {e}"));
+                    } else {
+                        self.written_external_texture(tex_ref, &rel_uri);
                     }
                     if let Some(ref shared_cache) = self.opts.shared_texture_cache
                         && let Ok(mut guard) = shared_cache.lock()
@@ -1891,7 +2195,22 @@ impl<'a> GltfBuildCtx<'a> {
             },
         );
         self.texture_cache.insert(key, tex_idx);
+        if self.opts.external_texture_dir.is_none() {
+            self.written.insert(tex_ref);
+        }
         Some(tex_idx)
+    }
+
+    /// Reports a texture whose PNG is beside the model, whether or not the model is kept.
+    fn written_external_texture(&self, tex_ref: UnityRef, rel_uri: &str) {
+        if let Some(dir) = &self.opts.external_texture_dir
+            && let Some(file) = self.workspace.files.get(tex_ref.0)
+        {
+            let path = dir.join(rel_uri.trim_start_matches("textures/"));
+            if path.is_file() {
+                losses::written(&path.to_string_lossy(), &file.virtual_path, tex_ref.1);
+            }
+        }
     }
 
     fn texture_sampler(&mut self, texture: &UnityObject) -> json::Index<json::texture::Sampler> {
@@ -1964,14 +2283,14 @@ impl<'a> GltfBuildCtx<'a> {
         let props = obj.class.properties();
         if let Some(arr) = props.get("m_AnimationClips").and_then(|v| v.as_array()) {
             for item in arr {
-                if let Some(c_ref) = self.resolve_pptr(ctrl_ref.0, item) {
+                if let Some(c_ref) = self.resolve_pptr(ctrl_ref.0, item, "AnimationClip") {
                     self.collected_anim_clips.push(c_ref);
                 }
             }
         }
         if let Some(base_ctrl) = props
             .get("m_Controller")
-            .and_then(|v| self.resolve_pptr(ctrl_ref.0, v))
+            .and_then(|v| self.resolve_pptr(ctrl_ref.0, v, "AnimatorController"))
             && base_ctrl != ctrl_ref
         {
             self.collect_clips_from_controller(base_ctrl);
@@ -1980,7 +2299,7 @@ impl<'a> GltfBuildCtx<'a> {
             for ov in overrides {
                 if let Some(m) = ov.as_object()
                     && let Some(clip_val) = m.get("m_OverrideClip")
-                    && let Some(c_ref) = self.resolve_pptr(ctrl_ref.0, clip_val)
+                    && let Some(c_ref) = self.resolve_pptr(ctrl_ref.0, clip_val, "AnimationClip")
                 {
                     self.collected_anim_clips.push(c_ref);
                 }
@@ -2005,18 +2324,7 @@ impl<'a> GltfBuildCtx<'a> {
             return Ok(());
         }
 
-        // Ensure all workspace Avatar `m_TOS` dictionaries are indexed even when exporting onto a
-        // standalone skeleton/clothing prefab whose Animator lived in a separate bundle.
-        if self.avatar_tos.is_empty() {
-            for (f_idx, lf) in self.workspace.files.iter().enumerate() {
-                for obj_info in &lf.file.objects {
-                    if obj_info.type_id == 90 {
-                        self.collect_avatar_tos((f_idx, obj_info.path_id));
-                    }
-                }
-            }
-        }
-
+        self.index_avatars_if_none();
         let (hash_to_node, path_to_node) = self.build_node_path_maps(top_nodes);
 
         for c_ref in clip_refs {
@@ -2026,13 +2334,40 @@ impl<'a> GltfBuildCtx<'a> {
             if obj.class_id() != 74 {
                 continue;
             }
-            let Ok(clip) = decode_animation_clip(&obj) else {
-                continue;
+            let clip = match decode_animation_clip(&obj) {
+                Ok(clip) => clip,
+                Err(e) => {
+                    self.lose(c_ref, "AnimationClip", "animation", format!("decode: {e}"));
+                    continue;
+                }
             };
-            self.push_decoded_animation_clip(&clip, &hash_to_node, &path_to_node);
+            if self.push_decoded_animation_clip(&clip, &hash_to_node, &path_to_node) {
+                self.written.insert(c_ref);
+            } else if let Some(file) = self.workspace.files.get(c_ref.0) {
+                let reason = if clip.tracks.is_empty() {
+                    "filter: it has no transform curve that can be decoded"
+                } else {
+                    "filter: none of its transform curves binds to a node of an exported model"
+                };
+                losses::hint(&file.virtual_path, c_ref.1, losses::HINT_USE, reason);
+            }
         }
 
         Ok(())
+    }
+
+    /// Indexes every Avatar `m_TOS` dictionary of the workspace, for a skeleton or clothing
+    /// prefab whose Animator lives in a separate bundle.
+    fn index_avatars_if_none(&mut self) {
+        if self.avatar_tos.is_empty() {
+            for (f_idx, lf) in self.workspace.files.iter().enumerate() {
+                for obj_info in &lf.file.objects {
+                    if obj_info.type_id == 90 {
+                        self.collect_avatar_tos((f_idx, obj_info.path_id));
+                    }
+                }
+            }
+        }
     }
 
     fn build_node_path_maps(
@@ -2105,7 +2440,7 @@ impl<'a> GltfBuildCtx<'a> {
         clip: &DecodedAnimationClip,
         hash_to_node: &HashMap<u32, usize>,
         path_to_node: &HashMap<String, usize>,
-    ) {
+    ) -> bool {
         let mut channels = Vec::new();
         let mut samplers = Vec::new();
         let mut targeted_pairs: HashSet<(usize, u8)> = HashSet::new();
@@ -2275,7 +2610,7 @@ impl<'a> GltfBuildCtx<'a> {
         }
 
         if channels.is_empty() {
-            return;
+            return false;
         }
 
         self.root.animations.push(json::Animation {
@@ -2285,6 +2620,7 @@ impl<'a> GltfBuildCtx<'a> {
             extensions: None,
             extras: Default::default(),
         });
+        true
     }
 
     fn align_bin_4(&mut self) -> usize {

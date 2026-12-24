@@ -2956,6 +2956,7 @@ name = "devx-unity-io"
 version = "0.1.0"
 dependencies = [
  "brotli 9.1.1",
+ "devx-unity-schema",
  "flate2",
  "lz4_flex 0.14.0",
  "memmap2",

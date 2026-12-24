@@ -99,6 +99,26 @@ fn clean_export_and_unlisted_panels_are_audited_deterministically() {
 }
 
 #[test]
+fn strict_validation_fails_on_damage_but_not_on_caps_and_filters() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    export(dir);
+    let loss = |reason: &str| {
+        json!({"source_file":"a.assets", "path_id":1, "class":"Mesh", "stage":"mesh", "reason":reason})
+    };
+    let chosen = json!([loss("cap: max_props=1 reached"), loss("filter: no --prop filter matches")]);
+    fs::write(dir.join("losses.json"), chosen.to_string()).unwrap();
+    let result = report(dir, &["validate", ".", "--strict"], 0);
+    assert_eq!(result["losses"], chosen);
+    for kind in ["decode", "missing-texture", "type-tree", "write"] {
+        let damaged = json!([loss(&format!("{kind}: broken"))]);
+        fs::write(dir.join("losses.json"), damaged.to_string()).unwrap();
+        cli(dir, &["validate", "."], 0);
+        cli(dir, &["validate", ".", "--strict"], 1);
+    }
+}
+
+#[test]
 fn navigation_mesh_is_checked_during_cli_validation() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

@@ -9,8 +9,8 @@ use devx_codecs::animation::{DecodedUiAnimationClip, decode_ui_animation_clip, u
 use devx_codecs::texture::{TextureDecodeOptions, decode_sprite_cached, decode_texture2d};
 use devx_plugin_api::{AssetRef, DecodedImage};
 use devx_unity_io::{
-    UnityObject, UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field, read_object,
-    shared_tpk_registry,
+    UnityObject, UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field, losses,
+    read_object, shared_tpk_registry,
 };
 use std::collections::{HashMap, HashSet};
 use unity_asset_binary::typetree::TypeTreeRegistry;
@@ -28,6 +28,8 @@ pub use devx_unity_schema::ui::*;
 pub struct ExtractedUiCanvas {
     pub document: UiCanvasDocument,
     pub images: HashMap<String, DecodedImage>,
+    /// The `AnimationClip`s that are in `document.animations`.
+    pub clips: Vec<AssetRef>,
 }
 
 /// Reusable texture/sprite decode cache across extracting multiple UI panels in the same workspace.
@@ -37,6 +39,23 @@ pub struct UiExtractionCache {
     resolved_textures:
         HashMap<(AssetRef, bool), Result<(UiTextureAssetMeta, DecodedImage), String>>,
     script_names: HashMap<AssetRef, String>,
+}
+
+impl UiExtractionCache {
+    /// Forgets the decoded images when they take more than `limit` bytes. They are decoded
+    /// again when another panel needs them.
+    pub fn trim(&mut self, limit: usize) {
+        let backing = self.backing_textures.values();
+        let resolved = self.resolved_textures.values().filter_map(|r| r.as_ref().ok());
+        let bytes: usize = backing
+            .chain(resolved.map(|(_, image)| image))
+            .map(|image| image.rgba8.len())
+            .sum();
+        if bytes > limit {
+            self.backing_textures.clear();
+            self.resolved_textures.clear();
+        }
+    }
 }
 
 /// Extracts a 2D uGUI canvas starting from any UI-related object (`GameObject`, `RectTransform`,
@@ -123,12 +142,13 @@ pub fn extract_ui_canvas_cached(
     };
 
     populate_script_bindings(workspace, &mut document);
-    populate_ui_animations(workspace, &mut document);
+    let clips = populate_ui_animations(workspace, &mut document);
     recompute_ui_layout(&mut document, ref_w, ref_h);
 
     Some(ExtractedUiCanvas {
         document,
         images: ctx.images,
+        clips,
     })
 }
 
@@ -1095,6 +1115,7 @@ fn collect_ui_clips_recursive(
     root_prefix: &str,
     seen_clips: &mut HashSet<(AssetRef, AssetRef)>,
     out: &mut Vec<DecodedUiAnimationClip>,
+    written: &mut Vec<AssetRef>,
 ) {
     let mut clip_refs: Vec<(AssetRef, bool)> = Vec::new();
     if let Some(go_obj) = read_workspace_object(workspace, node.go_ref) {
@@ -1160,7 +1181,18 @@ fn collect_ui_clips_recursive(
                 if clip_obj.info.type_id != 74 {
                     return None;
                 }
-                decode_ui_animation_clip(&clip_obj).ok()
+                let decoded = decode_ui_animation_clip(&clip_obj)
+                    .inspect_err(|e| hint_failed(workspace, clip_ref, e))
+                    .ok()?;
+                if decoded.tracks.is_empty() {
+                    let reason = "filter: it animates nothing that a UI panel plays";
+                    if let Some(file) = workspace.get_file(clip_ref.file_index) {
+                        losses::hint(&file.virtual_path, clip_ref.path_id, losses::HINT_USE, reason);
+                    }
+                } else {
+                    written.push(clip_ref);
+                }
+                Some(decoded)
             },
         );
     }
@@ -1171,7 +1203,7 @@ fn collect_ui_clips_recursive(
         } else {
             format!("{root_prefix}/{}", ch.name)
         };
-        collect_ui_clips_recursive(workspace, ch, &next_prefix, seen_clips, out);
+        collect_ui_clips_recursive(workspace, ch, &next_prefix, seen_clips, out, written);
     }
 }
 
@@ -1218,11 +1250,21 @@ fn append_bound_ui_clip(
     out.push(decoded);
 }
 
-fn populate_ui_animations(workspace: &UnityWorkspaceData, doc: &mut UiCanvasDocument) {
+fn populate_ui_animations(workspace: &UnityWorkspaceData, doc: &mut UiCanvasDocument) -> Vec<AssetRef> {
     let mut seen = HashSet::new();
     let mut clips = Vec::new();
-    collect_ui_clips_recursive(workspace, &doc.root, "", &mut seen, &mut clips);
+    let mut written = Vec::new();
+    collect_ui_clips_recursive(workspace, &doc.root, "", &mut seen, &mut clips, &mut written);
     doc.animations = clips;
+    written
+}
+
+/// Why an object that a panel uses could not be decoded.
+fn hint_failed(workspace: &UnityWorkspaceData, object: AssetRef, error: &impl std::fmt::Display) {
+    if let Some(file) = workspace.get_file(object.file_index) {
+        let reason = format!("decode: {error}");
+        losses::hint(&file.virtual_path, object.path_id, losses::HINT_USE, &reason);
+    }
 }
 
 struct ExtractContext<'a> {
@@ -1979,6 +2021,9 @@ impl<'a> ExtractContext<'a> {
         let cache_key = (target, prefer_sprite);
         if !self.cache.resolved_textures.contains_key(&cache_key) {
             let decoded = self.decode_texture_or_sprite(target, prefer_sprite);
+            if let Err(e) = &decoded {
+                hint_failed(self.workspace, target, e);
+            }
             self.cache.resolved_textures.insert(cache_key, decoded);
         }
 

@@ -1,6 +1,6 @@
 //! Read-only audit of a DevX assets directory. BTree collections keep reports reproducible.
 use devx_unity_schema::{
-    BevyExportManifest,
+    BevyExportManifest, Loss,
     scene::{self, ComponentData, Scene},
     ui::{UiGraphic, UiPanelDoc},
 };
@@ -34,6 +34,8 @@ pub struct Audit {
     pub errors: Vec<String>,
     pub warnings: Vec<String>,
     pub export_warnings: Vec<String>,
+    /// What the export dropped, from `losses.json`.
+    pub losses: Vec<Loss>,
 }
 fn json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
     let data = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -42,6 +44,11 @@ fn json<T: DeserializeOwned>(path: &Path) -> Result<T, String> {
 impl Audit {
     pub fn failed(&self) -> bool {
         !self.missing_files.is_empty() || !self.errors.is_empty()
+    }
+    /// True for losses the export options did not ask for: decode, missing-texture,
+    /// type-tree and write losses. `validate --strict` fails on them.
+    pub fn has_damage_losses(&self) -> bool {
+        self.losses.iter().any(|loss| !loss.is_cap_or_filter())
     }
     fn file(&mut self, root: &Path, path: &str) -> Option<PathBuf> {
         if path.is_empty()
@@ -218,6 +225,10 @@ pub fn audit(root: &Path) -> Result<Audit, String> {
         unity_version: m.unity_version,
         ..Default::default()
     };
+    let losses = root.join("losses.json");
+    if losses.is_file() {
+        report.losses = json(&losses)?;
+    }
     for e in m.audio.iter().chain(&m.fonts).chain(&m.ui_sprites) {
         report.file(&root, &e.asset_path);
     }

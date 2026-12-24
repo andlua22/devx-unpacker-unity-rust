@@ -7,6 +7,27 @@ pub mod scene;
 pub mod ui;
 
 pub const SCHEMA_VERSION: u32 = 2;
+
+/// Something an export found but did not write, or wrote incompletely.
+///
+/// `reason` starts with what kind of loss it is: `cap:`, `filter:`, `decode:`,
+/// `missing-texture:`, `type-tree:` or `write:`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Loss {
+    pub source_file: String,
+    pub path_id: i64,
+    pub class: String,
+    pub stage: String,
+    pub reason: String,
+}
+
+impl Loss {
+    /// True when the export options asked for this loss. Everything else is damaged or
+    /// missing data.
+    pub fn is_cap_or_filter(&self) -> bool {
+        self.reason.starts_with("cap:") || self.reason.starts_with("filter:")
+    }
+}
 fn legacy_version() -> u32 {
     1
 }

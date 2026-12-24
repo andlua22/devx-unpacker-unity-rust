@@ -7,6 +7,7 @@ use crate::workspace_io::{
     DeferredBundleEntry, LoadedAssetFile, RawArtifact, UnityWorkspaceData,
 };
 use crate::{IoError, IoResult};
+use devx_unity_schema::Loss;
 use flate2::read::GzDecoder;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,7 @@ use std::io::{BufReader, Cursor, Read, Seek};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tar::Archive;
-use unity_asset_binary::asset::SerializedFileParser;
+use unity_asset_binary::asset::{SerializedFile, SerializedFileParser};
 use unity_asset_binary::bundle::AssetBundle;
 use unity_asset_binary::file::{UnityFile, load_unity_file_from_memory};
 use walkdir::WalkDir;
@@ -145,6 +146,18 @@ struct ParsedFragment {
     unitypackage_entries: Vec<UnityPackageEntry>,
     raw_artifacts: Vec<RawArtifact>,
     deferred_bundles: Vec<DeferredBundleEntry>,
+    load_losses: Vec<Loss>,
+}
+
+/// A file or bundle entry that could not be read; no object of it can be listed.
+fn load_loss(virtual_path: &str, reason: String) -> Loss {
+    Loss {
+        source_file: virtual_path.to_owned(),
+        path_id: 0,
+        class: "File".to_owned(),
+        stage: "load".to_owned(),
+        reason,
+    }
 }
 
 impl ParsedFragment {
@@ -161,6 +174,7 @@ impl ParsedFragment {
         workspace.unitypackage_entries.extend(self.unitypackage_entries);
         workspace.raw_artifacts.extend(self.raw_artifacts);
         workspace.deferred_bundles.extend(self.deferred_bundles);
+        workspace.load_losses.extend(self.load_losses);
         for mut loaded in self.files {
             loaded.file_index = workspace.files.len();
             workspace.files.push(loaded);
@@ -338,12 +352,19 @@ pub fn load_deferred_bundle_indices(
             message: e.to_string(),
         })?;
         for (idx, entry_name, virtual_path) in items {
-            if let Ok(mut entry) = zip.by_name(&entry_name) {
+            let read = zip.by_name(&entry_name).map_err(|e| e.to_string()).and_then(|mut entry| {
                 let mut buf = Vec::with_capacity(entry.size().min(64 * 1024 * 1024) as usize);
-                if entry.read_to_end(&mut buf).is_ok() {
+                entry.read_to_end(&mut buf).map_err(|e| e.to_string())?;
+                Ok(buf)
+            });
+            match read {
+                Ok(buf) => {
                     payloads.push((virtual_path, buf));
                     loaded_indices.push(idx);
                 }
+                Err(e) => workspace
+                    .load_losses
+                    .push(load_loss(&virtual_path, format!("decode: cannot read archive entry: {e}"))),
             }
         }
     }
@@ -392,12 +413,20 @@ fn load_directory(root: &Path, workspace: &mut UnityWorkspaceData) -> IoResult<(
 
     let fragments: Vec<ParsedFragment> = regular_files
         .into_par_iter()
-        .filter_map(|file_path| {
-            let bytes = fs::read(&file_path).ok()?;
+        .map(|file_path| {
             let rel = rel_display(root, &file_path);
             let mut frag = ParsedFragment::default();
-            let _ = ingest_bytes_into_fragment(&rel, bytes, ContainerKind::Directory, &mut frag);
-            Some(frag)
+            match fs::read(&file_path) {
+                Ok(bytes) => {
+                    if let Err(e) =
+                        ingest_bytes_into_fragment(&rel, bytes, ContainerKind::Directory, &mut frag)
+                    {
+                        frag.load_losses.push(load_loss(&rel, format!("decode: {e}")));
+                    }
+                }
+                Err(e) => frag.load_losses.push(load_loss(&rel, format!("decode: {e}"))),
+            }
+            frag
         })
         .collect();
 
@@ -494,7 +523,9 @@ fn ingest_payloads_parallel(
         .into_par_iter()
         .map(|(vpath, bytes)| {
             let mut frag = ParsedFragment::default();
-            let _ = ingest_bytes_into_fragment(&vpath, bytes, parent_kind, &mut frag);
+            if let Err(e) = ingest_bytes_into_fragment(&vpath, bytes, parent_kind, &mut frag) {
+                frag.load_losses.push(load_loss(&vpath, format!("decode: {e}")));
+            }
             frag
         })
         .collect();
@@ -646,6 +677,7 @@ fn ingest_bytes_into_fragment(
         frag.script_artifacts.extend(nested.script_artifacts);
         frag.raw_artifacts.extend(nested.raw_artifacts);
         frag.unitypackage_entries.extend(nested.unitypackage_entries);
+        frag.load_losses.extend(nested.load_losses);
         // Preserve already-indexed stream keys directly via a small temp store conversion isn't needed
         // when we re-export keys cleanly:
         for loaded in &frag.files {
@@ -679,27 +711,43 @@ fn ingest_bytes_into_fragment(
                     } else {
                         ContainerKind::SerializedFile
                     },
+                    raw_bytes: Some(shared_bytes(&sf, bytes)),
                     file: sf,
-                    raw_bytes: Some(Arc::from(bytes)),
                     bundle_container_paths: HashMap::new(),
                 });
                 return Ok(());
             }
             UnityFile::WebFile(web) => {
                 for entry in &web.files {
-                    if let Ok(entry_bytes) = web.extract_file(&entry.name) {
-                        let child_path = format!("{virtual_path}/{}", entry.name);
-                        let _ = ingest_bytes_into_fragment(
-                            &child_path,
-                            entry_bytes,
-                            ContainerKind::WebFile,
-                            frag,
-                        );
+                    let child_path = format!("{virtual_path}/{}", entry.name);
+                    let read = web.extract_file(&entry.name).map_err(|e| e.to_string()).and_then(|bytes| {
+                        ingest_bytes_into_fragment(&child_path, bytes, ContainerKind::WebFile, frag)
+                            .map_err(|e| e.to_string())
+                    });
+                    if let Err(e) = read {
+                        frag.load_losses.push(load_loss(&child_path, format!("decode: {e}")));
                     }
                 }
                 return Ok(());
             }
         }
+    }
+
+    // A Unity bundle or SerializedFile that did not parse is kept only as raw bytes, so none of
+    // its objects exist.
+    let unparsed = if [&b"UnityFS\0"[..], b"UnityWeb\0", b"UnityRaw\0"]
+        .iter()
+        .any(|magic| bytes.starts_with(magic))
+    {
+        Some("Unity bundle")
+    } else {
+        looks_like_serialized_file(&bytes).then_some("serialized file")
+    };
+    if let Some(kind) = unparsed {
+        frag.load_losses.push(load_loss(
+            virtual_path,
+            format!("decode: the {kind} could not be parsed"),
+        ));
     }
 
     // Fallback for plain text / shaders / JSON / XML / large `.oc` config tables / images found in archives or dirs
@@ -712,6 +760,44 @@ fn ingest_bytes_into_fragment(
     Ok(())
 }
 
+/// The parser's own buffer when it holds exactly `bytes`, so they are not stored twice.
+fn shared_bytes(file: &SerializedFile, bytes: Vec<u8>) -> Arc<[u8]> {
+    let shared = file.data_arc();
+    if *shared == *bytes {
+        shared
+    } else {
+        Arc::from(bytes)
+    }
+}
+
+/// Whether `bytes` starts with a SerializedFile header, so that a parse failure loses objects.
+/// A truncated file declares more bytes than it has.
+fn looks_like_serialized_file(bytes: &[u8]) -> bool {
+    let number = |at: usize, len: usize| {
+        let field = bytes.get(at..at + len)?;
+        Some(field.iter().fold(0_u64, |sum, &byte| (sum << 8) | u64::from(byte)))
+    };
+    let Some(version @ 6..=30) = number(8, 4) else {
+        return false;
+    };
+    // Version 22 moved the sizes behind the fixed header and widened two of them.
+    let (metadata, size, data) = if version >= 22 {
+        (number(20, 4), number(24, 8), number(32, 8))
+    } else {
+        (number(0, 4), number(4, 4), number(12, 4))
+    };
+    let (Some(metadata), Some(size), Some(data)) = (metadata, size, data) else {
+        return false;
+    };
+    let endian_and_padding = version < 9
+        || matches!(bytes.get(16..20), Some([0 | 1, 0, 0, 0]));
+    endian_and_padding
+        && metadata > 0
+        && metadata < size
+        && data <= size
+        && size >= bytes.len() as u64
+}
+
 fn ingest_bundle_into_fragment(
     virtual_path: &str,
     bundle: AssetBundle,
@@ -722,14 +808,16 @@ fn ingest_bundle_into_fragment(
     for file_info in &bundle.files {
         let lower = file_info.name.to_ascii_lowercase();
         let full_name = format!("{virtual_path}/{}", file_info.name);
-        if let Ok(data) = bundle.extract_file_data(file_info) {
-            if lower.ends_with(".ress") || lower.ends_with(".resource") {
+        match bundle.extract_file_data(file_info) {
+            Ok(data) if lower.ends_with(".ress") || lower.ends_with(".resource") => {
                 let arc: Arc<[u8]> = Arc::from(data);
                 frag.streams.push((file_info.name.clone(), arc.clone()));
                 frag.streams.push((full_name, arc));
-            } else {
-                candidate_serialized.push((file_info.name.clone(), data));
             }
+            Ok(data) => candidate_serialized.push((file_info.name.clone(), data)),
+            Err(e) => frag
+                .load_losses
+                .push(load_loss(&full_name, format!("decode: cannot extract bundle entry: {e}"))),
         }
     }
 
@@ -737,17 +825,22 @@ fn ingest_bundle_into_fragment(
     if !candidate_serialized.is_empty() {
         for (entry_name, data) in candidate_serialized {
             let full_name = format!("{virtual_path}/{entry_name}");
-            if let Ok(mut sf) = SerializedFileParser::from_bytes(data.clone()) {
-                sf.set_type_tree_registry(Some(shared_tpk_registry()));
-                frag.push_file(LoadedAssetFile {
-                    file_index: 0,
-                    container_name: Some(virtual_path.to_owned()),
-                    virtual_path: full_name,
-                    kind: ContainerKind::AssetBundle,
-                    file: sf,
-                    raw_bytes: Some(Arc::from(data)),
-                    bundle_container_paths: HashMap::new(),
-                });
+            match SerializedFileParser::from_bytes(data) {
+                Ok(mut sf) => {
+                    sf.set_type_tree_registry(Some(shared_tpk_registry()));
+                    frag.push_file(LoadedAssetFile {
+                        file_index: 0,
+                        container_name: Some(virtual_path.to_owned()),
+                        virtual_path: full_name,
+                        kind: ContainerKind::AssetBundle,
+                        // Shared with the parser: a second copy of every file costs gigabytes
+                        // on a large archive.
+                        raw_bytes: Some(sf.data_arc()),
+                        file: sf,
+                        bundle_container_paths: HashMap::new(),
+                    });
+                }
+                Err(e) => frag.load_losses.push(load_loss(&full_name, format!("decode: {e}"))),
             }
         }
     } else {

@@ -1,0 +1,615 @@
+use crate::bevy_export::{BevyExportOptions, BevyExportReport, ObjectCount, export_bevy_project};
+use crate::repack::{BundleFileEntry, build_unityfs_bundle};
+use crate::runtime_scene::tests::{
+    assets_file, assets_file_with_externals, binary_canvas, canvas_with_buttons, renderer, triangle,
+};
+use devx_unity_io::{
+    ContainerKind, UnityWorkspaceData, WorkspaceLoadOptions, load_path, load_path_with_options,
+    vfs::ingest_bytes,
+};
+use devx_unity_schema::Loss;
+use rabex::files::bundlefile::CompressionType;
+use rabex::objects::ClassId;
+use serde_json::{Value, json};
+use std::{collections::BTreeMap, fs, io::Write, path::Path};
+
+type Objects = Vec<(ClassId, i64, Value)>;
+
+const DISABLED: &str = "filter: its renderer is disabled";
+const UNUSED_CLIP: &str = "filter: picked as a showcase animation, but no exported model takes it";
+
+fn to(id: i64) -> Value {
+    json!({"m_PathID": id})
+}
+
+/// A GameObject at `id` with its Transform at `id + 1`.
+fn node(
+    id: i64,
+    name: &str,
+    active: bool,
+    parent: i64,
+    children: &[i64],
+    extra: &[i64],
+) -> Objects {
+    let components: Vec<_> = std::iter::once(id + 1)
+        .chain(extra.iter().copied())
+        .map(|component| json!({"component": to(component)}))
+        .collect();
+    let children: Vec<_> = children.iter().map(|&child| to(child)).collect();
+    let one = json!({"x": 1.0, "y": 1.0, "z": 1.0});
+    vec![
+        (
+            ClassId::GameObject,
+            id,
+            json!({"m_Component": components, "m_Name": name, "m_IsActive": active}),
+        ),
+        (
+            ClassId::Transform,
+            id + 1,
+            json!({"m_GameObject": to(id), "m_Father": to(parent), "m_Children": children,
+                   "m_LocalRotation": {"w": 1.0}, "m_LocalScale": one}),
+        ),
+    ]
+}
+
+fn texture(name: &str) -> Value {
+    json!({"m_Name": name, "m_Width": 1, "m_Height": 1, "m_TextureFormat": 4, "m_MipCount": 1,
+           "m_ImageCount": 1, "m_TextureDimension": 2, "m_CompleteImageSize": 4,
+           "image data": [255, 0, 0, 255]})
+}
+
+fn material(texture: Value) -> Value {
+    let env = json!({"first": "_MainTex", "second": {"m_Texture": texture}});
+    json!({"m_Name": "Paint", "m_SavedProperties": {"m_TexEnvs": [env]}})
+}
+
+fn clip(name: &str, path: &str) -> Value {
+    let key = |time: f32| json!({"time": time, "value": {"x": time, "y": 0.0, "z": 0.0}});
+    let curve = json!({"path": path, "curve": {"m_Curve": [key(0.0), key(1.0)]}});
+    json!({"m_Name": name, "m_SampleRate": 30.0, "m_PositionCurves": [curve]})
+}
+
+fn workspace(files: Vec<(&str, Vec<u8>)>) -> UnityWorkspaceData {
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    for (source, bytes) in files {
+        ingest_bytes(source, bytes, ContainerKind::SerializedFile, &mut workspace).unwrap();
+    }
+    workspace.finalize_indices();
+    workspace
+}
+
+fn export(
+    workspace: &mut UnityWorkspaceData,
+    out: &Path,
+    options: &BevyExportOptions,
+) -> BevyExportReport {
+    export_bevy_project(workspace, out, options).unwrap()
+}
+
+fn saved(out: &Path) -> Vec<Loss> {
+    serde_json::from_slice(&fs::read(out.join("assets/losses.json")).unwrap()).unwrap()
+}
+
+/// The reason of the one record of each object.
+fn reasons(out: &Path) -> BTreeMap<(String, i64), String> {
+    let mut found = BTreeMap::new();
+    for loss in saved(out) {
+        let key = (loss.source_file.clone(), loss.path_id);
+        assert_eq!(
+            found.insert(key, loss.reason.clone()),
+            None,
+            "two records: {loss:?}"
+        );
+    }
+    found
+}
+
+fn count(report: &BevyExportReport, class: &str) -> (usize, usize, usize) {
+    let ObjectCount {
+        discovered,
+        written,
+        lost,
+    } = report.object_counts.get(class).copied().unwrap_or_default();
+    (discovered, written, lost)
+}
+
+fn assert_all_accounted(report: &BevyExportReport) {
+    for (class, n) in &report.object_counts {
+        assert_eq!(n.discovered, n.written + n.lost, "{class}: {n:?}");
+    }
+}
+
+fn all() -> BevyExportOptions {
+    let mut options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    options.remove_limits();
+    options
+}
+
+#[test]
+fn every_discovered_object_is_written_or_recorded() {
+    let mut objects = renderer(1, 100, &[50]);
+    // A disabled renderer, an inactive child, and a MeshFilter without a renderer.
+    let mut disabled = renderer(10, 101, &[]);
+    disabled[3].2["m_Enabled"] = false.into();
+    objects.extend(disabled);
+    objects.extend(node(20, "Parent", true, 0, &[31], &[]));
+    let mut inactive = renderer(30, 102, &[]);
+    inactive[0].2["m_IsActive"] = false.into();
+    inactive[1].2["m_Father"] = to(21);
+    objects.extend(inactive);
+    objects.extend(node(40, "Bare", true, 0, &[], &[42]));
+    objects.push((
+        ClassId::MeshFilter,
+        42,
+        json!({"m_GameObject": to(40), "m_Mesh": to(103)}),
+    ));
+    // Two levels of detail.
+    objects.extend(node(60, "Levels", true, 0, &[71, 81], &[62]));
+    for (first, mesh) in [(70, 105), (80, 106)] {
+        let mut level = renderer(first, mesh, &[]);
+        level[1].2["m_Father"] = to(61);
+        objects.extend(level);
+    }
+    let lods: Vec<_> = [73, 83]
+        .map(|id| json!({"renderers": [{"renderer": to(id)}]}))
+        .into();
+    objects.push((
+        ClassId::LODGroup,
+        62,
+        json!({"m_GameObject": to(60), "m_Enabled": true, "m_LODs": lods}),
+    ));
+    for id in 100..=106 {
+        objects.push((ClassId::Mesh, id, triangle()));
+    }
+    let mut paint = material(to(200));
+    let env = json!({"first": "_DetailMask", "second": {"m_Texture": to(202)}});
+    paint["m_SavedProperties"]["m_TexEnvs"]
+        .as_array_mut()
+        .unwrap()
+        .push(env);
+    objects.push((ClassId::Material, 50, paint));
+    objects.push((ClassId::Texture2D, 202, texture("Mask")));
+    objects.push((ClassId::Texture2D, 200, texture("Used")));
+    objects.push((ClassId::Texture2D, 201, texture("Unused")));
+    objects.push((ClassId::AnimationClip, 300, clip("walk", "Bone")));
+    objects.push((ClassId::AnimationClip, 301, clip("", "Bone")));
+    objects.push((ClassId::AudioClip, 400, json!({"m_Name": "Sound"})));
+    objects.push((ClassId::Font, 500, json!({"m_Name": "Letters"})));
+    objects.push((ClassId::Sprite, 600, json!({"m_Name": "Icon"})));
+
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let options = BevyExportOptions {
+        assets_only: true,
+        max_audio: Some(0),
+        max_fonts: Some(0),
+        max_ui_sprites: Some(0),
+        ..Default::default()
+    };
+    let report = export(&mut workspace, tmp.path(), &options);
+
+    assert_all_accounted(&report);
+    assert_eq!(count(&report, "Mesh"), (7, 2, 5));
+    assert_eq!(count(&report, "Texture2D"), (3, 1, 2));
+    assert_eq!(count(&report, "AnimationClip"), (2, 0, 2));
+    assert_eq!(count(&report, "AudioClip"), (1, 0, 1));
+    assert_eq!(count(&report, "Font"), (1, 0, 1));
+    assert_eq!(count(&report, "Sprite"), (1, 0, 1));
+    let found: Vec<_> = reasons(tmp.path())
+        .into_iter()
+        .map(|((_, id), reason)| (id, reason))
+        .collect();
+    let expected = [
+        (101, DISABLED),
+        (102, "filter: only used under an inactive GameObject"),
+        (103, "filter: its MeshFilter has no MeshRenderer"),
+        (104, "filter: no exported hierarchy draws it"),
+        (106, "filter: a LOD1+ renderer; only LOD0 is exported"),
+        (201, "filter: no exported material, sprite or panel uses it"),
+        (
+            202,
+            "filter: a material holds it in `_DetailMask`, which is not exported",
+        ),
+        (300, UNUSED_CLIP),
+        // The unnamed clip is tried against the model in its file, which says more.
+        (
+            301,
+            "filter: none of its transform curves binds to a node of an exported model",
+        ),
+        (400, "cap: max_audio=0 reached"),
+        (500, "cap: max_fonts=0 reached"),
+        (600, "cap: max_ui_sprites=0 reached"),
+    ];
+    assert_eq!(found, expected.map(|(id, reason)| (id, reason.to_owned())));
+}
+
+#[test]
+fn media_that_is_filtered_or_does_not_decode_is_recorded() {
+    let objects = vec![
+        (ClassId::AudioClip, 400, json!({"m_Name": "Sound"})),
+        (ClassId::Font, 500, json!({"m_Name": "Letters"})),
+        (ClassId::Sprite, 600, json!({"m_Name": "Icon"})),
+    ];
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut options = all();
+    options.audio_filters = vec!["music".into()];
+    options.ui_sprite_filters = vec!["button".into()];
+    let report = export(&mut workspace, tmp.path(), &options);
+    assert_all_accounted(&report);
+    let found = reasons(tmp.path());
+    let at = |id| found[&("sample/a.assets".to_owned(), id)].as_str();
+    assert_eq!(at(400), "filter: no --audio filter matches");
+    assert_eq!(at(600), "filter: no --ui-sprite filter matches");
+
+    // Without the filters each of them is tried, and none can be decoded.
+    let report = export(&mut workspace, tmp.path(), &all());
+    assert_all_accounted(&report);
+    let found: Vec<_> = saved(tmp.path())
+        .into_iter()
+        .map(|l| (l.path_id, l.stage, l.reason.starts_with("decode: ")))
+        .collect();
+    let expected = [(400, "audio"), (500, "font"), (600, "ui_sprite")];
+    assert_eq!(
+        found,
+        expected.map(|(id, stage)| (id, stage.to_owned(), true))
+    );
+}
+
+#[test]
+fn panels_left_out_or_cut_short_are_recorded() {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("Canvas.assets");
+    fs::write(&input, binary_canvas()).unwrap();
+    let mut workspace = load_path(input).unwrap();
+    let out = tmp.path().join("export");
+    let panel = |options: &BevyExportOptions, workspace: &mut UnityWorkspaceData| {
+        export(workspace, &out, options);
+        // The panel's root GameObject is 1 and its Canvas, the candidate, is 11.
+        saved(&out)
+            .into_iter()
+            .filter(|l| l.path_id == 1 || l.path_id == 11)
+            .map(|l| (l.stage, l.reason))
+            .collect::<Vec<_>>()
+    };
+    let record = |stage: &str, reason: &str| vec![(stage.to_owned(), reason.to_owned())];
+    let base = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+
+    let mut options = base.clone();
+    options.max_ui_panels = Some(0);
+    let found = panel(&options, &mut workspace);
+    let not_examined = "cap: max_ui_panels=0 reached, so this candidate was not examined";
+    assert_eq!(found, record("ui_panel", not_examined));
+
+    let mut options = base.clone();
+    options.ui_panel_filters = vec!["shop".into()];
+    let found = panel(&options, &mut workspace);
+    assert_eq!(
+        found,
+        record("ui_panel", "filter: no --ui-panel filter matches")
+    );
+
+    // Nothing that can be drawn is within the limit.
+    let cut = "cap: the panel node limit was reached";
+    let mut options = base.clone();
+    options.max_ui_nodes = Some(1);
+    assert_eq!(panel(&options, &mut workspace), record("ui_panel", cut));
+
+    assert_eq!(panel(&all(), &mut workspace), []);
+
+    // One of two buttons is within the limit.
+    let input = tmp.path().join("Buttons.assets");
+    fs::write(&input, canvas_with_buttons(2)).unwrap();
+    let mut buttons = load_path(input).unwrap();
+    let cut_out = tmp.path().join("cut-export");
+    let mut options = base.clone();
+    options.max_ui_nodes = Some(2);
+    let report = export(&mut buttons, &cut_out, &options);
+    assert_eq!(report.manifest.ui_panels.len(), 1);
+    let found: Vec<_> = saved(&cut_out)
+        .into_iter()
+        .filter(|l| l.stage == "ui_nodes")
+        .map(|l| (l.path_id, l.reason))
+        .collect();
+    assert_eq!(found, [(1, cut.to_owned())]);
+    export(&mut buttons, &cut_out, &all());
+    assert!(saved(&cut_out).iter().all(|l| l.stage != "ui_nodes"));
+
+    // Two panels where one may be written.
+    let two = tmp.path().join("two");
+    fs::create_dir(&two).unwrap();
+    for name in ["A.assets", "B.assets"] {
+        fs::write(two.join(name), binary_canvas()).unwrap();
+    }
+    let mut workspace = load_path(two).unwrap();
+    let mut options = base;
+    options.max_ui_panels = Some(1);
+    let out = tmp.path().join("two-export");
+    let report = export(&mut workspace, &out, &options);
+    assert_eq!(report.manifest.ui_panels.len(), 1);
+    let dropped: Vec<_> = saved(&out)
+        .into_iter()
+        .filter(|l| l.stage == "ui_panel")
+        .map(|l| (l.path_id, l.reason))
+        .collect();
+    assert_eq!(dropped, [(1, "cap: max_ui_panels=1 reached".to_owned())]);
+}
+
+#[test]
+fn all_lifts_the_showcase_clip_limits_and_picking_by_name() {
+    // A skinned model with one bone.
+    let mut objects = node(1, "Hero", true, 0, &[11], &[]);
+    objects.extend(node(10, "Bone", true, 2, &[], &[12]));
+    let skin = json!({"m_GameObject": to(10), "m_Enabled": true, "m_Mesh": to(20)});
+    objects.push((ClassId::SkinnedMeshRenderer, 12, skin));
+    objects.push((ClassId::Mesh, 20, triangle()));
+    // One more named clip than the showcase takes, an unnamed one and one that binds nowhere.
+    for id in 0..81 {
+        objects.push((
+            ClassId::AnimationClip,
+            1000 + id,
+            clip(&format!("clip{id:02}"), "Bone"),
+        ));
+    }
+    objects.push((ClassId::AnimationClip, 2000, clip("", "Bone")));
+    objects.push((ClassId::AnimationClip, 2001, clip("lost", "Nowhere")));
+    let ui = vec![(ClassId::AnimationClip, 3000, clip("fade", "Bone"))];
+    let mut workspace = workspace(vec![
+        ("sample/a.assets", assets_file(objects)),
+        ("sample/panel.assets", assets_file(ui)),
+    ]);
+    let tmp = tempfile::tempdir().unwrap();
+
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let report = export(&mut workspace, tmp.path(), &options);
+    assert_all_accounted(&report);
+    assert_eq!(count(&report, "AnimationClip"), (84, 80, 4));
+    let found: Vec<_> = saved(tmp.path())
+        .into_iter()
+        .filter(|l| l.class == "AnimationClip")
+        .map(|l| l.reason)
+        .collect();
+    assert!(
+        found.contains(&"cap: over the showcase clip limit (80, 64 from animation bundles)".into()),
+        "{found:?}"
+    );
+    let ui_reason = "filter: clips of UI bundles are not showcase animations";
+    assert!(found.contains(&ui_reason.into()), "{found:?}");
+
+    let report = export(&mut workspace, tmp.path(), &all());
+    assert_all_accounted(&report);
+    assert_eq!(count(&report, "AnimationClip"), (84, 83, 1));
+    let found = reasons(tmp.path());
+    assert_eq!(
+        found[&("sample/a.assets".to_owned(), 2001)],
+        "filter: it binds to no node below the root of an exported model"
+    );
+}
+
+#[test]
+fn all_loads_the_bundles_that_no_name_pattern_picks() {
+    let mut objects = renderer(1, 20, &[]);
+    objects.push((ClassId::Mesh, 20, triangle()));
+    let entry = BundleFileEntry {
+        name: "CAB-test".into(),
+        bytes: assets_file(objects),
+        is_serialized_file: true,
+    };
+    let bundle = build_unityfs_bundle("2021.3.23f1", &[entry], CompressionType::None).unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let apk = tmp.path().join("sample.apk");
+    let mut zip = zip::ZipWriter::new(fs::File::create(&apk).unwrap());
+    let stored = zip::write::SimpleFileOptions::default();
+    zip.start_file("assets/zzz/unmatched.ab", stored).unwrap();
+    zip.write_all(&bundle).unwrap();
+    zip.finish().unwrap();
+    let load = || {
+        let options = WorkspaceLoadOptions {
+            lazy_bundle_threshold_bytes: 0,
+        };
+        load_path_with_options(&apk, options).unwrap()
+    };
+
+    let out = tmp.path().join("export");
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    export(&mut load(), &out, &options);
+    let not_loaded = "filter: not selected for loading by the name patterns, filters or limits";
+    let found = saved(&out);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].class.as_str(), found[0].reason.as_str()),
+        ("AssetBundle", not_loaded)
+    );
+
+    let report = export(&mut load(), &out, &all());
+    assert_eq!(count(&report, "Mesh"), (1, 1, 0));
+    assert_eq!(saved(&out), []);
+}
+
+#[test]
+fn a_later_run_clears_the_cap_record_of_a_runtime_scene() {
+    let objects = node(1, "Empty", true, 0, &[], &[]);
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let mut none = BevyExportOptions {
+        assets_only: true,
+        max_scenes: Some(0),
+        ..Default::default()
+    };
+    export(&mut workspace, tmp.path(), &none);
+    let found = saved(tmp.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].reason, "cap: max_scenes=0 reached");
+
+    let report = export(&mut workspace, tmp.path(), &all());
+    assert_eq!(report.manifest.runtime_scenes.len(), 1);
+    assert_eq!(saved(tmp.path()), []);
+
+    // The scene stays exported when a later run does not write it. Without `exports.json`, as
+    // after an export by an earlier version, only the manifest says so.
+    fs::remove_file(tmp.path().join("assets/exports.json")).unwrap();
+    none.scene_filters = vec!["nothing".into()];
+    export(&mut workspace, tmp.path(), &none);
+    assert_eq!(saved(tmp.path()), []);
+}
+
+#[test]
+fn a_partial_rerun_does_not_report_exported_objects_as_lost() {
+    let mut objects = renderer(1, 20, &[30]);
+    objects.push((ClassId::Mesh, 20, triangle()));
+    objects.push((ClassId::Material, 30, material(to(40))));
+    objects.push((ClassId::Texture2D, 40, texture("Used")));
+    objects.push((ClassId::AudioClip, 400, json!({"m_Name": "Sound"})));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    export(&mut workspace, tmp.path(), &all());
+    let first = saved(tmp.path());
+    assert_eq!(first.iter().map(|l| l.path_id).collect::<Vec<_>>(), [400]);
+
+    let narrow = BevyExportOptions {
+        assets_only: true,
+        max_props: Some(0),
+        max_characters: Some(0),
+        max_audio: Some(0),
+        ..Default::default()
+    };
+    let report = export(&mut workspace, tmp.path(), &narrow);
+    assert_all_accounted(&report);
+    assert_eq!(count(&report, "Mesh"), (1, 1, 0));
+    assert_eq!(count(&report, "Texture2D"), (1, 1, 0));
+    let second = saved(tmp.path());
+    assert!(
+        second.iter().all(|l| l.path_id != 20 && l.path_id != 40),
+        "{second:?}"
+    );
+    // The failure to decode the audio clip is not replaced by this run's cap.
+    assert!(second.contains(&first[0]), "{second:?}");
+}
+
+#[test]
+fn a_later_run_clears_the_records_of_repaired_assets() {
+    let scene = |mesh: Value| {
+        let mut objects = renderer(1, 20, &[]);
+        objects.extend(renderer(5, 21, &[]));
+        objects.push((ClassId::Mesh, 20, triangle()));
+        objects.push((ClassId::Mesh, 21, mesh));
+        workspace(vec![("sample/a.assets", assets_file(objects))])
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    export(&mut scene(json!({"m_Name": "Broken"})), tmp.path(), &all());
+    let found = saved(tmp.path());
+    assert_eq!(
+        found
+            .iter()
+            .map(|l| (l.path_id, l.stage.as_str()))
+            .collect::<Vec<_>>(),
+        [(21, "mesh")]
+    );
+
+    export(&mut scene(triangle()), tmp.path(), &all());
+    assert_eq!(saved(tmp.path()), []);
+}
+
+#[test]
+fn files_that_do_not_parse_are_recorded_until_they_do() {
+    let good = assets_file(vec![(ClassId::Mesh, 20, triangle())]);
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("input");
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("half.assets"), &good[..64]).unwrap();
+    fs::write(input.join("broken.ab"), b"UnityFS\0\0\0\0\x07garbage").unwrap();
+    let out = tmp.path().join("export");
+    export(&mut load_path(&input).unwrap(), &out, &all());
+    let found: Vec<_> = saved(&out)
+        .into_iter()
+        .map(|l| {
+            (
+                l.source_file,
+                l.class,
+                l.stage,
+                l.reason.starts_with("decode: "),
+            )
+        })
+        .collect();
+    let expected = ["broken.ab", "half.assets"];
+    assert_eq!(
+        found,
+        expected.map(|name| (name.to_owned(), "File".to_owned(), "load".to_owned(), true))
+    );
+
+    fs::remove_file(input.join("broken.ab")).unwrap();
+    fs::write(input.join("half.assets"), &good).unwrap();
+    export(&mut load_path(&input).unwrap(), &out, &all());
+    let found = saved(&out);
+    assert!(
+        !found
+            .iter()
+            .any(|l| l.source_file == "half.assets" && l.class == "File"),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn a_missing_reference_names_the_external_file_and_the_expected_class() {
+    let mut objects = renderer(1, 42, &[]);
+    objects[2].2["m_Mesh"] = json!({"m_FileID": 1, "m_PathID": 42});
+    let external = "archive:/CAB-other/CAB-other";
+    let file = assets_file_with_externals(&[external], objects);
+    let tmp = tempfile::tempdir().unwrap();
+    export(
+        &mut workspace(vec![("sample/a.assets", file.clone())]),
+        tmp.path(),
+        &all(),
+    );
+    let found = saved(tmp.path());
+    let reference = found
+        .iter()
+        .find(|l| l.stage == "reference")
+        .expect("a reference record");
+    assert_eq!(
+        (
+            reference.source_file.as_str(),
+            reference.path_id,
+            reference.class.as_str()
+        ),
+        (external, 42, "Mesh")
+    );
+
+    // With the external file loaded the reference resolves.
+    let other = assets_file(vec![(ClassId::Mesh, 42, triangle())]);
+    let mut both = workspace(vec![("sample/a.assets", file), (external, other)]);
+    export(&mut both, tmp.path(), &all());
+    let found = saved(tmp.path());
+    assert!(found.iter().all(|l| l.stage != "reference"), "{found:?}");
+}
+
+#[test]
+fn a_recovered_oversized_texture_is_not_damage() {
+    let mut big = texture("Big");
+    let side = 2100;
+    big["m_Width"] = side.into();
+    big["m_Height"] = side.into();
+    big["m_CompleteImageSize"] = (side * side * 4).into();
+    big["image data"] = (side * side * 4).into();
+    let mut objects = renderer(1, 20, &[30]);
+    objects.push((ClassId::Mesh, 20, triangle()));
+    objects.push((ClassId::Material, 30, material(to(40))));
+    objects.push((ClassId::Texture2D, 40, big));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+    assert_eq!(count(&report, "Texture2D"), (1, 1, 0));
+    assert_eq!(saved(tmp.path()), []);
+}

@@ -951,6 +951,7 @@ mod tests {
                 ExtractedUiCanvas {
                     document: ui_doc,
                     images,
+                    clips: Vec::new(),
                 },
                 Some(&ctx),
                 false,

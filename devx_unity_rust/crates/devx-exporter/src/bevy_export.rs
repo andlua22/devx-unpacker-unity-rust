@@ -5,17 +5,23 @@
 //! ready-to-run Bevy `0.20.1` crate with `manifest.json` and multi-mode stage viewer.
 
 use crate::hierarchy::{
-    derive_bundle_stem, discover_groups, export_hierarchy_glb, sanitize_stem,
+    DiscoveredHierarchyGroup, derive_bundle_stem, discover_groups, export_hierarchy_glb,
+    sanitize_stem,
 };
+use crate::export_ledger::{self, Previous};
 use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
-use devx_codecs::gltf_scene::{GltfSceneOptions, SharedExternalTextureCache};
+use devx_codecs::animation::decode_animation_clip;
+use devx_codecs::gltf_scene::{ClipTargets, GltfSceneOptions, SharedExternalTextureCache};
 use devx_codecs::text_font::decode_font;
 use devx_codecs::texture::{TextureDecodeOptions, decode_sprite_cached, decode_texture2d, encode_png};
 use devx_plugin_api::{AssetRef, DecodedImage};
-use devx_unity_io::{UnityWorkspaceData, read_object, shared_tpk_registry};
+use devx_unity_io::{
+    UnityObject, UnityValue, UnityWorkspaceData, class_name_for, losses, read_object,
+    shared_tpk_registry,
+};
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -28,12 +34,13 @@ pub struct BevyExportOptions {
     pub prop_filters: Vec<String>,
     pub anim_filters: Vec<String>,
     pub audio_filters: Vec<String>,
-    pub max_scenes: usize,
-    pub max_characters: usize,
-    pub max_props: usize,
-    pub max_audio: usize,
-    pub max_fonts: usize,
-    pub max_ui_sprites: usize,
+    /// `None` means no limit, here and in the other `max_*` fields.
+    pub max_scenes: Option<usize>,
+    pub max_characters: Option<usize>,
+    pub max_props: Option<usize>,
+    pub max_audio: Option<usize>,
+    pub max_fonts: Option<usize>,
+    pub max_ui_sprites: Option<usize>,
     #[serde(default)]
     pub ui_sprite_filters: Vec<String>,
     /// When true, exports UI sprites under `ui/icons/<bundle_stem>/<sprite>.png` so
@@ -41,8 +48,15 @@ pub struct BevyExportOptions {
     #[serde(default)]
     pub preserve_sprite_bundle_subdir: bool,
     pub ui_panel_filters: Vec<String>,
-    pub max_ui_panels: usize,
+    pub max_ui_panels: Option<usize>,
+    /// Nodes extracted per UI panel.
+    #[serde(default = "default_max_ui_nodes")]
+    pub max_ui_nodes: Option<usize>,
     pub max_texture_dim: Option<u32>,
+    /// Takes nothing by name (`export-bevy --all`): every deferred bundle is loaded, and each
+    /// animation clip that is not a showcase pick goes to the model it binds to best.
+    #[serde(default)]
+    pub all: bool,
     /// When true, updates `<out_dir>/assets` and merges `<out_dir>/assets/manifest.json`
     /// without overwriting custom `Cargo.toml` / `src/*.rs` game files.
     pub assets_only: bool,
@@ -57,24 +71,55 @@ impl Default for BevyExportOptions {
             prop_filters: Vec::new(),
             anim_filters: Vec::new(),
             audio_filters: Vec::new(),
-            max_scenes: 6,
-            max_characters: 8,
-            max_props: 10,
-            max_audio: 24,
-            max_fonts: 4,
-            max_ui_sprites: 32,
+            max_scenes: Some(6),
+            max_characters: Some(8),
+            max_props: Some(10),
+            max_audio: Some(24),
+            max_fonts: Some(4),
+            max_ui_sprites: Some(32),
             ui_sprite_filters: Vec::new(),
             preserve_sprite_bundle_subdir: false,
             ui_panel_filters: Vec::new(),
-            max_ui_panels: 6,
+            max_ui_panels: Some(6),
+            max_ui_nodes: default_max_ui_nodes(),
             max_texture_dim: Some(1024),
+            all: false,
             assets_only: false,
         }
     }
 }
 
+impl BevyExportOptions {
+    /// Removes every count limit, the texture size limit and the picking by name
+    /// (`export-bevy --all`).
+    pub fn remove_limits(&mut self) {
+        self.all = true;
+        self.max_ui_nodes = None;
+        self.max_scenes = None;
+        self.max_characters = None;
+        self.max_props = None;
+        self.max_audio = None;
+        self.max_fonts = None;
+        self.max_ui_sprites = None;
+        self.max_ui_panels = None;
+        self.max_texture_dim = None;
+    }
+}
+
+fn default_max_ui_nodes() -> Option<usize> {
+    Some(crate::ui_canvas::DEFAULT_MAX_UI_NODES)
+}
+
+fn at_cap(len: usize, cap: Option<usize>) -> bool {
+    cap.is_some_and(|cap| len >= cap)
+}
+
+fn cap_reason(option: &str, cap: Option<usize>) -> String {
+    format!("cap: {option}={} reached", cap.unwrap_or_default())
+}
+
 pub use devx_unity_schema::{BevyExportManifest, BevyGlbEntry, BevyMediaEntry, BevyUiPanelEntry};
-use devx_unity_schema::{ObjectId, SCHEMA_VERSION};
+use devx_unity_schema::{Loss, ObjectId, SCHEMA_VERSION};
 
 /// Summary report returned to the CLI or GUI caller after exporting a Bevy project.
 #[derive(Debug, Clone)]
@@ -82,6 +127,21 @@ pub struct BevyExportReport {
     pub output_dir: PathBuf,
     pub manifest: BevyExportManifest,
     pub warnings: Vec<String>,
+    /// What this run found but did not write, or wrote incompletely.
+    pub losses: Vec<Loss>,
+    /// Mesh, texture, clip, sprite, audio and font objects of the loaded files, by class.
+    pub object_counts: BTreeMap<String, ObjectCount>,
+    /// Hierarchy groups found in the loaded files. Each one is either an entry of
+    /// `manifest` or a loss with stage `group`.
+    pub discovered_groups: usize,
+}
+
+/// `discovered == written + lost`: a lost object is in no output file and has a loss record.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ObjectCount {
+    pub discovered: usize,
+    pub written: usize,
+    pub lost: usize,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +166,12 @@ pub fn export_bevy_project(
         serde_json::from_slice::<BevyExportManifest>(&existing)
             .map_err(|e| ExportError::Yaml(format!("invalid existing manifest: {e}")))?;
     }
+    let previous = if opts.assets_only {
+        Previous::read(&assets_dir)?
+    } else {
+        Previous::default()
+    };
+    let scope = losses::LossScope::start();
     let scenes_dir = assets_dir.join("scenes");
     let models_dir = assets_dir.join("models");
     let audio_dir = assets_dir.join("audio");
@@ -128,8 +194,14 @@ pub fn export_bevy_project(
     let mut loaded_bundle_paths = HashSet::new();
 
     // 1. Select & load deferred bundles with transitive dependencies if any remain deferred.
-    if !workspace.deferred_bundles.is_empty() {
-        let scene_vpaths = if opts.max_scenes == 0 {
+    if !workspace.deferred_bundles.is_empty() && opts.all {
+        if let Err(err) = workspace.load_deferred_bundles_with_deps(None) {
+            warnings.push(format!("dependency load: {err}"));
+            let file = workspace.root_path.to_string_lossy().into_owned();
+            losses::record(&file, 0, "AssetBundle", "load", format!("decode: {err}"));
+        }
+    } else if !workspace.deferred_bundles.is_empty() {
+        let scene_vpaths = if opts.max_scenes == Some(0) {
             Vec::new()
         } else {
             select_deferred_candidates(
@@ -143,10 +215,10 @@ pub fn export_bevy_project(
                     "map/",
                     "env/",
                 ],
-                opts.max_scenes.saturating_mul(2).max(4),
+                opts.max_scenes.map_or(usize::MAX, |n| n.saturating_mul(2).max(4)),
             )
         };
-        let char_vpaths = if opts.max_characters == 0 {
+        let char_vpaths = if opts.max_characters == Some(0) {
             Vec::new()
         } else {
             select_deferred_candidates(
@@ -171,10 +243,10 @@ pub fn export_bevy_project(
                     "role/",
                     "partskinmesh/",
                 ],
-                opts.max_characters.saturating_mul(2).max(4),
+                opts.max_characters.map_or(usize::MAX, |n| n.saturating_mul(2).max(4)),
             )
         };
-        let prop_vpaths = if opts.max_props == 0 {
+        let prop_vpaths = if opts.max_props == Some(0) {
             Vec::new()
         } else {
             select_deferred_candidates(
@@ -191,20 +263,20 @@ pub fn export_bevy_project(
                     "weapon/",
                     "prop/",
                 ],
-                opts.max_props.saturating_mul(2).max(4),
+                opts.max_props.map_or(usize::MAX, |n| n.saturating_mul(2).max(4)),
             )
         };
-        let anim_vpaths = if opts.max_characters > 0 || !opts.anim_filters.is_empty() {
+        let anim_vpaths = if opts.max_characters != Some(0) || !opts.anim_filters.is_empty() {
             select_deferred_candidates(
                 workspace,
                 &opts.anim_filters,
                 &["anim/", "role/animationbundle", "role/role.ab"],
-                8,
+                opts.max_characters.map_or(usize::MAX, |_| 8),
             )
         } else {
             Vec::new()
         };
-        let audio_vpaths = if opts.max_audio == 0 {
+        let audio_vpaths = if opts.max_audio == Some(0) {
             Vec::new()
         } else {
             select_deferred_candidates(
@@ -232,35 +304,36 @@ pub fn export_bevy_project(
                     "sound/",
                     "audio/",
                 ],
-                opts.max_audio.max(4),
+                opts.max_audio.map_or(usize::MAX, |n| n.max(4)),
             )
         };
-        let font_vpaths = if opts.max_fonts == 0 {
+        let font_vpaths = if opts.max_fonts == Some(0) {
             Vec::new()
         } else {
-            select_deferred_candidates(workspace, &[], &["fonts/", "font/"], opts.max_fonts.min(4))
+            let limit = opts.max_fonts.map_or(usize::MAX, |n| n.min(4));
+            select_deferred_candidates(workspace, &[], &["fonts/", "font/"], limit)
         };
-        let ui_vpaths = if opts.max_ui_sprites == 0 {
+        let ui_vpaths = if opts.max_ui_sprites == Some(0) {
             Vec::new()
         } else if !opts.ui_sprite_filters.is_empty() {
             select_deferred_candidates(
                 workspace,
                 &opts.ui_sprite_filters,
                 &[],
-                opts.max_ui_sprites.max(64),
+                opts.max_ui_sprites.map_or(usize::MAX, |n| n.max(64)),
             )
         } else {
             select_deferred_candidates(
                 workspace,
                 &[],
                 &["icon/", "uiatlas/", "ui/"],
-                3,
+                opts.max_ui_sprites.map_or(usize::MAX, |_| 3),
             )
         };
         let ui_panel_vpaths = select_deferred_ui_panel_candidates(
             workspace,
             &opts.ui_panel_filters,
-            opts.max_ui_panels,
+            opts.max_ui_panels.unwrap_or(usize::MAX),
         );
 
         let all_picks = scene_vpaths
@@ -279,6 +352,13 @@ pub fn export_bevy_project(
             }
             if let Err(err) = workspace.load_deferred_bundles_with_deps(Some(&vpath)) {
                 warnings.push(format!("dependency load `{vpath}`: {err}"));
+                losses::record(&vpath, 0, "AssetBundle", "load", format!("decode: {err}"));
+            }
+        }
+        for bundle in workspace.deferred_bundles.iter().filter(|b| !b.loaded) {
+            if !workspace.load_losses.iter().any(|l| l.source_file == bundle.virtual_path) {
+                let reason = "filter: not selected for loading by the name patterns, filters or limits";
+                losses::record(&bundle.virtual_path, 0, "AssetBundle", "load", reason);
             }
         }
     }
@@ -307,16 +387,25 @@ pub fn export_bevy_project(
     };
 
     let (male_clips, female_clips, generic_clips) =
-        if opts.max_characters > 0 || !opts.anim_filters.is_empty() {
-            (
-                collect_role_animation_clips(workspace, &opts.anim_filters, RoleClipGender::Male),
-                collect_role_animation_clips(workspace, &opts.anim_filters, RoleClipGender::Female),
-                collect_role_animation_clips(workspace, &opts.anim_filters, RoleClipGender::Generic),
-            )
+        if opts.max_characters != Some(0) || !opts.anim_filters.is_empty() {
+            let collect = |gender| collect_role_animation_clips(workspace, &opts.anim_filters, gender);
+            let (male, male_dropped) = collect(RoleClipGender::Male);
+            let (female, female_dropped) = collect(RoleClipGender::Female);
+            let (generic, generic_dropped) = collect(RoleClipGender::Generic);
+            // A clip that one list keeps is reported as picked, whatever the others say.
+            for &clip in male.iter().chain(&female).chain(&generic) {
+                let reason = "filter: picked as a showcase animation, but no exported model takes it";
+                hint(workspace, clip, losses::HINT_PICK - 1, reason);
+            }
+            for (clip, reason) in male_dropped.into_iter().chain(female_dropped).chain(generic_dropped) {
+                hint(workspace, clip, losses::HINT_PICK, reason);
+            }
+            (male, female, generic)
         } else {
             (Vec::new(), Vec::new(), Vec::new())
         };
     let (mut groups, mut runtime_groups) = discover_groups(workspace, None, true);
+    let discovered_groups = groups.len() + runtime_groups.len();
     groups.sort_by_key(|g| group_priority_key(workspace, &g.source_bundle, &g.stem, &g.roots, opts));
     let has_non_internal_groups = groups
         .iter()
@@ -339,49 +428,43 @@ pub fn export_bevy_project(
         &mut warnings,
     );
 
+    let assigned_clips = if opts.all {
+        assign_leftover_clips(
+            workspace,
+            &groups,
+            has_non_internal_groups,
+            [&male_clips, &female_clips, &generic_clips],
+            opts,
+            &base_glb_opts,
+        )
+    } else {
+        HashMap::new()
+    };
+
     let mut used_glb_names = HashSet::new();
-    for group in groups {
-        if has_non_internal_groups
-            && group.source_bundle.to_ascii_lowercase().contains("bin/data/")
-        {
-            continue;
-        }
-        if is_excluded_ui_or_meta_group(workspace, &group.source_bundle, &group.stem, &group.roots, opts) {
+    for (group_index, group) in groups.into_iter().enumerate() {
+        if let Some(reason) = group_skip_reason(workspace, &group, has_non_internal_groups, opts) {
+            lose_group(workspace, &group, reason);
             continue;
         }
         let cat = classify_group(workspace, &group.source_bundle, &group.roots, opts);
-        if cat == GlbCategory::Scene
-            && !opts.scene_filters.is_empty()
-            && !matches_any_filter(&group.source_bundle, &opts.scene_filters)
-            && !matches_any_filter(&group.stem, &opts.scene_filters)
-        {
-            continue;
-        }
-        if cat == GlbCategory::Character
-            && !opts.character_filters.is_empty()
-            && !matches_any_filter(&group.source_bundle, &opts.character_filters)
-            && !matches_any_filter(&group.stem, &opts.character_filters)
-        {
-            continue;
-        }
-        if cat == GlbCategory::Prop
-            && !opts.prop_filters.is_empty()
-            && !matches_any_filter(&group.source_bundle, &opts.prop_filters)
-            && !matches_any_filter(&group.stem, &opts.prop_filters)
-        {
-            continue;
-        }
-        let (target_dir, subdir, cur_len, cap) = match cat {
-            GlbCategory::Scene => (&scenes_dir, "scenes", manifest.scenes.len(), opts.max_scenes),
+        let (target_dir, subdir, cur_len, cap, cap_name) = match cat {
+            GlbCategory::Scene => {
+                (&scenes_dir, "scenes", manifest.scenes.len(), opts.max_scenes, "max_scenes")
+            }
             GlbCategory::Character => (
                 &models_dir,
                 "models",
                 manifest.characters.len(),
                 opts.max_characters,
+                "max_characters",
             ),
-            GlbCategory::Prop => (&models_dir, "models", manifest.props.len(), opts.max_props),
+            GlbCategory::Prop => {
+                (&models_dir, "models", manifest.props.len(), opts.max_props, "max_props")
+            }
         };
-        if cur_len >= cap {
+        if at_cap(cur_len, cap) {
+            lose_group(workspace, &group, cap_reason(cap_name, cap));
             continue;
         }
 
@@ -394,35 +477,20 @@ pub fn export_bevy_project(
             stem = format!("{stem}_{n}");
         }
 
-        // Only attach workspace-wide character AnimationClips to rigged Characters (not static buildings/props/weapons).
-        let is_weapon_prop = stem.to_ascii_lowercase().starts_with("wq_");
-        let extra_for_group: &[AssetRef] =
-            if !is_weapon_prop
-                && (cat == GlbCategory::Character || group_has_skinned_mesh(workspace, &group.roots))
-            {
-                let stem_low = stem.to_ascii_lowercase();
-                let bundle_low = group.source_bundle.to_ascii_lowercase();
-                if stem_low.contains("woman")
-                    || stem_low.starts_with("nv")
-                    || bundle_low.contains("/woman_")
-                {
-                    &female_clips
-                } else if stem_low.starts_with("man_")
-                    || stem_low.contains("_man_")
-                    || bundle_low.contains("/man_")
-                {
-                    &male_clips
-                } else {
-                    &generic_clips
-                }
-            } else {
-                &[]
-            };
+        let mut extra_for_group: Vec<AssetRef> = match showcase_gender(workspace, &group, &stem, cat) {
+            Some(RoleClipGender::Female) => female_clips.clone(),
+            Some(RoleClipGender::Male) => male_clips.clone(),
+            Some(RoleClipGender::Generic) => generic_clips.clone(),
+            None => Vec::new(),
+        };
+        if let Some(clips) = assigned_clips.get(&group_index) {
+            extra_for_group.extend(clips);
+        }
         let glb_opts = if cat == GlbCategory::Scene {
             GltfSceneOptions {
                 zero_root_transform: false,
                 external_texture_dir: Some(scene_tex_dir.clone()),
-                max_control_texture_dim: Some(512),
+                max_control_texture_dim: opts.max_texture_dim.map(|_| 512),
                 shared_texture_cache: Some(shared_scene_tex_cache.clone()),
                 ..base_glb_opts.clone()
             }
@@ -433,7 +501,7 @@ pub fn export_bevy_project(
             }
         };
         let out_glb = target_dir.join(format!("{stem}.glb"));
-        match export_hierarchy_glb(workspace, &group.roots, extra_for_group, &out_glb, &glb_opts) {
+        match export_hierarchy_glb(workspace, &group.roots, &extra_for_group, &out_glb, &glb_opts) {
             Ok(rep) => {
                 if rep.summary.mesh_count == 0 {
                     let _ = std::fs::remove_file(&out_glb);
@@ -449,8 +517,13 @@ pub fn export_bevy_project(
                     let path = format!("{subdir}/{stem}.unity.json");
                     std::fs::write(assets_dir.join(&path), serde_json::to_vec(&scene)
                         .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
+                    mark_scene_clips(workspace, &path, &scene);
                     Some(path)
                 };
+                let glb_path = format!("{subdir}/{stem}.glb");
+                for &object in rep.summary.written.iter().chain(&group.roots) {
+                    mark_written(workspace, &glb_path, object);
+                }
                 let entry = BevyGlbEntry {
                     sources: group.roots.iter().map(|r| ObjectId::new(&workspace.files[r.file_index].virtual_path, r.path_id)).collect(),
                     hierarchy,
@@ -475,6 +548,11 @@ pub fn export_bevy_project(
             Err(err) => {
                 let _ = std::fs::remove_file(&out_glb);
                 warnings.push(format!("glb `{stem}`: {err}"));
+                if let Some(root) = group.roots.first() {
+                    let file = &workspace.files[root.file_index].virtual_path;
+                    let reason = format!("decode: GLB export failed: {err}");
+                    losses::record(file, root.path_id, "HierarchyGroup", "glb", reason);
+                }
                 runtime_groups.push(group);
             }
         }
@@ -482,15 +560,26 @@ pub fn export_bevy_project(
 
     // Preserve non-visual scenes without taking slots away from the existing GLB viewer.
     let mut runtime_names = HashSet::new();
+    // A clip that is still unwritten was meant for a model that did not take it.
+    for &clip in assigned_clips.values().flatten() {
+        let reason = "filter: the model that it binds best was not written with it";
+        hint(workspace, clip, losses::HINT_PICK - 1, reason);
+    }
+
     for group in runtime_groups {
-        if manifest.scenes.len() + manifest.runtime_scenes.len() >= opts.max_scenes {
-            break;
+        if is_excluded_ui_or_meta_group(workspace, &group.source_bundle, &group.stem, &group.roots, opts) {
+            lose_group(workspace, &group, "filter: UI or meta bundle");
+            continue;
         }
-        if is_excluded_ui_or_meta_group(workspace, &group.source_bundle, &group.stem, &group.roots, opts)
-            || (!opts.scene_filters.is_empty()
-                && !matches_any_filter(&group.source_bundle, &opts.scene_filters)
-                && !matches_any_filter(&group.stem, &opts.scene_filters))
+        if !opts.scene_filters.is_empty()
+            && !matches_any_filter(&group.source_bundle, &opts.scene_filters)
+            && !matches_any_filter(&group.stem, &opts.scene_filters)
         {
+            lose_group(workspace, &group, "filter: no --scene filter matches");
+            continue;
+        }
+        if at_cap(manifest.scenes.len() + manifest.runtime_scenes.len(), opts.max_scenes) {
+            lose_group(workspace, &group, cap_reason("max_scenes", opts.max_scenes));
             continue;
         }
         let stem = make_unique_stem(&mut runtime_names, &sanitize_stem(&group.stem));
@@ -499,12 +588,17 @@ pub fn export_bevy_project(
         );
         warnings.extend(scene.warnings.iter().cloned());
         if scene.objects.is_empty() {
+            lose_group(workspace, &group, "decode: no GameObject resolved, so nothing was written");
             continue;
         }
         let path = format!("runtime/{stem}.unity.json");
         std::fs::create_dir_all(assets_dir.join("runtime"))?;
         std::fs::write(assets_dir.join(&path), serde_json::to_vec(&scene)
             .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
+        mark_scene_clips(workspace, &path, &scene);
+        for &root in &group.roots {
+            mark_written(workspace, &path, root);
+        }
         manifest.runtime_scenes.push(BevyMediaEntry {
             name: stem,
             asset_path: path,
@@ -514,34 +608,28 @@ pub fn export_bevy_project(
     }
 
     // 4. Extract fonts (`class_id == 128`).
-    if opts.max_fonts > 0 {
-        export_font_assets(workspace, &fonts_dir, opts.max_fonts, &mut manifest, &mut warnings);
-    }
+    export_font_assets(workspace, &fonts_dir, opts.max_fonts, &mut manifest, &mut warnings);
 
     // 5. Extract UI sprites (`class_id == 213` -> PNG, fallback `Texture2D` from UI bundles).
-    if opts.max_ui_sprites > 0 {
-        export_ui_sprite_assets(
-            workspace,
-            &ui_dir,
-            opts.max_ui_sprites,
-            &opts.ui_sprite_filters,
-            opts.preserve_sprite_bundle_subdir,
-            &mut manifest,
-            &mut warnings,
-        );
-    }
+    export_ui_sprite_assets(
+        workspace,
+        &ui_dir,
+        opts.max_ui_sprites,
+        &opts.ui_sprite_filters,
+        opts.preserve_sprite_bundle_subdir,
+        &mut manifest,
+        &mut warnings,
+    );
 
     // 6. Extract Unity uGUI panel layouts (`assets/ui_panels/*.json` + referenced sprites).
-    if opts.max_ui_panels > 0 {
-        export_ui_panel_assets(
-            workspace,
-            &ui_dir,
-            &ui_panels_dir,
-            opts,
-            &mut manifest,
-            &mut warnings,
-        );
-    }
+    export_ui_panel_assets(
+        workspace,
+        &ui_dir,
+        &ui_panels_dir,
+        opts,
+        &mut manifest,
+        &mut warnings,
+    );
 
     // Write (or merge in `--assets-only` mode) `assets/manifest.json` + optional Bevy crate files.
     let manifest_path = assets_dir.join("manifest.json");
@@ -556,6 +644,18 @@ pub fn export_bevy_project(
         write_bevy_project_files(out_dir, &manifest)?;
     }
 
+    for loss in &workspace.load_losses {
+        losses::push(loss.clone());
+    }
+    // In `--assets-only` mode the manifest on disk also names what earlier runs exported.
+    let written_manifest = if opts.assets_only {
+        serde_json::from_slice(&std::fs::read(&manifest_path)?)
+            .map_err(|e| ExportError::Yaml(format!("invalid merged manifest: {e}")))?
+    } else {
+        manifest.clone()
+    };
+    let settled = export_ledger::settle(workspace, &assets_dir, previous, scope.finish(), &written_manifest)?;
+
     let mut audit = devx_validation::audit(&assets_dir).map_err(ExportError::Yaml)?;
     audit.export_warnings = warnings.clone();
     std::fs::write(assets_dir.join("validation.json"),serde_json::to_vec_pretty(&audit)
@@ -564,7 +664,38 @@ pub fn export_bevy_project(
         output_dir: out_dir.to_path_buf(),
         manifest,
         warnings,
+        losses: settled.losses,
+        object_counts: settled.object_counts,
+        discovered_groups,
     })
+}
+
+/// Records that no export entry exists for a whole hierarchy group.
+fn lose_group(
+    workspace: &UnityWorkspaceData,
+    group: &DiscoveredHierarchyGroup,
+    reason: impl Into<String>,
+) {
+    let reason = reason.into();
+    if let Some(root) = group.roots.first() {
+        let file = &workspace.files[root.file_index].virtual_path;
+        losses::record(file, root.path_id, "HierarchyGroup", "group", reason.clone());
+    }
+    // What the files of the group hold is left out with it, unless something else takes it.
+    let roots: BTreeSet<usize> = group.roots.iter().map(|root| root.file_index).collect();
+    let bundles: HashSet<&str> = roots
+        .iter()
+        .filter_map(|&index| workspace.files[index].container_name.as_deref())
+        .collect();
+    for (index, loaded) in workspace.files.iter().enumerate() {
+        let sibling = loaded.container_name.as_deref().is_some_and(|name| bundles.contains(name));
+        if !sibling && !roots.contains(&index) {
+            continue;
+        }
+        for info in loaded.file.objects.iter().filter(|info| export_ledger::is_swept(info.type_id)) {
+            losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_GROUP, &reason);
+        }
+    }
 }
 
 fn is_excluded_deferred_bundle(virtual_path_low: &str) -> bool {
@@ -954,7 +1085,7 @@ fn collect_role_animation_clips(
     workspace: &UnityWorkspaceData,
     anim_filters: &[String],
     gender: RoleClipGender,
-) -> Vec<AssetRef> {
+) -> (Vec<AssetRef>, Vec<(AssetRef, &'static str)>) {
     let mut file_order: Vec<usize> = (0..workspace.files.len()).collect();
     file_order.sort_by_key(|&idx| {
         let low = workspace.files[idx].virtual_path.to_ascii_lowercase();
@@ -977,6 +1108,7 @@ fn collect_role_animation_clips(
     });
 
     let mut ranked_candidates: Vec<(u8, bool, String, AssetRef)> = Vec::new();
+    let mut dropped = Vec::new();
     const MAX_SHOWCASE_CLIPS: usize = 80;
     const MAX_ANIMATIONBUNDLE_CLIPS: usize = 64;
 
@@ -992,21 +1124,22 @@ fn collect_role_animation_clips(
             || path_low.starts_with("ui/")
             || path_low.contains("uiatlas")
             || path_low == "resources.assets";
-        if is_ui_bundle {
-            continue;
-        }
         for info in &loaded.file.objects {
             if info.type_id != 74 {
+                continue;
+            }
+            let clip = AssetRef { file_index, path_id: info.path_id };
+            if is_ui_bundle {
+                dropped.push((clip, "filter: clips of UI bundles are not showcase animations"));
                 continue;
             }
             let Ok(obj) = read_object(loaded, info) else {
                 continue;
             };
-            let Some(name) = obj.name() else {
-                continue;
-            };
-            let name_low = name.trim().to_ascii_lowercase();
+            let name_low = obj.name().unwrap_or_default().trim().to_ascii_lowercase();
             if name_low.is_empty() || is_ui_button_clip_name(&name_low) {
+                let reason = "filter: an unnamed or UI button clip is not a showcase animation";
+                dropped.push((clip, reason));
                 continue;
             }
             let cpath_low = loaded
@@ -1032,6 +1165,7 @@ fn collect_role_animation_clips(
             } else if !is_role_anim_bundle {
                 3u8
             } else {
+                dropped.push((clip, "filter: not picked as a showcase animation"));
                 continue;
             };
             ranked_candidates.push((
@@ -1051,21 +1185,177 @@ fn collect_role_animation_clips(
     let mut seen_names = HashSet::new();
     let mut bundle_added = 0usize;
     for (_, is_role_anim_bundle, name_low, aref) in ranked_candidates {
-        if is_role_anim_bundle && bundle_added >= MAX_ANIMATIONBUNDLE_CLIPS {
+        if clips.len() >= MAX_SHOWCASE_CLIPS
+            || (is_role_anim_bundle && bundle_added >= MAX_ANIMATIONBUNDLE_CLIPS)
+        {
+            dropped.push((aref, "cap: over the showcase clip limit (80, 64 from animation bundles)"));
             continue;
         }
         if !seen_names.insert(name_low) {
+            dropped.push((aref, "filter: another clip with the same name was chosen"));
             continue;
         }
         clips.push(aref);
         if is_role_anim_bundle {
             bundle_added += 1;
         }
-        if clips.len() >= MAX_SHOWCASE_CLIPS {
-            break;
+    }
+    (clips, dropped)
+}
+
+/// Why no model is built for a group that has something to draw.
+fn group_skip_reason(
+    workspace: &UnityWorkspaceData,
+    group: &DiscoveredHierarchyGroup,
+    has_non_internal_groups: bool,
+    opts: &BevyExportOptions,
+) -> Option<&'static str> {
+    if has_non_internal_groups && group.source_bundle.to_ascii_lowercase().contains("bin/data/") {
+        return Some("filter: built-in bin/data files are skipped");
+    }
+    if is_excluded_ui_or_meta_group(workspace, &group.source_bundle, &group.stem, &group.roots, opts) {
+        return Some("filter: UI or meta bundle");
+    }
+    let matched = |filters: &[String]| {
+        filters.is_empty()
+            || matches_any_filter(&group.source_bundle, filters)
+            || matches_any_filter(&group.stem, filters)
+    };
+    match classify_group(workspace, &group.source_bundle, &group.roots, opts) {
+        GlbCategory::Scene if !matched(&opts.scene_filters) => Some("filter: no --scene filter matches"),
+        GlbCategory::Character if !matched(&opts.character_filters) => {
+            Some("filter: no --char filter matches")
+        }
+        GlbCategory::Prop if !matched(&opts.prop_filters) => Some("filter: no --prop filter matches"),
+        _ => None,
+    }
+}
+
+/// The showcase clip list that a model takes. Buildings, props and weapons take none.
+fn showcase_gender(
+    workspace: &UnityWorkspaceData,
+    group: &DiscoveredHierarchyGroup,
+    stem: &str,
+    cat: GlbCategory,
+) -> Option<RoleClipGender> {
+    let stem_low = stem.to_ascii_lowercase();
+    if stem_low.starts_with("wq_")
+        || !(cat == GlbCategory::Character || group_has_skinned_mesh(workspace, &group.roots))
+    {
+        return None;
+    }
+    let bundle_low = group.source_bundle.to_ascii_lowercase();
+    Some(
+        if stem_low.contains("woman")
+            || stem_low.starts_with("nv")
+            || bundle_low.contains("/woman_")
+        {
+            RoleClipGender::Female
+        } else if stem_low.starts_with("man_")
+            || stem_low.contains("_man_")
+            || bundle_low.contains("/man_")
+        {
+            RoleClipGender::Male
+        } else {
+            RoleClipGender::Generic
+        },
+    )
+}
+
+/// `--all`: every clip that no showcase list gets onto a model goes to one model, the one whose
+/// nodes it binds to best. Giving each clip to every model would multiply the output by the
+/// number of models. Returns the clips by group index.
+fn assign_leftover_clips(
+    workspace: &UnityWorkspaceData,
+    groups: &[DiscoveredHierarchyGroup],
+    has_non_internal_groups: bool,
+    showcase: [&[AssetRef]; 3],
+    opts: &BevyExportOptions,
+    glb_opts: &GltfSceneOptions,
+) -> HashMap<usize, Vec<AssetRef>> {
+    let [male, female, generic] = showcase.map(|list| list.iter().copied().collect::<HashSet<_>>());
+    let listed = |gender| match gender {
+        RoleClipGender::Male => &male,
+        RoleClipGender::Female => &female,
+        RoleClipGender::Generic => &generic,
+    };
+    let mut models = Vec::new();
+    for (index, group) in groups.iter().enumerate() {
+        let drawn = group.roots.iter().any(|root| {
+            let objects = &workspace.files[root.file_index].file.objects;
+            objects.iter().any(|object| matches!(object.type_id, 33 | 137))
+        });
+        if !drawn || group_skip_reason(workspace, group, has_non_internal_groups, opts).is_some() {
+            continue;
+        }
+        let cat = classify_group(workspace, &group.source_bundle, &group.roots, opts);
+        let gender = showcase_gender(workspace, group, &sanitize_stem(&group.stem), cat);
+        // A hierarchy that cannot be walked is reported when its model is built.
+        if let Ok(targets) = ClipTargets::of(workspace, &group.roots, glb_opts)
+            && targets.draws()
+        {
+            models.push((index, gender, targets));
         }
     }
-    clips
+
+    let mut assigned: HashMap<usize, Vec<AssetRef>> = HashMap::new();
+    for (file_index, loaded) in workspace.files.iter().enumerate() {
+        for info in loaded.file.objects.iter().filter(|info| info.type_id == 74) {
+            let clip = AssetRef { file_index, path_id: info.path_id };
+            let lose = |reason: String| {
+                let file = &loaded.virtual_path;
+                losses::record(file, info.path_id, "AnimationClip", "animation", reason);
+            };
+            let object = match read_object(loaded, info) {
+                Ok(object) => object,
+                Err(e) => {
+                    lose(format!("decode: {e}"));
+                    continue;
+                }
+            };
+            let decoded = match decode_animation_clip(&object) {
+                Ok(decoded) => decoded,
+                Err(e) => {
+                    lose(format!("decode: {e}"));
+                    continue;
+                }
+            };
+            let name_low = decoded.name.to_ascii_lowercase();
+            let cpath_low = loaded
+                .bundle_container_paths
+                .get(&info.path_id)
+                .map(|p| p.to_ascii_lowercase())
+                .unwrap_or_default();
+            // Its own gender first, then the most bound tracks, then a model that takes showcase
+            // clips, then the model with the fewest of these.
+            let mut best = None;
+            let mut taken = false;
+            for (index, gender, targets) in &models {
+                let bound = targets.bound_tracks(&decoded);
+                if bound == 0 {
+                    continue;
+                }
+                taken |= gender.is_some_and(|gender| listed(gender).contains(&clip));
+                let wanted = gender.unwrap_or(RoleClipGender::Generic);
+                let fits = clip_matches_role_gender(&name_low, &cpath_low, wanted);
+                let load = assigned.get(index).map_or(0, Vec::len);
+                let score = (fits, bound, gender.is_some(), std::cmp::Reverse(load));
+                if best.is_none_or(|(old, _)| score > old) {
+                    best = Some((score, *index));
+                }
+            }
+            if taken {
+                continue;
+            }
+            if let Some((_, index)) = best {
+                assigned.entry(index).or_default().push(clip);
+            } else {
+                let reason = "filter: it binds to no node below the root of an exported model";
+                hint(workspace, clip, losses::HINT_PICK - 2, reason);
+            }
+        }
+    }
+    assigned
 }
 
 fn group_has_skinned_mesh(workspace: &UnityWorkspaceData, roots: &[AssetRef]) -> bool {
@@ -1341,14 +1631,11 @@ fn merge_and_write_manifest(manifest_path: &Path, incoming: &BevyExportManifest)
 fn export_audio_assets(
     workspace: &UnityWorkspaceData,
     audio_dir: &Path,
-    limit: usize,
+    limit: Option<usize>,
     audio_filters: &[String],
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
-    if limit == 0 {
-        return;
-    }
     let mut used = HashSet::new();
     let mut order = ordered_file_indices(workspace, &["sound/", "audio/", "bgm/", "sfx/"]);
     if !audio_filters.is_empty() {
@@ -1374,14 +1661,23 @@ fn export_audio_assets(
                         .is_some_and(|n| matches_any_filter(&n, audio_filters))
             });
             if !has_match {
+                for info in loaded.file.objects.iter().filter(|o| o.type_id == 83) {
+                    let reason = "filter: no --audio filter matches";
+                    losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_PICK, reason);
+                }
                 continue;
             }
         }
         for info in &loaded.file.objects {
-            if manifest.audio.len() >= limit {
-                return;
-            }
             if info.type_id != 83 {
+                continue;
+            }
+            let lose = |reason: String| {
+                losses::record(&loaded.virtual_path, info.path_id, "AudioClip", "audio", reason);
+            };
+            if at_cap(manifest.audio.len(), limit) {
+                let reason = cap_reason("max_audio", limit);
+                losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_PICK, &reason);
                 continue;
             }
             let Ok(obj) = read_object(loaded, info) else {
@@ -1394,12 +1690,19 @@ fn export_audio_assets(
             };
             match decode_audio_clip(&obj, ver, &workspace.streams) {
                 Ok(decoded) => {
+                    if decoded.sub_streams.len() > 1 {
+                        lose(format!(
+                            "decode: only the first of {} sub-sounds is written",
+                            decoded.sub_streams.len()
+                        ));
+                    }
                     let clip = &decoded.primary;
                     let (ext, bytes) = if !clip.samples_i16.is_empty() && clip.sample_rate > 0 {
                         match devx_codecs::audio::encode_wav(clip) {
                             Ok(wav) => ("wav", wav),
                             Err(e) => {
                                 warnings.push(format!("audio wav encode {}: {e}", info.path_id));
+                                lose(format!("decode: WAV encode: {e}"));
                                 continue;
                             }
                         }
@@ -1419,9 +1722,11 @@ fn export_audio_assets(
                         } else if ext_low == "mp3" || fmt_low.contains("mp3") {
                             ("mp3", raw_bytes.clone())
                         } else {
+                            lose(format!("decode: `{ext_low}` audio is not exported"));
                             continue;
                         }
                     } else {
+                        lose("decode: no samples and no encoded stream".to_owned());
                         continue;
                     };
                     let mut stem = sanitize_stem(&decoded.name);
@@ -1430,16 +1735,24 @@ fn export_audio_assets(
                     }
                     let unique = make_unique_stem(&mut used, &stem);
                     let fname = format!("{unique}.{ext}");
-                    if std::fs::write(audio_dir.join(&fname), &bytes).is_ok() {
-                        manifest.audio.push(BevyMediaEntry {
-                            sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
-                            name: decoded.name.clone(),
-                            asset_path: format!("audio/{fname}"),
-                            kind: ext.to_owned(),
-                        });
+                    match std::fs::write(audio_dir.join(&fname), &bytes) {
+                        Ok(()) => {
+                            let asset_path = format!("audio/{fname}");
+                            losses::written(&asset_path, &loaded.virtual_path, info.path_id);
+                            manifest.audio.push(BevyMediaEntry {
+                                sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
+                                name: decoded.name.clone(),
+                                asset_path,
+                                kind: ext.to_owned(),
+                            });
+                        }
+                        Err(e) => lose(format!("write: audio/{fname}: {e}")),
                     }
                 }
-                Err(e) => warnings.push(format!("audio {}: {e}", info.path_id)),
+                Err(e) => {
+                    warnings.push(format!("audio {}: {e}", info.path_id));
+                    lose(format!("decode: {e}"));
+                }
             }
         }
     }
@@ -1448,17 +1761,22 @@ fn export_audio_assets(
 fn export_font_assets(
     workspace: &UnityWorkspaceData,
     fonts_dir: &Path,
-    limit: usize,
+    limit: Option<usize>,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
     let mut used = HashSet::new();
     for loaded in &workspace.files {
         for info in &loaded.file.objects {
-            if manifest.fonts.len() >= limit {
-                return;
-            }
             if info.type_id != 128 {
+                continue;
+            }
+            let lose = |reason: String| {
+                losses::record(&loaded.virtual_path, info.path_id, "Font", "font", reason);
+            };
+            if at_cap(manifest.fonts.len(), limit) {
+                let reason = cap_reason("max_fonts", limit);
+                losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_PICK, &reason);
                 continue;
             }
             let Ok(obj) = read_object(loaded, info) else {
@@ -1468,20 +1786,29 @@ fn export_font_assets(
                 Ok(font) => {
                     let ext = font.format.extension();
                     if ext != "ttf" && ext != "otf" {
+                        lose(format!("decode: `{ext}` fonts are not exported"));
                         continue;
                     }
                     let stem = make_unique_stem(&mut used, &sanitize_stem(&font.name));
                     let fname = format!("{stem}.{ext}");
-                    if std::fs::write(fonts_dir.join(&fname), &font.data).is_ok() {
-                        manifest.fonts.push(BevyMediaEntry {
-                            sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
-                            name: font.name,
-                            asset_path: format!("fonts/{fname}"),
-                            kind: ext.to_owned(),
-                        });
+                    match std::fs::write(fonts_dir.join(&fname), &font.data) {
+                        Ok(()) => {
+                            let asset_path = format!("fonts/{fname}");
+                            losses::written(&asset_path, &loaded.virtual_path, info.path_id);
+                            manifest.fonts.push(BevyMediaEntry {
+                                sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
+                                name: font.name,
+                                asset_path,
+                                kind: ext.to_owned(),
+                            });
+                        }
+                        Err(e) => lose(format!("write: fonts/{fname}: {e}")),
                     }
                 }
-                Err(e) => warnings.push(format!("font {}: {e}", info.path_id)),
+                Err(e) => {
+                    warnings.push(format!("font {}: {e}", info.path_id));
+                    lose(format!("decode: {e}"));
+                }
             }
         }
     }
@@ -1512,7 +1839,7 @@ fn find_identical_existing_ui_png(
 fn export_ui_sprite_assets(
     workspace: &UnityWorkspaceData,
     ui_dir: &Path,
-    limit: usize,
+    limit: Option<usize>,
     ui_sprite_filters: &[String],
     preserve_bundle_subdir: bool,
     manifest: &mut BevyExportManifest,
@@ -1555,10 +1882,17 @@ fn export_ui_sprite_assets(
         let bundle_subdir = preserve_bundle_subdir
             .then(|| derive_bundle_stem(&loaded.virtual_path, file_index));
         for info in &loaded.file.objects {
-            if manifest.ui_sprites.len() >= limit {
-                return;
-            }
             if info.type_id != 213 {
+                continue;
+            }
+            let lose = |reason: String| {
+                losses::record(&loaded.virtual_path, info.path_id, "Sprite", "ui_sprite", reason);
+            };
+            let skip = |reason: &str| {
+                losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_PICK, reason);
+            };
+            if ui_sprite_filters.is_empty() && at_cap(manifest.ui_sprites.len(), limit) {
+                skip(&cap_reason("max_ui_sprites", limit));
                 continue;
             }
             let cpath_opt = loaded.bundle_container_paths.get(&info.path_id);
@@ -1573,8 +1907,13 @@ fn export_ui_sprite_assets(
                     .as_deref()
                     .is_some_and(|n| matches_any_filter(n, ui_sprite_filters));
                 if !name_match {
+                    skip("filter: no --ui-sprite filter matches");
                     continue;
                 }
+            }
+            if at_cap(manifest.ui_sprites.len(), limit) {
+                skip(&cap_reason("max_ui_sprites", limit));
+                continue;
             }
             let ver = if !loaded.file.unity_version.is_empty() && !loaded.file.unity_version.starts_with("0.") {
                 loaded.file.unity_version.as_str()
@@ -1588,10 +1927,15 @@ fn export_ui_sprite_assets(
                         && !cpath_match
                         && !matches_any_filter(&sp.name, ui_sprite_filters)
                     {
+                        skip("filter: no --ui-sprite filter matches");
                         continue;
                     }
-                    let Ok(png) = encode_png(&sp.image) else {
-                        continue;
+                    let png = match encode_png(&sp.image) {
+                        Ok(png) => png,
+                        Err(e) => {
+                            lose(format!("decode: PNG encode: {e}"));
+                            continue;
+                        }
                     };
                     let (target_dir, rel_prefix, used_set) = if let Some(ref sub) = bundle_subdir {
                         let d = ui_dir.join("icons").join(sub);
@@ -1609,13 +1953,16 @@ fn export_ui_sprite_assets(
                     } else {
                         let stem = make_unique_stem(used_set, &base_stem);
                         let candidate = format!("{stem}.png");
-                        if std::fs::write(target_dir.join(&candidate), &png).is_err() {
+                        if let Err(e) = std::fs::write(target_dir.join(&candidate), &png) {
+                            lose(format!("write: {rel_prefix}/{candidate}: {e}"));
                             continue;
                         }
                         candidate
                     };
                     files_with_sprites.insert(file_index);
                     let asset_path = format!("{rel_prefix}/{fname}");
+                    losses::written(&asset_path, &loaded.virtual_path, info.path_id);
+                    hint_cut_texture(workspace, file_index, &obj);
                     if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
                             sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
@@ -1625,19 +1972,27 @@ fn export_ui_sprite_assets(
                         });
                     }
                 }
-                Ok(_) => {}
-                Err(e) => warnings.push(format!("sprite {}: {e}", info.path_id)),
+                Ok(_) => skip("filter: smaller than 5 px"),
+                Err(e) => {
+                    warnings.push(format!("sprite {}: {e}", info.path_id));
+                    lose(format!("decode: {e}"));
+                }
             }
+            trim_texture_cache(&mut tex_cache);
         }
     }
 
     // Fallback to UI bundle Texture2Ds if no `Sprite` objects matched or explicit filters look for raw Texture2Ds.
     if manifest.ui_sprites.is_empty() || !ui_sprite_filters.is_empty() {
         for file_index in file_order {
+            let loaded = &workspace.files[file_index];
             if preserve_bundle_subdir && files_with_sprites.contains(&file_index) {
+                for info in loaded.file.objects.iter().filter(|o| o.type_id == 28) {
+                    let reason = "filter: the bundle's sprites were exported instead";
+                    losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_PICK, reason);
+                }
                 continue;
             }
-            let loaded = &workspace.files[file_index];
             let low = loaded.virtual_path.to_ascii_lowercase();
             let bundle_match = !ui_sprite_filters.is_empty()
                 && matches_any_filter(&loaded.virtual_path, ui_sprite_filters);
@@ -1651,10 +2006,17 @@ fn export_ui_sprite_assets(
             let bundle_subdir = preserve_bundle_subdir
                 .then(|| derive_bundle_stem(&loaded.virtual_path, file_index));
             for info in &loaded.file.objects {
-                if manifest.ui_sprites.len() >= limit {
-                    return;
-                }
                 if info.type_id != 28 {
+                    continue;
+                }
+                let lose = |reason: String| {
+                    losses::record(&loaded.virtual_path, info.path_id, "Texture2D", "ui_sprite", reason);
+                };
+                let skip = |reason: &str| {
+                    losses::hint(&loaded.virtual_path, info.path_id, losses::HINT_PICK, reason);
+                };
+                if ui_sprite_filters.is_empty() && at_cap(manifest.ui_sprites.len(), limit) {
+                    skip(&cap_reason("max_ui_sprites", limit));
                     continue;
                 }
                 let cpath_opt = loaded.bundle_container_paths.get(&info.path_id);
@@ -1669,13 +2031,19 @@ fn export_ui_sprite_assets(
                     && !cpath_match
                     && !matches_any_filter(&name, ui_sprite_filters)
                 {
+                    skip("filter: no --ui-sprite filter matches");
                     continue;
                 }
                 let sanitized = sanitize_stem(&name);
                 if bundle_subdir.is_none() && used.contains(&sanitized) {
+                    skip(&format!("filter: `{sanitized}` is already exported under that name"));
                     continue;
                 }
-                if let Ok(img) = decode_texture2d(
+                if at_cap(manifest.ui_sprites.len(), limit) {
+                    skip(&cap_reason("max_ui_sprites", limit));
+                    continue;
+                }
+                let decoded = decode_texture2d(
                     &obj,
                     manifest.unity_version.as_str(),
                     &workspace.streams,
@@ -1683,8 +2051,12 @@ fn export_ui_sprite_assets(
                         flip_vertical: true,
                         ..Default::default()
                     },
-                ) && let Ok(png) = encode_png(&img)
-                {
+                )
+                .and_then(|img| encode_png(&img));
+                if let Err(e) = &decoded {
+                    lose(format!("decode: {e}"));
+                }
+                if let Ok(png) = decoded {
                     let (target_dir, rel_prefix, used_set) = if let Some(ref sub) = bundle_subdir {
                         let d = ui_dir.join("icons").join(sub);
                         let _ = std::fs::create_dir_all(&d);
@@ -1700,12 +2072,14 @@ fn export_ui_sprite_assets(
                     } else {
                         let stem = make_unique_stem(used_set, &sanitized);
                         let candidate = format!("{stem}.png");
-                        if std::fs::write(target_dir.join(&candidate), &png).is_err() {
+                        if let Err(e) = std::fs::write(target_dir.join(&candidate), &png) {
+                            lose(format!("write: {rel_prefix}/{candidate}: {e}"));
                             continue;
                         }
                         candidate
                     };
                     let asset_path = format!("{rel_prefix}/{fname}");
+                    losses::written(&asset_path, &loaded.virtual_path, info.path_id);
                     if exported_rel_paths.insert(asset_path.clone()) {
                         manifest.ui_sprites.push(BevyMediaEntry {
                             sources: vec![ObjectId::new(&loaded.virtual_path, info.path_id)],
@@ -1728,14 +2102,15 @@ fn export_ui_panel_assets(
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
 ) {
-    use crate::ui_canvas::{
-        DEFAULT_MAX_UI_NODES, UiExtractionCache, extract_ui_canvas_cached,
-    };
+    use crate::ui_canvas::{UiExtractionCache, extract_ui_canvas_cached};
 
     let mut ui_cache = UiExtractionCache::default();
     let mut seen_roots: HashSet<AssetRef> = HashSet::new();
-    let mut extracted_panels = Vec::new();
-    let extract_cap = (opts.max_ui_panels * 4).max(32);
+    let extract_cap = match opts.max_ui_panels {
+        Some(0) => 0,
+        Some(n) => (n * 4).max(32),
+        None => usize::MAX,
+    };
 
     // Collect candidate root GameObjects from loaded UI/panel bundles or Canvases.
     let mut candidate_roots: Vec<(bool, usize, AssetRef, bool)> = Vec::new();
@@ -1794,46 +2169,78 @@ fn export_ui_panel_assets(
                     ));
                 }
             }
+        } else {
+            for info in loaded.file.objects.iter().filter(|info| info.type_id == 223) {
+                let reason = "filter: no --ui-panel filter matches";
+                losses::record(&loaded.virtual_path, info.path_id, "Canvas", "ui_panel", reason);
+            }
         }
     }
     candidate_roots.sort_by_key(|(exact, fi, aref, is_ui)| (!*exact, !*is_ui, *fi, aref.path_id));
 
+    // Only the sort keys of each panel are kept here. A panel is extracted again when it is
+    // written, so that no more than one panel and its images are held at a time.
+    struct Candidate {
+        root: AssetRef,
+        id: ObjectId,
+        order: (usize, usize, usize),
+    }
+    let max_nodes = opts.max_ui_nodes.unwrap_or(usize::MAX);
+    let mut panels: Vec<Candidate> = Vec::new();
+
     for (_exact, _fi, cand_ref, _is_ui_bundle) in candidate_roots {
-        if extracted_panels.len() >= extract_cap {
-            break;
+        let lose = |reason: String| {
+            if let Some((loaded, info)) = workspace.object_info(cand_ref.file_index, cand_ref.path_id) {
+                let class = class_name_for(info.type_id);
+                losses::record(&loaded.virtual_path, cand_ref.path_id, &class, "ui_panel", reason);
+            }
+        };
+        if panels.len() >= extract_cap {
+            let cap = cap_reason("max_ui_panels", opts.max_ui_panels);
+            lose(format!("{cap}, so this candidate was not examined"));
+            continue;
         }
-        let Some(extracted) =
-            extract_ui_canvas_cached(workspace, cand_ref, DEFAULT_MAX_UI_NODES, &mut ui_cache)
+        let Some(extracted) = extract_ui_canvas_cached(workspace, cand_ref, max_nodes, &mut ui_cache)
         else {
+            // The extractor returns nothing for a root without UI, so no panel is lost here.
             continue;
         };
-        if !extracted.document.has_ui_content()
-            || (extracted.document.stats.graphic_count == 0
-                && extracted.document.stats.interactive_count == 0)
+        ui_cache.trim(TEXTURE_CACHE_BYTES);
+        let document = &extracted.document;
+        if !document.has_ui_content()
+            || (document.stats.graphic_count == 0 && document.stats.interactive_count == 0)
         {
+            let reason = if document.stats.truncated {
+                "cap: the panel node limit was reached"
+            } else {
+                "filter: nothing to draw or click"
+            };
+            lose(reason.to_owned());
             continue;
         }
         if !opts.ui_panel_filters.is_empty()
-            && !matches_any_filter(&extracted.document.source_bundle, &opts.ui_panel_filters)
-            && !matches_any_filter(&extracted.document.name, &opts.ui_panel_filters)
+            && !matches_any_filter(&document.source_bundle, &opts.ui_panel_filters)
+            && !matches_any_filter(&document.name, &opts.ui_panel_filters)
         {
+            lose("filter: no --ui-panel filter matches".to_owned());
             continue;
         }
-        if !seen_roots.insert(extracted.document.root_ref) {
+        if !seen_roots.insert(document.root_ref) {
             continue;
         }
-        extracted_panels.push(extracted);
+        let stats = &document.stats;
+        panels.push(Candidate {
+            root: cand_ref,
+            id: ObjectId::new(&document.source_bundle, document.root_ref.path_id),
+            order: (stats.resolved_texture_count, stats.active_graphic_count, stats.graphic_count),
+        });
     }
 
-    extracted_panels.sort_by(|a, b| {
-        let sa = &a.document.stats;
-        let sb = &b.document.stats;
-        sb.resolved_texture_count
-            .cmp(&sa.resolved_texture_count)
-            .then_with(|| sb.active_graphic_count.cmp(&sa.active_graphic_count))
-            .then_with(|| sb.graphic_count.cmp(&sa.graphic_count))
-    });
-    extracted_panels.truncate(opts.max_ui_panels);
+    panels.sort_by_key(|panel| std::cmp::Reverse(panel.order));
+    let kept = opts.max_ui_panels.unwrap_or(usize::MAX).min(panels.len());
+    for dropped in panels.split_off(kept) {
+        lose_panel(&dropped.id, "GameObject", cap_reason("max_ui_panels", opts.max_ui_panels));
+    }
 
     let mut used_ui_stems: HashSet<String> = manifest
         .ui_sprites
@@ -1860,18 +2267,33 @@ fn export_ui_panel_assets(
     let mut exported_tex_paths: HashMap<String, String> = HashMap::new();
     let mut used_panel_stems: HashSet<String> = HashSet::new();
 
-    for mut extracted in extracted_panels {
+    for panel in panels {
+        let Some(mut extracted) = extract_ui_canvas_cached(workspace, panel.root, max_nodes, &mut ui_cache)
+        else {
+            continue;
+        };
+        ui_cache.trim(TEXTURE_CACHE_BYTES);
         let doc = &mut extracted.document;
+        record_missing_panel_textures(doc);
+        let panel_id = ObjectId::new(&doc.source_bundle, doc.root_ref.path_id);
         for meta in &mut doc.textures {
             if let Some(existing_path) = exported_tex_paths.get(&meta.key) {
+                mark_panel_texture(workspace, existing_path, meta.source_ref);
                 meta.asset_path = Some(existing_path.clone());
                 continue;
             }
             let Some(img) = extracted.images.get(&meta.key) else {
+                let reason = format!("missing-texture: `{}` has no image", meta.name);
+                lose_panel(&panel_id, "Texture2D", reason);
                 continue;
             };
-            let Ok(png) = encode_png(img) else {
-                continue;
+            let png = match encode_png(img) {
+                Ok(png) => png,
+                Err(e) => {
+                    let reason = format!("decode: PNG encode of `{}`: {e}", meta.name);
+                    lose_panel(&panel_id, "Texture2D", reason);
+                    continue;
+                }
             };
             let base_stem = sanitize_stem(&meta.name);
             let fname = if let Some(existing) = find_identical_existing_ui_png(ui_dir, &base_stem, &png) {
@@ -1882,12 +2304,14 @@ fn export_ui_panel_assets(
             } else {
                 let stem = make_unique_stem(&mut used_ui_stems, &base_stem);
                 let candidate = format!("{stem}.png");
-                if std::fs::write(ui_dir.join(&candidate), &png).is_err() {
+                if let Err(e) = std::fs::write(ui_dir.join(&candidate), &png) {
+                    lose_panel(&panel_id, "Texture2D", format!("write: ui/{candidate}: {e}"));
                     continue;
                 }
                 candidate
             };
             let rel = format!("ui/{fname}");
+            mark_panel_texture(workspace, &rel, meta.source_ref);
             meta.asset_path = Some(rel.clone());
             exported_tex_paths.insert(meta.key.clone(), rel);
         }
@@ -1909,15 +2333,31 @@ fn export_ui_panel_assets(
             Ok(bytes) => {
                 if let Err(e) = std::fs::write(ui_panels_dir.join(&panel_fname), bytes) {
                     warnings.push(format!("ui_panel `{}` write error: {e}", doc.name));
+                    lose_panel(&panel_id, "GameObject", format!("write: {panel_rel}: {e}"));
                     continue;
                 }
             }
             Err(e) => {
                 warnings.push(format!("ui_panel `{}` serialize error: {e}", doc.name));
+                lose_panel(&panel_id, "GameObject", format!("write: {panel_rel}: {e}"));
                 continue;
             }
         }
 
+        if doc.stats.truncated {
+            let reason = "cap: the panel node limit was reached";
+            losses::record(&panel_id.source_file, panel_id.path_id, "GameObject", "ui_nodes", reason);
+        }
+        // The clips are written into the panel document, and its nodes are exported with it.
+        for &clip in &extracted.clips {
+            mark_written(workspace, &panel_rel, clip);
+        }
+        let mut nodes = vec![&doc.root];
+        while let Some(node) = nodes.pop() {
+            mark_written(workspace, &panel_rel, node.go_ref);
+            nodes.extend(&node.children);
+        }
+        mark_written(workspace, &panel_rel, doc.root_ref);
         manifest.ui_panels.push(BevyUiPanelEntry {
             sources: vec![ObjectId::new(&doc.source_bundle, doc.root_ref.path_id)],
             name: doc.name.clone(),
@@ -1931,6 +2371,85 @@ fn export_ui_panel_assets(
             resolved_texture_count: doc.stats.resolved_texture_count,
             missing_texture_count: doc.stats.missing_texture_count,
         });
+    }
+}
+
+/// Decoded images kept between panels and sprites before the cache is emptied.
+const TEXTURE_CACHE_BYTES: usize = 512 << 20;
+
+fn trim_texture_cache(cache: &mut HashMap<(usize, i64), DecodedImage>) {
+    if cache.values().map(|image| image.rgba8.len()).sum::<usize>() > TEXTURE_CACHE_BYTES {
+        cache.clear();
+    }
+}
+
+/// Reports that the object is in `output`, a path below the assets directory.
+fn mark_written(workspace: &UnityWorkspaceData, output: &str, object: AssetRef) {
+    if let Some(file) = workspace.files.get(object.file_index) {
+        losses::written(output, &file.virtual_path, object.path_id);
+    }
+}
+
+fn hint(workspace: &UnityWorkspaceData, object: AssetRef, rank: u8, reason: &str) {
+    if let Some(file) = workspace.files.get(object.file_index) {
+        losses::hint(&file.virtual_path, object.path_id, rank, reason);
+    }
+}
+
+/// The animation clips that a runtime or sidecar scene carries in its controllers.
+fn mark_scene_clips(workspace: &UnityWorkspaceData, output: &str, scene: &devx_unity_schema::scene::Scene) {
+    let components = scene.objects.iter().flat_map(|object| &object.components);
+    for controller in components.filter_map(|component| component.controller.as_ref()) {
+        for (link, clip) in controller.graph.clip_links.iter().zip(&controller.clips) {
+            if let (Some(object), Some(_)) = (link.asset_ref, clip) {
+                mark_written(workspace, output, object);
+            }
+        }
+    }
+}
+
+/// A sprite's PNG holds only its part of the texture, so the texture itself is not written.
+fn hint_cut_texture(workspace: &UnityWorkspaceData, file_index: usize, sprite: &UnityObject) {
+    let texture = sprite
+        .get("m_RD")
+        .and_then(UnityValue::as_object)
+        .and_then(|data| data.get("texture"))
+        .and_then(|texture| crate::prefab::resolve_pptr_ref(workspace, file_index, texture));
+    if let Some(texture) = texture {
+        let reason = "filter: only the sprites cut from it were written";
+        hint(workspace, texture, losses::HINT_USE, reason);
+    }
+}
+
+fn mark_panel_texture(workspace: &UnityWorkspaceData, output: &str, source: AssetRef) {
+    mark_written(workspace, output, source);
+    if let Some((loaded, info)) = workspace.object_info(source.file_index, source.path_id)
+        && info.type_id == 213
+        && let Ok(sprite) = read_object(loaded, info)
+    {
+        hint_cut_texture(workspace, source.file_index, &sprite);
+    }
+}
+
+fn lose_panel(id: &ObjectId, class: &str, reason: impl Into<String>) {
+    losses::record(&id.source_file, id.path_id, class, "ui_panel", reason);
+}
+
+/// One loss for each drawn node of an exported panel whose sprite or texture is missing.
+fn record_missing_panel_textures(doc: &crate::ui_canvas::UiCanvasDocument) {
+    use crate::ui_canvas::UiGraphic;
+    let mut stack = vec![&doc.root];
+    while let Some(node) = stack.pop() {
+        if let Some(
+            UiGraphic::Image { missing_texture: true, .. }
+            | UiGraphic::RawImage { missing_texture: true, .. },
+        ) = &node.graphic
+            && let Some(id) = doc.identity(node.go_ref)
+        {
+            let reason = format!("missing-texture: node `{}`", node.name);
+            lose_panel(&id, "GameObject", reason);
+        }
+        stack.extend(&node.children);
     }
 }
 
