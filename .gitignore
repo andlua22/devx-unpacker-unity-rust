@@ -67,3 +67,13 @@ Thumbs.db
 *.swo
 .vscode/
 .idea/
+
+# Unity editor output in the reference fixture (only sources and ProjectVersion.txt are tracked)
+devx_unity_rust/fixtures/unity/Library/
+devx_unity_rust/fixtures/unity/Temp/
+devx_unity_rust/fixtures/unity/Logs/
+devx_unity_rust/fixtures/unity/UserSettings/
+devx_unity_rust/fixtures/unity/**/*.meta
+devx_unity_rust/fixtures/unity/Packages/packages-lock.json
+devx_unity_rust/fixtures/unity/ProjectSettings/*
+!devx_unity_rust/fixtures/unity/ProjectSettings/ProjectVersion.txt
