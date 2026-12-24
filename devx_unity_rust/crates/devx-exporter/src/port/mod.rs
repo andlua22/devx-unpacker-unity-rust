@@ -6,6 +6,7 @@ pub mod brief;
 pub mod install;
 pub mod plan;
 pub mod scaffold;
+pub mod verify;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -99,6 +100,12 @@ pub struct Check {
     pub exit: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub artifact_sha256: Option<String>,
+    /// The files the check looked at, relative to the ledger's parent, with
+    /// their SHA-256 then (empty for a file that was not there).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub inputs: BTreeMap<String, String>,
+    #[serde(default)]
+    pub duration_ms: u64,
     /// [`Feature::source_sha256`] when the check ran.
     pub source_sha256: String,
     /// Seconds since the Unix epoch.
@@ -152,16 +159,17 @@ impl Feature {
         self.checks.iter().map(|c| (c.name.as_str(), c)).collect()
     }
 
-    /// A check ran against something that has changed since.
-    pub fn stale(&self) -> bool {
+    /// A check ran against something that has changed since. `base` is the
+    /// ledger's parent directory.
+    pub fn stale(&self, base: &Path) -> bool {
         let current = self.source_sha256();
         self.latest_checks()
             .values()
-            .any(|check| check.source_sha256 != current)
+            .any(|check| check.outdated(base, &current))
     }
 
     /// Why the feature cannot be called done; empty when it can.
-    pub fn missing(&self) -> Vec<String> {
+    pub fn missing(&self, base: &Path) -> Vec<String> {
         let mut missing = Vec::new();
         if self.status == Status::Blocked {
             missing.push(format!("blocked: {}", self.blocked));
@@ -181,13 +189,41 @@ impl Feature {
             missing.push("no check has run".to_owned());
         }
         for (name, check) in checks {
-            if check.source_sha256 != current {
+            if check.outdated(base, &current) {
                 missing.push(format!("check {name} is stale"));
+            } else if check.exit == verify::NEEDS_REVIEW {
+                missing.push(format!(
+                    "check {name} needs review: look, then `port accept {}`",
+                    self.id
+                ));
             } else if check.exit != 0 {
                 missing.push(format!("check {name} failed with exit {}", check.exit));
             }
         }
         missing
+    }
+}
+
+/// SHA-256 of a file, or empty when it cannot be read.
+fn content_sha256(path: &Path) -> String {
+    std::fs::read(path).map_or_else(
+        |_| String::new(),
+        |bytes| {
+            Sha256::digest(bytes)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        },
+    )
+}
+
+impl Check {
+    fn outdated(&self, base: &Path, source_sha256: &str) -> bool {
+        self.source_sha256 != source_sha256
+            || self
+                .inputs
+                .iter()
+                .any(|(path, sha)| content_sha256(&base.join(path)) != *sha)
     }
 }
 
@@ -322,7 +358,10 @@ mod tests {
     #[test]
     fn done_needs_every_method_and_a_current_passing_check() {
         let mut f = feature("MailPanel", 0);
-        assert_eq!(f.missing(), ["method onInit is todo", "no check has run"]);
+        assert_eq!(
+            f.missing(Path::new(".")),
+            ["method onInit is todo", "no check has run"]
+        );
         f.source.methods[0].status = MethodStatus::NotApplicable;
         let before = f.source_sha256();
         f.checks.push(Check {
@@ -330,11 +369,13 @@ mod tests {
             command: "cargo test".to_owned(),
             exit: 1,
             artifact_sha256: None,
+            inputs: BTreeMap::new(),
+            duration_ms: 0,
             source_sha256: before.clone(),
             at: 1,
         });
         assert_eq!(
-            f.missing(),
+            f.missing(Path::new(".")),
             [
                 "method onInit is not_applicable without a note",
                 "check test failed with exit 1"
@@ -346,7 +387,8 @@ mod tests {
             at: 2,
             ..f.checks[0].clone()
         });
-        assert!(f.missing().is_empty() && !f.stale());
+        let base = Path::new(".");
+        assert!(f.missing(base).is_empty() && !f.stale(base));
         // Recording work does not invalidate a check; a new method does.
         assert_eq!(f.source_sha256(), before);
         f.source.methods.push(Method {
@@ -355,8 +397,34 @@ mod tests {
             status: MethodStatus::Ported,
             note: String::new(),
         });
-        assert!(f.stale());
-        assert_eq!(f.missing(), ["check test is stale"]);
+        assert!(f.stale(base));
+        assert_eq!(f.missing(base), ["check test is stale"]);
+    }
+
+    #[test]
+    fn a_check_goes_stale_when_a_file_it_looked_at_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("module.rs");
+        std::fs::write(&file, "a").unwrap();
+        let mut f = feature("MailPanel", 0);
+        f.source.methods.clear();
+        f.checks.push(Check {
+            name: "screenshot".to_owned(),
+            command: "port verify".to_owned(),
+            exit: verify::NEEDS_REVIEW,
+            artifact_sha256: None,
+            inputs: [("module.rs".to_owned(), content_sha256(&file))].into(),
+            duration_ms: 0,
+            source_sha256: f.source_sha256(),
+            at: 1,
+        });
+        assert!(!f.stale(dir.path()));
+        assert_eq!(
+            f.missing(dir.path()),
+            ["check screenshot needs review: look, then `port accept MailPanel`"]
+        );
+        std::fs::write(&file, "b").unwrap();
+        assert!(f.stale(dir.path()));
     }
 
     #[test]

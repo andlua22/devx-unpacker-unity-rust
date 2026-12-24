@@ -22,6 +22,9 @@ target/
 
 # Previous panel files kept by `devx_cli port install`
 /port/.backup/
+# Screenshots of the game (original art): taken by `port verify`, kept by `port accept`
+/port/.verify/
+/port/baselines/
 
 # Binary packages, Unity bundles & extracted media artifacts
 *.apk

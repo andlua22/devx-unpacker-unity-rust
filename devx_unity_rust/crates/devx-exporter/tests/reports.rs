@@ -434,5 +434,139 @@ fn a_feature_is_not_done_while_a_method_is_todo() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("method onInit is todo"));
     let out = cli(dir.path(), &["port", "status", "--dir", "."], 0);
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(text.contains("todo        1") && text.contains("total       1"), "{text}");
+    assert!(
+        text.contains("todo        1") && text.contains("total       1"),
+        "{text}"
+    );
+}
+
+/// Stands in for cargo: lints clean unless `fail-clippy` is there, runs the
+/// module's one test, and "plays" the scenario by writing what the game would.
+const STUB_CARGO: &str = r#"#!/bin/sh
+case "$1" in
+  clippy) [ -f fail-clippy ] && echo 'src/ported/canvas.rs:1:1: warning: unused'; exit 0 ;;
+  test) echo 'test ported::canvas::tests::opens ... ok'; exit 0 ;;
+  run)
+    mkdir -p "$6" && cp capture.png "$6/Canvas.png"
+    echo '{"ok": true, "steps": [], "captures": ["Canvas.png"]}' > "$6/result.json"
+    exit 0 ;;
+esac
+exit 9
+"#;
+
+#[cfg(unix)]
+#[test]
+fn verify_waits_for_a_review_and_goes_stale_with_the_module() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for sub in [
+        "game/assets",
+        "game/src/ported",
+        "port/features",
+        "port/scenarios",
+        "bin",
+    ] {
+        fs::create_dir_all(dir.join(sub)).unwrap();
+    }
+    export(&dir.join("game/assets"));
+    let module = dir.join("game/src/ported/canvas.rs");
+    fs::write(&module, "// ported").unwrap();
+    fs::write(dir.join("port/scenarios/Canvas.json"), "{}").unwrap();
+    fs::write(
+        dir.join("port/features/Canvas.json"),
+        r#"{"id":"Canvas","kind":"panel","title":"Canvas","priority":0,
+"source":{"apk_sha256":"a","class":"Canvas",
+"methods":[{"name":"onInit","rva":"0x10","status":"ported"}]},
+"target":{"module":"ported::canvas","plugin":"CanvasPlugin"}}"#,
+    )
+    .unwrap();
+    let shot = |shade: u8| {
+        image::RgbaImage::from_pixel(40, 40, image::Rgba([shade, shade, shade, 255]))
+            .save(dir.join("game/capture.png"))
+            .unwrap();
+    };
+    shot(10);
+    let stub = dir.join("bin/cargo");
+    fs::write(&stub, STUB_CARGO).unwrap();
+    fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.join("bin").display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    let port = |args: &[&str], status: i32| {
+        let out = Command::new(env!("CARGO_BIN_EXE_devx_cli"))
+            .current_dir(dir)
+            .env("PATH", &path)
+            .arg("port")
+            .args(args)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(status), "{args:?} {out:?}");
+        out
+    };
+    let verify = |status: i32| -> Value {
+        let out = port(&["verify", "Canvas", "--game", "game"], status);
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {out:?}"))
+    };
+    let exits = |summary: &Value| -> Vec<(String, i64)> {
+        summary["checks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["name"].as_str().unwrap().to_owned(),
+                    c["exit"].as_i64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let expect = |screenshot: i64| {
+        [
+            ("validate", 0),
+            ("clippy", 0),
+            ("test", 0),
+            ("scenario", 0),
+            ("screenshot", screenshot),
+        ]
+        .map(|(name, exit)| (name.to_owned(), exit))
+        .to_vec()
+    };
+
+    let first = verify(0);
+    assert_eq!(first["needs_review"], true, "{first:#}");
+    assert_eq!(exits(&first), expect(2));
+    let refused = port(&["done", "Canvas"], 1);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("needs review"));
+    port(&["accept", "Canvas", "--game", "game"], 0);
+    assert!(dir.join("port/baselines/Canvas/Canvas.png").is_file());
+
+    let second = verify(0);
+    assert_eq!(second["needs_review"], false, "{second:#}");
+    assert_eq!(second["status"], "implemented");
+    port(&["done", "Canvas"], 0);
+    let ledger = fs::read_to_string(dir.join("port/features/Canvas.json")).unwrap();
+    assert!(!ledger.contains(dir.to_str().unwrap()), "{ledger}");
+
+    fs::write(&module, "// changed").unwrap();
+    let out = port(&["status"], 0);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("stale: Canvas"));
+    let refused = port(&["done", "Canvas"], 1);
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("is stale"));
+
+    shot(200);
+    fs::write(dir.join("game/fail-clippy"), "").unwrap();
+    let failed = verify(1);
+    assert_eq!(failed["ok"], false);
+    assert_eq!(failed["status"], "implemented");
+    assert_eq!(
+        exits(&failed)
+            .into_iter()
+            .filter(|(_, exit)| *exit != 0)
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["clippy", "screenshot"]
+    );
 }

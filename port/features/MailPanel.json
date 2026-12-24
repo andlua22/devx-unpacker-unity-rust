@@ -138,7 +138,79 @@
     "module": "ported::mail_panel",
     "plugin": "MailPanelPlugin"
   },
-  "checks": [],
+  "checks": [
+    {
+      "name": "validate",
+      "command": "validate",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
+        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
+        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+      },
+      "duration_ms": 190,
+      "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
+      "at": 1798110949
+    },
+    {
+      "name": "clippy",
+      "command": "cargo clippy --all-targets --message-format=short",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
+        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
+        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+      },
+      "duration_ms": 214,
+      "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
+      "at": 1798110949
+    },
+    {
+      "name": "test",
+      "command": "cargo test ported::",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
+        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
+        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+      },
+      "duration_ms": 250,
+      "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
+      "at": 1798110950
+    },
+    {
+      "name": "scenario",
+      "command": "cargo run -- --smoke-scenario port/scenarios/MailPanel.json --out port/.verify/MailPanel --no-audio",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
+        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
+        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+      },
+      "duration_ms": 3644,
+      "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
+      "at": 1798110953
+    },
+    {
+      "name": "screenshot",
+      "command": "screenshot",
+      "exit": 2,
+      "artifact_sha256": "1a3ff63f905a4a59a2b9f5dfff714a22dc0189183f021d008da85f490b606a6e",
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
+        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
+        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+      },
+      "duration_ms": 0,
+      "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
+      "at": 1798110953
+    }
+  ],
   "unknowns": [],
   "installed_sha256": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782"
 }

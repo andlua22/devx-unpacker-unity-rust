@@ -78,6 +78,78 @@
     "module": "ported::announce_panel",
     "plugin": "AnnouncePanelPlugin"
   },
-  "checks": [],
+  "checks": [
+    {
+      "name": "validate",
+      "command": "validate",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
+        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
+        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+      },
+      "duration_ms": 193,
+      "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
+      "at": 1798110945
+    },
+    {
+      "name": "clippy",
+      "command": "cargo clippy --all-targets --message-format=short",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
+        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
+        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+      },
+      "duration_ms": 214,
+      "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
+      "at": 1798110945
+    },
+    {
+      "name": "test",
+      "command": "cargo test ported::",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
+        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
+        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+      },
+      "duration_ms": 220,
+      "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
+      "at": 1798110946
+    },
+    {
+      "name": "scenario",
+      "command": "cargo run -- --smoke-scenario port/scenarios/AnnouncePanel.json --out port/.verify/AnnouncePanel --no-audio",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
+        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
+        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+      },
+      "duration_ms": 3306,
+      "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
+      "at": 1798110949
+    },
+    {
+      "name": "screenshot",
+      "command": "screenshot",
+      "exit": 2,
+      "artifact_sha256": "1e50c4c93a65a344bde157c5c100961a6c40aefaf9d1da309bb24a534a01b2f1",
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
+        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
+        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+      },
+      "duration_ms": 0,
+      "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
+      "at": 1798110949
+    }
+  ],
   "unknowns": []
 }

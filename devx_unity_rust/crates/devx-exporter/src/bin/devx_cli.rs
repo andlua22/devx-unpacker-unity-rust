@@ -46,6 +46,8 @@ Usage:
   devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
   devx_cli port brief <id> <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--max-bytes <N>]
   devx_cli port install <id> <input> --game <dir> [--dir <ledger>] [--dry-run] [--accept-removed]
+  devx_cli port verify <id> --game <dir> [--dir <ledger>]
+  devx_cli port accept <id> --game <dir> [--dir <ledger>]
   devx_cli port scaffold <id> <input> --game <dir> [--dir <ledger>]
   devx_cli port (next | status | show <id> | done <id> | block <id> --note <reason>) [--dir <ledger>]
   devx_cli validate <assets_dir> [--strict]
@@ -2136,7 +2138,22 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
     let root = PathBuf::from(flag_value(args, "--dir")?.unwrap_or_else(|| "port".into()));
     let ledger = Ledger::new(&root);
     let io = |e: std::io::Error| e.to_string();
+    // Checked files are recorded relative to the ledger's parent.
+    let base = || {
+        root.canonicalize()
+            .ok()
+            .and_then(|r| r.parent().map(Path::to_path_buf))
+            .unwrap_or_else(|| PathBuf::from("."))
+    };
     match pos.as_slice() {
+        [action, id] if action.as_str() == "verify" => port_verify(args, &ledger, &root, id),
+        [action, id] if action.as_str() == "accept" => {
+            let (mut feature, paths) = port_checked(args, &ledger, &root, id)?;
+            let captures = port::verify::accept(&mut feature, &paths)?;
+            ledger.save(&feature).map_err(io)?;
+            println!("{id}: accepted {}", captures.join(", "));
+            Ok(())
+        }
         [action, input] if action.as_str() == "plan" => port_plan(args, &ledger, input),
         [action, id, input] if action.as_str() == "brief" => port_brief(args, &ledger, id, input),
         [action, id, input] if action.as_str() == "install" => {
@@ -2158,7 +2175,8 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
                 println!("{name:<12}{count}");
             }
             println!("{:<12}{}", "total", all.len());
-            for feature in all.values().filter(|f| f.stale()) {
+            let base = base();
+            for feature in all.values().filter(|f| f.stale(&base)) {
                 println!("stale: {}", feature.id);
             }
             Ok(())
@@ -2169,14 +2187,14 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
                 "{}",
                 serde_json::to_string_pretty(&feature).map_err(|e| e.to_string())?
             );
-            for missing in feature.missing() {
+            for missing in feature.missing(&base()) {
                 eprintln!("not done: {missing}");
             }
             Ok(())
         }
         [action, id] if action.as_str() == "done" => {
             let mut feature = ledger.load(id).map_err(io)?;
-            let missing = feature.missing();
+            let missing = feature.missing(&base());
             if !missing.is_empty() {
                 return Err(format!("{id} is not done:\n  {}", missing.join("\n  ")));
             }
@@ -2192,7 +2210,44 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
             ledger.save(&feature).map_err(io)?;
             Ok(())
         }
-        _ => Err("port requires `plan <input>`, `install <id> <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+        _ => Err("port requires `plan <input>`, `install <id> <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `verify <id>`, `accept <id>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+    }
+}
+
+/// The feature and the directories `verify` and `accept` work in.
+fn port_checked(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    root: &Path,
+    id: &str,
+) -> Result<(devx_exporter::port::Feature, devx_exporter::port::verify::Paths), String> {
+    let feature = ledger.load(id).map_err(|e| e.to_string())?;
+    let game = PathBuf::from(flag_value(args, "--game")?.ok_or("this requires --game <dir>")?);
+    Ok((
+        feature,
+        devx_exporter::port::verify::Paths::new(root, &game)?,
+    ))
+}
+
+fn port_verify(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    root: &Path,
+    id: &str,
+) -> Result<(), String> {
+    let (mut feature, paths) = port_checked(args, ledger, root, id)?;
+    let summary = devx_exporter::port::verify::verify(&mut feature, &paths, &mut |name, log| {
+        eprintln!("--- {name}\n{log}");
+    });
+    ledger.save(&feature).map_err(|e| e.to_string())?;
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?
+    );
+    if summary["ok"] == true {
+        Ok(())
+    } else {
+        Err(format!("{id} failed verification"))
     }
 }
 
