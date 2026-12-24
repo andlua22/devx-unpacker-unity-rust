@@ -99,7 +99,14 @@ impl Plugin for AnnouncePanelPlugin {
             .add_message::<ShowAnnounce>()
             .add_systems(
                 Update,
-                (on_show_request, on_open, on_notice_change, on_click, on_escape).chain(),
+                (
+                    on_show_request,
+                    on_open,
+                    on_notice_change,
+                    on_click,
+                    on_escape,
+                )
+                    .chain(),
             )
             // After the loader's resize, which restores the prefab's rectangle.
             .add_systems(PostUpdate, size_content.before(bevy::ui::UiSystems::Layout));
@@ -448,17 +455,13 @@ mod tests {
 
     #[test]
     fn opens_with_every_slot_and_closes() {
-        crate::ported::runtime::assert_opens_and_closes(
-            AnnouncePanelPlugin,
-            generated::PANEL,
-        );
+        crate::ported::runtime::assert_opens_and_closes(AnnouncePanelPlugin, generated::PANEL);
     }
 
     #[test]
     fn without_a_type_it_shows_the_notice_and_no_pager() {
         let mut app = app();
-        app.world_mut()
-            .write_message(OpenPorted(generated::PANEL));
+        app.world_mut().write_message(OpenPorted(generated::PANEL));
         app.update();
         assert_eq!(label(&mut app, slot::TXT_TITLE), "Notice");
         assert_eq!(label(&mut app, slot::TXT_DESC), "");
@@ -490,7 +493,10 @@ mod tests {
             .0 = Vec2::new(0.0, 200.0);
         app.world_mut().resource_mut::<NoticeContent>().0 = "new".into();
         app.update();
-        assert_eq!(app.world().get::<ScrollPosition>(view).unwrap().0, Vec2::ZERO);
+        assert_eq!(
+            app.world().get::<ScrollPosition>(view).unwrap().0,
+            Vec2::ZERO
+        );
     }
 
     #[test]
@@ -500,8 +506,7 @@ mod tests {
         show(&mut app, AnnounceType::Proto);
         assert_eq!(label(&mut app, slot::TXT_TITLE), "Notice");
         click(&mut app, slot::BTN_CONFIRM);
-        app.world_mut()
-            .write_message(OpenPorted(generated::PANEL));
+        app.world_mut().write_message(OpenPorted(generated::PANEL));
         app.update();
         assert_eq!(label(&mut app, slot::TXT_TITLE), "Notice");
 
@@ -585,7 +590,10 @@ mod tests {
             click(&mut app, slot::BTN_ADD);
             assert_eq!(label(&mut app, slot::TXT_PAGE), page.to_string());
         }
-        assert_eq!(app.world().get::<ScrollPosition>(view).unwrap().0, Vec2::ZERO);
+        assert_eq!(
+            app.world().get::<ScrollPosition>(view).unwrap().0,
+            Vec2::ZERO
+        );
         click(&mut app, slot::BTN_ADD);
         assert_eq!(label(&mut app, slot::TXT_PAGE), last.to_string());
         let end = page_text(&text, last, last).replace('\r', "");
@@ -630,6 +638,7 @@ mod tests {
                 .unwrap();
             assert_eq!(app.world().resource::<State>().max_page, pages);
             assert_eq!(pager_shown(&mut app), pages > 1);
+            assert_eq!(label(&mut app, slot::TXT_DESC), "c".repeat(5000));
         }
     }
 
