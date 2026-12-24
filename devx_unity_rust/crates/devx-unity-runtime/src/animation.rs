@@ -233,10 +233,14 @@ struct Interval {
 }
 
 #[derive(Default)]
-struct LayerPose(BTreeMap<Channel, (Vec4, f32)>);
+struct LayerPose {
+    channels: BTreeMap<Channel, (Vec4, f32)>,
+    /// Summed weight of the sampled clips, with or without root curves.
+    motion_weight: f32,
+}
 impl LayerPose {
     fn add(&mut self, channel: Channel, mut value: Vec4, weight: f32) {
-        let (sum, total) = self.0.entry(channel).or_default();
+        let (sum, total) = self.channels.entry(channel).or_default();
         if channel.1 == TrackProperty::Rotation && value.dot(*sum) < 0. {
             value = -value;
         }
@@ -269,7 +273,7 @@ impl Evaluation<'_> {
     }
 
     fn blend(&mut self, layer: LayerPose, weight: f32, additive: bool) {
-        for (key, (sum, total)) in layer.0 {
+        for (key, (sum, total)) in layer.channels {
             let lower = self
                 .pose
                 .get(&key)
@@ -278,11 +282,11 @@ impl Evaluation<'_> {
             // A fade to a state without this curve returns to the underlying pose.
             let root_motion = Some(key.0) == self.root
                 && matches!(key.1, TrackProperty::Translation | TrackProperty::Rotation);
-            // A state without a root-motion channel contributes no delta. Normalize the
-            // participating root tracks so an empty transition target does not fade the
-            // source actor's movement toward a stationary bind pose.
+            // A state without clips adds no motion weight, so fading into one does not
+            // slow the root (as Unity does in playback.json). A clip without root
+            // curves does count, as standing still.
             let amount = if root_motion {
-                weight
+                weight * (total / layer.motion_weight).min(1.)
             } else {
                 weight * total.min(1.)
             };
@@ -313,6 +317,7 @@ impl Evaluation<'_> {
         w: f32,
         additive: bool,
     ) {
+        layer.motion_weight += w;
         let mut root = RootTracks::default();
         for track in &clip.tracks {
             let Some(&target) = self.targets.get(&track.path_hash) else {
@@ -373,12 +378,12 @@ impl Evaluation<'_> {
 
     fn sample_transition_completion(
         &mut self,
-        source_state_idx: usize,
-        source_start_secs: f32,
+        (source_state_idx, source_start_secs): (usize, f32),
         dt: f32,
         state: &AnimatorSimState,
         layer_weight: f32,
         additive: bool,
+        authored: &[Channel],
     ) {
         let graph = &self.controller.graph;
         let Some(layer) = graph.layers.get(state.layer_idx) else {
@@ -452,6 +457,7 @@ impl Evaluation<'_> {
             if self.root != Some(self.owner) {
                 continue;
             }
+            root_pose.motion_weight += clip_weight;
             let mut root = RootTracks::default();
             for track in &clip.tracks {
                 if self.targets.get(&track.path_hash) != Some(&self.owner) {
@@ -485,8 +491,8 @@ impl Evaluation<'_> {
         // Preserve any root channel authored by the destination. A source channel
         // absent from that state still receives its final outgoing delta.
         root_pose
-            .0
-            .retain(|channel, _| !self.pose.contains_key(channel));
+            .channels
+            .retain(|channel, _| !authored.contains(channel));
         self.blend(root_pose, layer_weight.clamp(0.0, 1.0), additive);
     }
 
@@ -518,29 +524,35 @@ impl Evaluation<'_> {
         }
         let additive = state.layer_idx != 0 && layer.blending_mode == 1;
         let mut pose = LayerPose::default();
-        for (idx, time, weights, mix) in [
+        let completing = old.2.filter(|tr| {
+            step.transition_target_idx.is_none() && step.current_state_idx == tr.target_state_idx
+        });
+        // A self-transition runs two copies of one state, each on its own clock.
+        for (idx, time, weights, mix, incoming) in [
             (
                 Some(step.current_state_idx),
                 step.state_time_secs,
                 &step.state_clip_weights,
                 1. - step.transition_alpha,
+                completing.is_some(),
             ),
             (
                 step.transition_target_idx,
                 step.transition_time_secs,
                 &step.target_clip_weights,
                 step.transition_alpha,
+                true,
             ),
         ] {
             let Some(s) = idx.and_then(find) else {
                 continue;
             };
-            let previous = if old.0 == s.index {
-                Some(old.1)
-            } else {
+            let previous = if incoming {
                 old.2
                     .filter(|tr| tr.target_state_idx == s.index)
                     .map(|tr| tr.target_time_secs)
+            } else {
+                (old.0 == s.index).then_some(old.1)
             };
             let start = previous.unwrap_or(0.);
             let end = if previous.is_some() && s.is_loop {
@@ -584,12 +596,17 @@ impl Evaluation<'_> {
                 self.sample_clip(&mut pose, clip, interval, w, additive);
             }
         }
+        let authored: Vec<Channel> = pose.channels.keys().copied().collect();
         self.blend(pose, weight.clamp(0., 1.), additive);
-        if let Some(transition) = old.2
-            && step.transition_target_idx.is_none()
-            && step.current_state_idx == transition.target_state_idx
-        {
-            self.sample_transition_completion(old.0, old.1, dt, state, weight, additive);
+        if completing.is_some() {
+            self.sample_transition_completion(
+                (old.0, old.1),
+                dt,
+                state,
+                weight,
+                additive,
+                &authored,
+            );
         }
         Some(step)
     }

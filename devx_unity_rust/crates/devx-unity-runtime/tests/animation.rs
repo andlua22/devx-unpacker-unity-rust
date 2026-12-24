@@ -251,3 +251,117 @@ fn completion_without_root_motion_keeps_bind_pose() {
     }
     assert!(completed, "the transition never completed");
 }
+
+/// The fixture actor walking along +Z, with a "Go" trigger that leaves state 0
+/// over a 0.5 s fade.
+fn walking() -> Scene {
+    let mut scene = motion();
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    let clip = ctrl.clips[0].as_mut().unwrap();
+    clip.tracks = vec![track(
+        TrackProperty::Translation,
+        vec![0., 0., 0., 0., 0., 1.],
+    )];
+    clip.events.clear();
+    let transition = &mut ctrl.graph.state_machines[0].states[0].transitions[0];
+    transition.conditions[0].mode_label = "If (true)".into();
+    transition.conditions[0].param_name = "Go".into();
+    transition.duration = 0.5;
+    scene
+}
+/// Runs six 0.25 s frames, firing "Go" after the first. Returns what the actor
+/// moved in each, and whether `layer`'s transition had just finished.
+fn fade(scene: &Scene, layer: Option<usize>) -> Vec<(Vec3, bool)> {
+    let (mut app, root, anim) = actor(scene, 0.25);
+    let (mut frames, mut fading) = (Vec::new(), false);
+    for frame in 0..6 {
+        if frame == 1 {
+            app.world_mut()
+                .get_mut::<Animator>(anim)
+                .unwrap()
+                .state
+                .fire_trigger("Go");
+        }
+        let before = app.world().get::<Transform>(root).unwrap().translation;
+        app.update();
+        let after = app.world().get::<Transform>(root).unwrap().translation;
+        let animator = app.world().get::<Animator>(anim).unwrap();
+        let state = layer.map_or(&animator.state, |i| &animator.additional_layers[i].state);
+        let now = state.active_transition.is_some();
+        frames.push((after - before, fading && !now));
+        fading = now;
+    }
+    frames
+}
+
+#[test]
+fn fading_into_a_clip_without_root_curves_slows_the_root() {
+    let mut scene = walking();
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    let mut still = ctrl.clips[0].clone().unwrap();
+    still.tracks.clear();
+    ctrl.clips.push(Some(still));
+    ctrl.graph.state_machines[0].states[1].leaf_clip_indices = vec![ctrl.clips.len() - 1];
+    let frames = fade(&scene, None);
+    assert!(
+        frames.iter().any(|(step, _)| (step.z - 0.125).abs() < 1e-4),
+        "no half-speed frame at the middle of the fade: {frames:?}"
+    );
+}
+
+#[test]
+fn an_upper_layer_keeps_its_last_root_delta_on_the_completion_frame() {
+    let mut scene = walking();
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    let mut lunge = ctrl.clips[0].clone().unwrap();
+    lunge.tracks = vec![track(
+        TrackProperty::Translation,
+        vec![0., 0., 0., 1., 0., 0.],
+    )];
+    ctrl.clips.push(Some(lunge));
+    let mut layer = ctrl.graph.layers[0].clone();
+    layer.state_machine_idx = 1;
+    layer.default_weight = 0.5;
+    layer.blending_mode = 0;
+    ctrl.graph.layers.push(layer);
+    let mut machine = ctrl.graph.state_machines[0].clone();
+    machine.states[0].leaf_clip_indices = vec![ctrl.clips.len() - 1];
+    machine.states[1].leaf_clip_indices.clear();
+    ctrl.graph.state_machines.push(machine);
+    // Only the upper layer leaves its state.
+    ctrl.graph.state_machines[0].states[0].transitions.clear();
+    let frames = fade(&scene, Some(0));
+    let (step, _) = frames
+        .iter()
+        .find(|(_, done)| *done)
+        .expect("the upper transition never completed");
+    assert!((step.x.abs() - 0.125).abs() < 1e-4, "{frames:?}");
+}
+
+#[test]
+fn a_self_transition_fires_each_event_once() {
+    let mut scene = walking();
+    let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
+    ctrl.clips[0].as_mut().unwrap().events = [(0.1, "a"), (0.35, "b"), (0.6, "c"), (0.85, "d")]
+        .map(|(time, name)| (time, name.into()))
+        .to_vec();
+    ctrl.graph.state_machines[0].states[0].transitions[0].destination_state_idx = Some(0);
+    let (mut app, _, anim) = actor(&scene, 0.25);
+    app.update();
+    app.world_mut()
+        .get_mut::<Animator>(anim)
+        .unwrap()
+        .state
+        .fire_trigger("Go");
+    app.update();
+    assert_eq!(app.world().resource::<Events>().0, ["a", "b"]);
+    // Frames 3 and 4 blend the outgoing copy (c, d) with the incoming one (a, b).
+    let mut seen = app.world().resource::<Events>().0.len();
+    for expected in [&["a", "c"], &["b", "d"]] {
+        app.update();
+        let mut fired = app.world().resource::<Events>().0[seen..].to_vec();
+        seen += fired.len();
+        fired.sort();
+        assert_eq!(fired, expected);
+    }
+}
