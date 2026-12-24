@@ -16,6 +16,7 @@ use bevy::render::view::screenshot::{Screenshot, save_to_disk};
 use bevy::ui_widgets::Activate;
 use serde::{Deserialize, Serialize};
 
+use crate::config::PlayerProfileStorage;
 use crate::ported::runtime::{ClosePorted, OpenPorted, PanelRegistry, PortedPanel};
 use crate::states::AppState;
 use crate::ui::panel_loader::{BoundNodeButtonMeta, BoundUiPanel};
@@ -215,7 +216,12 @@ pub fn install(app: &mut App, run: Run) {
         let _ = std::fs::write(result, r#"{"ok": false, "errors": ["the game hung"]}"#);
         std::process::exit(1);
     });
-    app.insert_resource(run)
+    // A scenario plays with a new profile kept beside its screenshots: the
+    // player's own is neither changed nor able to change what is captured.
+    let profile = run.out.join("profile.json");
+    let _ = std::fs::remove_file(&profile);
+    app.insert_resource(PlayerProfileStorage(profile))
+        .insert_resource(run)
         .insert_resource(bevy::winit::WinitSettings::continuous())
         .add_plugins(ScenarioPlugin)
         .add_systems(Last, record_missing_assets);

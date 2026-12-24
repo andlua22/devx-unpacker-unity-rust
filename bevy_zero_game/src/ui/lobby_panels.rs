@@ -29,7 +29,6 @@ pub(crate) enum NativeLobbyPanel {
     RoleInfo,
     RoleInfoChange,
     RoleRename,
-    Mail,
     Friends,
     Leaderboard,
     UnionJoin,
@@ -74,7 +73,6 @@ impl NativeLobbyPanel {
             Self::RoleInfo => "InforPanel",
             Self::RoleInfoChange => "InforPanelChangePanel",
             Self::RoleRename => "InforRenamePanel",
-            Self::Mail => "MailPanel",
             Self::Friends => "FriendPanel",
             Self::Leaderboard => "LeaderboardPanel",
             Self::UnionJoin => "JunTuanJoinPanel",
@@ -114,7 +112,6 @@ impl NativeLobbyPanel {
             Self::RoleInfo => "Character Info",
             Self::RoleInfoChange => "Edit Profile",
             Self::RoleRename => "Rename Survivor",
-            Self::Mail => "Mail",
             Self::Friends => "Friends",
             Self::Leaderboard => "Leaderboard",
             Self::UnionJoin => "Union",
@@ -217,7 +214,6 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
     // MainPanel.Awake 0x17F4C74 and onInit 0x17DD3D0; exact root GameObjects slots.
     for (slot, panel) in [
         (2, Panel::Shop),
-        (4, Panel::Mail),
         (13, Panel::Community),
         (18, Panel::Chat),
         (40, Panel::Talent),
@@ -243,6 +239,7 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
         bindings.bind_root_slot(bound, slot, LobbyAction::OpenNativePanel(panel));
     }
     bindings.bind_root_slot(bound, 3, LobbyAction::SwitchTab(LobbyTab::Settings));
+    bindings.bind_root_slot(bound, 4, LobbyAction::OpenMail);
     bindings.bind_root_slot(bound, 30, LobbyAction::OpenWarChoice(0));
     bindings.bind_root_slot(bound, 28, LobbyAction::OpenWarChoice(0));
     bindings.bind_root_slot(bound, 133, LobbyAction::OpenWarChoice(1));
@@ -291,7 +288,9 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
         }
     }
     if let Some(root) = bound.by_canvas_path("") {
-        commands.entity(root).insert(bindings);
+        // The binding registry goes with the root, as on the login screen, so a
+        // scenario can click the buttons by name.
+        commands.entity(root).insert((bindings, bound.clone()));
     }
 }
 
@@ -1670,11 +1669,6 @@ fn prepare_achievement_panel_doc(doc: &mut UiPanelDoc, profile: &PlayerProfileSa
     );
 }
 
-#[cfg(test)]
-fn prepare_mail_panel_doc(doc: &mut UiPanelDoc) {
-    lobby_services::prepare_mail_panel_doc_with_profile(doc, &PlayerProfileSave::default());
-}
-
 pub(super) fn spawn_native_lobby_panel(
     root: &mut ChildSpawnerCommands,
     panel: NativeLobbyPanel,
@@ -1709,7 +1703,6 @@ mod tests {
             NativeLobbyPanel::RoleInfo,
             NativeLobbyPanel::RoleInfoChange,
             NativeLobbyPanel::RoleRename,
-            NativeLobbyPanel::Mail,
             NativeLobbyPanel::Friends,
             NativeLobbyPanel::Leaderboard,
             NativeLobbyPanel::UnionJoin,
@@ -1797,7 +1790,7 @@ mod tests {
     }
 
     #[test]
-    fn achievement_and_mail_docs_clear_placeholders_and_double_tabs() {
+    fn achievement_docs_clear_placeholders_and_double_tabs() {
         let mut ach_doc = load_ui_panel_doc("ui_panels/AchievementPanel.json").unwrap();
         let profile = PlayerProfileSave {
             gold: 2500,
@@ -1858,32 +1851,6 @@ mod tests {
             &find_panel_node_dto(&ach_doc.root, "txt_progress").unwrap().graphic,
             Some(UiPanelGraphicDto::Text { text, .. }) if text == "1/12"
         ));
-
-        let mut mail_doc = load_ui_panel_doc("ui_panels/MailPanel.json").unwrap();
-        prepare_mail_panel_doc(&mut mail_doc);
-        assert!(
-            !find_panel_node_dto(&mail_doc.root, "m_notMailInfo")
-                .unwrap()
-                .active_self
-        );
-        assert!(
-            !find_panel_node_dto(&mail_doc.root, "btn_yetGetAward")
-                .unwrap()
-                .active_self
-        );
-        assert!(matches!(
-            &find_panel_node_dto(&mail_doc.root, "txt_mailNum_max").unwrap().graphic,
-            Some(UiPanelGraphicDto::Text { text, .. }) if text == "3/99"
-        ));
-        let mail_award = find_panel_node_dto(&mail_doc.root, "m_mailAward").unwrap();
-        assert!(matches!(
-            &find_panel_node_dto(mail_award, "txt_name").unwrap().graphic,
-            Some(UiPanelGraphicDto::Text { text, .. }) if text == "Gold Coins"
-        ));
-        let cell = find_panel_node_dto(&mail_doc.root, "m_cell_0").unwrap();
-        assert!(find_panel_node_dto(cell, "m_weidu").unwrap().active_self);
-        assert!(!find_panel_node_dto(cell, "m_yidu").unwrap().active_self);
-        assert!(find_panel_node_dto(cell, "m_isSelect").unwrap().active_self);
     }
 
     #[test]
@@ -1952,6 +1919,10 @@ mod tests {
                 "slot {slot} routed unexpectedly"
             );
         }
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&4])),
+            Some(LobbyAction::OpenMail)
+        ));
         assert!(matches!(
             bindings.action(&click(slot_entities[&112])),
             Some(LobbyAction::EnterPersonalIsland)

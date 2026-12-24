@@ -685,7 +685,6 @@ struct SmokeDriverCtx<'w, 's> {
 
 const SMOKE_LOBBY_PANELS: &[(&str, &str)] = &[
     ("Achievement", "03i_achievement_panel.png"),
-    ("Mail", "03j_mail_panel.png"),
     ("Shop", "03k_shop_panel.png"),
     ("Talent", "03l_talent_panel.png"),
     ("TalentOperate", "03l2_talent_operate.png"),

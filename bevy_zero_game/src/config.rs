@@ -3228,6 +3228,7 @@ pub struct SavedChatEntry {
 #[serde(default)]
 pub struct LobbyMetaSave {
     pub active_title: String,
+    pub read_mail_ids: Vec<u32>,
     pub claimed_mail_ids: Vec<u32>,
     pub deleted_mail_ids: Vec<u32>,
     pub claimed_achievement_ids: Vec<i32>,
@@ -3268,6 +3269,7 @@ impl Default for LobbyMetaSave {
     fn default() -> Self {
         Self {
             active_title: "Island Survivor".to_owned(),
+            read_mail_ids: Vec::new(),
             claimed_mail_ids: Vec::new(),
             deleted_mail_ids: Vec::new(),
             claimed_achievement_ids: Vec::new(),
@@ -3344,13 +3346,6 @@ impl Default for LobbyMetaSave {
 }
 
 impl LobbyMetaSave {
-    pub fn unclaimed_mail_count(&self) -> usize {
-        [1_u32, 2, 3]
-            .into_iter()
-            .filter(|id| !self.deleted_mail_ids.contains(id) && !self.claimed_mail_ids.contains(id))
-            .count()
-    }
-
     pub fn completed_achievement_count(&self, profile: &PlayerProfileSave, total: usize) -> usize {
         let base_done = 1usize + usize::from(profile.level > 1) + usize::from(self.joined_legion_id.is_some());
         (base_done + self.claimed_achievement_ids.len()).min(total.max(1))

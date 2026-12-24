@@ -13,122 +13,135 @@
       {
         "name": "onInit",
         "rva": "0x17D89D8",
-        "status": "todo"
+        "status": "ported",
+        "note": "Four listeners on four different buttons; no button gets two. btn_back registers the sound \"ui_close\", which the port plays on the button and on Escape; the other three register the empty string, the default of UIEventListener.Get, and the port plays nothing for them."
       },
       {
         "name": "OnHrefClick",
         "rva": "0x17D8CE8",
-        "status": "todo"
+        "status": "todo",
+        "note": "The panel loader has no clickable rich-text links, so nothing can raise the event. Plain pseudo-C only: the link id is split on commas and a \"url\" link is handed to the platform to open."
       },
       {
         "name": "WaitHide",
         "rva": "0x17D8E90",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "onShow",
         "rva": "0x17D8F54",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "FillMailList",
         "rva": "0x17D9310",
-        "status": "todo"
+        "status": "ported",
+        "note": "The list is not virtualised: every cell is made. It scrolls by wheel and drag (UiScrollArea), as the reward row does; only scrollbar widgets are not driven."
       },
       {
         "name": "FillMailInfo",
         "rva": "0x17D9498",
-        "status": "todo"
+        "status": "ported",
+        "note": "The item quality frame belongs to ItemHead, which is not ported. The capacity check never fires: the rebuild has no depot capacity. A server would have to mark the mail read."
       },
       {
         "name": "OnDeleteAllRead",
         "rva": "0x17D9E2C",
-        "status": "todo"
+        "status": "ported",
+        "note": "A server would have to delete the read mails that hold nothing unclaimed and answer with their ids. The stand-in rule is designed."
       },
       {
         "name": "OnGetReward",
         "rva": "0x17DA0E0",
-        "status": "todo"
+        "status": "ported",
+        "note": "A server would have to check the mail is unclaimed, grant the items and mark it claimed."
       },
       {
         "name": "OnGetAllAward",
         "rva": "0x17DA2FC",
-        "status": "todo"
+        "status": "ported",
+        "note": "A server would have to grant every unclaimed reward once and answer with each mail's read flag."
       },
       {
         "name": "OnAllDelete",
         "rva": "0x17DA75C",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "Dead code in the original: no listener registers it and nothing calls it."
       },
       {
         "name": "OnMailNumChange",
         "rva": "0x17DA958",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "OnMailContentChange",
         "rva": "0x17DABD0",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "FillMailListOne",
         "rva": "0x17DAC98",
-        "status": "todo"
+        "status": "ported",
+        "note": "Dates are UTC (designed); the epoch of the send time is assumed to be 1970."
       },
       {
         "name": "GetSuitableStrById",
         "rva": "0x17DB388",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "OnClickMailListOne",
         "rva": "0x17DB5C8",
-        "status": "todo"
+        "status": "ported",
+        "note": "A server would have to mark the mail read."
       },
       {
         "name": "onHide",
         "rva": "0x17DB6D4",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "CloseImpl",
         "rva": "0x17DB8AC",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "Awake",
         "rva": "0x17DB8FC",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "Serialized field wiring, done by the generated slots and the runtime."
       },
       {
         "name": ".ctor",
         "rva": "0x17DBCC8",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "Field initialisation, done by the module resources."
       },
       {
         "name": "<onInit>b__5_0",
         "rva": "0x17DBD20",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<WaitHide>d__7.MoveNext",
         "rva": "0x17DBD50",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<>c.<OnDeleteAllRead>b__9_0",
         "rva": "0x17DBEB8",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<>c.<OnGetAllAward>b__11_0",
         "rva": "0x17DBEE8",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<>c.<OnAllDelete>b__12_0",
         "rva": "0x17DBF00",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "Belongs to the dead OnAllDelete."
       }
     ],
     "opens": []
@@ -145,13 +158,13 @@
       "exit": 0,
       "inputs": {
         "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
-        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+        "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 190,
+      "duration_ms": 316,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798110949
+      "at": 1798121766
     },
     {
       "name": "clippy",
@@ -159,13 +172,13 @@
       "exit": 0,
       "inputs": {
         "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
-        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+        "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 214,
+      "duration_ms": 18295,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798110949
+      "at": 1798121784
     },
     {
       "name": "test",
@@ -173,13 +186,13 @@
       "exit": 0,
       "inputs": {
         "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
-        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+        "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 250,
+      "duration_ms": 1147,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798110950
+      "at": 1798121785
     },
     {
       "name": "scenario",
@@ -187,30 +200,38 @@
       "exit": 0,
       "inputs": {
         "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
-        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+        "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 3644,
+      "duration_ms": 47092,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798110953
+      "at": 1798121832
     },
     {
       "name": "screenshot",
       "command": "screenshot",
       "exit": 2,
-      "artifact_sha256": "1a3ff63f905a4a59a2b9f5dfff714a22dc0189183f021d008da85f490b606a6e",
+      "artifact_sha256": "7d0a7d5ba5296ae943f31fcc3daa9fd7a668630c36031126f0f665cdfe998703",
       "inputs": {
         "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "ba3b75335aa5b66ac33fc7be7b52e476515db031ce873f4e38044a28b6fecdb7",
+        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
-        "port/scenarios/MailPanel.json": "0dc10d6656d235caa8ddf6994d6c48a6c82a248a39a9efdc6fbcde03002f9254"
+        "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 0,
+      "duration_ms": 5,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798110953
+      "at": 1798121886
     }
   ],
-  "unknowns": [],
+  "unknowns": [
+    "Which mails the real server deletes on \"delete read\", and which read flags it returns on \"claim all\".",
+    "The epoch of MailInfo.timeCreate; 1970 is assumed. The original's display time zone is not reproduced: the port shows UTC.",
+    "The reward popup title and the GainMgr popup behaviour (plain pseudo-C only).",
+    "The depot capacity: without one, the \"bag full\" alert never appears in the game.",
+    "What the real mails hold: the stand-in mails are invented.",
+    "When the real client first receives the mail list; the port sends it on entering the lobby.",
+    "Where the original plays the sound name registered with UIEventListener: script-index finds no native reader of SoundName, so whether \"ui_close\" is heard, and whether the empty string means a default click, are unverified."
+  ],
   "installed_sha256": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782"
 }

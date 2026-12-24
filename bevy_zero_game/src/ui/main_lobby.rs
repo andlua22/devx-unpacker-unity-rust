@@ -19,7 +19,7 @@ use crate::config::{
 };
 use crate::lobby::{LobbyHeroPortraitRt, MainLobbyStageState};
 use crate::net::protocol::{
-    LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CLAIM_MAIL, LOBBY_OP_CREATE_OR_JOIN_LEGION,
+    LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CREATE_OR_JOIN_LEGION,
     LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT,
 };
 use crate::net::transport::NetClientState;
@@ -67,7 +67,6 @@ pub(crate) struct MainLobbyUiState {
     pub(crate) role_input_text: String,
     pub(crate) chat_input_text: String,
     pub(crate) cdk_input_text: String,
-    pub(crate) selected_mail_id: u32,
     pub(crate) emote_drawer_open: bool,
     editing_native_key: Option<(i32, usize)>,
     native_key_capture_frame: bool,
@@ -123,7 +122,6 @@ impl EstablishProfilePreview {
 impl MainLobbyUiState {
     fn smoke_panel_by_name(name: &str) -> Option<NativeLobbyPanel> {
         match name {
-            "Mail" => Some(NativeLobbyPanel::Mail),
             "Achievement" => Some(NativeLobbyPanel::Achievement),
             "Shop" => Some(NativeLobbyPanel::Shop),
             "ShopRecharge" => Some(NativeLobbyPanel::ShopRecharge),
@@ -366,9 +364,8 @@ pub(crate) enum LobbyAction {
     UpgradeBlueprintSlot,
     ClaimAchievementReward,
     ClaimAchievementById(i32),
-    SelectMailId(u32),
-    ClaimMailReward,
-    DeleteReadMail,
+    /// `MainPanel.OnEmailBtn` [ARM64 0x17E5304]: the ported `MailPanel`.
+    OpenMail,
     AddSampleFriend,
     RemoveFirstFriend,
     AddLeaderboardFriend,
@@ -520,8 +517,13 @@ fn handle_main_lobby_shortcuts(
     keys: Res<ButtonInput<KeyCode>>,
     mut commands: Commands,
     mut ctx: LobbyActionCtx,
+    ported: Query<(), With<crate::ported::runtime::PortedPanel>>,
 ) {
     if ctx.ui_state.editing_native_key.is_some() || ctx.ui_state.native_key_capture_frame {
+        return;
+    }
+    // A ported panel on top takes the key; its own module answers it.
+    if !ported.is_empty() {
         return;
     }
     if keys.just_pressed(KeyCode::Escape) {
@@ -1073,9 +1075,10 @@ fn spawn_overview_main_panel(
     text_overrides.insert("txt_gold".to_owned(), ctx.profile.gold.to_string());
     text_overrides.insert("txt_coupons".to_owned(), ctx.profile.coupons.to_string());
     text_overrides.insert("txt_myq".to_owned(), ctx.profile.diamond.to_string());
+    let unclaimed_mail = crate::ported::mail_panel::red_dot_count(&ctx.profile.lobby_meta);
     text_overrides.insert(
         "txt_mail_count".to_owned(),
-        ctx.profile.lobby_meta.unclaimed_mail_count().to_string(),
+        unclaimed_mail.to_string(),
     );
     text_overrides.insert(
         "txt_epithet".to_owned(),
@@ -1114,7 +1117,6 @@ fn spawn_overview_main_panel(
     // Note: `btn_hide`/`btn_show`/`m_btns_holder` are toggled runtime-side via `MainPanelFooter`
     // rather than `hidden_nodes` so layout-group reflow never shifts `btn_rank..btn_skinupgrade`
     // into `btn_hide`'s slot.
-    let unclaimed_mail = ctx.profile.lobby_meta.unclaimed_mail_count();
     let unclaimed_ach = ctx
         .configs
         .achievement_tasks
@@ -1873,8 +1875,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     sm.selected_instance_id = None;
                 } else if panel == NativeLobbyPanel::RoleRename {
                     ctx.ui_state.role_input_text = ctx.profile.role_name.clone();
-                } else if panel == NativeLobbyPanel::Mail && ctx.ui_state.selected_mail_id == 0 {
-                    ctx.ui_state.selected_mail_id = 1;
                 }
                 ctx.ui_state.status_toast.clear();
             }
@@ -3498,88 +3498,8 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 ctx.ui_state.status_toast = format!("Achievement #{ach_id} already claimed.");
             }
         }
-        LobbyAction::SelectMailId(mail_id) => {
-            ctx.ui_state.selected_mail_id = mail_id;
-        }
-        LobbyAction::ClaimMailReward => {
-            let target_id = if ctx.ui_state.selected_mail_id > 0 {
-                ctx.ui_state.selected_mail_id
-            } else {
-                1
-            };
-            let mut grants: Vec<crate::ui::reward_panel::RewardItemGrant> = Vec::new();
-            for mid in [target_id, 1, 2, 3] {
-                if !ctx.profile.lobby_meta.deleted_mail_ids.contains(&mid)
-                    && !ctx.profile.lobby_meta.claimed_mail_ids.contains(&mid)
-                {
-                    ctx.profile.lobby_meta.claimed_mail_ids.push(mid);
-                    let mail_drop_idx = (mid as usize).saturating_sub(1);
-                    let resolved = ctx
-                        .configs
-                        .drop_item_cfgs
-                        .get(mail_drop_idx)
-                        .map(|d| {
-                            crate::ui::reward_panel::resolve_drop_id_rewards(
-                                &ctx.configs,
-                                &ctx.l10n,
-                                d.id,
-                            )
-                        })
-                        .filter(|g| !g.is_empty())
-                        .unwrap_or_else(|| {
-                            vec![crate::ui::reward_panel::RewardItemGrant {
-                                drop_type: 0,
-                                item_id: 1,
-                                count: if mid == 1 { 500 } else { 250 },
-                                is_binding: false,
-                                name: "Gold".to_owned(),
-                                icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
-                                quality: 3,
-                            }]
-                        });
-                    grants.extend(resolved);
-                    dispatch_lobby_op(ctx, LOBBY_OP_CLAIM_MAIL, mid as i32, 0, "");
-                    if mid == target_id && ctx.ui_state.selected_mail_id > 0 {
-                        break;
-                    }
-                }
-            }
-            if !grants.is_empty() {
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
-                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
-                if let Some(ref mut rm) = ctx.reward_mgr {
-                    rm.show_rewards("HQ Mail Attachments", grants);
-                }
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    &format!("Claimed {summary} from HQ Mail!"),
-                );
-            } else {
-                ctx.ui_state.status_toast = "Mail attachment already claimed.".to_owned();
-            }
-        }
-        LobbyAction::DeleteReadMail => {
-            let mut deleted = 0;
-            for mid in [1_u32, 2, 3] {
-                if !ctx.profile.lobby_meta.deleted_mail_ids.contains(&mid) {
-                    ctx.profile.lobby_meta.deleted_mail_ids.push(mid);
-                    if !ctx.profile.lobby_meta.claimed_mail_ids.contains(&mid) {
-                        ctx.profile.lobby_meta.claimed_mail_ids.push(mid);
-                    }
-                    deleted += 1;
-                    break;
-                }
-            }
-            if deleted > 0 {
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    "Deleted read mail.",
-                );
-            }
+        LobbyAction::OpenMail => {
+            commands.write_message(crate::ported::runtime::OpenPorted("MailPanel"));
         }
         LobbyAction::AddSampleFriend => {
             let idx = ctx.profile.lobby_meta.friends.len() + 1;
@@ -4380,6 +4300,89 @@ mod establish_tests {
                 execute_lobby_action(action, &mut commands, &mut ctx);
             })
             .expect("lobby action");
+    }
+
+    #[test]
+    fn the_mail_button_opens_the_ported_panel() {
+        use crate::ported::runtime::OpenPorted;
+
+        let tmp = std::env::temp_dir().join("bevy_zero_game_open_mail_test.json");
+        let mut app = character_action_app(tmp);
+        app.add_message::<OpenPorted>();
+        act(&mut app, LobbyAction::OpenMail);
+        let asked: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<OpenPorted>>()
+            .drain()
+            .map(|open| open.0)
+            .collect();
+        assert_eq!(asked, ["MailPanel"]);
+    }
+
+    #[test]
+    fn the_lobby_shows_how_many_mails_still_want_attention() {
+        let tmp = std::env::temp_dir().join("bevy_zero_game_lobby_mail_test.json");
+        for (claimed, count) in [(vec![], 3), (vec![1], 2), (vec![1, 2, 3], 0)] {
+            let mut app = character_action_app(tmp.clone());
+            app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+                .init_asset::<Image>()
+                .init_asset::<Font>()
+                .init_resource::<crate::config::AssetManifest>()
+                .insert_resource(State::new(AppState::MainLobby));
+            app.world_mut()
+                .resource_mut::<PlayerProfileSave>()
+                .lobby_meta
+                .claimed_mail_ids = claimed;
+            app.world_mut().resource_mut::<MainLobbyUiState>().dirty = true;
+            app.world_mut()
+                .run_system_once(rebuild_main_lobby_ui_if_dirty)
+                .expect("lobby");
+
+            let world = app.world_mut();
+            let bound = world.query::<&BoundUiPanel>().single(world).unwrap().clone();
+            let text = bound.first("txt_mail_count").unwrap();
+            assert_eq!(
+                world.get::<Text>(bound.node_text_child[&text]).unwrap().0,
+                count.to_string()
+            );
+            // The red dot on the mail button, which carries the number.
+            let dot = bound.first("m_email_red").unwrap();
+            let hidden = world.get::<Node>(dot).unwrap().display == Display::None
+                || world.get::<Visibility>(dot) == Some(&Visibility::Hidden);
+            assert_eq!(hidden, count == 0, "the red dot with {count}");
+        }
+    }
+
+    #[test]
+    fn escape_under_a_ported_panel_does_not_log_out() {
+        use crate::ported::runtime::PortedPanel;
+
+        let tmp = std::env::temp_dir().join("bevy_zero_game_escape_under_panel_test.json");
+        let mut app = character_action_app(tmp);
+        app.init_resource::<ButtonInput<KeyCode>>();
+        let panel = app.world_mut().spawn(PortedPanel("MailPanel")).id();
+        let press = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Escape);
+            app.world_mut()
+                .run_system_once(handle_main_lobby_shortcuts)
+                .expect("lobby shortcuts");
+            let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            keys.release(KeyCode::Escape);
+            keys.clear();
+        };
+        let leaving = |app: &App| {
+            matches!(
+                app.world().resource::<NextState<AppState>>(),
+                NextState::PendingIfDifferent(AppState::LoginLobby)
+            )
+        };
+        press(&mut app);
+        assert!(!leaving(&app));
+        app.world_mut().despawn(panel);
+        press(&mut app);
+        assert!(leaving(&app), "without the panel the lobby takes the key");
     }
 
     fn owned_remodel_app(path: std::path::PathBuf) -> (App, PlayerProfileSave) {
@@ -5557,7 +5560,6 @@ mod footer_tests {
         act(&mut app, LobbyAction::UpgradeTalentTier(0));
         act(&mut app, LobbyAction::UnlockNextTalent(0));
         act(&mut app, LobbyAction::SaveBlueprintSlot);
-        act(&mut app, LobbyAction::ClaimMailReward);
         act(&mut app, LobbyAction::ClaimAchievementReward);
         act(&mut app, LobbyAction::AddSampleFriend);
         act(&mut app, LobbyAction::ApplyOrCreateLegion(true));
@@ -5570,7 +5572,6 @@ mod footer_tests {
         assert_eq!(before.lobby_meta.talent_physique_lv, 2);
         assert!(!before.lobby_meta.unlocked_talent_ids.is_empty());
         assert!(before.lobby_meta.saved_blueprints.len() >= 2);
-        assert!(before.lobby_meta.claimed_mail_ids.contains(&1));
         assert!(!before.lobby_meta.claimed_achievement_ids.is_empty());
         assert!(before
             .lobby_meta

@@ -1,6 +1,6 @@
-//! Interactive config-backed document preparers, click binders, and tests for all 18
+//! Interactive config-backed document preparers, click binders, and tests for all 17
 //! native `MainPanel` destination prefabs (`ShopOutBattlePanel`, `TalentPanel1`,
-//! `BluePrintBuildPanel`, `AchievementPanel`, `MailPanel`, `FriendPanel`, `JunTuanJoinPanel`,
+//! `BluePrintBuildPanel`, `AchievementPanel`, `FriendPanel`, `JunTuanJoinPanel`,
 //! `LeaderboardPanel`, `ChatPanel`, `ActivityNewPanel`, and promotional/appearance screens).
 
 use super::*;
@@ -1626,102 +1626,6 @@ pub(super) fn prepare_achievement_panel_doc_with_cfg(
     card_bindings
 }
 
-#[cfg(test)]
-pub(super) fn prepare_mail_panel_doc_with_profile(
-    doc: &mut UiPanelDoc,
-    profile: &PlayerProfileSave,
-) {
-    prepare_mail_panel_doc_selected(doc, profile, 1);
-}
-
-pub(super) fn prepare_mail_panel_doc_selected(
-    doc: &mut UiPanelDoc,
-    profile: &PlayerProfileSave,
-    selected_id: u32,
-) -> Vec<(String, u32)> {
-    const STARTER_MAILS: &[(u32, &str, &str, &str, u64)] = &[
-        (
-            1,
-            "Welcome Survivor",
-            "Survival HQ",
-            "Welcome to Last Island of Survival (Pure Bevy 0.20 / 100P UDP). Claim starter supplies below or deploy directly.",
-            500,
-        ),
-        (
-            2,
-            "Supply Drop Bonus",
-            "Quartermaster",
-            "Island Logistics dispatched a tactical gold parcel for your lobby storehouse.",
-            250,
-        ),
-        (
-            3,
-            "Build Blueprint Kit",
-            "Engineering Corps",
-            "Starter base blueprint materials credited to support your fortress foundation.",
-            250,
-        ),
-    ];
-    let visible: Vec<_> = STARTER_MAILS
-        .iter()
-        .copied()
-        .filter(|(id, ..)| !profile.lobby_meta.deleted_mail_ids.contains(id))
-        .collect();
-    let active_mail = visible
-        .iter()
-        .copied()
-        .find(|(id, ..)| *id == selected_id)
-        .or_else(|| visible.first().copied());
-
-    set_node_active_all(&mut doc.root, "m_notMailInfo", visible.is_empty());
-    set_node_active_all(&mut doc.root, "m_mailOneInfo", !visible.is_empty());
-    set_node_text(&mut doc.root, "txt_mailNum_max", &format!("{}/99", visible.len()));
-
-    if let Some((mail_id, subject, sender, body, gold)) = active_mail
-        && let Some(one_info) = find_panel_node_mut(&mut doc.root, "m_mailOneInfo")
-    {
-        let claimed = profile.lobby_meta.claimed_mail_ids.contains(&mail_id);
-        set_node_text(one_info, "txt_mailName", &format!("Subject: {subject}"));
-        set_node_text(one_info, "txt_content", body);
-        if let Some(award) = find_panel_node_mut(one_info, "m_mailAward") {
-            set_node_text(award, "m_count", &gold.to_string());
-            set_node_text(award, "txt_name", "Gold Coins");
-            if let Some(yet_btn) = find_panel_node_mut(award, "btn_yetGetAward") {
-                yet_btn.active_self = claimed;
-            }
-            if let Some(claim_btn) = find_panel_node_mut(award, "btn_canGetAward") {
-                claim_btn.active_self = !claimed;
-                set_node_text(claim_btn, "Text", "Claim");
-            }
-        }
-        let _ = sender;
-    }
-
-    let mut row_bindings = Vec::new();
-    if let Some(mail_list) = find_panel_node_mut(&mut doc.root, "scp_mailList")
-        && let Some(content) = find_panel_node_mut(mail_list, "content")
-    {
-        prepare_grid_layout(content, 1, 0.0, 128.0, visible.len(), |idx, cell| {
-            let (mail_id, subject, sender, _, _) = visible[idx];
-            cell.is_interactive = true;
-            cell.widget_kind = Some("Button".to_owned());
-            let is_sel = active_mail.is_some_and(|(aid, ..)| aid == mail_id);
-            let claimed = profile.lobby_meta.claimed_mail_ids.contains(&mail_id);
-            set_node_active_all(cell, "m_weidu", !claimed);
-            set_node_active_all(cell, "m_yidu", claimed);
-            set_node_active_all(cell, "m_isSelect", is_sel);
-            set_node_text(cell, "txt_mailName", subject);
-            set_node_text(cell, "txt_mailName1", subject);
-            set_node_text(cell, "txt_from", &format!("From: {sender}"));
-            set_node_text(cell, "txt_from1", &format!("From: {sender}"));
-            set_node_text(cell, "txt_timeHour", "Today");
-            set_node_text(cell, "txt_timeHour1", "Today");
-            row_bindings.push((cell.name.clone(), mail_id));
-        });
-    }
-    row_bindings
-}
-
 fn prepare_friend_panel_doc(
     doc: &mut UiPanelDoc,
     ui_state: &MainLobbyUiState,
@@ -3079,7 +2983,6 @@ pub(super) fn spawn_configured_native_panel(
     let mut shop_cells: Vec<(String, i32)> = Vec::new();
     let mut selected_shop_id: i32 = 5;
     let mut ach_cells: Vec<(String, i32)> = Vec::new();
-    let mut mail_cells: Vec<(String, u32)> = Vec::new();
     let mut activity_cells: Vec<(String, LobbyAction)> = Vec::new();
     let mut role_asset_cells: Vec<(String, i32)> = Vec::new();
     let mut role_type_cells: Vec<String> = Vec::new();
@@ -3148,10 +3051,6 @@ pub(super) fn spawn_configured_native_panel(
                 ui_state.native_panel_page,
                 &ctx.l10n,
             );
-        }
-        NativeLobbyPanel::Mail => {
-            mail_cells =
-                prepare_mail_panel_doc_selected(&mut doc, &ctx.profile, ui_state.selected_mail_id);
         }
         NativeLobbyPanel::Friends => prepare_friend_panel_doc(&mut doc, ui_state, &view),
         NativeLobbyPanel::UnionJoin => prepare_legion_panel_doc(&mut doc, ui_state, &view),
@@ -3497,15 +3396,6 @@ pub(super) fn spawn_configured_native_panel(
                 bindings.bind_all(&bound, &cell_name, LobbyAction::ClaimAchievementById(ach_id));
             }
         }
-        NativeLobbyPanel::Mail => {
-            for btn in ["btn_canGetAward", "btn_allGetAward"] {
-                bindings.bind_all(&bound, btn, LobbyAction::ClaimMailReward);
-            }
-            bindings.bind_all(&bound, "btn_allDelete", LobbyAction::DeleteReadMail);
-            for (cell_name, mid) in mail_cells {
-                bindings.bind_all(&bound, &cell_name, LobbyAction::SelectMailId(mid));
-            }
-        }
         NativeLobbyPanel::Friends => {
             for (name, page) in [("btn_friend", 0), ("btn_applylist", 1), ("btn_lookforfriend", 2)] {
                 bindings.bind_all(&bound, name, LobbyAction::SetNativePanelPage(page));
@@ -3703,7 +3593,6 @@ mod tests {
             (NativeLobbyPanel::Help, "HelpPanel"),
             (NativeLobbyPanel::Blueprints, "BluePrintBuildPanel"),
             (NativeLobbyPanel::Achievement, "AchievementPanel"),
-            (NativeLobbyPanel::Mail, "MailPanel"),
             (NativeLobbyPanel::Friends, "FriendPanel"),
             (NativeLobbyPanel::UnionJoin, "JunTuanJoinPanel"),
             (NativeLobbyPanel::Leaderboard, "LeaderboardPanel"),
@@ -3770,7 +3659,6 @@ mod tests {
                     );
                     assert!(!cells.is_empty());
                 }
-                NativeLobbyPanel::Mail => prepare_mail_panel_doc_with_profile(&mut doc, &profile),
                 NativeLobbyPanel::Friends => prepare_friend_panel_doc(&mut doc, &ui_state, &ctx),
                 NativeLobbyPanel::UnionJoin => {
                     ui_state.native_panel_page = 0;
