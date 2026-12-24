@@ -5,10 +5,8 @@
 use std::collections::{HashMap, HashSet};
 
 use bevy::picking::Pickable;
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::text::{FontSize, FontSource};
-use bevy::ui_widgets::{Activate, Button, observe};
+use bevy::text::FontSource;
 
 use crate::auth::{AuthMgr, LoginOutcome, PlatformMgr};
 use crate::config::{
@@ -16,12 +14,13 @@ use crate::config::{
     ServerStatus,
 };
 use crate::net::transport::NetClientState;
+use crate::ported::announce_panel::{AnnounceType, ShowAnnounce};
 use crate::states::{AppState, LoginUiRoot};
 use crate::ui::main_lobby::MainLobbyUiState;
 use crate::ui::panel_loader::{
-    BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelDoc, UiPanelFrame, UiPanelGraphicDto,
+    BoundUiClick, BoundUiPanel, UiPanelDoc, UiPanelFrame, UiPanelGraphicDto,
     UiPanelNodeDto, UiRetainedOptions, compute_panel_fit_scale, find_panel_node_dto,
-    find_panel_node_mut, load_ui_panel_doc, shift_node_subtree, spawn_chrome_backdrop,
+    find_panel_node_mut, load_ui_panel_doc, shift_node_subtree,
     spawn_fullscreen_backdrop, spawn_retained_panel_into,
 };
 use crate::ui::widgets::{
@@ -33,13 +32,12 @@ use crate::ui::widgets::{
 pub(crate) struct LoginUiState {
     pub(crate) dirty: bool,
     status_banner: String,
-    announce_open: bool,
     pub(crate) show_read_effect: bool,
     pub(crate) loading_active: bool,
     account_confirm_timer: Option<Timer>,
 }
 
-#[derive(Component, Clone, Copy)]
+#[derive(Clone, Copy)]
 enum LoginAction {
     OpenAccountModal,
     ConfirmAccountModal,
@@ -50,7 +48,6 @@ enum LoginAction {
     SelectServer(usize),
     ToggleLanguageModal,
     SelectLanguage(i32),
-    CloseAnnounce,
     StartGame,
 }
 
@@ -88,7 +85,6 @@ fn mark_login_dirty(
     auth.cancel_auth();
     ui_state.dirty = true;
     ui_state.status_banner.clear();
-    ui_state.announce_open = false;
     ui_state.show_read_effect = false;
     ui_state.loading_active = false;
     ui_state.account_confirm_timer = None;
@@ -128,15 +124,11 @@ fn handle_login_shortcuts(
     mut ui_state: ResMut<LoginUiState>,
 ) {
     if keys.just_pressed(KeyCode::Escape)
-        && (prefs.language_modal_open
-            || prefs.server_modal_open
-            || prefs.account_modal_open
-            || ui_state.announce_open)
+        && (prefs.language_modal_open || prefs.server_modal_open || prefs.account_modal_open)
     {
         prefs.language_modal_open = false;
         prefs.server_modal_open = false;
         prefs.account_modal_open = false;
-        ui_state.announce_open = false;
         ui_state.dirty = true;
     }
 }
@@ -156,7 +148,11 @@ struct LoginActionCtx<'w> {
     audio: Option<ResMut<'w, crate::audio_mgr::AudioManager>>,
 }
 
-fn handle_login_bound_clicks(mut clicks: MessageReader<BoundUiClick>, mut ctx: LoginActionCtx) {
+fn handle_login_bound_clicks(
+    mut clicks: MessageReader<BoundUiClick>,
+    mut announce: MessageWriter<ShowAnnounce>,
+    mut ctx: LoginActionCtx,
+) {
     for ev in clicks.read() {
         let mut play_click = true;
         match (ev.panel_name.as_str(), ev.node_name.as_str()) {
@@ -178,16 +174,26 @@ fn handle_login_bound_clicks(mut clicks: MessageReader<BoundUiClick>, mut ctx: L
                     "Integrity OK: retained uGUI panels + GLBs verified.".to_owned();
                 ctx.ui_state.dirty = true;
             }
+            // `<onInit>b__11_1` -> `ShowNotice` [ARM64 0x17D48B8, 0x17D2464]. Its
+            // store [ARM64 0x17D0790] replaces the listener `b__11_0` set first.
             ("LoginPanel", "btn_announce") => {
-                ctx.ui_state.announce_open = !ctx.ui_state.announce_open;
-                ctx.ui_state.dirty = true;
+                announce.write(ShowAnnounce(AnnounceType::Announce));
+            }
+            // `<onInit>b__11_5` [ARM64 0x17D4E70] and `b__11_4` [ARM64 0x17D4B80].
+            // Their web links are for builds that are not overseas; this one
+            // always is [ARM64 0x1F0AB0C].
+            ("LoginPanel", "m_proto") => {
+                announce.write(ShowAnnounce(AnnounceType::Proto));
+            }
+            ("LoginPanel", "m_private") => {
+                announce.write(ShowAnnounce(AnnounceType::Private));
             }
             ("LoginPanel", "btn_customer_service") => {
                 execute_login_action(LoginAction::ToggleLanguageModal, &mut ctx)
             }
+            // It opens CommunityEntrancePanel [ARM64 0x17D53A4], not ported yet.
             ("LoginPanel", "btn_shequn") => {
-                ctx.ui_state.announce_open = !ctx.ui_state.announce_open;
-                ctx.ui_state.dirty = true;
+                warn_once!("LoginPanel: CommunityEntrancePanel is not ported");
             }
             ("LoginPanel", "btn_appeal") => {
                 execute_login_action(LoginAction::OpenAccountModal, &mut ctx)
@@ -313,7 +319,15 @@ fn rebuild_login_ui_if_dirty(
         .map(|s| ctx.l10n.tr(s.status.cn_key()).to_owned())
         .unwrap_or_else(|| "Rec".to_owned());
 
-    let login_doc = load_ui_panel_doc("ui_panels/LoginPanel.json").ok();
+    let mut login_doc = load_ui_panel_doc("ui_panels/LoginPanel.json").ok();
+    // A click listener makes these texts clickable in the original.
+    if let Some(doc) = &mut login_doc {
+        for name in ["m_proto", "m_private"] {
+            if let Some(link) = find_panel_node_mut(&mut doc.root, name) {
+                link.is_interactive = true;
+            }
+        }
+    }
     let ref_w = login_doc
         .as_ref()
         .map(|d| d.reference_width.max(64.0))
@@ -359,6 +373,8 @@ fn rebuild_login_ui_if_dirty(
         "btn_shequn".to_owned(),
         "btn_appeal".to_owned(),
         "btn_upload".to_owned(),
+        "m_proto".to_owned(),
+        "m_private".to_owned(),
     ]));
 
     let opts = UiRetainedOptions {
@@ -464,8 +480,6 @@ fn rebuild_login_ui_if_dirty(
                         win_size,
                         &font_source,
                     );
-                } else if ui_state.announce_open {
-                    spawn_announce_modal(stage, &ctx.asset_server, &ctx.l10n, &font_source);
                 }
             });
         })
@@ -898,124 +912,12 @@ fn spawn_apk_language_modal(
     crate::ui::language_panel::spawn_native_language_modal(parent, asset_server, l10n, win_size, font);
 }
 
-fn spawn_announce_modal(
-    parent: &mut ChildSpawnerCommands,
-    asset_server: &AssetServer,
-    l10n: &LocalizationDb,
-    font: &FontSource,
-) {
-    parent
-        .spawn((
-            ZIndex(20),
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                right: Val::Px(0.0),
-                top: Val::Px(0.0),
-                bottom: Val::Px(0.0),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.02, 0.04, 0.08, 0.70)),
-        ))
-        .with_children(|overlay| {
-            overlay
-                .spawn((
-                    Node {
-                        width: Val::Px(560.0),
-                        padding: UiRect::all(Val::Px(18.0)),
-                        row_gap: Val::Px(10.0),
-                        flex_direction: FlexDirection::Column,
-                        border: UiRect::all(Val::Px(1.0)),
-                        border_radius: BorderRadius::all(Val::Px(10.0)),
-                        overflow: Overflow::clip(),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.07, 0.10, 0.16, 0.96)),
-                    BorderColor::all(Color::srgb(0.45, 0.64, 0.88)),
-                ))
-                .with_children(|card| {
-                    spawn_chrome_backdrop(
-                        card,
-                        asset_server,
-                        "ui/LoginServerPanel_ditu.png",
-                        Color::srgba(0.75, 0.88, 1.0, 0.22),
-                    );
-                    card.spawn((
-                        Text::new(format!("{} — Survival Island Notice", l10n.tr("公告"))),
-                        TextFont {
-                            font: font.clone(),
-                            font_size: FontSize::Px(17.0),
-                            ..default()
-                        },
-                        TextColor(Color::WHITE),
-                    ));
-                    card.spawn((
-                        Text::new("• Welcome to Last Island of Survival\n• 100-player island servers online\n• Squad matchmaking, talent trees & base blueprints ready"),
-                        TextFont {
-                            font: font.clone(),
-                            font_size: FontSize::Px(14.0),
-                            ..default()
-                        },
-                        TextColor(Color::srgb(0.84, 0.90, 0.97)),
-                    ));
-                    spawn_login_btn(
-                        card,
-                        l10n.tr("确定"),
-                        LoginAction::CloseAnnounce,
-                        UiPaletteButton::default(),
-                        font,
-                    );
-                });
-        });
-}
-
-fn spawn_login_btn(
-    parent: &mut ChildSpawnerCommands,
-    label: &str,
-    action: LoginAction,
-    palette: UiPaletteButton,
-    font: &FontSource,
-) {
-    parent
-        .spawn((
-            Button,
-            Hovered::default(),
-            action,
-            palette,
-            Node {
-                padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            BackgroundColor(palette.normal),
-            BorderColor::all(Color::srgb(0.38, 0.52, 0.74)),
-            observe(on_login_action),
-        ))
-        .with_children(|btn| {
-            btn.spawn((
-                Text::new(label.to_owned()),
-                TextFont {
-                    font: font.clone(),
-                    font_size: FontSize::Px(13.0),
-                    ..default()
-                },
-                TextColor(Color::WHITE),
-            ));
-        });
-}
-
 fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
     match act {
         LoginAction::OpenAccountModal => {
             ctx.prefs.account_modal_open = !ctx.prefs.account_modal_open;
             ctx.prefs.server_modal_open = false;
             ctx.prefs.language_modal_open = false;
-            ctx.ui_state.announce_open = false;
             ctx.ui_state.dirty = true;
         }
         LoginAction::ConfirmAccountModal => {
@@ -1058,7 +960,6 @@ fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
             ctx.prefs.server_modal_open = !ctx.prefs.server_modal_open;
             ctx.prefs.language_modal_open = false;
             ctx.prefs.account_modal_open = false;
-            ctx.ui_state.announce_open = false;
             ctx.ui_state.dirty = true;
         }
         LoginAction::SelectRegion(r_idx) => {
@@ -1074,7 +975,6 @@ fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
             ctx.prefs.language_modal_open = !ctx.prefs.language_modal_open;
             ctx.prefs.server_modal_open = false;
             ctx.prefs.account_modal_open = false;
-            ctx.ui_state.announce_open = false;
             ctx.ui_state.dirty = true;
         }
         LoginAction::SelectLanguage(lang_idx) => {
@@ -1082,10 +982,6 @@ fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
             ctx.profile.lang_index = lang_idx;
             let _ = ctx.profile.save_to_disk(&ctx.profile_storage.0);
             ctx.prefs.language_modal_open = false;
-            ctx.ui_state.dirty = true;
-        }
-        LoginAction::CloseAnnounce => {
-            ctx.ui_state.announce_open = false;
             ctx.ui_state.dirty = true;
         }
         LoginAction::StartGame => {
@@ -1130,13 +1026,6 @@ fn execute_login_action(act: LoginAction, ctx: &mut LoginActionCtx) {
             ctx.next_state.set_if_different(AppState::MainLobby);
         }
     }
-}
-
-fn on_login_action(activate: On<Activate>, actions: Query<&LoginAction>, mut ctx: LoginActionCtx) {
-    let Ok(&act) = actions.get(activate.entity) else {
-        return;
-    };
-    execute_login_action(act, &mut ctx);
 }
 
 #[cfg(test)]

@@ -77,6 +77,12 @@ pub enum Step {
     Key(String),
     /// Every slot the panel's code reads has a node.
     AssertSlots(String),
+    /// Activates a named button of any panel on screen, ported or not.
+    ClickNode {
+        panel: String,
+        node: String,
+    },
+    AssertClosed(String),
     AssertVisible {
         panel: String,
         slot: usize,
@@ -279,6 +285,28 @@ fn slot_node(world: &mut World, panel: &str, slot: usize) -> Result<Entity, Stri
         .ok_or_else(|| format!("{panel} has no node in slot {slot}"))
 }
 
+fn named_node(world: &mut World, panel: &str, node: &str) -> Result<Entity, String> {
+    world
+        .query::<&BoundUiPanel>()
+        .iter(world)
+        .find(|bound| bound.panel_name == panel)
+        .ok_or_else(|| format!("{panel} is not on screen"))?
+        .first(node)
+        .ok_or_else(|| format!("{panel} has no node {node}"))
+}
+
+/// A player's click, which only a visible button gets.
+fn activate(world: &mut World, entity: Entity, what: &str) -> Result<bool, String> {
+    if world.get::<BoundNodeButtonMeta>(entity).is_none() {
+        return Err(format!("{what} is not clickable"));
+    }
+    if !visible(world, entity) {
+        return Err(format!("{what} is hidden"));
+    }
+    world.trigger(Activate { entity });
+    Ok(true)
+}
+
 /// As the screen would show it: the nearest explicit visibility decides, and
 /// nothing under a node without layout is drawn.
 fn visible(world: &World, entity: Entity) -> bool {
@@ -373,14 +401,18 @@ fn advance(world: &mut World, run: &mut Run, step: &Step) -> Result<bool, String
         Step::WaitFrames(frames) => Ok(run.frames >= *frames),
         Step::Click { panel, slot } => {
             let entity = slot_node(world, panel, *slot)?;
-            if world.get::<BoundNodeButtonMeta>(entity).is_none() {
-                return Err(format!("{panel} slot {slot} is not clickable"));
+            activate(world, entity, &format!("{panel} slot {slot}"))
+        }
+        Step::ClickNode { panel, node } => {
+            let entity = named_node(world, panel, node)?;
+            activate(world, entity, &format!("{panel} node {node}"))
+        }
+        Step::AssertClosed(name) => {
+            registered(world, name)?;
+            match open_panel(world, name) {
+                None => Ok(true),
+                Some(_) => Err(format!("{name} is open")),
             }
-            if !visible(world, entity) {
-                return Err(format!("{panel} slot {slot} is hidden"));
-            }
-            world.trigger(Activate { entity });
-            Ok(true)
         }
         Step::Key(name) => {
             let key = key_named(name)?;

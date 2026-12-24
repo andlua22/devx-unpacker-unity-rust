@@ -748,27 +748,6 @@ pub fn spawn_fullscreen_backdrop(
     }
 }
 
-/// Inserts a stretched APK UI panel texture (`ui/*.png`) cleanly behind a Bevy container's children.
-pub fn spawn_chrome_backdrop(
-    parent: &mut ChildSpawnerCommands,
-    asset_server: &AssetServer,
-    sprite_path: &str,
-    tint: Color,
-) {
-    parent.spawn((
-        Pickable::IGNORE,
-        ImageNode::new(asset_server.load(sprite_path.to_owned())).with_color(tint),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(0.0),
-            top: Val::Px(0.0),
-            width: Val::Percent(100.0),
-            height: Val::Percent(100.0),
-            ..default()
-        },
-    ));
-}
-
 /// Shared hover/press styling system for every Pure-Bevy [`UiPaletteButton`].
 pub fn style_palette_buttons(
     mut buttons: Query<

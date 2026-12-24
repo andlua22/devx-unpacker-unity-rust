@@ -2,7 +2,7 @@
   "id": "AnnouncePanel",
   "kind": "panel",
   "title": "AnnouncePanel",
-  "status": "scaffolded",
+  "status": "implemented",
   "priority": 2012,
   "deps": [],
   "source": {
@@ -13,62 +13,66 @@
       {
         "name": "onInit",
         "rva": "0x18D871C",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "onShow",
         "rva": "0x18D8A18",
-        "status": "todo"
+        "status": "ported",
+        "note": "No type means the notice. ShowAnnounce carries the type."
       },
       {
         "name": "NoticeChange",
         "rva": "0x18D8FDC",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "onDestroy",
         "rva": "0x18D91C0",
-        "status": "todo"
+        "status": "ported",
+        "note": "The only work is dropping the onNoticeLoadedComplete subscription; here only open panels react to NoticeContent."
       },
       {
         "name": "CloseImpl",
         "rva": "0x18D9360",
-        "status": "todo"
+        "status": "ported",
+        "note": "The analytics report \"114\" is not sent: there is no server. A server would only need to accept it."
       },
       {
         "name": "LoadInfoFileComplete",
         "rva": "0x18D95CC",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "ShowNextPage",
         "rva": "0x18D97C8",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "Awake",
         "rva": "0x18D99AC",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "Calls only View.Awake, gameObject getters and ViewMgr.addView; slot lookup and panel registration are done by the generated slots and ported/runtime.rs."
       },
       {
         "name": ".ctor",
         "rva": "0x18D9C00",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<onInit>b__7_0",
         "rva": "0x18D9C64",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<onInit>b__7_1",
         "rva": "0x18D9C70",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<onInit>b__7_2",
         "rva": "0x18D9C8C",
-        "status": "todo"
+        "status": "ported"
       }
     ],
     "opens": []
@@ -84,72 +88,77 @@
       "command": "validate",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
-        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8",
+        "bevy_zero_game/src/ported/announce_panel.rs": "75198bee3b754aacc26907e80faf8be374be120efcc701a3b750e1647ff4c874",
         "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
-        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+        "port/scenarios/AnnouncePanel.json": "162ba2771aa2fb6ba9a6e836f989ade3a430d8a10e6806a02c335b668f5957e8"
       },
-      "duration_ms": 193,
+      "duration_ms": 466,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798110945
+      "at": 1798114856
     },
     {
       "name": "clippy",
       "command": "cargo clippy --all-targets --message-format=short",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
-        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8",
+        "bevy_zero_game/src/ported/announce_panel.rs": "75198bee3b754aacc26907e80faf8be374be120efcc701a3b750e1647ff4c874",
         "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
-        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+        "port/scenarios/AnnouncePanel.json": "162ba2771aa2fb6ba9a6e836f989ade3a430d8a10e6806a02c335b668f5957e8"
       },
-      "duration_ms": 214,
+      "duration_ms": 5809,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798110945
+      "at": 1798114862
     },
     {
       "name": "test",
       "command": "cargo test ported::",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
-        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8",
+        "bevy_zero_game/src/ported/announce_panel.rs": "75198bee3b754aacc26907e80faf8be374be120efcc701a3b750e1647ff4c874",
         "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
-        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+        "port/scenarios/AnnouncePanel.json": "162ba2771aa2fb6ba9a6e836f989ade3a430d8a10e6806a02c335b668f5957e8"
       },
-      "duration_ms": 220,
+      "duration_ms": 14822,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798110946
+      "at": 1798114876
     },
     {
       "name": "scenario",
       "command": "cargo run -- --smoke-scenario port/scenarios/AnnouncePanel.json --out port/.verify/AnnouncePanel --no-audio",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
-        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8",
+        "bevy_zero_game/src/ported/announce_panel.rs": "75198bee3b754aacc26907e80faf8be374be120efcc701a3b750e1647ff4c874",
         "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
-        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+        "port/scenarios/AnnouncePanel.json": "162ba2771aa2fb6ba9a6e836f989ade3a430d8a10e6806a02c335b668f5957e8"
       },
-      "duration_ms": 3306,
+      "duration_ms": 18978,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798110949
+      "at": 1798114895
     },
     {
       "name": "screenshot",
       "command": "screenshot",
       "exit": 2,
-      "artifact_sha256": "1e50c4c93a65a344bde157c5c100961a6c40aefaf9d1da309bb24a534a01b2f1",
+      "artifact_sha256": "955fb0fa3c3044596638aceffeb56bd8c4b96df6750c7d9f822b7bff3dcc7c4a",
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "cfa0b65bfe4753f7eafd1fe6158235e9ee56587344a35f50cdd94898beb1ca0b",
-        "bevy_zero_game/src/ported/announce_panel.rs": "90d31507d87ed8cece61b04d806d9fefe4c55e8aac53588928f52f0daa9c146c",
+        "bevy_zero_game/assets/ui_panels/AnnouncePanel.json": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8",
+        "bevy_zero_game/src/ported/announce_panel.rs": "75198bee3b754aacc26907e80faf8be374be120efcc701a3b750e1647ff4c874",
         "bevy_zero_game/src/ported/announce_panel_gen.rs": "9a2b9f35f2c6c09c109030dfddc049eb5229dcf3ded8065e04ebe01e1c1383ef",
-        "port/scenarios/AnnouncePanel.json": "b57aab0438fcbcef1be1c3ea335dddbf6df08791cfd4545e7131c92dd5b8eb12"
+        "port/scenarios/AnnouncePanel.json": "162ba2771aa2fb6ba9a6e836f989ade3a430d8a10e6806a02c335b668f5957e8"
       },
-      "duration_ms": 0,
+      "duration_ms": 4,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798110949
+      "at": 1798114895
     }
   ],
-  "unknowns": []
+  "unknowns": [
+    "Whether MultiLanguageMgr.CurrentLanguageIndex 11 (Korean) can ever be selected: no cfg.MultiLanguageIndexCfg row has it.",
+    "The notice text comes from a remote server, so the notice page is empty until NoticeContent is set.",
+    "LoginPanel.onShow (not ported) shows the notice by itself while LoginMgr.showNotice is set."
+  ],
+  "installed_sha256": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8"
 }
