@@ -69,6 +69,29 @@ pub struct Link {
     pub to: Symbol,
     pub evidence: String,
 }
+/// A field the controller fills from `GameObjectData.GameObjects[slot]`.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct SlotField {
+    pub slot: usize,
+    pub field: String,
+    /// Component taken from the slot's object; `None` for the object itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    pub evidence: String,
+}
+/// A listener the controller registers.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
+pub struct Handler {
+    /// Field name, or `GameObjects[n]` for a slot no field holds.
+    pub target: String,
+    pub event: String,
+    /// Full method name as the binary's metadata usage names it.
+    pub callback: String,
+    /// Set when the callback is one of this type's own methods.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub method_index: Option<usize>,
+    pub evidence: String,
+}
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Script {
     pub assembly: String,
@@ -80,6 +103,10 @@ pub struct Script {
     pub csharp: String,
     #[serde(default)]
     pub pseudo_c: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controller: Vec<SlotField>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub handlers: Vec<Handler>,
     #[serde(default)]
     pub links: Vec<Link>,
     #[serde(default)]
@@ -163,7 +190,54 @@ impl Script {
             }
         }
     }
+    /// Joins the panel's root `GameObjectData` slots with the controller's
+    /// fields. A slot no setup method fills is matched by name and says so;
+    /// anything else is reported, never guessed.
+    fn bind_slots(&mut self, doc: &UiPanelDoc) {
+        let simple = self.name.rsplit('.').next().unwrap_or(&self.name);
+        if doc.name != simple {
+            return;
+        }
+        for b in &doc.script_bindings {
+            let (Some(slot), Some("")) = (b.slot_index, b.owner_path.as_deref()) else {
+                continue;
+            };
+            if b.script_name != "GameObjectData" || b.field_name != "GameObjects" {
+                continue;
+            }
+            if !self.controller.iter().any(|c| c.slot == slot) {
+                if self.fields.iter().any(|f| f.name == b.target_name) {
+                    self.controller.push(SlotField {
+                        slot,
+                        field: b.target_name.clone(),
+                        component: None,
+                        evidence: "name candidate".into(),
+                    });
+                } else {
+                    self.diagnostics.push(format!(
+                        "Unmatched slot {slot} ({}) in {}",
+                        b.target_name, doc.name
+                    ));
+                }
+            }
+            let Some(id) = b.target_go_ref.and_then(|r| doc.identity(r)) else {
+                continue;
+            };
+            for held in self.controller.iter().filter(|c| c.slot == slot) {
+                if let Some(field) = self.fields.iter().position(|f| f.name == held.field) {
+                    self.links.push(Link {
+                        from: Symbol::Field(field),
+                        to: Symbol::Resource(id.clone()),
+                        evidence: format!("{} slot {slot} in {}", held.evidence, doc.name),
+                    });
+                }
+            }
+        }
+        self.controller
+            .sort_by(|a, b| (a.slot, &a.field).cmp(&(b.slot, &b.field)));
+    }
     pub fn bind_panel(&mut self, doc: &UiPanelDoc) {
+        self.bind_slots(doc);
         for b in &doc.script_bindings {
             if self.name != b.script_name && self.name.rsplit('.').next() != Some(&b.script_name) {
                 continue;

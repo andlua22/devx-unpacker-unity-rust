@@ -695,16 +695,12 @@ fn read_i32(bytes: &[u8], off: usize) -> ScriptResult<i32> {
 
 impl Il2CppDumpReport {
     /// Preserve the two existing source renderers alongside navigable metadata.
-    pub fn script_ir(&self, index: usize) -> ScriptResult<devx_script_ir::Script> {
+    /// Fields and methods of one type, without any recovered source.
+    fn script_tables(&self, index: usize) -> ScriptResult<devx_script_ir::Script> {
         use devx_script_ir::{Field, Method, Script};
-        let td = self
-            .types
-            .iter()
-            .find(|t| t.type_def_index == index)
-            .ok_or_else(|| ScriptError::InvalidIl2Cpp(format!("missing type {index}")))?;
+        let td = self.type_at(index)?;
         let methods = self.list_type_methods(index)?;
-        let pseudo = self.format_type_csharp(index, true);
-        let mut script = Script {
+        Ok(Script {
             assembly: td.assembly_name.clone(),
             name: td.full_name.clone(),
             base: td.parent.clone(),
@@ -729,16 +725,148 @@ impl Il2CppDumpReport {
                     is_abstract: m.is_abstract,
                 })
                 .collect(),
-            csharp: self.format_type_csharp(index, false)?,
-            pseudo_c: pseudo.as_ref().cloned().unwrap_or_default(),
+            csharp: String::new(),
+            pseudo_c: String::new(),
+            controller: vec![],
+            handlers: vec![],
             links: vec![],
             diagnostics: vec![],
+        })
+    }
+
+    fn type_at(&self, index: usize) -> ScriptResult<&Il2CppRecoveredType> {
+        self.types
+            .iter()
+            .find(|t| t.type_def_index == index)
+            .ok_or_else(|| ScriptError::InvalidIl2Cpp(format!("missing type {index}")))
+    }
+
+    /// The type's slot assignments and listener registrations only; no
+    /// pseudo-C is recovered, so this is cheap enough to run over many types.
+    pub fn controller_ir(&self, index: usize) -> ScriptResult<devx_script_ir::Script> {
+        let mut script = self.script_tables(index)?;
+        self.read_controller(self.type_at(index)?, &mut script)?;
+        Ok(script)
+    }
+
+    /// The ARM64 listing of one method, whole, with metadata usages named.
+    pub fn method_listing(&self, rva: u64, body_size: usize) -> ScriptResult<String> {
+        let options = Il2CppDisasmOptions {
+            hex_bytes: false,
+            field_names: false,
+            annotations: true,
+            cfg: false,
+            max_instructions: body_size / 4 + 1,
         };
+        Ok(self.disassemble_rva(rva, None, None, &options)?.text)
+    }
+
+    pub fn script_ir(&self, index: usize) -> ScriptResult<devx_script_ir::Script> {
+        let pseudo = self.format_type_csharp(index, true);
+        let mut script = self.script_tables(index)?;
+        script.csharp = self.format_type_csharp(index, false)?;
+        script.pseudo_c = pseudo.as_ref().cloned().unwrap_or_default();
         script.index();
         if let Err(err) = pseudo {
             script.diagnostics.push(err.to_string());
         }
+        self.read_controller(self.type_at(index)?, &mut script)?;
         Ok(script)
+    }
+}
+
+impl Il2CppDumpReport {
+    /// Fills `controller` and `handlers` from the ARM64 listings of the type's
+    /// own methods.
+    fn read_controller(
+        &self,
+        td: &Il2CppRecoveredType,
+        script: &mut devx_script_ir::Script,
+    ) -> ScriptResult<()> {
+        use crate::bindings::{Event, Setup, Source, read_setup};
+        if !self.arch.eq_ignore_ascii_case("arm64") {
+            return Ok(());
+        }
+        let mut setup = Setup::default();
+        for method in &script.methods {
+            if method.rva == 0 || method.body_size == 0 {
+                continue;
+            }
+            read_setup(
+                &self.method_listing(method.rva, method.body_size)?,
+                &mut setup,
+            );
+        }
+        let field_name = |ty: &Il2CppRecoveredType, offset: u64| {
+            let mut ty = Some(ty);
+            // Bounded so a damaged parent chain cannot loop.
+            for _ in 0..16 {
+                let current = ty?;
+                let found = current
+                    .fields
+                    .iter()
+                    .find(|f| !f.is_static && f.offset >= 0 && f.offset as u64 == offset);
+                if let Some(field) = found {
+                    return Some(field.name.clone());
+                }
+                ty = self.type_named(&current.parent);
+            }
+            None
+        };
+        for ((slot, offset), component) in &setup.slots {
+            match field_name(td, *offset) {
+                Some(field) => script.controller.push(devx_script_ir::SlotField {
+                    slot: *slot,
+                    field,
+                    component: component.clone(),
+                    evidence: "ARM64 assignment".into(),
+                }),
+                None => script.diagnostics.push(format!(
+                    "Slot {slot} is stored at unknown offset {offset:#x}"
+                )),
+            }
+        }
+        for (source, event, callback) in setup.handlers {
+            let target = match source {
+                Source::Field(offset) => {
+                    field_name(td, offset).unwrap_or_else(|| format!("field at {offset:#x}"))
+                }
+                Source::Slot(slot) => format!("GameObjects[{slot}]"),
+            };
+            let event = match event {
+                Event::Member(class, offset) => self
+                    .type_named(&class)
+                    .and_then(|ty| field_name(ty, offset))
+                    .unwrap_or_else(|| format!("{class} member at {offset:#x}")),
+                Event::AddListener => "AddListener".into(),
+            };
+            let callback = callback.trim_end_matches("()").to_owned();
+            let own = callback
+                .strip_prefix(&td.full_name.replace('/', "."))
+                .and_then(|rest| rest.strip_prefix('.'));
+            let handler = devx_script_ir::Handler {
+                method_index: own.and_then(|name| {
+                    script
+                        .methods
+                        .iter()
+                        .find(|m| m.name == name)
+                        .map(|m| m.index)
+                }),
+                target,
+                event,
+                callback,
+                evidence: "ARM64 registration".into(),
+            };
+            if !script.handlers.contains(&handler) {
+                script.handlers.push(handler);
+            }
+        }
+        Ok(())
+    }
+
+    fn type_named(&self, name: &str) -> Option<&Il2CppRecoveredType> {
+        let index = *self.type_lookup.get(name)?;
+        self.types.iter().find(|t| t.type_def_index == index)
     }
 }
 

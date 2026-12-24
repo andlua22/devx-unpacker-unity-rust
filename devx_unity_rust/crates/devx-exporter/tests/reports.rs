@@ -354,3 +354,65 @@ fn script_ir_links_overloads_and_panel_resources_and_emits_compilable_rust() {
         String::from_utf8_lossy(&compiled.stderr)
     );
 }
+
+#[test]
+fn a_view_controller_is_joined_to_its_panel_slots() {
+    use devx_script_ir::{Script, Symbol};
+    use devx_unity_schema::ObjectId;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    let mut panel: Value = serde_json::from_str(CANVAS).unwrap();
+    panel["name"] = "MailPanel".into();
+    let slot = |index: usize, name: &str| {
+        json!({
+            "script_name": "GameObjectData", "field_name": "GameObjects",
+            "slot_index": index, "owner_path": "", "target_name": name,
+            "target_go_ref": {"file_index": 0, "path_id": index + 2},
+        })
+    };
+    panel["script_bindings"] = json!([
+        slot(0, "btn_back"),
+        slot(1, "txt_title"),
+        slot(2, "Image (3)"),
+    ]);
+    fs::write(dir.join("panel.json"), panel.to_string()).unwrap();
+    let field = |name: &str, offset: i32| json!({"name": name, "ty": "GameObject", "offset": offset, "is_static": false});
+    let ir = json!({
+        "assembly": "Assembly-CSharp.dll", "name": "SC.UI.MailPanel", "base": "View",
+        "fields": [field("m_close", 0x50), field("txt_title", 0x58)],
+        "methods": [],
+        // Slot 0 was read from the setup method; the field is named differently.
+        "controller": [{"slot": 0, "field": "m_close", "evidence": "ARM64 assignment"}],
+    });
+    fs::write(dir.join("mail.json"), ir.to_string()).unwrap();
+
+    let doc = report(dir, &["script-ir", "mail.json", "--panel", "panel.json"], 0);
+    let script: Script = serde_json::from_value(doc).unwrap();
+    let held: Vec<_> = script
+        .controller
+        .iter()
+        .map(|c| (c.slot, c.field.as_str(), c.evidence.as_str()))
+        .collect();
+    assert_eq!(
+        held,
+        [
+            (0, "m_close", "ARM64 assignment"),
+            (1, "txt_title", "name candidate"),
+        ]
+    );
+    assert!(
+        script
+            .diagnostics
+            .iter()
+            .any(|d| d.contains("slot 2 (Image (3))"))
+    );
+    let target = |id: i64| Symbol::Resource(ObjectId::new("Canvas.unity", id));
+    for (field, id) in [(0, 2), (1, 3)] {
+        assert!(
+            script
+                .neighbors(&Symbol::Field(field))
+                .any(|l| l.to == target(id)),
+            "field {field} is not linked to its slot object"
+        );
+    }
+}

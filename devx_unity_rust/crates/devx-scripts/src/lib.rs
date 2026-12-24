@@ -2,6 +2,7 @@
 //! inspector plus Unity `MonoScript` (`class_id == 115`) catalog correlation.
 
 pub use devx_script_ir as ir;
+pub mod bindings;
 pub mod il2cpp;
 pub mod mono_pe;
 pub mod oc;
