@@ -4,6 +4,7 @@
 pub use devx_script_ir as ir;
 pub mod bindings;
 pub mod il2cpp;
+pub mod index;
 pub mod mono_pe;
 pub mod oc;
 

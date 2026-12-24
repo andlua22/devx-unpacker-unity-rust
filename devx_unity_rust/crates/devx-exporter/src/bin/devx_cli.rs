@@ -41,6 +41,8 @@ Usage:
   devx_cli script-ir <input> [--type <name> [--asm <assembly>]] [--panel <file>]... [--view ir|pseudo-c|csharp|rust]
   devx_cli script-ir --api
   devx_cli ui-routes <input> --panels <dir> --out <ui_routes.json> [--asm <assembly>]
+  devx_cli script-index build <input> [--cache <dir>]
+  devx_cli script-index query <input> (--callees <m> | --callers <m> | --refs <Class.Method> | --readers <Class.field> | --writers <Class.field> | --strings <substr>) [--cache <dir>]
   devx_cli validate <assets_dir> [--strict]
   devx_cli coverage <assets_dir>
   devx_cli diff <expected> <actual> [--tolerance <absolute>]
@@ -74,6 +76,7 @@ fn main() -> ExitCode {
     let res = match args[0].as_str() {
         "script-ir" => cmd_script_ir(&args[1..]),
         "ui-routes" => cmd_ui_routes(&args[1..]),
+        "script-index" => cmd_script_index(&args[1..]),
         "validate" | "coverage" | "diff" => cmd_report(&args),
         "inspect" => cmd_inspect(&args[1..]),
         "extract-ab" => cmd_extract_ab(&args[1..]),
@@ -2093,6 +2096,110 @@ fn cmd_report(args: &[String]) -> Result<(), String> {
         {
             return Err("validation failed".into());
         }
+    }
+    Ok(())
+}
+
+const INDEX_QUERIES: [&str; 6] = [
+    "--callees",
+    "--callers",
+    "--refs",
+    "--readers",
+    "--writers",
+    "--strings",
+];
+
+fn cmd_script_index(args: &[String]) -> Result<(), String> {
+    use devx_exporter::index_cache;
+    use devx_scripts::index::{ScriptIndex, UseKind};
+    let flags: Vec<&str> = INDEX_QUERIES.iter().copied().chain(["--cache"]).collect();
+    let pos = positional_args(args, &flags, &[]);
+    let [action, input] = pos.as_slice() else {
+        return Err("script-index requires `build` or `query`, then an input file".into());
+    };
+    let mut asked = Vec::new();
+    for flag in INDEX_QUERIES {
+        asked.extend(flag_value(args, flag)?.map(|value| (flag, value)));
+    }
+    match (action.as_str(), asked.len()) {
+        ("build", 0) | ("query", 1) => {}
+        _ => return Err("`build` takes no query and `query` takes exactly one".into()),
+    }
+    let root = match flag_value(args, "--cache")? {
+        Some(dir) => PathBuf::from(dir),
+        None => index_cache::default_root().map_err(|e| e.to_string())?,
+    };
+    let dir =
+        index_cache::directory(&root, Path::new(input)).map_err(|e| format!("{input}: {e}"))?;
+    let index = match index_cache::load(&dir)? {
+        Some(index) => index,
+        None => {
+            let report = load_il2cpp_report(input)?;
+            let index = ScriptIndex::build(&report).map_err(|e| e.to_string())?;
+            index
+                .write_dir(&dir)
+                .map_err(|e| format!("{}: {e}", dir.display()))?;
+            index
+        }
+    };
+    let Some((flag, value)) = asked.first() else {
+        println!(
+            "{} methods, {} direct call edges, {} references in {}",
+            index.methods.len(),
+            index.calls.len(),
+            index.uses.len(),
+            dir.display()
+        );
+        return Ok(());
+    };
+    let line = |rva: u64| {
+        let names = index.names(rva);
+        let more = names.len().saturating_sub(4);
+        let shown = names[..names.len() - more].join(", ");
+        match more {
+            0 => println!("0x{rva:X}  {shown}"),
+            _ => println!("0x{rva:X}  {shown} (+{more} sharing this body)"),
+        }
+    };
+    let entries = || {
+        let found = index.resolve(value);
+        if found.is_empty() {
+            Err(format!("no method named `{value}`"))
+        } else {
+            Ok(found)
+        }
+    };
+    let used = |kind: UseKind, matches: &dyn Fn(&str) -> bool| {
+        for (rva, _, text) in index.uses.iter().filter(|u| u.1 == kind && matches(&u.2)) {
+            if kind == UseKind::String {
+                print!("{text:?}  ");
+            }
+            line(*rva);
+        }
+    };
+    match *flag {
+        "--callees" => {
+            let from = entries()?;
+            let to: std::collections::BTreeSet<u64> = index
+                .calls
+                .iter()
+                .filter(|call| from.contains(&call.0))
+                .map(|call| call.1)
+                .collect();
+            to.into_iter().for_each(line);
+        }
+        "--callers" => {
+            let to = entries()?;
+            index
+                .calls
+                .iter()
+                .filter(|call| to.contains(&call.1))
+                .for_each(|call| line(call.0));
+        }
+        "--refs" => used(UseKind::Method, &|text| text == value),
+        "--readers" => used(UseKind::Read, &|text| text == value),
+        "--writers" => used(UseKind::Write, &|text| text == value),
+        _ => used(UseKind::String, &|text| text.contains(value.as_str())),
     }
     Ok(())
 }

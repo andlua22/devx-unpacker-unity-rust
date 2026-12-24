@@ -412,12 +412,18 @@ impl LoadedIl2CppSession {
             .cloned()
             .ok_or_else(|| Error::Other(format!("TypeDef #{type_def_index} out of bounds")))?;
         let (_img_idx, image_name) = self.resolve_type_image(type_def_index);
-        let sorted_addrs = self
-            .disasm_cache
-            .as_ref()
-            .and_then(|o| o.as_ref())
-            .map(|(_, addrs)| addrs.clone())
-            .unwrap_or_else(|| self.il2cpp.build_sorted_method_addresses());
+        // The sorted address table is costly to build and to copy, and callers
+        // list every type: build it once and lend it to the loop.
+        let _ = self.ensure_disassembler();
+        let cache = self.disasm_cache.take();
+        let built;
+        let sorted_addrs: &[u64] = match &cache {
+            Some(Some((_, addrs))) => addrs,
+            _ => {
+                built = self.il2cpp.build_sorted_method_addresses();
+                &built
+            }
+        };
         let arch = self.il2cpp.detect_architecture();
         let method_end = td.method_start as usize + td.method_count as usize;
         let mut out = Vec::with_capacity(td.method_count.max(0) as usize);
@@ -455,7 +461,7 @@ impl LoadedIl2CppSession {
                 0
             };
             let body_size = if rva > 0 {
-                self.il2cpp.get_method_body_size(rva, &sorted_addrs) + (rva - clean_rva) as usize
+                self.il2cpp.get_method_body_size(rva, sorted_addrs) + (rva - clean_rva) as usize
             } else {
                 0
             };
@@ -473,6 +479,7 @@ impl LoadedIl2CppSession {
                 thumb,
             });
         }
+        self.disasm_cache = cache;
         Ok(out)
     }
 

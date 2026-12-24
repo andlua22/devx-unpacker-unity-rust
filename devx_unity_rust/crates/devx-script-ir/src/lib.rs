@@ -52,6 +52,9 @@ pub struct Method {
     pub rva: u64,
     pub body_size: usize,
     pub is_abstract: bool,
+    /// A static method has no `this` in its first register.
+    #[serde(default)]
+    pub is_static: bool,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", content = "value", rename_all = "snake_case")]

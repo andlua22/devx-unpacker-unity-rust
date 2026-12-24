@@ -32,6 +32,8 @@ unity-asset-core.workspace = true
 unity-asset-yaml.workspace = true
 zip.workspace = true
 
+sha2 = "0.11.1"
+
 [dev-dependencies]
 bevy = { version = "=0.20.1", default-features = false, features = ["std", "bevy_asset"] }
 devx-unity-runtime = { path = "../devx-unity-runtime" }

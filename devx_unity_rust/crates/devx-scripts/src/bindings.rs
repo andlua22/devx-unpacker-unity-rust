@@ -59,6 +59,8 @@ struct State {
     fields: HashMap<u64, Value>,
     delegates: HashMap<u32, String>,
     results: u32,
+    /// Offsets of `this` read (`false`) or written (`true`).
+    accesses: BTreeSet<(u64, bool)>,
 }
 
 const SP: u8 = 31;
@@ -157,13 +159,16 @@ impl State {
         }
     }
 
-    fn load(&self, base: u8, offset: u64) -> Option<Value> {
+    fn load(&mut self, base: u8, offset: u64) -> Option<Value> {
         if base == SP {
             return self.stack.get(&offset).cloned();
         }
         let (value, offset) = self.pointer(base, offset)?;
         match &value {
-            Value::This => Some(Value::Field(offset)),
+            Value::This => {
+                self.accesses.insert((offset, false));
+                Some(Value::Field(offset))
+            }
             // `*method_info_cell` is still that method.
             Value::Method(label) if offset == 0 => Some(Value::Method(label.clone())),
             Value::Data | Value::Slot(..) | Value::Field(_) | Value::Member(_) => {
@@ -196,8 +201,12 @@ impl State {
             return;
         };
         match (Some(target), value) {
-            (Some(Value::This), Some(value)) => {
-                let value = self.held(&value);
+            (Some(Value::This), value) => {
+                self.accesses.insert((offset, true));
+                let Some(value) = value.map(|v| self.held(&v)) else {
+                    self.fields.remove(&offset);
+                    return;
+                };
                 if let Value::Slot(slot, component) = &value {
                     setup.slots.insert((*slot, offset), component.clone());
                 }
@@ -378,21 +387,36 @@ impl State {
     }
 }
 
+/// The instruction lines of a listing: address, instruction, comment.
+pub(crate) fn instructions(listing: &str) -> impl Iterator<Item = (u64, &str, &str)> {
+    listing.lines().filter_map(|line| {
+        let (head, body) = line.split_once(": ")?;
+        let address = u64::from_str_radix(head.trim_start().strip_prefix("0x")?, 16).ok()?;
+        let (instruction, comment) = body.split_once("//").unwrap_or((body, ""));
+        Some((address, instruction.trim(), comment.trim()))
+    })
+}
+
+fn walk(listing: &str, instance: bool, setup: &mut Setup) -> State {
+    let mut state = State::default();
+    if instance {
+        state.registers.insert(0, Value::This);
+    }
+    for (_, instruction, comment) in instructions(listing) {
+        state.step(instruction, comment, setup);
+    }
+    state
+}
+
 /// Walks an instance method's ARM64 listing (`0x…:  MNEMONIC ops  // note`).
 /// `setup` collects across methods of one class.
 pub fn read_setup(listing: &str, setup: &mut Setup) {
-    let mut state = State::default();
-    state.registers.insert(0, Value::This);
-    for line in listing.lines() {
-        let Some((head, body)) = line.split_once(": ") else {
-            continue;
-        };
-        if !head.trim_start().starts_with("0x") {
-            continue;
-        }
-        let (instruction, comment) = body.split_once("//").unwrap_or((body, ""));
-        state.step(instruction.trim(), comment.trim(), setup);
-    }
+    walk(listing, true, setup);
+}
+
+/// Offsets an instance method reads (`false`) and writes (`true`) on `this`.
+pub fn field_accesses(listing: &str) -> BTreeSet<(u64, bool)> {
+    walk(listing, true, &mut Setup::default()).accesses
 }
 
 /// Panels a method's metadata references can open (`ViewMgr.Show*View<T>`) and

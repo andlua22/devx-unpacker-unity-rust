@@ -723,6 +723,7 @@ impl Il2CppDumpReport {
                     rva: m.rva,
                     body_size: m.body_size,
                     is_abstract: m.is_abstract,
+                    is_static: m.is_static,
                 })
                 .collect(),
             csharp: String::new(),
@@ -789,7 +790,7 @@ impl Il2CppDumpReport {
         }
         let mut setup = Setup::default();
         for method in &script.methods {
-            if method.rva == 0 || method.body_size == 0 {
+            if method.is_static || method.rva == 0 || method.body_size == 0 {
                 continue;
             }
             read_setup(
@@ -798,20 +799,7 @@ impl Il2CppDumpReport {
             );
         }
         let field_name = |ty: &Il2CppRecoveredType, offset: u64| {
-            let mut ty = Some(ty);
-            // Bounded so a damaged parent chain cannot loop.
-            for _ in 0..16 {
-                let current = ty?;
-                let found = current
-                    .fields
-                    .iter()
-                    .find(|f| !f.is_static && f.offset >= 0 && f.offset as u64 == offset);
-                if let Some(field) = found {
-                    return Some(field.name.clone());
-                }
-                ty = self.type_named(&current.parent);
-            }
-            None
+            self.field_at(ty, offset).map(|(_, name)| name.to_owned())
         };
         for ((slot, offset), component) in &setup.slots {
             match field_name(td, *offset) {
@@ -862,6 +850,28 @@ impl Il2CppDumpReport {
             }
         }
         Ok(())
+    }
+
+    /// The instance field at `offset` of `ty`, and the class that declares it.
+    pub(crate) fn field_at<'a>(
+        &'a self,
+        ty: &'a Il2CppRecoveredType,
+        offset: u64,
+    ) -> Option<(&'a Il2CppRecoveredType, &'a str)> {
+        let mut ty = Some(ty);
+        // Bounded so a damaged parent chain cannot loop.
+        for _ in 0..16 {
+            let current = ty?;
+            let found = current
+                .fields
+                .iter()
+                .find(|f| !f.is_static && f.offset >= 0 && f.offset as u64 == offset);
+            if let Some(field) = found {
+                return Some((current, &field.name));
+            }
+            ty = self.type_named(&current.parent);
+        }
+        None
     }
 
     fn type_named(&self, name: &str) -> Option<&Il2CppRecoveredType> {

@@ -2897,6 +2897,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml",
+ "sha2",
  "tar",
  "tempfile",
  "thiserror 2.0.21",
@@ -2945,6 +2946,7 @@ dependencies = [
  "il2cpp_dumper",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.21",
  "unity-asset-binary",
 ]
