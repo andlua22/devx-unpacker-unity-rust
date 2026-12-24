@@ -3,6 +3,7 @@
 
 pub mod announce_panel;
 pub mod announce_panel_gen;
+pub mod cfg;
 pub mod mail_panel;
 pub mod mail_panel_gen;
 pub mod runtime;

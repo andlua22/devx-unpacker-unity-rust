@@ -5616,6 +5616,33 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hand_written_gun_rows_agree_with_the_generated_ones() {
+        use crate::ported::cfg::gun_cfg;
+        let assets = resolve_assets_root();
+        let generated = gun_cfg::load(&assets).unwrap();
+        let text = std::fs::read_to_string(assets.join(gun_cfg::FILE)).unwrap();
+        let hand: DecodedOcFile<GunCfgEntry> = serde_json::from_str(&text).unwrap();
+        assert_eq!(hand.records.len(), generated.len());
+        for (g, h) in generated.iter().zip(&hand.records) {
+            macro_rules! same {
+                ($($field:ident),+) => {
+                    $(assert_eq!(h.$field, g.$field, "gun {}: {}", g.id, stringify!($field));)+
+                };
+            }
+            same!(id, name, gun_type, gun_type_name, can_auto, can_lianfa, lianfa_bullet_num);
+            same!(sandan_bullet_num, gravity, bullet_down, bullet_ids, build_bullet_id);
+            same!(factors, move_speed_factors, aim_zhan, aim_dun, aim_pa, aim_zhan_rush);
+            same!(aim_dun_rush, shoot_zhan, shoot_dun, shoot_pa, change_bullet_zhan);
+            same!(change_bullet_pa, zhuangtian_zhan01, zhuangtian_pa01, anim_swim_aim);
+            same!(anim_swim_shoot, anim_swim_reload, use_in_water, sound_setting_path);
+            same!(show_in_store, main_panel_aim, effects, audios);
+            // Integers in the class; the hand-written rows read them as floats.
+            assert_eq!(h.lianfa_bullet_interval, g.lianfa_bullet_interval as f32);
+            assert_eq!(h.zero_point_distance, g.zero_point_distance as f32);
+        }
+    }
+
+    #[test]
     fn parses_res_config_and_server_list_xml() {
         let res = parse_res_config("ResRootPath = res/\nIsOpenResDivide = false\n");
         assert_eq!(res.res_root_path, "res/");

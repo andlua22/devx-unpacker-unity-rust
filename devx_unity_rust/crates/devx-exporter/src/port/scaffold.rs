@@ -277,9 +277,12 @@ pub fn scenario(id: &str) -> String {
 }
 
 /// `mod.rs`: the modules of every scaffolded panel and the plugin that adds them.
-pub fn module_list(panels: &BTreeMap<String, String>) -> String {
+pub fn module_list(panels: &BTreeMap<String, String>, cfg: bool) -> String {
     let mut out = String::from(GENERATED);
     out.push_str("//! Panels ported from the original game.\n\n");
+    if cfg {
+        out.push_str("pub mod cfg;\n");
+    }
     for module in panels.keys() {
         let _ = writeln!(out, "pub mod {module};\npub mod {module}_gen;");
     }
@@ -387,7 +390,10 @@ mod tests {
             !plugin_file.contains("btn_ok:"),
             "objects are slots, not state"
         );
-        let list = module_list(&[("test_panel".to_owned(), "TestPanelPlugin".to_owned())].into());
+        let list = module_list(
+            &[("test_panel".to_owned(), "TestPanelPlugin".to_owned())].into(),
+            false,
+        );
         assert!(list.contains("app.add_plugins(test_panel::TestPanelPlugin);"));
     }
 }

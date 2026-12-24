@@ -46,6 +46,7 @@ Usage:
   devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
   devx_cli port brief <id> <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--max-bytes <N>]
   devx_cli port install <id> <input> --game <dir> [--dir <ledger>] [--dry-run] [--accept-removed]
+  devx_cli port cfg <Table>... <input> --game <dir> [--dir <ledger>]
   devx_cli port verify <id> --game <dir> [--dir <ledger>]
   devx_cli port accept <id> --game <dir> [--dir <ledger>]
   devx_cli port scaffold <id> <input> --game <dir> [--dir <ledger>]
@@ -1848,6 +1849,11 @@ fn cmd_decode_oc(args: &[String]) -> Result<(), String> {
         "errors": decoded.errors,
         "tables": table_summaries,
     });
+    // A run over a few tables keeps what earlier runs listed.
+    let previous = std::fs::read(out_root.join("_summary.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+    let summary_payload = devx_scripts::oc::merge_summary(previous.as_ref(), summary_payload);
     std::fs::write(
         out_root.join("_summary.json"),
         serde_json::to_vec_pretty(&summary_payload).map_err(|e| e.to_string())?,
@@ -2147,6 +2153,9 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
     };
     match pos.as_slice() {
         [action, id] if action.as_str() == "verify" => port_verify(args, &ledger, &root, id),
+        [action, tables @ .., input] if action.as_str() == "cfg" && !tables.is_empty() => {
+            port_cfg(args, &ledger, tables, input)
+        }
         [action, id] if action.as_str() == "accept" => {
             let (mut feature, paths) = port_checked(args, &ledger, &root, id)?;
             let captures = port::verify::accept(&mut feature, &paths)?;
@@ -2210,7 +2219,7 @@ fn cmd_port(args: &[String]) -> Result<(), String> {
             ledger.save(&feature).map_err(io)?;
             Ok(())
         }
-        _ => Err("port requires `plan <input>`, `install <id> <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `verify <id>`, `accept <id>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
+        _ => Err("port requires `plan <input>`, `install <id> <input>`, `brief <id> <input>`, `scaffold <id> <input>`, `verify <id>`, `accept <id>`, `cfg <Table>... <input>`, `next`, `status`, `show <id>`, `done <id>` or `block <id>`".into()),
     }
 }
 
@@ -2419,6 +2428,67 @@ fn port_install(
     Ok(())
 }
 
+/// `src/ported/mod.rs`: every panel with a generated file, and the cfg tables.
+fn write_ported_modules(ledger: &devx_exporter::port::Ledger, dir: &Path) -> Result<(), String> {
+    use devx_exporter::port::scaffold;
+    let mut panels = std::collections::BTreeMap::new();
+    for feature in ledger.load_all().map_err(|e| e.to_string())?.values() {
+        let name = scaffold::module_name(feature);
+        if dir.join(format!("{name}_gen.rs")).is_file() {
+            panels.insert(name.to_owned(), feature.target.plugin.clone());
+        }
+    }
+    let text = scaffold::module_list(&panels, dir.join("cfg/mod.rs").is_file());
+    let path = dir.join("mod.rs");
+    std::fs::write(&path, formatted(text)).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn port_cfg(
+    args: &[String],
+    ledger: &devx_exporter::port::Ledger,
+    tables: &[String],
+    input: &str,
+) -> Result<(), String> {
+    use devx_exporter::port::cfg;
+    let io = |e: std::io::Error| e.to_string();
+    let game = PathBuf::from(flag_value(args, "--game")?.ok_or("port cfg requires --game <dir>")?);
+    let report = load_il2cpp_report(input)?;
+    let mut sources = Vec::new();
+    for table in tables {
+        let name = table.strip_prefix("cfg.").unwrap_or(table);
+        let ty = report
+            .find_type("Assembly-CSharp", "cfg", name)
+            .ok_or_else(|| format!("no class cfg.{name} in {input}"))?;
+        let schema = devx_scripts::oc::build_oc_schema(&report, ty)?;
+        let decoded = game.join(format!("assets/config/cfg.{name}.json"));
+        let decoded = std::fs::read(&decoded)
+            .map_err(|e| format!("{}: {e} (run decode-oc first)", decoded.display()))?;
+        let decoded = serde_json::from_slice(&decoded).map_err(|e| format!("cfg.{name}: {e}"))?;
+        sources.push((cfg::module_name(name), cfg::generate(&schema, &decoded)?));
+    }
+
+    let ported = game.join("src/ported");
+    let dir = ported.join("cfg");
+    std::fs::create_dir_all(&dir).map_err(io)?;
+    for (module, source) in &sources {
+        let path = dir.join(format!("{module}.rs"));
+        std::fs::write(&path, formatted(source.clone())).map_err(io)?;
+        println!("{}", path.display());
+    }
+    let mut modules = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(&dir).map_err(io)? {
+        let path = entry.map_err(io)?.path();
+        if path.extension().is_some_and(|e| e == "rs")
+            && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+            && stem != "mod"
+        {
+            modules.insert(stem.to_owned());
+        }
+    }
+    std::fs::write(dir.join("mod.rs"), formatted(cfg::module_list(&modules))).map_err(io)?;
+    write_ported_modules(ledger, &ported)
+}
+
 /// Rust source as rustfmt lays it out, or unchanged without rustfmt.
 fn formatted(source: String) -> String {
     use std::io::Write;
@@ -2492,15 +2562,7 @@ fn port_scaffold(
     if !dir.join(&by_hand).exists() {
         put(by_hand, scaffold::plugin(&feature, &script))?;
     }
-    // Every panel with a generated file belongs to the plugin list.
-    let mut panels = std::collections::BTreeMap::new();
-    for other in ledger.load_all().map_err(io)?.values() {
-        let name = scaffold::module_name(other);
-        if dir.join(format!("{name}_gen.rs")).is_file() {
-            panels.insert(name.to_owned(), other.target.plugin.clone());
-        }
-    }
-    put("mod.rs".to_owned(), scaffold::module_list(&panels))?;
+    write_ported_modules(ledger, &dir)?;
     let scenario = root.join("scenarios").join(format!("{id}.json"));
     if !scenario.exists() {
         std::fs::create_dir_all(root.join("scenarios")).map_err(io)?;

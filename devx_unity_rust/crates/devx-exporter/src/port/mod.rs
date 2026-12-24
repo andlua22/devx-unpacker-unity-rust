@@ -3,6 +3,7 @@
 //! names, addresses and hashes only, never recovered code.
 
 pub mod brief;
+pub mod cfg;
 pub mod install;
 pub mod plan;
 pub mod scaffold;

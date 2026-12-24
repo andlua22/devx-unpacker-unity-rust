@@ -280,6 +280,24 @@ pub fn resolve_cfg_type_for_path<'a>(
     report.find_type("Assembly-CSharp", "cfg", stem)
 }
 
+/// Adds to a run's `_summary.json` the tables only an earlier run decoded, and
+/// recounts.
+pub fn merge_summary(previous: Option<&Value>, mut current: Value) -> Value {
+    let stem = |table: &Value| table["file_stem"].as_str().unwrap_or_default().to_owned();
+    let mut tables: std::collections::BTreeMap<String, Value> = previous
+        .into_iter()
+        .chain([&current])
+        .flat_map(|summary| summary["tables"].as_array().into_iter().flatten())
+        .map(|table| (stem(table), table.clone()))
+        .collect();
+    tables.remove("");
+    let records: u64 = tables.values().filter_map(|t| t["count"].as_u64()).sum();
+    current["decoded_count"] = tables.len().into();
+    current["total_records"] = records.into();
+    current["tables"] = tables.into_values().collect();
+    current
+}
+
 /// Builds an [`OcTableSchema`] from IL2CPP type metadata for `ty`.
 pub fn build_oc_schema(
     report: &Il2CppDumpReport,
@@ -1026,6 +1044,20 @@ mod tests {
     fn push_oc_string(buf: &mut Vec<u8>, s: &str) {
         buf.extend_from_slice(&(s.len() as i32).to_le_bytes());
         buf.extend_from_slice(s.as_bytes());
+    }
+
+    #[test]
+    fn a_partial_run_keeps_the_other_tables_listed() {
+        let table = |stem: &str, count: u64| serde_json::json!({"file_stem": stem, "count": count});
+        let first = serde_json::json!({"tables": [table("cfg.B", 2), table("cfg.A", 1)]});
+        let second = serde_json::json!({"errors": [], "tables": [table("cfg.B", 5)]});
+        let merged = merge_summary(Some(&first), second);
+        assert_eq!(
+            merged["tables"],
+            serde_json::json!([table("cfg.A", 1), table("cfg.B", 5)])
+        );
+        assert_eq!(merged["decoded_count"], 2);
+        assert_eq!(merged["total_records"], 6);
     }
 
     #[test]
