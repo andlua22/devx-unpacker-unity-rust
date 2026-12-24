@@ -339,6 +339,22 @@ pub fn verify(feature: &mut Feature, paths: &Paths, log: &mut dyn FnMut(&str, &s
         record("screenshot", started, screenshots(paths, &id, &captures));
     }
 
+    // A check that found the same again keeps its earlier time, so that
+    // verifying unchanged work leaves the ledger file as it was.
+    for check in &mut checks {
+        let found_before = feature.checks.iter().find(|old| {
+            **old
+                == Check {
+                    at: old.at,
+                    duration_ms: old.duration_ms,
+                    ..check.clone()
+                }
+        });
+        if let Some(old) = found_before {
+            check.at = old.at;
+            check.duration_ms = old.duration_ms;
+        }
+    }
     let ok = checks.iter().all(|c| c.exit != FAILED);
     let needs_review = checks.iter().any(|c| c.exit == NEEDS_REVIEW);
     feature.checks = checks;

@@ -549,6 +549,13 @@ fn verify_waits_for_a_review_and_goes_stale_with_the_module() {
     port(&["done", "Canvas"], 0);
     let ledger = fs::read_to_string(dir.join("port/features/Canvas.json")).unwrap();
     assert!(!ledger.contains(dir.to_str().unwrap()), "{ledger}");
+    // Long enough for a fresh time to differ.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    verify(0);
+    assert_eq!(
+        fs::read_to_string(dir.join("port/features/Canvas.json")).unwrap(),
+        ledger
+    );
 
     fs::write(&module, "// changed").unwrap();
     let out = port(&["status"], 0);
