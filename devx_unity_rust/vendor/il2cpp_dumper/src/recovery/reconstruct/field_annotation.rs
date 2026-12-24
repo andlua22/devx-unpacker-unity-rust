@@ -1827,7 +1827,11 @@ fn usage_slot_value(slot: u64, maps: &ResolveMaps) -> Option<Expr> {
             return Some(Expr::MethodGroup(method_group_name(m)));
         }
     }
-    None
+    // kind 3 -- Il2CppMetadataUsage::MethodDef, the same thing for a method that
+    // is not generic. Delegate targets, so button handlers, come through here.
+    maps.method_def_by_addr
+        .get(&slot)
+        .map(|m| Expr::MethodGroup(method_group_name(m)))
 }
 
 /// Type.Method with the declaring type shortened exactly the way the emitter
@@ -4914,6 +4918,26 @@ mod usage_slot_tests {
 
         let v = usage_slot_value(0x3065b18, &maps).expect("kind 6 must resolve");
         assert_eq!(rendered(&v), "MethodInfo(\"AndroidJNISafe.FromLongArray\")");
+    }
+
+    /// A kind-3 slot names a method definition and renders the same way. A slot
+    /// that is both keeps its kind-6 answer, which is the more exact one.
+    #[test]
+    fn a_method_def_slot_renders_as_a_method_info() {
+        let mut maps = ResolveMaps::default();
+        maps.method_def_by_addr
+            .insert(0x47b9ed8, spec_ref("OnGetAllAward", "SC.UI.MailPanel"));
+        maps.method_def_by_addr
+            .insert(0x3065b18, spec_ref("Other", "UnityEngine.AndroidJNISafe"));
+        maps.method_spec_index_by_addr.insert(0x3065b18, 250);
+        maps.specs_by_index
+            .insert(250, spec_ref("FromLongArray", "UnityEngine.AndroidJNISafe"));
+
+        let v = usage_slot_value(0x47b9ed8, &maps).expect("kind 3 must resolve");
+        assert_eq!(rendered(&v), "MethodInfo(\"MailPanel.OnGetAllAward\")");
+        let v = usage_slot_value(0x3065b18, &maps).expect("kind 6 must resolve");
+        assert_eq!(rendered(&v), "MethodInfo(\"AndroidJNISafe.FromLongArray\")");
+        assert!(usage_slot_value(0x47b9ee0, &maps).is_none());
     }
 
     /// Specs the code-pointer table DOES index live in specs_by_body_rva; the

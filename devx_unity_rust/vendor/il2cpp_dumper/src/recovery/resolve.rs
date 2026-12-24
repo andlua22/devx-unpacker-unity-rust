@@ -44,6 +44,9 @@ pub struct ResolveMaps {
     /// The slot holds the concrete instantiation of a generic method — what a
     /// call site loads to pass to a shared generic body.
     pub method_spec_index_by_addr: HashMap<u64, u32>,
+    /// metadata-usage slot address → method definition (MethodDef usages):
+    /// what a delegate constructor loads to name its target.
+    pub method_def_by_addr: HashMap<u64, MethodRef>,
     /// generic body RVA → every instantiation compiled to that address, as
     /// `(spec index, instantiated ref)`, in ascending spec-index order.
     /// One address carries many entries exactly when IL2CPP shared the body;

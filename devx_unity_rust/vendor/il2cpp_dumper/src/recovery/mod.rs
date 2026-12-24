@@ -1510,6 +1510,7 @@ impl RecoveryContext {
                 literal_ptr_index_by_addr: HashMap::new(),
                 literals,
                 method_spec_index_by_addr: HashMap::new(),
+                method_def_by_addr: HashMap::new(),
                 specs_by_body_rva: HashMap::new(),
                 specs_by_index: HashMap::new(),
                 object_new: Vec::new(),
@@ -1711,6 +1712,11 @@ impl RecoveryContext {
         // that loads the word directly (see
         // `ResolveMaps::literal_ptr_index_by_addr`).
         ctx.alias_usage_pointers(il2cpp);
+        ctx.maps.method_def_by_addr = ctx
+            .method_index_by_addr
+            .iter()
+            .filter_map(|(&addr, &mi)| Some((addr, ctx.method_info_ref(metadata, il2cpp, mi)?)))
+            .collect();
 
         // Pre-compute static field layouts from the metadata-usage scan.
         // Maps absolute VA → (field_name, type_name) for every static field,
