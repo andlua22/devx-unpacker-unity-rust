@@ -7,7 +7,7 @@
 
 use crate::animation::{DecodedAnimationClip, TrackProperty, decode_animation_clip, unity_path_crc32};
 use crate::material::{DecodedMaterial, MaterialAlphaMode, decode_material};
-use crate::mesh::{DecodedMeshFull, decode_mesh_full, pack_glb};
+use crate::mesh::{DecodedMeshFull, EXTRA_UV_NAMES, decode_mesh_full, pack_glb};
 use crate::scene_extract::{
     collect_fallback_clip_refs, extract_lod_group_renderers,
     extract_static_batch_submesh_indices, resolve_scene_root_transforms,
@@ -454,6 +454,8 @@ struct CachedMeshGeometry {
     pos_acc: json::Index<json::Accessor>,
     norm_acc: json::Index<json::Accessor>,
     uv_acc: json::Index<json::Accessor>,
+    /// `TANGENT`, `COLOR_0` and `TEXCOORD_1` to `TEXCOORD_3`, those that the mesh has.
+    extra_accs: Vec<(json::mesh::Semantic, json::Index<json::Accessor>)>,
     joints_acc: Option<json::Index<json::Accessor>>,
     weights_acc: Option<json::Index<json::Accessor>>,
     bind_poses_row_major: Vec<[f32; 16]>,
@@ -1287,6 +1289,9 @@ impl<'a> GltfBuildCtx<'a> {
         base_attrs.insert(Checked::Valid(json::mesh::Semantic::Positions), geo.pos_acc);
         base_attrs.insert(Checked::Valid(json::mesh::Semantic::Normals), geo.norm_acc);
         base_attrs.insert(Checked::Valid(json::mesh::Semantic::TexCoords(0)), geo.uv_acc);
+        for (semantic, acc) in &geo.extra_accs {
+            base_attrs.insert(Checked::Valid(semantic.clone()), *acc);
+        }
         if use_skin
             && let (Some(j_acc), Some(w_acc)) = (geo.joints_acc, geo.weights_acc)
         {
@@ -1437,6 +1442,8 @@ impl<'a> GltfBuildCtx<'a> {
             None,
             None,
         );
+
+        let extra_accs = self.upload_extra_attributes(decoded, mesh_ref);
 
         let (joints_acc, weights_acc, bind_poses_row_major) = if let Some(skin) = &decoded.skin {
             let bp = skin.bind_poses_row_major.clone();
@@ -1627,6 +1634,7 @@ impl<'a> GltfBuildCtx<'a> {
             pos_acc,
             norm_acc,
             uv_acc,
+            extra_accs,
             joints_acc,
             weights_acc,
             bind_poses_row_major,
@@ -1634,6 +1642,93 @@ impl<'a> GltfBuildCtx<'a> {
             morph_targets,
             morph_weights,
         })
+    }
+
+    /// Writes the tangents, colours and UV1 to UV3 that `decoded` has, in glTF coordinates.
+    fn upload_extra_attributes(
+        &mut self,
+        decoded: &DecodedMeshFull,
+        mesh_ref: UnityRef,
+    ) -> Vec<(json::mesh::Semantic, json::Index<json::Accessor>)> {
+        use json::accessor::Type;
+        use json::mesh::Semantic;
+
+        let base = &decoded.base;
+        let vcount = base.positions.len();
+        let mut out = Vec::new();
+        if !decoded.dropped_attributes.is_empty() {
+            let reason = format!(
+                "decode: {} could not be read for every vertex, so left out",
+                decoded.dropped_attributes.join(", ")
+            );
+            self.lose(mesh_ref, "Mesh", "mesh", reason);
+        }
+
+        // Accessors cannot hold NaN or infinity, so those are replaced and recorded.
+        let mut non_finite = Vec::new();
+        if decoded.tangents.len() == vcount {
+            if decoded.tangents.as_flattened().iter().any(|f| !f.is_finite()) {
+                non_finite.push("tangents");
+            }
+            let tangents = decoded.tangents.iter().zip(&base.normals);
+            let tangents = tangents.map(|(&tangent, &normal)| gltf_tangent(tangent, normal));
+            let acc = self.push_vertex_floats(tangents.collect(), Type::Vec4);
+            out.push((Semantic::Tangents, acc));
+        }
+        if decoded.colors.len() == vcount {
+            let mut colors = decoded.colors.clone();
+            if zero_non_finite(&mut colors) {
+                non_finite.push("colours");
+            }
+            // glTF colours are linear factors in 0..=1.
+            let colors = colors.iter().map(|c| c.map(|f| f.clamp(0.0, 1.0)));
+            let acc = self.push_vertex_floats(colors.collect(), Type::Vec4);
+            out.push((Semantic::Colors(0), acc));
+        }
+        // glTF numbers UV sets without gaps, so a set below a stored one is written as zeros,
+        // like a missing UV0.
+        let sets = decoded
+            .extra_uvs
+            .iter()
+            .rposition(|uvs| uvs.len() == vcount)
+            .map_or(0, |last| last + 1);
+        for (set, uvs) in (1..).zip(&decoded.extra_uvs[..sets]) {
+            let flipped = if uvs.len() == vcount {
+                let mut flipped: Vec<_> = uvs.iter().map(|&[u, v]| [u, 1.0 - v]).collect();
+                if zero_non_finite(&mut flipped) {
+                    non_finite.push(EXTRA_UV_NAMES[usize::try_from(set - 1).unwrap_or(0)]);
+                }
+                flipped
+            } else {
+                vec![[0.0; 2]; vcount]
+            };
+            let acc = self.push_vertex_floats(flipped, Type::Vec2);
+            out.push((Semantic::TexCoords(set), acc));
+        }
+        if !non_finite.is_empty() {
+            let reason = format!(
+                "decode: {} held NaN or infinity, which were replaced",
+                non_finite.join(", ")
+            );
+            self.lose(mesh_ref, "Mesh", "mesh", reason);
+        }
+        out
+    }
+
+    /// Appends one `f32` vertex attribute with `N` components per vertex.
+    fn push_vertex_floats<const N: usize>(
+        &mut self,
+        values: Vec<[f32; N]>,
+        type_: json::accessor::Type,
+    ) -> json::Index<json::Accessor> {
+        let off = self.align_bin_4();
+        for f in values.as_flattened() {
+            self.bin.extend_from_slice(&f.to_le_bytes());
+        }
+        let len = self.bin.len() - off;
+        let view = self.push_buffer_view(off, len, Some(json::buffer::Target::ArrayBuffer));
+        let component = json::accessor::ComponentType::F32;
+        self.push_accessor(view, values.len(), component, type_, None, None)
     }
 
     fn finalize_pending_skins(&mut self) -> CodecResult<()> {
@@ -2708,6 +2803,36 @@ impl<'a> GltfBuildCtx<'a> {
 /// via mirror conjugation `M' = S * M * S` where `S = diag(-1, 1, 1, 1)`.
 pub use devx_unity_schema::coordinates::unity_bindpose_row_major_to_gltf_col_major;
 
+/// Replaces NaN and infinity with zero. True when there were any.
+fn zero_non_finite<const N: usize>(values: &mut [[f32; N]]) -> bool {
+    let mut found = false;
+    for value in values.as_flattened_mut() {
+        if !value.is_finite() {
+            *value = 0.0;
+            found = true;
+        }
+    }
+    found
+}
+
+/// A Unity vertex tangent in glTF space. The direction is mirrored like the position. A mirror
+/// reverses the cross product that gives the bitangent, so the handedness `w` flips. glTF wants a
+/// unit tangent: a degenerate one is replaced by a direction at right angles to the normal.
+fn gltf_tangent([x, y, z, w]: [f32; 4], normal: [f32; 3]) -> [f32; 4] {
+    let unit = |v: [f32; 3]| {
+        let len = v[0].hypot(v[1]).hypot(v[2]);
+        (len.is_finite() && len > 1e-6).then(|| v.map(|c| c / len))
+    };
+    let [x, y, z] = unit([-x, y, z]).unwrap_or_else(|| {
+        let n = unit([-normal[0], normal[1], normal[2]]).unwrap_or([0.0, 1.0, 0.0]);
+        let axis = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
+        let along = axis[0] * n[0] + axis[1] * n[1] + axis[2] * n[2];
+        let across = std::array::from_fn(|i| axis[i] - along * n[i]);
+        unit(across).unwrap_or([1.0, 0.0, 0.0])
+    });
+    [x, y, z, if w < 0.0 { 1.0 } else { -1.0 }]
+}
+
 fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     for &b in bytes {
@@ -2931,6 +3056,32 @@ mod tests {
         assert_eq!(col[4], -0.25);
         // Row 1 Col 0 in col-major is index 1 -> negated `+0.25`.
         assert_eq!(col[1], 0.25);
+    }
+
+    #[test]
+    fn a_degenerate_tangent_becomes_a_unit_vector_across_the_normal() {
+        for normal in [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0], [0.6, 0.8, 0.0], [0.0; 3]] {
+            let [x, y, z, w] = gltf_tangent([0.0, 0.0, 0.0, 1.0], normal);
+            assert!((x.hypot(y).hypot(z) - 1.0).abs() < 1e-6);
+            assert!((-x * normal[0] + y * normal[1] + z * normal[2]).abs() < 1e-6);
+            assert_eq!(w, -1.0);
+        }
+    }
+
+    #[test]
+    fn a_non_finite_tangent_or_normal_still_gives_a_unit_tangent() {
+        let bad = [
+            [f32::INFINITY, 0.0, 0.0],
+            [0.0, f32::NEG_INFINITY, 0.0],
+            [f32::NAN, 0.0, 0.0],
+        ];
+        for tangent in bad {
+            for normal in bad {
+                let [x, y, z] = tangent;
+                let [x, y, z, _] = gltf_tangent([x, y, z, 1.0], normal);
+                assert!((x.hypot(y).hypot(z) - 1.0).abs() < 1e-6, "{tangent:?} {normal:?}");
+            }
+        }
     }
 
     #[test]

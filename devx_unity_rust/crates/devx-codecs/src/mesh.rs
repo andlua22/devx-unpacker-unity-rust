@@ -45,8 +45,14 @@ pub struct DecodedBlendShape {
 #[derive(Debug, Clone)]
 pub struct DecodedMeshFull {
     pub base: DecodedMesh,
-    /// Per-vertex tangents `[x, y, z, w]`. Only compressed meshes fill this; it is empty otherwise.
+    /// Per-vertex tangents `[x, y, z, w]` in Unity coordinates; empty when the mesh has none.
     pub tangents: Vec<[f32; 4]>,
+    /// Per-vertex RGBA colours; empty when the mesh has none.
+    pub colors: Vec<[f32; 4]>,
+    /// UV channels 1 to 3, as Unity stores them; each is empty when the mesh does not have it.
+    pub extra_uvs: [Vec<[f32; 2]>; 3],
+    /// Which of tangents, colours and UV1 to UV3 the mesh stores but could not be read in full.
+    pub dropped_attributes: Vec<&'static str>,
     pub skin: Option<DecodedMeshSkin>,
     pub blend_shapes: Vec<DecodedBlendShape>,
 }
@@ -76,6 +82,15 @@ pub fn decode_mesh_full(
     let props = obj.class.properties();
     if let Some(idx_fmt) = props.get("m_IndexFormat").and_then(|v| v.as_i64()) {
         parsed.index_format = idx_fmt as i32;
+    }
+
+    // Unity 5 to 2017 store a packed colour as one value of format 2: four UNorm8 bytes.
+    if parsed.vertex_data.channels.len() <= 8
+        && let Some(color) = parsed.vertex_data.channels.get_mut(2)
+        && color.format == 2
+        && color.dimension & 0x0F == 1
+    {
+        color.dimension = 4;
     }
 
     // Resolve streamed vertex/index buffer from `.resS` if present.
@@ -125,11 +140,17 @@ pub fn decode_mesh_full(
     let is_legacy_channels = parsed.vertex_data.channels.len() <= 8;
 
     let (pos_slot, norm_slot, uv0_slot) = if is_legacy_channels {
-        // Unity <= 2017: 0=Vertex, 1=Normal, 2=Color, 3=UV0, 4=UV1, 5=Tangent
+        // Unity <= 2017: 0=Vertex, 1=Normal, 2=Color, 3=UV0, 4=UV1, then UV2, UV3 and Tangent
+        // (Unity 4 has only Tangent after UV1).
         (0usize, Some(1usize), Some(3usize))
     } else {
-        // Unity 2018+: 0=Position, 1=Normal, 2=Tangent, 3=Color, 4=TexCoord0
+        // Unity 2018+: 0=Position, 1=Normal, 2=Tangent, 3=Color, 4=TexCoord0 to 11=TexCoord7
         (0usize, Some(1usize), Some(4usize))
+    };
+    let (tangent_slot, color_slot, extra_uv_slots) = match parsed.vertex_data.channels.len() {
+        0..=6 => (5, 2, [Some(4), None, None]),
+        7 | 8 => (7, 2, [Some(4), Some(5), Some(6)]),
+        _ => (2, 3, [Some(5), Some(6), Some(7)]),
     };
 
     let layouts = compute_stream_layouts(&parsed.vertex_data.channels, vcount, &explicit_streams);
@@ -164,7 +185,10 @@ pub fn decode_mesh_full(
                     indices,
                     submeshes,
                 ),
-                tangents: comp.tangents,
+                tangents: comp.attributes.tangents,
+                colors: comp.attributes.colors,
+                extra_uvs: comp.attributes.extra_uvs,
+                dropped_attributes: comp.attributes.dropped,
                 skin: None,
                 blend_shapes: Vec::new(),
             });
@@ -186,6 +210,14 @@ pub fn decode_mesh_full(
     let uvs = uv0_slot
         .map(|s| read_vec2_channel(&parsed.vertex_data.channels, s, vcount, &layouts, &vertex_bytes))
         .unwrap_or_default();
+
+    let attributes = read_extra_attributes(
+        &parsed.vertex_data.channels,
+        (tangent_slot, color_slot, extra_uv_slots),
+        vcount,
+        &layouts,
+        &vertex_bytes,
+    );
 
     let skin = extract_mesh_skin(
         props,
@@ -222,7 +254,10 @@ pub fn decode_mesh_full(
             indices,
             submeshes,
         ),
-        tangents: Vec::new(),
+        tangents: attributes.tangents,
+        colors: attributes.colors,
+        extra_uvs: attributes.extra_uvs,
+        dropped_attributes: attributes.dropped,
         skin,
         blend_shapes,
     })
@@ -829,6 +864,80 @@ fn read_vec3_channel(
     out
 }
 
+/// The vertex attributes beyond position, normal and UV0.
+#[derive(Default)]
+struct ExtraAttributes {
+    tangents: Vec<[f32; 4]>,
+    colors: Vec<[f32; 4]>,
+    extra_uvs: [Vec<[f32; 2]>; 3],
+    dropped: Vec<&'static str>,
+}
+
+pub(crate) const EXTRA_UV_NAMES: [&str; 3] = ["UV1", "UV2", "UV3"];
+
+/// Reads tangents, colours and UV1 to UV3 from the tangent, colour and UV channel slots.
+fn read_extra_attributes(
+    channels: &[ChannelInfo],
+    (tangent_slot, color_slot, uv_slots): (usize, usize, [Option<usize>; 3]),
+    vcount: usize,
+    layouts: &[StreamLayout],
+    data: &[u8],
+) -> ExtraAttributes {
+    let mut out = ExtraAttributes::default();
+    let source = (channels, vcount, layouts, data);
+    out.tangents = read_attribute(source, Some(tangent_slot), 3, [0.0, 0.0, 0.0, 1.0])
+        .unwrap_or_else(|| {
+            out.dropped.push("tangents");
+            Vec::new()
+        });
+    // A colour without alpha is opaque.
+    out.colors = read_attribute(source, Some(color_slot), 3, [1.0; 4]).unwrap_or_else(|| {
+        out.dropped.push("colours");
+        Vec::new()
+    });
+    for ((uvs, slot), name) in out.extra_uvs.iter_mut().zip(uv_slots).zip(EXTRA_UV_NAMES) {
+        *uvs = read_attribute(source, slot, 1, [0.0; 2]).unwrap_or_else(|| {
+            out.dropped.push(name);
+            Vec::new()
+        });
+    }
+    out
+}
+
+/// The first `N` components of every vertex of the channel at `slot`; components that the
+/// channel does not store come from `fill`. A channel that the mesh does not have is empty.
+/// `None` when the channel is there but cannot be read for every vertex.
+fn read_attribute<const N: usize>(
+    (channels, vcount, layouts, data): (&[ChannelInfo], usize, &[StreamLayout], &[u8]),
+    slot: Option<usize>,
+    min_dimension: usize,
+    fill: [f32; N],
+) -> Option<Vec<[f32; N]>> {
+    let Some(ch) = slot.and_then(|slot| channels.get(slot)) else {
+        return Some(Vec::new());
+    };
+    let dim = (ch.dimension & 0x0F) as usize;
+    if dim == 0 || vcount == 0 {
+        return Some(Vec::new());
+    }
+    let layout = layouts.get(ch.stream as usize)?;
+    if dim < min_dimension || layout.stride == 0 {
+        return None;
+    }
+    let csize = format_component_bytes(ch.format);
+    (0..vcount)
+        .map(|v| {
+            let base = layout.byte_offset + v * layout.stride + ch.offset as usize;
+            let bytes = data.get(base..base + dim * csize)?;
+            let mut value = fill;
+            for (i, out) in value.iter_mut().enumerate().take(dim) {
+                *out = read_component_f32(ch.format, &bytes[i * csize..])?;
+            }
+            Some(value)
+        })
+        .collect()
+}
+
 fn read_vec2_channel(
     channels: &[ChannelInfo],
     slot: usize,
@@ -978,7 +1087,7 @@ struct CompressedGeometry {
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
     uvs: Vec<[f32; 2]>,
-    tangents: Vec<[f32; 4]>,
+    attributes: ExtraAttributes,
     indices: Vec<u32>,
 }
 
@@ -995,33 +1104,87 @@ fn try_decode_compressed_mesh(
     let vcount = positions.len();
     Some(CompressedGeometry {
         normals: unpack_compressed_normals(cm, vcount).unwrap_or_default(),
-        uvs: unpack_compressed_uv0(cm, vcount).unwrap_or_default(),
-        tangents: unpack_compressed_tangents(cm, vcount).unwrap_or_default(),
+        uvs: unpack_compressed_uv(cm, 0, vcount)
+            .flatten()
+            .unwrap_or_default(),
+        attributes: read_compressed_extra_attributes(cm, vcount),
         positions,
         indices,
     })
 }
 
-/// UV channel 0. `m_UVInfo` holds four bits per channel: bit 2 marks a stored channel and bits 0-1
-/// are its dimension minus one. Stored channels follow each other in `m_UV`, so channel 0 comes
-/// first. A zero `m_UVInfo` is the older layout with two floats per vertex.
-fn unpack_compressed_uv0(
+/// UV channel `channel`. `m_UVInfo` holds four bits per channel: bit 2 marks a stored channel and
+/// bits 0-1 are its dimension minus one. Stored channels follow each other in `m_UV`. A zero
+/// `m_UVInfo` is the older layout: two floats per vertex for UV0 and, when there are enough, two
+/// more for UV1. `Some(None)` when the mesh does not have the channel, and `None` when its data is
+/// too short.
+fn unpack_compressed_uv(
     cm: &indexmap::IndexMap<String, UnityValue>,
+    channel: usize,
     vcount: usize,
-) -> Option<Vec<[f32; 2]>> {
+) -> Option<Option<Vec<[f32; 2]>>> {
     let info = cm.get("m_UVInfo").and_then(extract_i64_field).unwrap_or(0);
-    let dim = match info {
-        0 => 2,
-        _ if info & 4 != 0 => (info & 3) as usize + 1,
-        _ => return None,
+    let (offset, dim) = if info == 0 {
+        let second_is_stored = stored_items(cm, "m_UV") >= vcount * 4;
+        if channel > 1 || (channel == 1 && !second_is_stored) {
+            return Some(None);
+        }
+        (channel * vcount * 2, 2)
+    } else {
+        let dimension = |c: usize| {
+            let bits = info >> (c * 4);
+            (bits & 4 != 0).then(|| (bits & 3) as usize + 1)
+        };
+        let Some(dim) = dimension(channel) else {
+            return Some(None);
+        };
+        let before: usize = (0..channel).filter_map(dimension).sum();
+        (before * vcount, dim)
     };
-    let values = unpack_float_prefix(cm, "m_UV", vcount * dim)?;
-    Some(
-        values
+    let values = unpack_float_prefix(cm, "m_UV", offset + vcount * dim)?;
+    Some(Some(
+        values[offset..]
             .chunks_exact(dim)
             .map(|c| [c[0], c.get(1).copied().unwrap_or(0.0)])
             .collect(),
-    )
+    ))
+}
+
+/// The `m_NumItems` of the packed vector `key`, or zero.
+fn stored_items(cm: &indexmap::IndexMap<String, UnityValue>, key: &str) -> usize {
+    cm.get(key)
+        .and_then(|v| v.as_object()?.get("m_NumItems")?.as_i64())
+        .map_or(0, |items| usize::try_from(items).unwrap_or(0))
+}
+
+/// [`read_extra_attributes`] for a compressed mesh.
+fn read_compressed_extra_attributes(
+    cm: &indexmap::IndexMap<String, UnityValue>,
+    vcount: usize,
+) -> ExtraAttributes {
+    let mut out = ExtraAttributes::default();
+    if stored_items(cm, "m_Tangents") > 0 {
+        match unpack_compressed_tangents(cm, vcount) {
+            Some(tangents) => out.tangents = tangents,
+            None => out.dropped.push("tangents"),
+        }
+    }
+    // Before Unity 5 the colours were packed integers in `m_Colors`, which are not read.
+    if stored_items(cm, "m_FloatColors") > 0 {
+        match unpack_float_prefix(cm, "m_FloatColors", vcount * 4) {
+            Some(values) => out.colors = values.as_chunks::<4>().0.to_vec(),
+            None => out.dropped.push("colours"),
+        }
+    } else if stored_items(cm, "m_Colors") > 0 {
+        out.dropped.push("colours");
+    }
+    for ((channel, uvs), name) in (1..).zip(&mut out.extra_uvs).zip(EXTRA_UV_NAMES) {
+        match unpack_compressed_uv(cm, channel, vcount) {
+            Some(found) => *uvs = found.unwrap_or_default(),
+            None => out.dropped.push(name),
+        }
+    }
+    out
 }
 
 /// Normals are stored as x and y, with one sign bit per vertex for z.
@@ -1919,6 +2082,73 @@ mod tests {
             .map(|s| (s.first_index, s.index_count))
             .collect();
         assert_eq!(ranges, [(0, 3), (3, 3)]);
+    }
+
+    #[test]
+    fn compressed_mesh_keeps_later_uv_channels() {
+        // Channel 0 has two floats, channel 1 three and channel 3 two; channel 2 is not stored.
+        let stored: Vec<f32> = [[0.5; 8].as_slice(), &[1.0, 1.25, -1.0].repeat(4), &[-1.5; 8]].concat();
+        let mesh = compressed_quad(0x5065, &stored);
+
+        assert_close(&mesh.base.uvs, &[[0.5; 2]; 4]);
+        assert_close(&mesh.extra_uvs[0], &[[1.0, 1.25]; 4]);
+        assert!(mesh.extra_uvs[1].is_empty());
+        assert_close(&mesh.extra_uvs[2], &[[-1.5; 2]; 4]);
+        assert!(mesh.colors.is_empty());
+        assert!(mesh.dropped_attributes.is_empty());
+
+        // Without `m_UVInfo` a long enough stream also holds UV1.
+        let mesh = compressed_quad(0, &[[0.5; 8], [1.5; 8]].concat());
+        assert_close(&mesh.extra_uvs[0], &[[1.5; 2]; 4]);
+        assert!(mesh.extra_uvs[1].is_empty());
+
+        // A stream that ends inside channel 1.
+        let mesh = compressed_quad(0x55, &[0.5; 12]);
+        assert!(mesh.extra_uvs[0].is_empty());
+        assert_eq!(mesh.dropped_attributes, ["UV1"]);
+    }
+
+    #[test]
+    fn compressed_mesh_colours_are_unpacked() {
+        let mut cm = indexmap::IndexMap::new();
+        let colors = [[0.0, 0.5, 1.0, 0.25], [1.0, 0.0, 0.0, 1.0]].concat();
+        cm.insert("m_FloatColors".into(), packed_floats(&colors));
+        let found = read_compressed_extra_attributes(&cm, 2);
+        assert_close(&found.colors, &[[0.0, 0.5, 1.0, 0.25], [1.0, 0.0, 0.0, 1.0]]);
+        assert!(found.dropped.is_empty());
+        let short = read_compressed_extra_attributes(&cm, 3);
+        assert!(short.colors.is_empty());
+        assert_eq!(short.dropped, ["colours"]);
+
+        // The packed colours of before Unity 5 are not read.
+        let mut cm = indexmap::IndexMap::new();
+        cm.insert(
+            "m_Colors".into(),
+            UnityValue::Object(packed_ints(&[u32::MAX; 2], 32)),
+        );
+        let old = read_compressed_extra_attributes(&cm, 2);
+        assert!(old.colors.is_empty());
+        assert_eq!(old.dropped, ["colours"]);
+    }
+
+    #[test]
+    fn compressed_mesh_unreadable_tangents_are_reported() {
+        let signs = || UnityValue::Object(packed_ints(&[1; 4], 1));
+        let mut cm = indexmap::IndexMap::new();
+        cm.insert("m_Tangents".into(), packed_floats(&[0.0; 4]));
+        cm.insert("m_TangentSigns".into(), signs());
+        let found = read_compressed_extra_attributes(&cm, 2);
+        assert_eq!(found.tangents.len(), 2);
+        assert!(found.dropped.is_empty());
+
+        // Too few values for every vertex, and no signs at all.
+        let short = read_compressed_extra_attributes(&cm, 3);
+        cm.shift_remove("m_TangentSigns");
+        let unsigned = read_compressed_extra_attributes(&cm, 2);
+        for found in [short, unsigned] {
+            assert!(found.tangents.is_empty());
+            assert_eq!(found.dropped, ["tangents"]);
+        }
     }
 
     #[test]

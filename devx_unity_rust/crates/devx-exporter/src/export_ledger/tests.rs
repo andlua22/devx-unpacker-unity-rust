@@ -765,3 +765,263 @@ fn a_lost_standalone_mesh_root_does_not_take_the_others_with_it() {
     let error = export(&[20]).err().unwrap().to_string();
     assert!(error.contains("declares 3 vertices"), "{error}");
 }
+
+/// A triangle that stores a tangent, a colour and UV0 to UV3, interleaved in one stream. The
+/// tangents are in stream `tangent_stream`, which holds no data unless it is stream 0.
+fn mesh_with_every_attribute(tangent_stream: u8) -> Value {
+    // Float32 is format 0 and UNorm8 is format 2.
+    let channel = |offset: u8, format: u8, dimension: u8| {
+        json!({"stream": 0, "offset": offset, "format": format, "dimension": dimension})
+    };
+    let mut channels = vec![
+        channel(0, 0, 3),
+        channel(12, 0, 3),
+        channel(24, 0, 4),
+        channel(40, 2, 4),
+        channel(44, 0, 2),
+        channel(52, 0, 2),
+        channel(60, 0, 2),
+        channel(68, 0, 2),
+    ];
+    channels[2]["stream"] = tangent_stream.into();
+    channels.resize(14, json!({}));
+    let positions = [[0.0_f32, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]];
+    let tangents = [[1.0_f32, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, -1.0], [0.6, 0.8, 0.0, -1.0]];
+    let colors = [[255_u8, 0, 0, 255], [0, 255, 0, 51], [0, 0, 255, 0]];
+    let mut data = Vec::new();
+    for vertex in 0..3 {
+        let floats = |values: &[f32]| -> Vec<u8> {
+            values.iter().flat_map(|f| f.to_le_bytes()).collect()
+        };
+        data.extend(floats(&positions[vertex]));
+        data.extend(floats(&[0.0, 0.0, 1.0]));
+        data.extend(floats(&tangents[vertex]));
+        data.extend(colors[vertex]);
+        for set in 0..4_u8 {
+            data.extend(floats(&[f32::from(set), 0.25]));
+        }
+    }
+    let mut mesh = triangle();
+    mesh["m_VertexData"]["m_Channels"] = channels.into();
+    mesh["m_VertexData"]["m_DataSize"] = data.into();
+    mesh
+}
+
+/// The JSON and binary chunks of the GLB of the mesh `path_id` of the only file of `workspace`.
+fn mesh_glb(workspace: &UnityWorkspaceData, path_id: i64) -> (Value, Vec<u8>) {
+    let root = AssetRef {
+        file_index: 0,
+        path_id,
+    };
+    let (glb, _) = export_hierarchy_to_glb(workspace, &[root], &[], &Default::default()).unwrap();
+    let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let json = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+    (json, glb[28 + json_len..].to_vec())
+}
+
+/// The floats of the attribute `name` of the first primitive, one array per vertex.
+fn floats<const N: usize>((json, bin): &(Value, Vec<u8>), name: &str) -> Vec<[f32; N]> {
+    let attribute = &json["meshes"][0]["primitives"][0]["attributes"][name];
+    let accessor = &json["accessors"][attribute.as_u64().unwrap() as usize];
+    assert_eq!(accessor["componentType"], 5126, "{name}");
+    assert_eq!(accessor["type"], format!("VEC{N}"), "{name}");
+    let view = &json["bufferViews"][accessor["bufferView"].as_u64().unwrap() as usize];
+    let offset = view["byteOffset"].as_u64().unwrap_or(0) as usize;
+    let count = accessor["count"].as_u64().unwrap() as usize;
+    bin[offset..offset + count * N * 4]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&bytes| f32::from_le_bytes(bytes))
+        .collect::<Vec<_>>()
+        .as_chunks::<N>()
+        .0
+        .to_vec()
+}
+
+fn attribute_names(json: &Value) -> Vec<&str> {
+    let attributes = json["meshes"][0]["primitives"][0]["attributes"].as_object();
+    let mut names: Vec<_> = attributes.unwrap().keys().map(String::as_str).collect();
+    names.sort_unstable();
+    names
+}
+
+#[test]
+fn a_model_keeps_tangents_colours_and_every_uv_set() {
+    let objects = vec![(ClassId::Mesh, 20, mesh_with_every_attribute(0))];
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let glb = mesh_glb(&workspace, 20);
+
+    assert_eq!(
+        attribute_names(&glb.0),
+        [
+            "COLOR_0",
+            "NORMAL",
+            "POSITION",
+            "TANGENT",
+            "TEXCOORD_0",
+            "TEXCOORD_1",
+            "TEXCOORD_2",
+            "TEXCOORD_3"
+        ]
+    );
+    // X is mirrored with the positions, and the mirror flips the handedness.
+    assert_eq!(
+        floats::<4>(&glb, "TANGENT"),
+        [[-1.0, 0.0, 0.0, -1.0], [0.0, 1.0, 0.0, 1.0], [-0.6, 0.8, 0.0, 1.0]]
+    );
+    assert_eq!(
+        floats::<4>(&glb, "COLOR_0"),
+        [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.2], [0.0, 0.0, 1.0, 0.0]]
+    );
+    for set in 0..4_u8 {
+        let uvs = floats::<2>(&glb, &format!("TEXCOORD_{set}"));
+        assert_eq!(uvs, [[f32::from(set), 0.75]; 3]);
+    }
+}
+
+/// One vertex channel of a test mesh: slot, stream, format, dimension and the bytes of each of
+/// the three vertices.
+type TestChannel = (usize, u8, u8, u8, [Vec<u8>; 3]);
+
+/// A channel of Float32 values in stream 0.
+fn float_channel<const N: usize>(slot: usize, values: [[f32; N]; 3]) -> TestChannel {
+    let bytes = values.map(|v| v.iter().flat_map(|f| f.to_le_bytes()).collect());
+    (slot, 0, 0, N as u8, bytes)
+}
+
+/// A triangle whose vertex data has `slots` channel slots, of which `used` are stored, in slot
+/// order. Positions and normals are added.
+fn mesh_with_channels(slots: usize, used: &[TestChannel]) -> Value {
+    let mut all = vec![
+        float_channel(0, [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]),
+        float_channel(1, [[0.0, 0.0, 1.0]; 3]),
+    ];
+    all.extend_from_slice(used);
+    let mut channels = vec![json!({}); slots];
+    let mut data = Vec::new();
+    for stream in 0..=all.iter().map(|c| c.1).max().unwrap() {
+        data.resize(data.len().next_multiple_of(16), 0_u8);
+        let in_stream: Vec<_> = all.iter().filter(|c| c.1 == stream).collect();
+        let mut offset = 0;
+        for &&(slot, _, format, dimension, ref bytes) in &in_stream {
+            channels[slot] = json!({
+                "stream": stream, "offset": offset, "format": format, "dimension": dimension
+            });
+            offset += bytes[0].len();
+        }
+        for vertex in 0..3 {
+            data.extend(in_stream.iter().flat_map(|c| c.4[vertex].iter().copied()));
+        }
+    }
+    let mut mesh = triangle();
+    mesh["m_VertexData"]["m_Channels"] = channels.into();
+    mesh["m_VertexData"]["m_DataSize"] = data.into();
+    mesh
+}
+
+#[test]
+fn colours_are_opaque_clamped_and_a_missing_lower_uv_set_is_zero() {
+    let mesh = mesh_with_channels(
+        14,
+        &[
+            float_channel(3, [[2.0, -1.0, 0.5], [0.25, 1.5, 0.0], [0.0, 0.0, 9.0]]),
+            float_channel(4, [[0.0, 0.25]; 3]),
+            float_channel(6, [[2.0, 0.25]; 3]),
+        ],
+    );
+    let objects = vec![(ClassId::Mesh, 20, mesh)];
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let glb = mesh_glb(&workspace, 20);
+
+    assert_eq!(
+        floats::<4>(&glb, "COLOR_0"),
+        [[1.0, 0.0, 0.5, 1.0], [0.25, 1.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0]]
+    );
+    assert_eq!(floats::<2>(&glb, "TEXCOORD_1"), [[0.0, 0.0]; 3]);
+    assert_eq!(floats::<2>(&glb, "TEXCOORD_2"), [[2.0, 0.75]; 3]);
+    assert!(!attribute_names(&glb.0).contains(&"TEXCOORD_3"));
+}
+
+/// Unity 4 has six channel slots and Unity 5 to 2017 have eight. The colour is packed in one
+/// value of format 2, in a stream of its own, so its size also decides the stream stride.
+#[test]
+fn older_channel_layouts_keep_tangents_packed_colours_and_uv_sets() {
+    let colors = [[255_u8, 0, 0, 255], [0, 255, 0, 51], [0, 0, 255, 0]];
+    for (slots, tangent_slot, uv_sets) in [(6, 5, 2), (8, 7, 4)] {
+        let mut used: Vec<TestChannel> = vec![(2, 1, 2, 1, colors.map(Vec::from))];
+        used.extend((0..uv_sets).map(|set| float_channel(3 + set, [[set as f32, 0.25]; 3])));
+        used.push(float_channel(tangent_slot, [[1.0, 0.0, 0.0, 1.0]; 3]));
+        let objects = vec![(ClassId::Mesh, 20, mesh_with_channels(slots, &used))];
+        let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+        let glb = mesh_glb(&workspace, 20);
+
+        assert_eq!(floats::<4>(&glb, "TANGENT"), [[-1.0, 0.0, 0.0, -1.0]; 3]);
+        assert_eq!(
+            floats::<4>(&glb, "COLOR_0"),
+            [[1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 0.2], [0.0, 0.0, 1.0, 0.0]],
+            "{slots} channels"
+        );
+        for set in 0..uv_sets {
+            let uvs = floats::<2>(&glb, &format!("TEXCOORD_{set}"));
+            assert_eq!(uvs, [[set as f32, 0.75]; 3], "{slots} channels");
+        }
+        let past = format!("TEXCOORD_{uv_sets}");
+        assert!(!attribute_names(&glb.0).contains(&past.as_str()));
+    }
+}
+
+#[test]
+fn non_finite_vertex_values_are_replaced_and_recorded_once() {
+    let (nan, inf) = (f32::NAN, f32::INFINITY);
+    let mesh = mesh_with_channels(
+        14,
+        &[
+            float_channel(2, [[inf, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]]),
+            float_channel(3, [[nan, inf, 0.5, 1.0], [0.5; 4], [0.5; 4]]),
+            float_channel(4, [[0.0, 0.25]; 3]),
+            float_channel(5, [[nan, 0.25], [0.5, -inf], [0.5, 0.25]]),
+        ],
+    );
+    let mut objects = renderer(1, 20, &[]);
+    objects.push((ClassId::Mesh, 20, mesh));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    export(&mut workspace, tmp.path(), &all());
+
+    let found = saved(tmp.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].path_id, found[0].stage.as_str()), (20, "mesh"));
+    assert_eq!(
+        found[0].reason,
+        "decode: tangents, colours, UV1 held NaN or infinity, which were replaced"
+    );
+    let glb = mesh_glb(&workspace, 20);
+    assert_eq!(floats::<2>(&glb, "TEXCOORD_1"), [[0.0, 0.75], [0.5, 0.0], [0.5, 0.75]]);
+    assert_eq!(floats::<4>(&glb, "COLOR_0")[0], [0.0, 0.0, 0.5, 1.0]);
+    let tangents = floats::<4>(&glb, "TANGENT");
+    for [x, y, z, _] in tangents {
+        assert!((x.hypot(y).hypot(z) - 1.0).abs() < 1e-6);
+    }
+}
+
+#[test]
+fn an_unreadable_vertex_attribute_is_left_out_and_recorded() {
+    let mut objects = renderer(1, 20, &[]);
+    objects.push((ClassId::Mesh, 20, mesh_with_every_attribute(1)));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+
+    assert_eq!(count(&report, "Mesh"), (1, 1, 0));
+    let found = saved(tmp.path());
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].path_id, found[0].stage.as_str()), (20, "mesh"));
+    assert!(
+        found[0].reason.starts_with("decode: tangents") && !found[0].is_cap_or_filter(),
+        "{found:?}"
+    );
+    let glb = mesh_glb(&workspace, 20);
+    assert!(!attribute_names(&glb.0).contains(&"TANGENT"));
+    assert!(attribute_names(&glb.0).contains(&"COLOR_0"));
+}
