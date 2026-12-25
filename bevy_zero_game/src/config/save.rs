@@ -143,19 +143,29 @@ pub struct SavedStructureEntry {
 /// The only base save version that is read and written.
 pub const BASE_SAVE_VERSION: u32 = 3;
 
-/// Reads a base save of the current version. The version is checked first, so that a file of
-/// another version is never taken for a current one. A file of another version, or without one,
-/// is an error like a damaged file, so it is kept as it is and not written over. [designed]
-pub fn decode_base_save(raw: &str) -> Result<BaseSaveData, String> {
+/// What [`decode_base_save`] found in a readable base save file.
+#[derive(Debug)]
+pub enum DecodedBaseSave {
+    Current(Box<BaseSaveData>),
+    /// Version 1 or 2. It is not converted: the user said the old base is not needed (2026-12-25).
+    OldFormat(u64),
+}
+
+/// Reads the version first, so that a file of another version is never taken for a current one.
+/// A file without a version is version 1. Damaged files and unknown versions are errors.
+pub fn decode_base_save(raw: &str) -> Result<DecodedBaseSave, String> {
     let value: serde_json::Value = serde_json::from_str(raw).map_err(|error| error.to_string())?;
     let version = match value.as_object().ok_or("base save is not a JSON object")?.get("version") {
-        None => return Err("base save has no version".to_owned()),
+        None => 1,
         Some(version) => version.as_u64().ok_or("base save version is not a number")?,
     };
-    if version != u64::from(BASE_SAVE_VERSION) {
-        return Err(format!("unsupported base save version {version}"));
+    match version {
+        1 | 2 => Ok(DecodedBaseSave::OldFormat(version)),
+        v if v == u64::from(BASE_SAVE_VERSION) => serde_json::from_value(value)
+            .map(|data| DecodedBaseSave::Current(Box::new(data)))
+            .map_err(|error| error.to_string()),
+        other => Err(format!("unsupported base save version {other}")),
     }
-    serde_json::from_value(value).map_err(|error| error.to_string())
 }
 
 /// Persistent player base snapshot (`bases/<server>/<account hash>.json`) inspired by APK `DataSaveMgr` / `HomeData`.
@@ -210,12 +220,16 @@ impl BaseSaveData {
             .join(server_id.to_string())
             .join(format!("{hash:016x}.json"))
     }
-    /// Loads saved base snapshot from disk if present and valid. A refused file gives no base,
-    /// as a missing file does.
+    /// Loads saved base snapshot from disk if present and valid. A file in the old format or a
+    /// refused one gives no base, as a missing file does.
     pub fn load_from_disk(path: &Path) -> Option<Self> {
         let raw = std::fs::read_to_string(path).ok()?;
         match decode_base_save(&raw) {
-            Ok(data) => Some(data),
+            Ok(DecodedBaseSave::Current(data)) => Some(*data),
+            Ok(DecodedBaseSave::OldFormat(version)) => {
+                warn!("`{}` is a base save of the old format (version {version}): not loaded", path.display());
+                None
+            }
             Err(error) => {
                 warn!("base save `{}` refused: {error}", path.display());
                 None
@@ -223,12 +237,14 @@ impl BaseSaveData {
         }
     }
 
-    /// Atomically writes the base file via temporary sibling + rename. Does not replace a damaged
-    /// file, one of another version or one of another owner.
+    /// Atomically writes the base file via temporary sibling + rename. Replaces a file of the
+    /// old format, but not a damaged one, one of a newer version or one of another owner.
     pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
         if path.exists() {
             let raw = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
-            if decode_base_save(&raw)?.owner_key != self.owner_key {
+            if let DecodedBaseSave::Current(previous) = decode_base_save(&raw)?
+                && previous.owner_key != self.owner_key
+            {
                 return Err("Existing base belongs to another owner".to_owned());
             }
         }
