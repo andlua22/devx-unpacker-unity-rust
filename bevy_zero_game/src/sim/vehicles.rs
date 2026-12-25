@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
 use crate::net::transport::ServerWorld;
-use crate::sim::{IRON_ITEM_ID, WOOD_ITEM_ID};
+use crate::sim::WOOD_ITEM_ID;
 use crate::world_physics::LootDropKind;
 
 impl ServerWorld {
@@ -292,35 +292,41 @@ impl ServerWorld {
         }
     }
 
+    /// Spends the whole `fixMaterials` list of the vehicle's row and restores full HP.
+    /// [designed]: the amount the original restores is unknown (`GetBaseReducedNum` is not ported).
     pub(crate) fn op_repair_vehicle(&mut self, pid: u16, target_id: u32) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
         let p_pos = p.pos;
-        if p.wood() >= 15
-            && p.iron() >= 10
-            && let Some(v) = self
-                .vehicles
-                .iter_mut()
-                .filter(|v| {
-                    v.driver_id == pid
-                        || v.id == target_id as u16
-                        || v.pos.distance_squared(p_pos) <= 10.0 * 10.0
-                })
-                .min_by(|a, b| {
-                    a.pos
-                        .distance_squared(p_pos)
-                        .total_cmp(&b.pos.distance_squared(p_pos))
-                })
-        {
-            v.hp = v.hp.saturating_add(180).min(v.max_hp);
-            v.fuel = (v.fuel + 150.0).min(v.max_fuel);
-            if let Some(p_mut) = self.players.get_mut(&pid)
-                && !p_mut.spend(&[(WOOD_ITEM_ID, 15), (IRON_ITEM_ID, 10)])
-            {
-                return;
-            }
-            self.world_rev = self.world_rev.wrapping_add(1);
+        let Some(v) = self
+            .vehicles
+            .iter_mut()
+            .filter(|v| {
+                v.driver_id == pid
+                    || v.id == target_id as u16
+                    || v.pos.distance_squared(p_pos) <= 10.0 * 10.0
+            })
+            .min_by(|a, b| {
+                a.pos
+                    .distance_squared(p_pos)
+                    .total_cmp(&b.pos.distance_squared(p_pos))
+            })
+        else {
+            return;
+        };
+        if v.hp >= v.max_hp && v.fuel >= v.max_fuel {
+            return;
         }
+        let Some(cost) = self.vehicle_combat.vehicle(v.kind).and_then(|spec| spec.repair_cost()) else {
+            return;
+        };
+        if !p.spend(cost) {
+            return;
+        }
+        v.hp = v.max_hp;
+        // [designed] until using a refuel item exists.
+        v.fuel = (v.fuel + 150.0).min(v.max_fuel);
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 }

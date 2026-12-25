@@ -432,20 +432,12 @@ impl ServerWorld {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        self.vehicles.push(crate::world_physics::ReplicatedVehicle {
-            id: next_id,
-            kind,
-            pos: Vec3::new(pos_xz.x, y, pos_xz.z),
-            yaw: base.1,
-            velocity: Vec3::ZERO,
-            hp: kind.max_hp(),
-            max_hp: kind.max_hp(),
-            fuel: kind.max_fuel(),
-            max_fuel: kind.max_fuel(),
-            driver_id: 0,
-            weapon_cooldown: 0.0,
-            attitude: default(),
-        });
+        let pos = Vec3::new(pos_xz.x, y, pos_xz.z);
+        let Some(vehicle) = crate::world_physics::ReplicatedVehicle::spawn(&self.tables, next_id, kind, pos, base.1)
+        else {
+            return;
+        };
+        self.vehicles.push(vehicle);
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
@@ -2162,26 +2154,24 @@ impl NetClientState {
                     }
                     self.vehicles.clear();
                     self.world_sync_seq = Some(env.seq);
+                    let tables = GameTables::shared();
                     for dto in vehicles {
-                        let Some(kind) = vehicle_from_cfg_id(dto.cfg_id) else {
+                        let Some(spawned) = vehicle_from_cfg_id(dto.cfg_id).and_then(|kind| {
+                            let pos = Vec3::from_array(dto.pos);
+                            crate::world_physics::ReplicatedVehicle::spawn(&tables, dto.id, kind, pos, dto.yaw())
+                        }) else {
                             continue;
                         };
-                        let max_fuel = kind.max_fuel();
                         self.vehicles.insert(
                             dto.id,
                             crate::world_physics::ReplicatedVehicle {
-                                id: dto.id,
-                                kind,
-                                pos: Vec3::from_array(dto.pos),
-                                yaw: dto.yaw(),
                                 attitude: crate::world_physics::VehicleAttitude::unpack(dto.attitude),
                                 velocity: Vec3::from_array(dto.velocity_half_mps.map(|component| f32::from(component) * 0.5)),
                                 hp: hp_from_u32(dto.hp),
                                 max_hp: hp_from_u32(dto.max_hp),
-                                fuel: f32::from(dto.fuel_pct) * max_fuel / 100.0,
-                                max_fuel,
+                                fuel: f32::from(dto.fuel_pct) * spawned.max_fuel / 100.0,
                                 driver_id: dto.driver_id,
-                                weapon_cooldown: 0.0,
+                                ..spawned
                             },
                         );
                     }
@@ -3377,7 +3367,31 @@ mod tests {
     }
 
     #[test]
-    fn repairing_a_vehicle_costs_15_wood_and_10_iron() {
+    fn every_server_spawn_takes_hp_and_fuel_from_cfg() {
+        use crate::world_physics::VehicleKind;
+        fn check(world: &ServerWorld, from: &str) {
+            assert!(!world.vehicles.is_empty(), "{from}");
+            for v in &world.vehicles {
+                let row = world.tables.vehicles.iter().find(|row| row.id == v.kind.vehicle_cfg_id()).unwrap();
+                assert_eq!(
+                    (f32::from(v.hp), f32::from(v.max_hp), v.fuel, v.max_fuel, v.fuel_consume),
+                    (row.max_hp, row.max_hp, row.max_fuel, row.max_fuel, row.fuel_consume),
+                    "{from}: {:?}",
+                    v.kind
+                );
+            }
+        }
+        let (mut world, _, _) = world_with_player();
+        check(&world, "a new world");
+        world.configure_battle_session(6, BattleModeRules::default());
+        check(&world, "a map switch");
+        world.vehicles.clear();
+        world.gm_spawn_vehicle(VehicleKind::ArmoredTank);
+        check(&world, "a GM spawn");
+    }
+
+    #[test]
+    fn repairing_a_vehicle_spends_its_cfg_fix_list_and_restores_full_hp() {
         use crate::net::protocol::OP_REPAIR_VEHICLE;
         use crate::world_physics::VehicleKind;
         let (mut world, address, pid) = world_with_player();
@@ -3390,36 +3404,46 @@ mod tests {
         let repair = |world: &mut ServerWorld, id: u32| {
             world.apply_world_op(&address, OP_REPAIR_VEHICLE, id, 0, 0, [0.0; 3]);
         };
-        let materials = |world: &ServerWorld| (held(world, pid, WOOD_ITEM_ID), held(world, pid, IRON_ITEM_ID));
-        set_items(&mut world, pid, WOOD_ITEM_ID, 100);
-        set_items(&mut world, pid, IRON_ITEM_ID, 45);
+        // cfg.VehicleCfg 86001 fixMaterials.
+        let fix = [(50030, 150), (50010, 120), (56008, 18), (50047, 18)];
+        let stock = |world: &ServerWorld| fix.map(|(item, _)| held(world, pid, item));
+        for (item, num) in fix {
+            set_items(&mut world, pid, item, num * 3);
+        }
+        assert_eq!((max_hp, max_fuel), (10_000, 1000.0));
 
         world.vehicles[car].hp = 100;
         world.vehicles[car].fuel = 200.0;
         repair(&mut world, car_id);
-        assert_eq!((world.vehicles[car].hp, world.vehicles[car].fuel), (280, 350.0));
-        assert_eq!(materials(&world), (85, 35));
+        assert_eq!((world.vehicles[car].hp, world.vehicles[car].fuel), (max_hp, 350.0));
+        assert_eq!(stock(&world), [300, 240, 36, 36]);
 
-        world.vehicles[car].hp = max_hp - 10;
+        // Full HP with a tank that is not full is still charged the whole list.
         world.vehicles[car].fuel = max_fuel - 10.0;
         repair(&mut world, car_id);
         assert_eq!((world.vehicles[car].hp, world.vehicles[car].fuel), (max_hp, max_fuel));
-        assert_eq!(materials(&world), (70, 25));
+        assert_eq!(stock(&world), [150, 120, 18, 18]);
 
-        // A whole vehicle is still charged for.
+        // A whole vehicle with a full tank is refused.
         repair(&mut world, car_id);
-        assert_eq!(materials(&world), (55, 15));
+        assert_eq!(stock(&world), [150, 120, 18, 18]);
 
         // The named vehicle is only a candidate: the nearest one is repaired. A wreck comes back.
         world.vehicles[car].hp = 0;
         world.vehicles[other].hp = 100;
         repair(&mut world, other_id);
-        assert_eq!((world.vehicles[car].hp, world.vehicles[other].hp), (180, 100));
-        assert_eq!(materials(&world), (40, 5));
+        assert_eq!((world.vehicles[car].hp, world.vehicles[other].hp), (max_hp, 100));
+        assert_eq!(stock(&world), [0; 4]);
 
+        // One short of any material: nothing is spent and nothing is restored.
+        world.vehicles[car].hp = 180;
+        for (item, num) in fix {
+            set_items(&mut world, pid, item, num);
+        }
+        set_items(&mut world, pid, 50047, 17);
         repair(&mut world, car_id);
         assert_eq!(world.vehicles[car].hp, 180);
-        assert_eq!(materials(&world), (40, 5));
+        assert_eq!(stock(&world), [150, 120, 18, 17]);
     }
 
     #[test]

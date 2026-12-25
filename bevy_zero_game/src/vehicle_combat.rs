@@ -39,18 +39,47 @@ impl MountedWeapon {
     }
 }
 
-/// Vehicle chassis plus cannon/MG rows resolved from `TankCfg`/`VehicleWeaponCfg`.
+/// Vehicle chassis from `VehicleCfg` plus cannon/MG rows from `TankCfg`/`VehicleWeaponCfg`.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
 pub struct VehicleCombatSpec {
     pub cfg_id: i32,
     pub max_hp: u16,
+    pub max_fuel: f32,
+    /// Fuel burnt per metre.
+    pub fuel_consume: f32,
+    /// (item id, count) of the row's `fixMaterials`.
+    pub fix_materials: Vec<(i32, i32)>,
     pub cannon: Option<MountedWeapon>,
     pub machine_gun: Option<MountedWeapon>,
     pub weapons: Vec<MountedWeapon>,
 }
 
 impl VehicleCombatSpec {
+    /// The chassis values of `kind`'s `cfg.VehicleCfg` row, without weapons; `None` without a row.
+    pub(crate) fn chassis(kind: VehicleKind, tables: &GameTables) -> Option<Self> {
+        let cfg_id = kind.vehicle_cfg_id();
+        let row = tables.vehicles.iter().find(|row| row.id == cfg_id)?;
+        Some(Self {
+            cfg_id,
+            max_hp: row.max_hp.round().clamp(1.0, f32::from(u16::MAX)) as u16,
+            max_fuel: row.max_fuel,
+            fuel_consume: row.fuel_consume,
+            fix_materials: row
+                .fix_materials
+                .iter()
+                .filter(|material| material.need_num > 0)
+                .map(|material| (material.item_id, material.need_num))
+                .collect(),
+            ..Self::default()
+        })
+    }
+
+    /// What a repair spends. A row without materials would repair for free, so it has none. [designed]
+    pub fn repair_cost(&self) -> Option<&[(i32, i32)]> {
+        (!self.fix_materials.is_empty()).then_some(self.fix_materials.as_slice())
+    }
+
     pub fn primary(&self) -> Option<&MountedWeapon> {
         self.cannon.as_ref().or_else(|| self.weapons.first())
     }
@@ -144,7 +173,6 @@ impl VehicleCombatTable {
                 return Err(warning.clone());
             }
         }
-        let vehicles = &tables.vehicles;
         let helicopters = &tables.helicopter_monsters;
         let tanks_boss = &tables.tank_monsters;
         let port_bosses = &tables.port_boss_monsters;
@@ -161,17 +189,10 @@ impl VehicleCombatTable {
             VehicleKind::CargoTruck,
             VehicleKind::HuracanSportsCar,
         ] {
-            let cfg_id = kind.vehicle_cfg_id();
-            let max_hp = vehicles
-                .iter()
-                .find(|cfg| cfg.id == cfg_id)
-                .map(|cfg| cfg.max_hp.round().clamp(1.0, f32::from(u16::MAX)) as u16)
-                .unwrap_or_else(|| kind.max_hp());
-            let mut spec = VehicleCombatSpec {
-                cfg_id,
-                max_hp,
-                ..VehicleCombatSpec::default()
+            let Some(mut spec) = VehicleCombatSpec::chassis(kind, &tables) else {
+                continue;
             };
+            let cfg_id = spec.cfg_id;
 
             if let Some(tank) = tanks.iter().find(|cfg| cfg.id == cfg_id) {
                 spec.cannon = mounted(&gun_stats, tank.turret_id);
@@ -387,6 +408,7 @@ pub fn approach_angle(current: f32, target: f32, max_step: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world_physics::ReplicatedVehicle;
 
     fn cfg_dir() -> std::path::PathBuf {
         crate::config::resolve_assets_root().join("config")
@@ -430,6 +452,41 @@ mod tests {
         assert_eq!(port_boss.bazooka_damage(), 70);
         assert!((port_boss.bazooka.as_ref().unwrap().cooldown_secs() - 0.65).abs() < 1e-4);
         assert!(port_boss.attack_range() >= 60.0);
+    }
+
+    #[test]
+    fn vehicle_spec_matches_cfg() {
+        use VehicleKind::*;
+        let table = VehicleCombatTable::from_config_dir(&cfg_dir()).unwrap();
+        let tables = GameTables::shared();
+        let car = [(50030, 150), (50010, 120), (56008, 18), (50047, 18)];
+        let heli = [(50030, 300), (50010, 170), (56008, 30), (50047, 30)];
+        let tank = [(50010, 320), (50050, 4), (56008, 80), (50047, 40)];
+        for (kind, cfg_id, max_hp, consume, fix) in [
+            (OffroadJeep, 86001, 10_000, 0.017, car),
+            (ArmoredTank, 86009, 35_000, 0.068, tank),
+            (GunshipHeli, 86214, 9000, 0.034, heli),
+            (CustomShopTank, 86013, 32_000, 0.068, tank),
+            (Speedboat, 86101, 9000, 0.017, car),
+            (WoodenBoat, 86100, 9000, 0.017, car),
+            (CargoTruck, 86027, 10_000, 0.017, car),
+            (HuracanSportsCar, 86049, 9000, 0.017, car),
+        ] {
+            let spec = table.vehicle(kind).unwrap();
+            assert_eq!(
+                (spec.cfg_id, spec.max_hp, spec.max_fuel, spec.repair_cost()),
+                (cfg_id, max_hp, 1000.0, Some(&fix[..])),
+                "{kind:?}"
+            );
+            assert!((spec.fuel_consume - consume).abs() < 1e-6, "{kind:?}");
+            let vehicle = ReplicatedVehicle::spawn(&tables, 1, kind, Vec3::ZERO, 0.0).unwrap();
+            assert_eq!(
+                (vehicle.hp, vehicle.max_hp, vehicle.fuel, vehicle.max_fuel, vehicle.fuel_consume),
+                (max_hp, max_hp, 1000.0, 1000.0, spec.fuel_consume),
+                "{kind:?}"
+            );
+        }
+        assert_eq!(VehicleCombatSpec::default().repair_cost(), None);
     }
 
     #[test]

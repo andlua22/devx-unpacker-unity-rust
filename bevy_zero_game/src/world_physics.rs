@@ -14,6 +14,8 @@ use serde::Deserialize;
 
 use crate::config::{AssetManifest, resolve_assets_root};
 use crate::scene_objects::MapSceneObjectsDb;
+use crate::sim::tables::GameTables;
+use crate::vehicle_combat::VehicleCombatSpec;
 pub mod scene_collision;
 use scene_collision::SceneCollider;
 mod vehicle_contact;
@@ -2012,23 +2014,6 @@ impl VehicleKind {
         }
     }
 
-    pub fn max_hp(self) -> u16 {
-        match self {
-            Self::OffroadJeep => 450,
-            Self::ArmoredTank => 950,
-            Self::GunshipHeli => 650,
-            Self::CustomShopTank => 1600,
-            Self::Speedboat => 900,
-            Self::WoodenBoat => 750,
-            Self::CargoTruck => 800,
-            Self::HuracanSportsCar => 900,
-        }
-    }
-
-    pub fn max_fuel(self) -> f32 {
-        1000.0
-    }
-
     pub fn is_aircraft(self) -> bool {
         matches!(self, Self::GunshipHeli)
     }
@@ -2153,11 +2138,34 @@ pub struct ReplicatedVehicle {
     pub max_hp: u16,
     pub fuel: f32,
     pub max_fuel: f32,
+    /// Fuel burnt per metre (`VehicleCfg.fuelConsume`); client and server both take it from the row.
+    pub fuel_consume: f32,
     pub driver_id: u16,
     pub weapon_cooldown: f32,
 }
 
 impl ReplicatedVehicle {
+    /// A whole, parked vehicle with the HP, tank and consumption of its `cfg.VehicleCfg` row;
+    /// `None` without a row. Every vehicle is built here.
+    pub(crate) fn spawn(tables: &GameTables, id: u16, kind: VehicleKind, pos: Vec3, yaw: f32) -> Option<Self> {
+        let spec = VehicleCombatSpec::chassis(kind, tables)?;
+        Some(Self {
+            id,
+            kind,
+            pos,
+            yaw,
+            attitude: default(),
+            velocity: Vec3::ZERO,
+            hp: spec.max_hp,
+            max_hp: spec.max_hp,
+            fuel: spec.max_fuel,
+            max_fuel: spec.max_fuel,
+            fuel_consume: spec.fuel_consume,
+            driver_id: 0,
+            weapon_cooldown: 0.0,
+        })
+    }
+
     pub fn rotation(&self) -> Quat { Quat::from_rotation_y(self.yaw) * self.attitude.tilt() }
 
     pub fn model_origin(&self) -> Vec3 {
@@ -2187,11 +2195,13 @@ impl ReplicatedVehicle {
         Vec3::new(self.yaw.sin(), 0.0, self.yaw.cos()).normalize_or(Vec3::Z)
     }
 
+    /// The tank in whole percent, as sent to clients. It rounds up and is 0 only once the engine
+    /// stops, so that client prediction never stalls a vehicle the server still drives.
     pub fn fuel_pct(&self) -> u8 {
-        if self.max_fuel <= 0.0 {
+        if self.max_fuel <= 0.0 || self.fuel <= 0.1 {
             0
         } else {
-            ((self.fuel / self.max_fuel).clamp(0.0, 1.0) * 100.0).round() as u8
+            (self.fuel * 100.0 / self.max_fuel).clamp(0.0, 100.0).ceil() as u8
         }
     }
 }
@@ -2210,26 +2220,14 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
         (-6.5, -13.0, 0.45, VehicleKind::HuracanSportsCar),
     ];
     let mut vehicles = Vec::with_capacity(land_offsets.len() + 2);
+    let tables = GameTables::shared();
     for (idx, &(dx, dz, yaw, kind)) in land_offsets.iter().enumerate() {
         let x = hub.x + dx;
         let z = hub.y + dz;
         let pos = if terrain.triangle_count() == 0 {
             Vec3::new(x, sea_y + 0.35, z)
         } else if let Some(pos) = parking_site(terrain, kind, Vec2::new(x, z), yaw, &vehicles) { pos } else { continue };
-        vehicles.push(ReplicatedVehicle {
-            id: (idx + 1) as u16,
-            kind,
-            pos,
-            yaw,
-            velocity: Vec3::ZERO,
-            hp: kind.max_hp(),
-            max_hp: kind.max_hp(),
-            fuel: kind.max_fuel(),
-            max_fuel: kind.max_fuel(),
-            driver_id: 0,
-            attitude: default(),
-            weapon_cooldown: 0.0,
-        });
+        vehicles.extend(ReplicatedVehicle::spawn(&tables, (idx + 1) as u16, kind, pos, yaw));
     }
     // On coastal harbor & archipelago maps (3, 5, 6), moor Speedboat & Coastal Boat strictly in verified deep water.
     let water_moorings: &[(f32, f32, f32, VehicleKind)] = match terrain.map_id {
@@ -2252,20 +2250,8 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
     for &(wx, wz, yaw, kind) in water_moorings {
         if !terrain.chunk_bounds.is_empty() && terrain.seafloor_y(wx, wz) < sea_y - 0.8 {
             let next_id = (vehicles.len() + 1) as u16;
-            vehicles.push(ReplicatedVehicle {
-                id: next_id,
-                kind,
-                pos: Vec3::new(wx, sea_y - 0.12, wz),
-                yaw,
-                velocity: Vec3::ZERO,
-                hp: kind.max_hp(),
-                max_hp: kind.max_hp(),
-                fuel: kind.max_fuel(),
-                max_fuel: kind.max_fuel(),
-                driver_id: 0,
-                attitude: default(),
-                weapon_cooldown: 0.0,
-            });
+            let pos = Vec3::new(wx, sea_y - 0.12, wz);
+            vehicles.extend(ReplicatedVehicle::spawn(&tables, next_id, kind, pos, yaw));
         }
     }
     vehicles
@@ -2706,9 +2692,13 @@ pub fn step_vehicle_kinematics_with_impact(
         }
     }
 
-    if has_driver && has_fuel && (throttle.abs() > 0.05 || (vehicle.kind.is_aircraft() && (ascend || next_pos.y > ground_y + 0.5))) {
-        let drain = (if boost { 2.4 } else { 1.1 }) * dt;
-        vehicle.fuel = (vehicle.fuel - drain).max(0.0);
+    // The original client shows fuel / `fuelConsume` as the distance left, so fuel is burnt by the
+    // metre. Its helicopter, boat and motorbike prediction subtracts by the second instead, and the
+    // server rule is unknown. Boost by 2.4/1.1 is [designed]: the unit of `extraFuelConsume` is unknown.
+    if has_driver && has_fuel {
+        let metres = vehicle.pos.distance(next_pos);
+        let boost_factor = if boost { 2.4 / 1.1 } else { 1.0 };
+        vehicle.fuel = (vehicle.fuel - vehicle.fuel_consume * metres * boost_factor).max(0.0);
     }
     vehicle.pos = next_pos;
     best_impact
@@ -3505,6 +3495,7 @@ mod tests {
             max_hp: 450,
             fuel: 1000.0,
             max_fuel: 1000.0,
+            fuel_consume: 0.017,
             driver_id: 7,
             attitude: default(),
             weapon_cooldown: 0.0,
@@ -3750,6 +3741,7 @@ mod tests {
             max_hp: 650,
             fuel: 1000.0,
             max_fuel: 1000.0,
+            fuel_consume: 0.017,
             driver_id: 7,
             weapon_cooldown: 0.0,
         };
@@ -3767,6 +3759,54 @@ mod tests {
             );
         }
         assert!(heli.pos.y > 15.0, "heli must gain altitude, y={}", heli.pos.y);
+    }
+
+    #[test]
+    fn a_driven_vehicle_burns_fuel_by_the_metre() {
+        let (grid, mut car) = road_and_jeep();
+        car.fuel_consume = 0.5;
+        // Fuel burnt and metres moved over `ticks` steps.
+        let run = |car: &mut ReplicatedVehicle, input: VehicleDriveInput, ticks: u32| {
+            let (fuel, mut metres) = (car.fuel, 0.0);
+            for _ in 0..ticks {
+                let before = car.pos;
+                step_vehicle_kinematics(&grid, &[], car, input, 1.0 / 30.0);
+                metres += car.pos.distance(before);
+            }
+            (fuel - car.fuel, metres)
+        };
+        let pedal = VehicleDriveInput { throttle: 1.0, ..default() };
+
+        let (burnt, metres) = run(&mut car, VehicleDriveInput::default(), 30);
+        assert!(burnt < 0.01 && metres < 0.02, "an idle vehicle: {burnt} over {metres} m");
+        for (boost, factor) in [(false, 1.0), (true, 2.4 / 1.1)] {
+            let (burnt, metres) = run(&mut car, VehicleDriveInput { boost, ..pedal }, 30);
+            assert!(metres > 4.0);
+            assert!((burnt - 0.5 * factor * metres).abs() < 0.01, "boost {boost}: {burnt} over {metres} m");
+        }
+        // Coasting with no pedal burns too, and a vehicle rolling without a driver does not.
+        let (burnt, metres) = run(&mut car, VehicleDriveInput::default(), 5);
+        assert!(metres > 0.5 && (burnt - 0.5 * metres).abs() < 0.01, "coasting: {burnt} over {metres} m");
+        car.driver_id = 0;
+        let (burnt, metres) = run(&mut car, pedal, 5);
+        assert!(metres > 0.5 && burnt == 0.0, "no driver: {burnt} over {metres} m");
+    }
+
+    #[test]
+    fn a_tank_with_any_fuel_left_never_reads_empty() {
+        let (_, mut car) = road_and_jeep();
+        for (fuel, pct) in [(0.0, 0), (0.1, 0), (0.2, 1), (4.0, 1), (990.5, 100), (1000.0, 100)] {
+            car.fuel = fuel;
+            assert_eq!(car.fuel_pct(), pct, "{fuel}");
+        }
+        // A client gets `pct * max_fuel / 100` back and must show the same percentage.
+        for max_fuel in [100.0, 1000.0] {
+            car.max_fuel = max_fuel;
+            for pct in 0..=100_u8 {
+                car.fuel = f32::from(pct) * max_fuel / 100.0;
+                assert_eq!(car.fuel_pct(), pct, "{pct}% of {max_fuel}");
+            }
+        }
     }
 
     #[test]
@@ -3829,10 +3869,11 @@ mod tests {
             pos: Vec3::new(0.0, SEA_LEVEL_Y - 0.12, 0.0),
             yaw: 0.0,
             velocity: Vec3::ZERO,
-            hp: VehicleKind::Speedboat.max_hp(),
-            max_hp: VehicleKind::Speedboat.max_hp(),
+            hp: 9000,
+            max_hp: 9000,
             fuel: 1000.0,
             max_fuel: 1000.0,
+            fuel_consume: 0.017,
             driver_id: 9,
             attitude: default(),
             weapon_cooldown: 0.0,
@@ -3980,10 +4021,11 @@ mod tests {
                 yaw: 0.0,
                 attitude: default(),
                 velocity: Vec3::ZERO,
-                hp: kind.max_hp(),
-                max_hp: kind.max_hp(),
+                hp: 9000,
+                max_hp: 9000,
                 fuel: 1000.0,
                 max_fuel: 1000.0,
+                fuel_consume: 0.017,
                 driver_id: 1,
                 weapon_cooldown: 0.0,
             };
@@ -4047,6 +4089,7 @@ mod tests {
             max_hp: 900,
             fuel: 1000.0,
             max_fuel: 1000.0,
+            fuel_consume: 0.017,
             driver_id: 2,
             weapon_cooldown: 0.0,
         };
@@ -4099,6 +4142,7 @@ mod tests {
             max_hp: 950,
             fuel: 1000.0,
             max_fuel: 1000.0,
+            fuel_consume: 0.017,
             driver_id: 3,
             weapon_cooldown: 0.0,
         };

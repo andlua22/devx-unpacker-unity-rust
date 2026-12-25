@@ -847,6 +847,8 @@ pub struct VehicleCfgEntry {
     pub max_speed: f32,
     #[serde(default)]
     pub vehicle_parts: Vec<VehiclePartCfgEntry>,
+    #[serde(default)]
+    pub fix_materials: Vec<BuildFixMaterialInfo>,
 }
 
 /// Custom shop tank configuration from `cfg.TankCfg.json`.
@@ -1155,7 +1157,7 @@ pub struct BuildMaterialInfo {
     pub return_num: i32,
 }
 
-/// Repair material cost entry nested in `cfg.BuildPart.json`.
+/// Repair material cost entry nested in `cfg.BuildPart.json` and `cfg.VehicleCfg.json`.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
