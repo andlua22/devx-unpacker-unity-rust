@@ -179,7 +179,12 @@ pub struct DecodedUiAnimationClip {
     pub name: String,
     pub duration_secs: f32,
     pub sample_rate: f32,
+    /// Unity's `WrapMode` as stored in `m_WrapMode`; only a legacy `Animation` follows it
+    /// (Unity scripting reference: 2 = Loop, 4 = PingPong).
     pub wrap_mode: i32,
+    /// `m_MuscleClip.m_LoopTime`: a Mecanim clip repeats while its state plays it. It does not
+    /// say that the clip is playing.
+    pub loop_time: bool,
     pub tracks: Vec<DecodedUiAnimTrack>,
 }
 
@@ -239,7 +244,12 @@ pub struct DecodedAnimationClip {
     pub name: String,
     pub duration_secs: f32,
     pub sample_rate: f32,
+    /// Unity's `WrapMode` as stored in `m_WrapMode`; only a legacy `Animation` follows it
+    /// (Unity scripting reference: 2 = Loop, 4 = PingPong).
     pub wrap_mode: i32,
+    /// `m_MuscleClip.m_LoopTime`: a Mecanim clip repeats while its state plays it. It does not
+    /// say that the clip is playing.
+    pub loop_time: bool,
     pub tracks: Vec<DecodedAnimationTrack>,
     pub total_curves: usize,
     pub streamed_curves: usize,

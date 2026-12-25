@@ -3,13 +3,36 @@
 //! and Unity hierarchy path CRC32 hashes.
 
 use crate::{CodecResult};
-use devx_unity_io::{UnityValue, extract_i32_field};
+use devx_unity_io::{UnityValue, extract_bool_field, extract_i32_field};
 use unity_asset_binary::object::UnityObject;
 
 pub use devx_unity_schema::{DecodedAnimationClip, DecodedAnimationTrack, TrackProperty};
 pub use devx_unity_schema::{UiAnimChannel, DecodedUiAnimTrack, DecodedUiAnimationClip};
 
 pub use devx_unity_schema::unity_path_crc32;
+
+/// `m_MuscleClip.m_LoopTime`, the Loop Time setting of a Mecanim clip.
+fn read_loop_time(obj: &UnityObject) -> Option<bool> {
+    obj.class
+        .properties()
+        .get("m_MuscleClip")
+        .and_then(UnityValue::as_object)
+        .and_then(|mc| mc.get("m_LoopTime"))
+        .and_then(extract_bool_field)
+}
+
+/// The loss to record for a written clip whose `loop_time` is a default and was not read from
+/// `obj`. A legacy clip loops by its `wrap_mode`, so nothing is missing from one.
+pub fn loop_time_loss(obj: &UnityObject) -> Option<&'static str> {
+    let legacy = obj
+        .class
+        .properties()
+        .get("m_Legacy")
+        .and_then(extract_bool_field)
+        == Some(true);
+    (!legacy && read_loop_time(obj).is_none())
+        .then_some("decode: no m_MuscleClip.m_LoopTime, loop_time is written as false")
+}
 
 /// Decodes a Unity `AnimationClip` (`class_id == 74`) into sampled transform tracks.
 pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationClip> {
@@ -31,6 +54,7 @@ pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationC
         .get("m_WrapMode")
         .and_then(extract_i32_field)
         .unwrap_or(0);
+    let loop_time = read_loop_time(obj).unwrap_or(false);
 
     let mut events = Vec::new();
     if let Some(arr) = props.get("m_Events").and_then(UnityValue::as_array) {
@@ -92,6 +116,7 @@ pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationC
                     duration_secs: duration,
                     sample_rate,
                     wrap_mode,
+                    loop_time,
                     tracks,
                     total_curves,
                     streamed_curves,
@@ -110,6 +135,7 @@ pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationC
         duration_secs: legacy_duration,
         sample_rate,
         wrap_mode,
+        loop_time,
         total_curves: legacy_tracks.len(),
         tracks: legacy_tracks,
         streamed_curves: 0,
@@ -609,6 +635,7 @@ pub fn decode_ui_animation_clip(obj: &UnityObject) -> CodecResult<DecodedUiAnima
         .get("m_WrapMode")
         .and_then(extract_i32_field)
         .unwrap_or(0);
+    let loop_time = read_loop_time(obj).unwrap_or(false);
 
     let mut tracks = Vec::new();
     let mut duration_secs = 0.0f32;
@@ -711,6 +738,7 @@ pub fn decode_ui_animation_clip(obj: &UnityObject) -> CodecResult<DecodedUiAnima
         duration_secs,
         sample_rate,
         wrap_mode,
+        loop_time,
         tracks,
     })
 }
@@ -718,6 +746,8 @@ pub fn decode_ui_animation_clip(obj: &UnityObject) -> CodecResult<DecodedUiAnima
 #[cfg(test)]
 mod tests {
     use super::*;
+    use unity_asset_binary::asset::types::ObjectInfo;
+    use unity_asset_core::UnityClass;
 
     #[test]
     fn samples_constant_dense_and_streamed_curves() {
@@ -742,6 +772,47 @@ mod tests {
             },
         ]);
         assert!((s.eval(0.5) - 2.0).abs() < 1e-5);
+    }
+
+    fn clip_object(legacy: bool, loop_time: Option<UnityValue>) -> UnityObject {
+        let mut muscle = UnityClass::new(0, "ClipMuscleConstant".into(), "0".into());
+        muscle.set("m_StopTime".into(), UnityValue::Float(1.0));
+        if let Some(value) = loop_time {
+            muscle.set("m_LoopTime".into(), value);
+        }
+        let mut clip = UnityClass::new(74, "AnimationClip".into(), "1".into());
+        clip.set("m_Name".into(), UnityValue::String("clip".into()));
+        clip.set("m_Legacy".into(), UnityValue::Bool(legacy));
+        clip.set("m_WrapMode".into(), UnityValue::Integer(0));
+        clip.set(
+            "m_MuscleClip".into(),
+            UnityValue::Object(muscle.properties().clone()),
+        );
+        UnityObject::from_info_and_class(ObjectInfo::new(1, 0, 0, 74, 0), clip)
+    }
+
+    #[test]
+    fn both_decoders_read_loop_time_and_leave_wrap_mode() {
+        for (value, expected) in [
+            (UnityValue::Bool(true), true),
+            (UnityValue::Bool(false), false),
+            (UnityValue::Integer(1), true),
+        ] {
+            let object = clip_object(false, Some(value));
+            let clip = decode_animation_clip(&object).expect("clip");
+            let ui = decode_ui_animation_clip(&object).expect("UI clip");
+            assert_eq!((clip.loop_time, clip.wrap_mode), (expected, 0));
+            assert_eq!((ui.loop_time, ui.wrap_mode), (expected, 0));
+            assert!(loop_time_loss(&object).is_none());
+        }
+    }
+
+    #[test]
+    fn a_missing_loop_time_is_a_loss_unless_the_clip_is_legacy() {
+        let object = clip_object(false, None);
+        assert!(!decode_ui_animation_clip(&object).expect("UI clip").loop_time);
+        assert!(loop_time_loss(&object).is_some_and(|reason| reason.starts_with("decode: ")));
+        assert!(loop_time_loss(&clip_object(true, None)).is_none());
     }
 
     #[test]

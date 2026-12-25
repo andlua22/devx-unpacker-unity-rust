@@ -45,9 +45,15 @@ fn controller(ws: &UnityWorkspaceData, r: AssetRef, obj: &UnityObject) -> Option
         .iter()
         .map(|link| {
             let clip = link.asset_ref?;
-            devx_codecs::animation::decode_animation_clip(&read(ws, clip)?)
+            let object = read(ws, clip)?;
+            let decoded = devx_codecs::animation::decode_animation_clip(&object)
                 .inspect_err(|e| lose(ws, clip, "AnimationClip", &format!("decode: {e}")))
-                .ok()
+                .ok()?;
+            if let Some(reason) = devx_codecs::animation::loop_time_loss(&object) {
+                let file = &ws.files[clip.file_index].virtual_path;
+                losses::record(file, clip.path_id, "AnimationClip", "decode", reason);
+            }
+            Some(decoded)
         })
         .collect();
     Some(Controller { graph, clips })

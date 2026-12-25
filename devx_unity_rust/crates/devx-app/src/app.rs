@@ -787,6 +787,7 @@ mod tests {
                 duration_secs: 1.0,
                 sample_rate: 30.0,
                 wrap_mode: 2,
+                loop_time: true,
                 tracks: vec![DecodedAnimationTrack {
                     path_hash: 0x1234_5678,
                     path_name: Some("Root/Spine".into()),

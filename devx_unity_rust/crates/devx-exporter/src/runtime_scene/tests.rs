@@ -538,6 +538,93 @@ pub(crate) fn assets_file_with_externals(
     file.write_vec().unwrap()
 }
 
+/// GameObject 1 with Animator 2, whose controller 3 holds the Mecanim clip 4, which switches
+/// its owner on. The clip loops; without `loop_time` the type tree of the file has no
+/// `m_MuscleClip.m_LoopTime` to say so.
+pub(crate) fn animated_file(loop_time: bool) -> Vec<u8> {
+    use serde_json::json;
+    fn hide_loop_time(node: &mut TypeTreeNode) {
+        if node.m_Name == "m_LoopTime" {
+            node.m_Name = "m_Unknown".into();
+        }
+        node.children.iter_mut().for_each(hide_loop_time);
+    }
+    let version = "2021.3.23f1".parse().unwrap();
+    let tpk = TpkTypeTreeBlob::embedded();
+    let offsets = Default::default();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, true);
+    // `isActive` of the GameObject itself.
+    let binding = json!({"typeID": 1, "attribute": 2086281974_u32, "path": 0});
+    let objects = [
+        (
+            ClassId::GameObject,
+            1,
+            json!({"m_Component": [{"component": {"m_PathID": 2}}], "m_Name": "Owner"}),
+        ),
+        (ClassId::Animator, 2, json!({"m_Controller": {"m_PathID": 3}})),
+        (
+            ClassId::AnimatorController,
+            3,
+            json!({"m_AnimationClips": [{"m_PathID": 4}]}),
+        ),
+        (
+            ClassId::AnimationClip,
+            4,
+            json!({
+                "m_Name": "Spin",
+                "m_MuscleClip": {
+                    "m_StopTime": 1.0,
+                    "m_LoopTime": true,
+                    "m_Clip": {"data": {"m_ConstantClip": {"data": [1.0]}}},
+                },
+                "m_ClipBindingConstant": {"genericBindings": [binding]},
+            }),
+        ),
+    ];
+    for (class, id, value) in objects {
+        let mut tree = tpk.get_typetree_node(class, &version).unwrap();
+        let mut bytes = Vec::new();
+        encode(&tree, &value, &mut bytes);
+        if !loop_time {
+            hide_loop_time(&mut tree);
+        }
+        let index = file.add_type_uncached(SerializedType::simple(class, Some(tree)));
+        file.add_object_untyped_with(id, class, index, bytes.into())
+            .unwrap();
+    }
+    file.write_vec().unwrap()
+}
+
+#[test]
+fn a_controller_clip_without_loop_time_is_recorded() {
+    let animator = AssetRef {
+        file_index: 0,
+        path_id: 2,
+    };
+    for loop_time in [true, false] {
+        let mut workspace = UnityWorkspaceData::new("sample".into());
+        let kind = ContainerKind::SerializedFile;
+        let bytes = animated_file(loop_time);
+        ingest_bytes("sample/a.assets", bytes, kind, &mut workspace).unwrap();
+        workspace.finalize_indices();
+        let object = read(&workspace, animator).unwrap();
+
+        let scope = losses::LossScope::start();
+        let found = controller(&workspace, animator, &object).unwrap();
+        let lost: Vec<_> = scope
+            .finish()
+            .losses
+            .into_iter()
+            .map(|l| (l.path_id, l.class, l.stage))
+            .collect();
+
+        assert_eq!(found.clips.len(), 1);
+        assert_eq!(found.clips[0].as_ref().unwrap().loop_time, loop_time);
+        let record = (4, "AnimationClip".to_owned(), "decode".to_owned());
+        assert_eq!(lost, if loop_time { vec![] } else { vec![record] });
+    }
+}
+
 /// A GameObject with a mesh renderer, at path ids `first..first + 4`.
 pub(crate) fn renderer(
     first: i64,

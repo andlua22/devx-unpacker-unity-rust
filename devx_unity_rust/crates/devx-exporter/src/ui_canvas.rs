@@ -5,7 +5,9 @@
 //! so Unity UI traversal, PPtr resolution, texture decoding, and coordinate math exist in one place.
 
 use crate::prefab::resolve_pptr_ref;
-use devx_codecs::animation::{DecodedUiAnimationClip, decode_ui_animation_clip, unity_path_crc32};
+use devx_codecs::animation::{
+    DecodedUiAnimationClip, decode_ui_animation_clip, loop_time_loss, unity_path_crc32,
+};
 use devx_codecs::texture::{TextureDecodeOptions, decode_sprite_cached, decode_texture2d};
 use devx_plugin_api::{AssetRef, DecodedImage};
 use devx_unity_io::{
@@ -1117,7 +1119,7 @@ fn collect_ui_clips_recursive(
     out: &mut Vec<DecodedUiAnimationClip>,
     written: &mut Vec<AssetRef>,
 ) {
-    let mut clip_refs: Vec<(AssetRef, bool)> = Vec::new();
+    let mut clip_refs: Vec<AssetRef> = Vec::new();
     if let Some(go_obj) = read_workspace_object(workspace, node.go_ref) {
         for comp_ref in collect_go_component_refs(workspace, node.go_ref.file_index, &go_obj) {
             let Some(comp_obj) = read_workspace_object(workspace, comp_ref) else {
@@ -1137,7 +1139,7 @@ fn collect_ui_clips_recursive(
                         for item in arr {
                             if let Some(cr) = resolve_pptr_ref(workspace, ctrl_ref.file_index, item)
                             {
-                                clip_refs.push((cr, false));
+                                clip_refs.push(cr);
                             }
                         }
                     }
@@ -1147,13 +1149,13 @@ fn collect_ui_clips_recursive(
                     if let Some(cval) = comp_obj.get("m_Clip")
                         && let Some(cr) = resolve_pptr_ref(workspace, comp_ref.file_index, cval)
                     {
-                        clip_refs.push((cr, true));
+                        clip_refs.push(cr);
                     }
                     if let Some(arr) = comp_obj.get("m_Animations").and_then(UnityValue::as_array) {
                         for item in arr {
                             if let Some(cr) = resolve_pptr_ref(workspace, comp_ref.file_index, item)
                             {
-                                clip_refs.push((cr, true));
+                                clip_refs.push(cr);
                             }
                         }
                     }
@@ -1190,6 +1192,13 @@ fn collect_ui_clips_recursive(
                         losses::hint(&file.virtual_path, clip_ref.path_id, losses::HINT_USE, reason);
                     }
                 } else {
+                    if let Some(reason) = loop_time_loss(&clip_obj)
+                        && let Some(file) = workspace.get_file(clip_ref.file_index)
+                    {
+                        let file = &file.virtual_path;
+                        let class = "AnimationClip";
+                        losses::record(file, clip_ref.path_id, class, "decode", reason);
+                    }
                     written.push(clip_ref);
                 }
                 Some(decoded)
@@ -1209,7 +1218,7 @@ fn collect_ui_clips_recursive(
 
 fn append_ui_owner_clips(
     owner_go_ref: AssetRef,
-    clip_refs: &[(AssetRef, bool)],
+    clip_refs: &[AssetRef],
     seen_clips: &mut HashSet<(AssetRef, AssetRef)>,
     crc_to_root_path: &HashMap<u32, String>,
     out: &mut Vec<DecodedUiAnimationClip>,
@@ -1218,28 +1227,23 @@ fn append_ui_owner_clips(
     // The extracted panel's node bound and its finite native clip references bound this
     // traversal. A fixed clip-count cap drops late controller/legacy animations. Scope
     // deduplication to the owner as one clip can animate different relative hierarchies.
-    for &(clip_ref, legacy_hint) in clip_refs {
+    for &clip_ref in clip_refs {
         if !seen_clips.insert((owner_go_ref, clip_ref)) {
             continue;
         }
         if let Some(decoded) = decode(clip_ref) {
-            append_bound_ui_clip(decoded, legacy_hint, crc_to_root_path, out);
+            append_bound_ui_clip(decoded, crc_to_root_path, out);
         }
     }
 }
 
 fn append_bound_ui_clip(
     mut decoded: DecodedUiAnimationClip,
-    legacy_hint: bool,
     crc_to_root_path: &HashMap<u32, String>,
     out: &mut Vec<DecodedUiAnimationClip>,
 ) {
     if decoded.tracks.is_empty() {
         return;
-    }
-    // Animator loops by default when wrap_mode == 0 inside looping UI emblems.
-    if !legacy_hint && decoded.wrap_mode == 0 {
-        decoded.wrap_mode = 2;
     }
     for track in &mut decoded.tracks {
         if let Some(resolved) = crc_to_root_path.get(&track.path_hash) {
@@ -3214,13 +3218,14 @@ mod tests {
             ]
             .map(str::to_owned),
         );
-        let refs: Vec<_> = (1..=20).map(|id| (make_ref(id), true)).collect();
+        let refs: Vec<_> = (1..=20).map(make_ref).collect();
         let decode = |clip_ref: AssetRef| {
             Some(DecodedUiAnimationClip {
                 name: names[clip_ref.path_id as usize - 1].clone(),
                 duration_secs: 0.15,
                 sample_rate: 60.0,
                 wrap_mode: 0,
+                loop_time: clip_ref.path_id == 2,
                 tracks: vec![DecodedUiAnimTrack {
                     path_hash: 0,
                     path_name: None,
@@ -3250,6 +3255,10 @@ mod tests {
             out.iter()
                 .all(|c| c.tracks[0].path_name.as_deref() == Some("down/m_chat"))
         );
+        // Binding leaves what the clip says about looping as it is.
+        assert!(out.iter().all(|c| c.wrap_mode == 0));
+        assert_eq!(out.iter().filter(|c| c.loop_time).count(), 1);
+        assert!(out[1].loop_time);
         // Repeated references on one owner deduplicate without suppressing another owner's
         // instance of the same native clip; path hash zero also resolves the actual panel root.
         append_ui_owner_clips(
@@ -3417,6 +3426,45 @@ mod tests {
                 assert!(fill_origin.is_none());
             }
             _ => panic!("expected Image"),
+        }
+    }
+
+    #[test]
+    fn a_panel_clip_without_loop_time_is_recorded() {
+        use devx_unity_io::{ContainerKind, vfs::ingest_bytes};
+
+        for loop_time in [true, false] {
+            let mut workspace = UnityWorkspaceData::new("sample".into());
+            let kind = ContainerKind::SerializedFile;
+            let bytes = crate::runtime_scene::tests::animated_file(loop_time);
+            ingest_bytes("sample/a.assets", bytes, kind, &mut workspace).unwrap();
+            workspace.finalize_indices();
+            // GameObject 1 holds the Animator.
+            let mut doc_root = dummy_node("Owner");
+            doc_root.rect_ref = None;
+            let (mut seen, mut clips, mut written) = (HashSet::new(), Vec::new(), Vec::new());
+
+            let scope = losses::LossScope::start();
+            collect_ui_clips_recursive(
+                &workspace,
+                &doc_root,
+                "",
+                &mut seen,
+                &mut clips,
+                &mut written,
+            );
+            let lost: Vec<_> = scope
+                .finish()
+                .losses
+                .into_iter()
+                .map(|l| (l.path_id, l.class, l.stage))
+                .collect();
+
+            assert_eq!(clips.len(), 1);
+            assert_eq!((clips[0].loop_time, clips[0].wrap_mode), (loop_time, 0));
+            assert_eq!(written.len(), 1);
+            let record = (4, "AnimationClip".to_owned(), "decode".to_owned());
+            assert_eq!(lost, if loop_time { vec![] } else { vec![record] });
         }
     }
 }

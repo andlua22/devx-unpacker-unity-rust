@@ -4316,6 +4316,7 @@ mod ui_affine_preview_tests {
             duration_secs: 1.0,
             sample_rate: 60.0,
             wrap_mode: 0,
+            loop_time: false,
             tracks: channels.iter().map(|&(channel, value)| DecodedUiAnimTrack {
                 path_hash: 0,
                 path_name: Some(String::new()),

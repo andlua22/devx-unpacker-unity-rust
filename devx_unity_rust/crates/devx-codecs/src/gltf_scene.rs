@@ -3369,6 +3369,7 @@ mod tests {
             duration_secs: 0.5,
             sample_rate: 30.0,
             wrap_mode: 2,
+            loop_time: true,
             tracks: vec![crate::animation::DecodedAnimationTrack {
                 path_hash: hash,
                 path_name: None,
