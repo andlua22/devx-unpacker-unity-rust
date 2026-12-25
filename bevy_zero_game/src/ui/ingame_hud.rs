@@ -28,6 +28,7 @@ use crate::net::protocol::{
     BagAction, OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
+use crate::sim::building::next_tier;
 use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
 use crate::survival::{BagBuildTab, HotbarItem, SurvivalSessionState};
@@ -99,6 +100,13 @@ struct BuildSubTile {
     kind: BuildPieceKind,
 }
 
+/// The `m_operatesPanel` entities that follow the aimed structure.
+#[derive(Component)]
+struct OperatesPanel {
+    root: Option<Entity>,
+    upgrade_btn: Option<Entity>,
+}
+
 #[derive(Component)]
 struct NativeBattlePanelHolder {
     bound: BoundUiPanel,
@@ -125,7 +133,6 @@ struct NativeBattlePanelHolder {
     boss_root: Option<Entity>,
     boss_name_text: Option<Entity>,
     boss_hp_fill: Option<Entity>,
-    operates_root: Option<Entity>,
     build_types_root: Option<Entity>,
     build_limit_root: Option<Entity>,
     build_root_num_text: Option<Entity>,
@@ -208,6 +215,7 @@ impl Plugin for InGameHudPlugin {
                     handle_ingame_message_box_results,
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
+                    update_operates_panel,
                     sync_battle_live_hud_visibility,
                     radar::update_background,
                     update_battle_minimap_blips,
@@ -963,7 +971,6 @@ fn spawn_ingame_hud(
                             .first("txt_boss_player_name")
                             .and_then(|e| bound.node_text_child.get(&e).copied());
                         let boss_hp_fill = bound.first("m_boss_BloodFill2");
-                        let operates_root = bound.first("m_operatesPanel");
                         let build_types_root = bound.first("m_buildPartTypes");
                         let build_limit_root = bound.first("m_build_limit");
                         let build_root_num_text = bound
@@ -1065,7 +1072,6 @@ fn spawn_ingame_hud(
                             boss_root,
                             boss_name_text,
                             boss_hp_fill,
-                            operates_root,
                             build_types_root,
                             build_limit_root,
                             build_root_num_text,
@@ -1136,7 +1142,11 @@ fn spawn_ingame_hud(
         });
 
     if let Some(holder) = holder_opt {
-        commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), holder));
+        let operates = OperatesPanel {
+            root: holder.bound.first("m_operatesPanel"),
+            upgrade_btn: holder.bound.first("btn_opUp"),
+        };
+        commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), holder, operates));
     }
     commands.insert_resource(CraftUiCatalog { catalog, icons });
 }
@@ -2341,16 +2351,6 @@ fn update_ingame_survival_widgets(
         BoundUiPanel::set_entity_active(re, false, &mut all_vis, &mut all_nodes);
     }
 
-    // 6. Contextual `m_operatesPanel` when aiming at placed building structure
-    if let Some(op_e) = h.operates_root {
-        BoundUiPanel::set_entity_active(
-            op_e,
-            hud.survival.aimed_structure_id.is_some(),
-            &mut all_vis,
-            &mut all_nodes,
-        );
-    }
-
     // 7. Bottom quickbar (7 player slots) XOR exclusive build bar (`btn_changeButton` / `KeyV`)
     let show_build_bar = !show_scope_early
         && hud.survival.build_mode;
@@ -2604,6 +2604,30 @@ fn update_ingame_survival_widgets(
     }
 }
 
+/// Shows the operate panel while a placed structure is aimed at, and its upgrade button only
+/// while that structure has a next level.
+fn update_operates_panel(
+    panel_q: Query<&OperatesPanel>,
+    survival: Res<SurvivalSessionState>,
+    client: Res<NetClientState>,
+    mut vis_q: Query<&mut Visibility>,
+    mut node_q: Query<&mut Node>,
+) {
+    let Ok(panel) = panel_q.single() else {
+        return;
+    };
+    let aimed = survival.aimed_structure_id;
+    if let Some(root) = panel.root {
+        BoundUiPanel::set_entity_active(root, aimed.is_some(), &mut vis_q, &mut node_q);
+    }
+    let can_upgrade = aimed
+        .and_then(|id| client.structures.get(&id))
+        .is_some_and(|s| next_tier(s.kind, s.tier).is_some());
+    if let Some(button) = panel.upgrade_btn {
+        BoundUiPanel::set_entity_active(button, can_upgrade, &mut vis_q, &mut node_q);
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn sync_battle_live_hud_visibility(
     survival: Res<SurvivalSessionState>,
@@ -2742,6 +2766,7 @@ fn update_battle_minimap_blips(
 mod crafting_tests {
     use super::*;
     use crate::config::DecodedOcFile;
+    use crate::world_physics::ReplicatedStructure;
     use crate::ui::panel_loader::find_panel_node_dto;
     use std::sync::OnceLock;
 
@@ -2977,6 +3002,67 @@ mod crafting_tests {
                 assert!(assets.join(p).exists(), "missing BattlePanel texture {p}");
             }
         }
+    }
+
+    #[test]
+    fn operate_panel_offers_upgrade_only_while_the_aimed_part_has_a_next_level() {
+        let mut app = App::new();
+        app.init_resource::<SurvivalSessionState>()
+            .init_resource::<NetClientState>()
+            .add_systems(Update, update_operates_panel);
+        let root = app.world_mut().spawn((Visibility::Inherited, Node::default())).id();
+        let button = app.world_mut().spawn((Visibility::Inherited, Node::default())).id();
+        app.world_mut().spawn(OperatesPanel {
+            root: Some(root),
+            upgrade_btn: Some(button),
+        });
+        let parts = [
+            (BuildPieceKind::Wall, 1, true),
+            (BuildPieceKind::Wall, 4, true),
+            (BuildPieceKind::Wall, 5, false),
+            (BuildPieceKind::Workbench, 2, true),
+            (BuildPieceKind::Workbench, 3, false),
+            (BuildPieceKind::Turret, 1, false),
+            (BuildPieceKind::Generator, 1, false),
+            (BuildPieceKind::Battery, 1, false),
+            (BuildPieceKind::ElectricTurret, 1, false),
+            (BuildPieceKind::Furnace, 1, false),
+            (BuildPieceKind::TerritoryCabinet, 1, false),
+            (BuildPieceKind::Foundation, 1, true),
+        ];
+        let shown = |app: &App, e: Entity| {
+            let display = app.world().get::<Node>(e).unwrap().display;
+            let visibility = *app.world().get::<Visibility>(e).unwrap();
+            assert_eq!(display == Display::None, visibility == Visibility::Hidden);
+            display != Display::None
+        };
+        for (id, (kind, tier, upgrade)) in (1u32..).zip(parts) {
+            app.world_mut().resource_mut::<NetClientState>().structures.insert(
+                id,
+                ReplicatedStructure {
+                    id,
+                    owner_id: 1,
+                    kind,
+                    tier,
+                    is_open: false,
+                    pos: Vec3::ZERO,
+                    rot_steps: 0,
+                    hp: 1,
+                    max_hp: 1,
+                },
+            );
+            app.world_mut()
+                .resource_mut::<SurvivalSessionState>()
+                .aimed_structure_id = Some(id);
+            app.update();
+            assert!(shown(&app, root), "{kind:?} lv{tier}: panel");
+            assert_eq!(shown(&app, button), upgrade, "{kind:?} lv{tier}: upgrade");
+        }
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .aimed_structure_id = None;
+        app.update();
+        assert!(!shown(&app, root) && !shown(&app, button));
     }
 
     #[test]
