@@ -14,6 +14,7 @@ use serde::Deserialize;
 
 use crate::config::{AssetManifest, resolve_assets_root};
 use crate::scene_objects::MapSceneObjectsDb;
+use crate::sim::ids::vehicle_chassis;
 use crate::sim::tables::GameTables;
 use crate::vehicle_combat::VehicleCombatSpec;
 pub mod scene_collision;
@@ -1931,22 +1932,6 @@ impl VehicleKind {
         }
     }
 
-    /// Official CDN GLB chassis stem for player-drivable vehicles.
-    /// World bosses (`npc_boss_1`, `npc_wuzhuangzhishengji_1`) and static map props
-    /// (`project_tanke_01`, `project_poqiche_01`, `project_kache_01`) are kept strictly separate.
-    pub fn glb_stem(self) -> &'static str {
-        match self {
-            Self::OffroadJeep => "hanma",
-            Self::ArmoredTank => "car_kuanglongtk_01",
-            Self::GunshipHeli => "plane_wuzhuangzsj_01",
-            Self::CustomShopTank => "car_legaotk_01",
-            Self::Speedboat => "ship_kuaiting_01",
-            Self::WoodenBoat => "ship",
-            Self::CargoTruck => "car_lianfahuojianche_01",
-            Self::HuracanSportsCar => "car_huracanpaoche_01_haiwai",
-        }
-    }
-
     /// Uniform visual scale applied to the spawned GLB root so the chassis matches `half_extents`.
     pub fn visual_scale(self) -> f32 {
         match self {
@@ -2129,13 +2114,18 @@ impl VehicleAttitude {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedVehicle {
     pub id: u16,
+    /// The `cfg.VehicleCfg` row: the identity of the vehicle.
+    pub cfg_id: i32,
+    /// The chassis class: geometry, physics and behaviour.
     pub kind: VehicleKind,
+    /// The model of the row's `abPath`.
+    pub glb_stem: Arc<str>,
     pub pos: Vec3,
     pub yaw: f32,
     pub attitude: VehicleAttitude,
     pub velocity: Vec3,
-    pub hp: u16,
-    pub max_hp: u16,
+    pub hp: u32,
+    pub max_hp: u32,
     pub fuel: f32,
     pub max_fuel: f32,
     /// Fuel burnt per metre (`VehicleCfg.fuelConsume`); client and server both take it from the row.
@@ -2145,13 +2135,17 @@ pub struct ReplicatedVehicle {
 }
 
 impl ReplicatedVehicle {
-    /// A whole, parked vehicle with the HP, tank and consumption of its `cfg.VehicleCfg` row;
-    /// `None` without a row. Every vehicle is built here.
-    pub(crate) fn spawn(tables: &GameTables, id: u16, kind: VehicleKind, pos: Vec3, yaw: f32) -> Option<Self> {
-        let spec = VehicleCombatSpec::chassis(kind, tables)?;
+    /// A whole, parked vehicle with the HP, tank, consumption and model of its `cfg.VehicleCfg`
+    /// row; `None` without a row. Every vehicle is built here.
+    pub(crate) fn spawn(tables: &GameTables, id: u16, cfg_id: i32, pos: Vec3, yaw: f32) -> Option<Self> {
+        let row = tables.vehicles.iter().find(|row| row.id == cfg_id)?;
+        let kind = vehicle_chassis(cfg_id, row.vehicle_type)?;
+        let spec = VehicleCombatSpec::chassis(row);
         Some(Self {
             id,
+            cfg_id,
             kind,
+            glb_stem: model_stem(&row.ab_path).into(),
             pos,
             yaw,
             attitude: default(),
@@ -2164,6 +2158,12 @@ impl ReplicatedVehicle {
             driver_id: 0,
             weapon_cooldown: 0.0,
         })
+    }
+
+    /// Whether this is the row its chassis class was built from. The `[K]` skins are models of
+    /// those rows only.
+    pub fn is_chassis_row(&self) -> bool {
+        self.cfg_id == self.kind.vehicle_cfg_id()
     }
 
     pub fn rotation(&self) -> Quat { Quat::from_rotation_y(self.yaw) * self.attitude.tilt() }
@@ -2206,6 +2206,12 @@ impl ReplicatedVehicle {
     }
 }
 
+/// The model name in a row's `abPath` ("model/hanma.ab" is "hanma").
+fn model_stem(ab_path: &str) -> &str {
+    let file = ab_path.rsplit('/').next().unwrap_or(ab_path);
+    file.strip_suffix(".ab").unwrap_or(file)
+}
+
 /// Deterministic Phase 5 island land/air vehicles placed on clear roads and plateaus around `terrain.spawn_xz`
 /// (plus deep-water harbor boats on archipelago/coastal maps `3`, `5`, and `6`).
 pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<ReplicatedVehicle> {
@@ -2227,7 +2233,7 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
         let pos = if terrain.triangle_count() == 0 {
             Vec3::new(x, sea_y + 0.35, z)
         } else if let Some(pos) = parking_site(terrain, kind, Vec2::new(x, z), yaw, &vehicles) { pos } else { continue };
-        vehicles.extend(ReplicatedVehicle::spawn(&tables, (idx + 1) as u16, kind, pos, yaw));
+        vehicles.extend(ReplicatedVehicle::spawn(&tables, (idx + 1) as u16, kind.vehicle_cfg_id(), pos, yaw));
     }
     // On coastal harbor & archipelago maps (3, 5, 6), moor Speedboat & Coastal Boat strictly in verified deep water.
     let water_moorings: &[(f32, f32, f32, VehicleKind)] = match terrain.map_id {
@@ -2251,7 +2257,7 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
         if !terrain.chunk_bounds.is_empty() && terrain.seafloor_y(wx, wz) < sea_y - 0.8 {
             let next_id = (vehicles.len() + 1) as u16;
             let pos = Vec3::new(wx, sea_y - 0.12, wz);
-            vehicles.extend(ReplicatedVehicle::spawn(&tables, next_id, kind, pos, yaw));
+            vehicles.extend(ReplicatedVehicle::spawn(&tables, next_id, kind.vehicle_cfg_id(), pos, yaw));
         }
     }
     vehicles
@@ -3487,7 +3493,9 @@ mod tests {
 
         let car = ReplicatedVehicle {
             id: 1,
+            cfg_id: VehicleKind::OffroadJeep.vehicle_cfg_id(),
             kind: VehicleKind::OffroadJeep,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, 12.0, 0.0),
             yaw: 0.0,
             velocity: Vec3::ZERO,
@@ -3733,7 +3741,9 @@ mod tests {
         let mut heli = ReplicatedVehicle {
             attitude: default(),
             id: 2,
+            cfg_id: VehicleKind::GunshipHeli.vehicle_cfg_id(),
             kind: VehicleKind::GunshipHeli,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, 12.0, 0.0),
             yaw: 0.0,
             velocity: Vec3::ZERO,
@@ -3865,7 +3875,9 @@ mod tests {
         });
         let mut boat = ReplicatedVehicle {
             id: 5,
+            cfg_id: VehicleKind::Speedboat.vehicle_cfg_id(),
             kind: VehicleKind::Speedboat,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, SEA_LEVEL_Y - 0.12, 0.0),
             yaw: 0.0,
             velocity: Vec3::ZERO,
@@ -4016,7 +4028,9 @@ mod tests {
         for kind in [VehicleKind::OffroadJeep, VehicleKind::HuracanSportsCar, VehicleKind::ArmoredTank] {
             let mut veh = ReplicatedVehicle {
                 id: 1,
+                cfg_id: kind.vehicle_cfg_id(),
                 kind,
+                glb_stem: "".into(),
                 pos: Vec3::new(0.0, 20.5, -14.0),
                 yaw: 0.0,
                 attitude: default(),
@@ -4080,7 +4094,9 @@ mod tests {
         //    while aiming low at the bow hull hits `Vehicle(10)`.
         let boat = ReplicatedVehicle {
             id: 10,
+            cfg_id: VehicleKind::Speedboat.vehicle_cfg_id(),
             kind: VehicleKind::Speedboat,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, 9.73, 12.0),
             yaw: std::f32::consts::PI,
             attitude: default(),
@@ -4133,7 +4149,9 @@ mod tests {
         // 2. Enclosed ArmoredTank: shots aimed at crew inside steel hull hit `Vehicle(20)`, not `Player(3)`.
         let tank = ReplicatedVehicle {
             id: 20,
+            cfg_id: VehicleKind::ArmoredTank.vehicle_cfg_id(),
             kind: VehicleKind::ArmoredTank,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, 10.0, 14.0),
             yaw: 0.0,
             attitude: default(),

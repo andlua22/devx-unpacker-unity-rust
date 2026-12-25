@@ -180,6 +180,7 @@ pub(crate) struct ArenaSharedAssets {
 #[derive(Component)]
 pub(crate) struct SpawnedVehicleVisual {
     pub(crate) id: u16,
+    pub(crate) cfg_id: i32,
     pub(crate) kind: crate::world_physics::VehicleKind,
     rotor_phase: f32,
     engine_sfx_cd: f32,
@@ -1361,7 +1362,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.aimed_health = match hit.target {
             WorldHitTarget::ResourceNode(id) => nodes.iter().find(|node| node.id == id).map(|node| (node.kind.label(), u32::from(node.hp), u32::from(node.max_hp))),
             WorldHitTarget::Structure(id) => ctx.client.structures.get(&id).map(|part| (part.kind.label(), u32::from(part.hp), u32::from(part.max_hp))),
-            WorldHitTarget::Vehicle(id) => ctx.client.vehicles.get(&id).map(|vehicle| (vehicle.kind.label(), u32::from(vehicle.hp), u32::from(vehicle.max_hp))),
+            WorldHitTarget::Vehicle(id) => ctx.client.vehicles.get(&id).map(|vehicle| (vehicle.kind.label(), vehicle.hp, vehicle.max_hp)),
             WorldHitTarget::Enemy(id) => ctx.client.enemies.get(&id).map(|enemy| (enemy.kind.label(), enemy.hp, enemy.max_hp)),
             _ => None,
         }.filter(|(_, hp, _)| *hp > 0);
@@ -1413,12 +1414,12 @@ fn handle_ingame_hotkeys_and_actions(
                 "Sailing {} | [W/S] Throttle [A/D] Rudder [Shift] Boost [H] Horn [{interact_lbl}] Exit",
                 dv.kind.label()
             )
-        } else if dv.kind == VehicleKind::HuracanSportsCar {
+        } else if dv.kind == VehicleKind::HuracanSportsCar && dv.is_chassis_row() {
             format!(
                 "Driving {} | [W/S] Drive [A/D] Steer [Shift] Nitro [LMB/H] Horn [K] Skin [{interact_lbl}] Exit",
                 dv.kind.label()
             )
-        } else if dv.kind == VehicleKind::CustomShopTank {
+        } else if dv.kind == VehicleKind::CustomShopTank && dv.is_chassis_row() {
             format!(
                 "Driving {} | [W/S] Drive [A/D] Steer [LMB] Cannon [Space] MG [K] Skin [{interact_lbl}] Exit",
                 dv.kind.label()
@@ -1452,7 +1453,7 @@ fn handle_ingame_hotkeys_and_actions(
                 let weapon = ctx
                     .vehicle_combat_opt
                     .as_deref()
-                    .and_then(|table| table.vehicle(dv.kind))
+                    .and_then(|table| table.vehicle(dv.cfg_id))
                     .and_then(|spec| spec.primary())
                     .cloned();
                 let fire_dir = *cam_tf.forward();
@@ -2008,7 +2009,7 @@ fn sync_replicated_vehicles_system(
             continue;
         }
         let (stem, scale_f) = crate::boss_vehicles::resolve_active_vehicle_model(
-            rep.kind,
+            rep,
             skins.tanks.as_deref(),
             skins.huracans.as_deref(),
             skins.offroads.as_deref(),
@@ -2028,6 +2029,7 @@ fn sync_replicated_vehicles_system(
             DespawnOnExit(AppState::InGame),
             SpawnedVehicleVisual {
                 id,
+                cfg_id: rep.cfg_id,
                 kind: rep.kind,
                 rotor_phase: 0.0,
                 engine_sfx_cd: 0.0,

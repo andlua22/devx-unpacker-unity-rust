@@ -40,7 +40,7 @@ pub(crate) fn rot_steps(yaw_deg: u16) -> u8 {
     (yaw_deg / 90 % 4) as u8
 }
 
-/// Structure and vehicle HP are `u16` in memory and `u32` on the wire and in saves.
+/// Structure HP is `u16` in memory and `u32` on the wire and in saves.
 pub(crate) fn hp_from_u32(hp: u32) -> u16 {
     u16::try_from(hp).unwrap_or(u16::MAX)
 }
@@ -84,6 +84,20 @@ pub(crate) fn vehicle_cfg_id(kind: VehicleKind) -> i32 {
 pub(crate) fn vehicle_from_cfg_id(id: i32) -> Option<VehicleKind> {
     let index = VEHICLE_CFG_IDS.iter().position(|&cfg_id| cfg_id == id)?;
     Some(VehicleKind::from_u8(index as u8))
+}
+
+/// The chassis class of a cfg.VehicleCfg row. The rows of [`vehicle_cfg_id`] keep their own class.
+/// The port has no geometry or physics for the other rows, so each takes a class by its
+/// `vehicleType`. [designed]
+pub(crate) fn vehicle_chassis(cfg_id: i32, vehicle_type: i32) -> Option<VehicleKind> {
+    vehicle_from_cfg_id(cfg_id).or(match vehicle_type {
+        0 | 5 | 7 => Some(VehicleKind::OffroadJeep),
+        4 => Some(VehicleKind::ArmoredTank),
+        2 => Some(VehicleKind::GunshipHeli),
+        1 => Some(VehicleKind::Speedboat),
+        3 | 6 | 8 => Some(VehicleKind::HuracanSportsCar),
+        _ => None,
+    })
 }
 
 /// The values of [`MonsterRef::table`].
@@ -166,6 +180,28 @@ mod tests {
             }
         }
         assert_eq!(vehicle_from_cfg_id(86045), None);
+    }
+
+    #[test]
+    fn a_row_outside_the_eight_takes_its_chassis_from_vehicle_type() {
+        use VehicleKind::*;
+        for (vehicle_type, kind) in [
+            (0, OffroadJeep),
+            (1, Speedboat),
+            (2, GunshipHeli),
+            (3, HuracanSportsCar),
+            (4, ArmoredTank),
+            (5, OffroadJeep),
+            (6, HuracanSportsCar),
+            (7, OffroadJeep),
+            (8, HuracanSportsCar),
+        ] {
+            assert_eq!(vehicle_chassis(86045, vehicle_type), Some(kind), "vehicleType {vehicle_type}");
+        }
+        assert_eq!(vehicle_chassis(86045, 9), None);
+        // The eight ignore the type: 86100 and 86101 are both boats in cfg.
+        assert_eq!(vehicle_chassis(86100, 1), Some(WoodenBoat));
+        assert_eq!(vehicle_chassis(86013, 4), Some(CustomShopTank));
     }
 
     #[test]

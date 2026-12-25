@@ -26,8 +26,8 @@ use crate::survival::SurvivalSessionState;
 use crate::vehicle_monitor::LocalVehiclePrediction;
 use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
-    EnemyKind, SEA_LEVEL_Y, TerrainColliderGrid, VehicleKind, WorldHitTarget, map_world_spec,
-    raycast_vehicles, raycast_world, resolve_world_or_vehicle_hit,
+    EnemyKind, ReplicatedVehicle, SEA_LEVEL_Y, TerrainColliderGrid, VehicleKind, WorldHitTarget,
+    map_world_spec, raycast_vehicles, raycast_world, resolve_world_or_vehicle_hit,
 };
 
 /// Registers `devx_auto_rotation` drivers, world boss VFX/SFX/wreck swaps, custom shop tank
@@ -412,31 +412,29 @@ impl OffroadCarSkinRegistry {
     }
 }
 
-/// Resolves the active official CDN GLB stem and uniform visual scale for a spawned player vehicle.
-pub fn resolve_active_vehicle_model(
-    kind: VehicleKind,
+/// Resolves the active official CDN GLB stem and uniform visual scale for a spawned player vehicle:
+/// the model of its row, or the selected `[K]` skin on a row its chassis was built from.
+pub fn resolve_active_vehicle_model<'a>(
+    vehicle: &'a ReplicatedVehicle,
     tanks: Option<&CustomTankRegistry>,
     huracans: Option<&HuracanSkinRegistry>,
     offroads: Option<&OffroadCarSkinRegistry>,
-) -> (&'static str, f32) {
-    match kind {
+) -> (&'a str, f32) {
+    let kind = vehicle.kind;
+    let skin: Option<(&'a str, f32)> = match kind {
+        _ if !vehicle.is_chassis_row() => None,
         VehicleKind::CustomShopTank => tanks
             .and_then(CustomTankRegistry::current)
-            .map_or((kind.glb_stem(), kind.visual_scale()), |p| {
-                (p.model_stem, p.visual_scale)
-            }),
+            .map(|p| (p.model_stem, p.visual_scale)),
         VehicleKind::HuracanSportsCar => huracans
             .and_then(HuracanSkinRegistry::current)
-            .map_or((kind.glb_stem(), kind.visual_scale()), |s| {
-                (s.model_stem, s.visual_scale)
-            }),
+            .map(|s| (s.model_stem, s.visual_scale)),
         VehicleKind::OffroadJeep => offroads
             .and_then(OffroadCarSkinRegistry::current)
-            .map_or((kind.glb_stem(), kind.visual_scale()), |o| {
-                (o.model_stem, o.visual_scale)
-            }),
-        _ => (kind.glb_stem(), kind.visual_scale()),
-    }
+            .map(|o| (o.model_stem, o.visual_scale)),
+        _ => None,
+    };
+    skin.unwrap_or((&vehicle.glb_stem, kind.visual_scale()))
 }
 
 /// Scrolls `npc_boss_1_lvdai` caterpillar track UV offset monotonically with signed travel distance,
@@ -695,8 +693,9 @@ fn handle_custom_tank_and_boat_controls_system(
         return;
     }
 
+    let skinned = driving.is_chassis_row();
     if driving.kind == VehicleKind::HuracanSportsCar {
-        if ctx.keys.just_pressed(KeyCode::KeyK) {
+        if skinned && ctx.keys.just_pressed(KeyCode::KeyK) {
             ctx.huracans.cycle_next();
             if let Some(skin) = ctx.huracans.current() {
                 ctx.survival.status_banner = format!("Huracan Skin: {}", skin.name);
@@ -704,7 +703,7 @@ fn handle_custom_tank_and_boat_controls_system(
             }
             ctx.audio.play_2d("vehicle_lanbojini_laba", 0.72);
         }
-        if let Some(skin) = ctx.huracans.current() {
+        if let Some(skin) = ctx.huracans.current().filter(|_| skinned) {
             ctx.survival.hovered_prompt = format!(
                 "Driving {} [{}] | [W/S] Drive [A/D] Steer [Shift] Nitro [LMB/H] Horn [K] Skin [F] Exit",
                 driving.kind.label(),
@@ -715,7 +714,7 @@ fn handle_custom_tank_and_boat_controls_system(
             *horn_cd = 0.65;
             ctx.audio.play_2d("vehicle_lanbojini_laba", 0.88);
         }
-    } else if driving.kind == VehicleKind::CustomShopTank {
+    } else if driving.kind == VehicleKind::CustomShopTank && skinned {
         if ctx.keys.just_pressed(KeyCode::KeyK) {
             ctx.tanks.cycle_next();
             if let Some(preset) = ctx.tanks.current() {
@@ -739,7 +738,7 @@ fn handle_custom_tank_and_boat_controls_system(
                 preset.name
             );
         }
-    } else if driving.kind == VehicleKind::OffroadJeep {
+    } else if driving.kind == VehicleKind::OffroadJeep && skinned {
         if ctx.keys.just_pressed(KeyCode::KeyK) {
             ctx.offroads.cycle_next();
             if let Some(skin) = ctx.offroads.current() {
@@ -761,7 +760,7 @@ fn handle_custom_tank_and_boat_controls_system(
         let mg = ctx
             .combat_opt
             .as_deref()
-            .and_then(|table| table.vehicle(driving.kind))
+            .and_then(|table| table.vehicle(driving.cfg_id))
             .and_then(|spec| spec.secondary())
             .cloned();
         *mg_cd = mg.as_ref().map_or(0.18, |weapon| weapon.cooldown_secs());
@@ -873,6 +872,7 @@ fn apply_custom_shop_tank_livery_system(
     for (root, veh, applied_opt) in &mut roots_q {
         let (target_id, target_stem, apply_tint, blended_tint, metallic_ovr, roughness_ovr) =
             match veh.kind {
+                _ if veh.cfg_id != veh.kind.vehicle_cfg_id() => continue,
                 VehicleKind::CustomShopTank => {
                     let Some(preset) = tanks.current() else {
                         continue;

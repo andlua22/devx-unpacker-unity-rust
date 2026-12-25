@@ -323,7 +323,7 @@ impl LocalVehiclePrediction {
         let init_needed = self
             .vehicle
             .as_ref()
-            .is_none_or(|v| v.id != driving_vehicle_id || v.kind != rep.kind);
+            .is_none_or(|v| v.id != driving_vehicle_id || v.cfg_id != rep.cfg_id);
         if init_needed { self.last_snapshot = None; }
         let fresh = crate::net::transport::accept_sequence(&mut self.last_snapshot, snapshot_seq);
         if init_needed || fresh {
@@ -478,6 +478,7 @@ fn attach_and_update_vehicle_monitors_system(
 
         let Some(mut mon) = mon_opt else {
             let mut m = VehicleMonitor::from_configs(vis.kind, &configs);
+            m.vehicle_cfg_id = vis.cfg_id;
             m.rig_spawned = true;
             commands.entity(root).insert(m);
             continue;
@@ -992,23 +993,27 @@ mod tests {
 
     #[test]
     fn player_vehicles_are_strictly_separated_from_static_prop_and_boss_models() {
-        assert_eq!(VehicleKind::OffroadJeep.glb_stem(), "hanma");
-        assert_eq!(VehicleKind::CargoTruck.glb_stem(), "car_lianfahuojianche_01");
+        let tables = crate::sim::tables::GameTables::shared();
+        let stem = |kind: VehicleKind| {
+            ReplicatedVehicle::spawn(&tables, 1, kind.vehicle_cfg_id(), Vec3::ZERO, 0.0).unwrap().glb_stem
+        };
+        assert_eq!(&*stem(VehicleKind::OffroadJeep), "hanma");
+        assert_eq!(&*stem(VehicleKind::CargoTruck), "car_lianfahuojianche_01");
         assert_eq!(
-            VehicleKind::HuracanSportsCar.glb_stem(),
+            &*stem(VehicleKind::HuracanSportsCar),
             "car_huracanpaoche_01_haiwai"
         );
-        assert_eq!(VehicleKind::ArmoredTank.glb_stem(), "car_kuanglongtk_01");
-        assert_eq!(VehicleKind::CustomShopTank.glb_stem(), "car_legaotk_01");
-        assert_eq!(VehicleKind::GunshipHeli.glb_stem(), "plane_wuzhuangzsj_01");
+        assert_eq!(&*stem(VehicleKind::ArmoredTank), "car_kuanglongtk_01");
+        assert_eq!(&*stem(VehicleKind::CustomShopTank), "car_legaotk_01");
+        assert_eq!(&*stem(VehicleKind::GunshipHeli), "plane_wuzhuangzsj_01");
 
         let assets_root = crate::config::resolve_assets_root();
         for raw in 0..=7u8 {
             let vk = VehicleKind::from_u8(raw);
-            let stem = vk.glb_stem();
+            let stem = stem(vk);
             assert!(
                 !matches!(
-                    stem,
+                    &*stem,
                     "project_tanke_01"
                         | "project_poqiche_01"
                         | "project_kache_01"
@@ -1175,7 +1180,9 @@ mod tests {
         let ground = terrain.ground_y(0.0, 0.0);
         let mut airborne_srv = ReplicatedVehicle {
             id: 3,
+            cfg_id: VehicleKind::GunshipHeli.vehicle_cfg_id(),
             kind: VehicleKind::GunshipHeli,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, ground + 12.0, 0.0),
             yaw: 0.0,
             velocity: Vec3::ZERO,
@@ -1283,7 +1290,9 @@ mod tests {
         };
         let mut srv = ReplicatedVehicle {
             id: 3,
+            cfg_id: VehicleKind::GunshipHeli.vehicle_cfg_id(),
             kind: VehicleKind::GunshipHeli,
+            glb_stem: "".into(),
             pos: Vec3::new(0.0, terrain.ground_y(0.0, 0.0) + 1.0, 0.0),
             yaw: 0.0,
             velocity: Vec3::ZERO,

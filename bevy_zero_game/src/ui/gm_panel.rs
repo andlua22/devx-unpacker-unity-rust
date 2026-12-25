@@ -560,7 +560,7 @@ fn apply_gm_world_commands_system(
             }
             GmWorldCmd::SpawnVehicle(kind) => {
                 if let Some(ref mut srv) = server_opt {
-                    srv.world.gm_spawn_vehicle(kind);
+                    srv.world.gm_spawn_vehicle(kind.vehicle_cfg_id());
                 }
             }
             GmWorldCmd::SpawnMonster { kind } => {

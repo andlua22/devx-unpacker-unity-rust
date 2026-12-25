@@ -479,7 +479,7 @@ pub fn update_battle_car_panel_system(
 
     // 3. Live Vehicle HP Bar & Chassis Damage Tint (`m_car_blood_Fill` + `*cheti`)
     let max_hp = survival.active_vehicle_max_hp.max(1) as f32;
-    let hp_frac = (f32::from(survival.active_vehicle_hp) / max_hp).clamp(0.0, 1.0);
+    let hp_frac = (survival.active_vehicle_hp as f32 / max_hp).clamp(0.0, 1.0);
     let hp_tint = if hp_frac > 0.50 {
         Color::WHITE
     } else if hp_frac > 0.25 {

@@ -131,7 +131,7 @@ impl ServerWorld {
             .vehicles
             .iter()
             .find(|v| v.driver_id == pid && v.hp > 0)?;
-        let spec = self.vehicle_combat.vehicle(vehicle.kind)?;
+        let spec = self.vehicle_combat.vehicle(vehicle.cfg_id)?;
         let weapon = if slot == 1 {
             spec.secondary()
         } else {
@@ -161,7 +161,7 @@ impl ServerWorld {
             .iter_mut()
             .find(|v| v.id == veh_id && v.hp > 0)
         {
-            v.hp = v.hp.saturating_sub(dmg);
+            v.hp = v.hp.saturating_sub(u32::from(dmg));
             if v.hp == 0 {
                 let prev_driver = std::mem::replace(&mut v.driver_id, 0);
                 v.velocity = Vec3::ZERO;
@@ -318,7 +318,7 @@ impl ServerWorld {
         if v.hp >= v.max_hp && v.fuel >= v.max_fuel {
             return;
         }
-        let Some(cost) = self.vehicle_combat.vehicle(v.kind).and_then(|spec| spec.repair_cost()) else {
+        let Some(cost) = self.vehicle_combat.vehicle(v.cfg_id).and_then(|spec| spec.repair_cost()) else {
             return;
         };
         if !p.spend(cost) {

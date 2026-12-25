@@ -19,7 +19,7 @@ use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
 use crate::sim::ids::{
     MonsterRef, enemy_from_ref, hp_from_u32, monster_ref, part_from_id, part_id, rot_steps,
-    vehicle_cfg_id, vehicle_from_cfg_id, yaw_deg,
+    yaw_deg,
 };
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
@@ -403,7 +403,7 @@ impl ServerWorld {
         }
     }
 
-    pub fn gm_spawn_vehicle(&mut self, kind: crate::world_physics::VehicleKind) {
+    pub fn gm_spawn_vehicle(&mut self, cfg_id: i32) {
         let fallback = Vec3::new(
             self.terrain.spawn_xz.x,
             self.terrain.ground_y(self.terrain.spawn_xz.x, self.terrain.spawn_xz.y),
@@ -418,13 +418,6 @@ impl ServerWorld {
         let fwd = Vec3::new(base.1.sin(), 0.0, base.1.cos());
         let pos_xz = base.0 + fwd * 8.0;
         let sea_y = self.terrain.sea_level_y;
-        let y = if kind.is_watercraft() {
-            sea_y - 0.12
-        } else {
-            self.terrain
-                .ground_y(pos_xz.x, pos_xz.z)
-                .max(sea_y + 0.35)
-        };
         let next_id = self
             .vehicles
             .iter()
@@ -432,11 +425,14 @@ impl ServerWorld {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let pos = Vec3::new(pos_xz.x, y, pos_xz.z);
-        let Some(vehicle) = crate::world_physics::ReplicatedVehicle::spawn(&self.tables, next_id, kind, pos, base.1)
+        let pos = Vec3::new(pos_xz.x, sea_y - 0.12, pos_xz.z);
+        let Some(mut vehicle) = crate::world_physics::ReplicatedVehicle::spawn(&self.tables, next_id, cfg_id, pos, base.1)
         else {
             return;
         };
+        if !vehicle.kind.is_watercraft() {
+            vehicle.pos.y = self.terrain.ground_y(pos.x, pos.z).max(sea_y + 0.35);
+        }
         self.vehicles.push(vehicle);
         self.world_rev = self.world_rev.wrapping_add(1);
     }
@@ -1242,15 +1238,15 @@ impl ServerWorld {
                     .take(super::protocol::MAX_SYNC_VEHICLES)
                     .map(|(_, v)| super::protocol::NetVehicleDto {
                         id: v.id,
-                        cfg_id: vehicle_cfg_id(v.kind),
+                        cfg_id: v.cfg_id,
                         fuel_pct: v.fuel_pct(),
                         driver_id: v.driver_id,
                         pos: [v.pos.x, v.pos.y, v.pos.z],
                         heading: super::protocol::NetVehicleDto::encode_heading(v.yaw),
                         attitude: v.attitude.pack(),
                         velocity_half_mps: v.velocity.to_array().map(|component| (component * 2.0).round() as i8),
-                        hp: u32::from(v.hp),
-                        max_hp: u32::from(v.max_hp),
+                        hp: v.hp,
+                        max_hp: v.max_hp,
                     })
                     .collect();
 
@@ -2156,10 +2152,10 @@ impl NetClientState {
                     self.world_sync_seq = Some(env.seq);
                     let tables = GameTables::shared();
                     for dto in vehicles {
-                        let Some(spawned) = vehicle_from_cfg_id(dto.cfg_id).and_then(|kind| {
-                            let pos = Vec3::from_array(dto.pos);
-                            crate::world_physics::ReplicatedVehicle::spawn(&tables, dto.id, kind, pos, dto.yaw())
-                        }) else {
+                        let pos = Vec3::from_array(dto.pos);
+                        let Some(spawned) = crate::world_physics::ReplicatedVehicle::spawn(
+                            &tables, dto.id, dto.cfg_id, pos, dto.yaw(),
+                        ) else {
                             continue;
                         };
                         self.vehicles.insert(
@@ -2167,8 +2163,8 @@ impl NetClientState {
                             crate::world_physics::ReplicatedVehicle {
                                 attitude: crate::world_physics::VehicleAttitude::unpack(dto.attitude),
                                 velocity: Vec3::from_array(dto.velocity_half_mps.map(|component| f32::from(component) * 0.5)),
-                                hp: hp_from_u32(dto.hp),
-                                max_hp: hp_from_u32(dto.max_hp),
+                                hp: dto.hp,
+                                max_hp: dto.max_hp,
                                 fuel: f32::from(dto.fuel_pct) * spawned.max_fuel / 100.0,
                                 driver_id: dto.driver_id,
                                 ..spawned
@@ -3372,9 +3368,9 @@ mod tests {
         fn check(world: &ServerWorld, from: &str) {
             assert!(!world.vehicles.is_empty(), "{from}");
             for v in &world.vehicles {
-                let row = world.tables.vehicles.iter().find(|row| row.id == v.kind.vehicle_cfg_id()).unwrap();
+                let row = world.tables.vehicles.iter().find(|row| row.id == v.cfg_id).unwrap();
                 assert_eq!(
-                    (f32::from(v.hp), f32::from(v.max_hp), v.fuel, v.max_fuel, v.fuel_consume),
+                    (v.hp as f32, v.max_hp as f32, v.fuel, v.max_fuel, v.fuel_consume),
                     (row.max_hp, row.max_hp, row.max_fuel, row.max_fuel, row.fuel_consume),
                     "{from}: {:?}",
                     v.kind
@@ -3386,8 +3382,83 @@ mod tests {
         world.configure_battle_session(6, BattleModeRules::default());
         check(&world, "a map switch");
         world.vehicles.clear();
-        world.gm_spawn_vehicle(VehicleKind::ArmoredTank);
+        world.gm_spawn_vehicle(VehicleKind::ArmoredTank.vehicle_cfg_id());
         check(&world, "a GM spawn");
+    }
+
+    #[test]
+    fn every_vehicle_with_a_model_spawns() {
+        const WITH_MODEL: [i32; 26] = [
+            86001, 86002, 86008, 86009, 86011, 86013, 86014, 86017, 86021, 86024, 86025, 86026,
+            86027, 86031, 86047, 86049, 86100, 86101, 86202, 86210, 86211, 86214, 86300, 86310,
+            86313, 86400,
+        ];
+        // The GLB of these rows' `abPath` is not installed. 87777 has no `abPath`.
+        const WITHOUT_MODEL: [i32; 72] = [
+            86000, 86003, 86004, 86005, 86006, 86007, 86010, 86012, 86015, 86016, 86018, 86019,
+            86020, 86022, 86023, 86028, 86029, 86030, 86032, 86033, 86034, 86035, 86045, 86102,
+            86103, 86104, 86105, 86106, 86200, 86201, 86203, 86204, 86205, 86206, 86207, 86212,
+            86213, 86215, 86216, 86301, 86302, 86303, 86304, 86305, 86306, 86307, 86308, 86309,
+            86311, 86312, 86314, 86315, 86316, 86317, 86318, 86319, 86320, 86321, 86322, 86323,
+            86324, 86325, 86326, 86327, 86328, 86329, 86333, 86352, 86353, 86358, 87777, 87778,
+        ];
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr().unwrap(), "3.14.0.0", "Account_A", 0).unwrap();
+        let (_, from) = server.recv_from(&mut [0_u8; 2048]).unwrap();
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        let tables = world.tables.clone();
+        let models = crate::config::resolve_assets_root().join("models");
+
+        let (mut with_model, mut without_model) = (Vec::new(), Vec::new());
+        for (seq, row) in (10_u32..).zip(&tables.vehicles) {
+            world.vehicles.clear();
+            world.gm_spawn_vehicle(row.id);
+            let spawned = world.vehicles.first().unwrap_or_else(|| panic!("{}: not spawned", row.id)).clone();
+            assert_eq!(
+                (spawned.cfg_id, spawned.hp as f32, spawned.max_hp as f32, spawned.fuel, spawned.max_fuel),
+                (row.id, row.max_hp, row.max_hp, row.max_fuel, row.max_fuel),
+            );
+            assert_eq!(world.vehicle_combat.vehicle(row.id).map(|spec| spec.max_hp), Some(spawned.max_hp));
+            assert!((spawned.pos.xz().distance(at.xz()) - 8.0).abs() < 1e-2, "{}: {}", row.id, spawned.pos);
+
+            let snapshot = world
+                .build_snapshots(&[])
+                .into_iter()
+                .map(|(_, kind)| kind)
+                .find(|kind| matches!(kind, PacketKind::WorldStateSync { .. }))
+                .unwrap();
+            server.send_to(&encode_packet(&PacketEnvelope { seq, kind: snapshot }), from).unwrap();
+            client.poll_receive("Account_A", "3.14.0.0", 0);
+            let seen = &client.vehicles[&spawned.id];
+            assert_eq!(
+                (seen.cfg_id, seen.kind, &seen.glb_stem, seen.hp, seen.max_hp, seen.max_fuel, seen.fuel_consume),
+                (row.id, spawned.kind, &spawned.glb_stem, spawned.hp, spawned.max_hp, row.max_fuel, row.fuel_consume),
+            );
+
+            if models.join(format!("{}.glb", seen.glb_stem)).is_file() {
+                with_model.push(row.id);
+            } else {
+                without_model.push(row.id);
+            }
+            // Past `u16`, and no `[K]` skin of its chassis replaces the model.
+            if row.id == 86400 {
+                assert_eq!((seen.hp, seen.kind), (200_000, crate::world_physics::VehicleKind::GunshipHeli));
+                assert_eq!(&*seen.glb_stem, "npc_wuzhuangzhishengji_1");
+            }
+            if row.id == 86300 {
+                use crate::boss_vehicles::{HuracanSkinRegistry, resolve_active_vehicle_model};
+                let skins = HuracanSkinRegistry::default();
+                assert_eq!(seen.kind, crate::world_physics::VehicleKind::HuracanSportsCar);
+                assert_eq!(resolve_active_vehicle_model(seen, None, Some(&skins), None).0, "moto_saiche");
+            }
+        }
+        with_model.sort_unstable();
+        without_model.sort_unstable();
+        assert_eq!(with_model, WITH_MODEL);
+        assert_eq!(without_model, WITHOUT_MODEL);
     }
 
     #[test]
@@ -4044,7 +4115,7 @@ mod tests {
             world_rev: 7, hp: 100, wood: 0, stone: 0, iron: 0, fiber: 0, ammo: 0, bandages: 0,
             base_power_pct: 0, nodes: Vec::new(), drops: Vec::new(),
             enemies: vec![enemy(1, 0, 1004), enemy(2, 4, 1004)],
-            vehicles: vec![vehicle(1, 86049), vehicle(2, 86045)],
+            vehicles: vec![vehicle(1, 86049), vehicle(2, 86099)],
         });
         let enemies: Vec<_> = client.enemies.values().map(|e| (e.id, e.kind, e.hp, e.max_hp)).collect();
         assert_eq!(enemies, [(1, EnemyKind::PortBrute, 70_000, 100_000)]);
