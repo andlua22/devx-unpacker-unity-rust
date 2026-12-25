@@ -1,0 +1,766 @@
+//! Persisted base saves, key bindings and the player profile.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::*;
+
+fn default_true() -> bool {
+    true
+}
+
+/// Lookup table mapping persisted key names to Bevy [`KeyCode`] values and short UI badges.
+const KEY_LUT: &[(&str, bevy::prelude::KeyCode, &str)] = &[
+    ("KeyF", bevy::prelude::KeyCode::KeyF, "F"),
+    ("KeyE", bevy::prelude::KeyCode::KeyE, "E"),
+    ("KeyR", bevy::prelude::KeyCode::KeyR, "R"),
+    ("KeyQ", bevy::prelude::KeyCode::KeyQ, "Q"),
+    ("KeyU", bevy::prelude::KeyCode::KeyU, "U"),
+    ("KeyV", bevy::prelude::KeyCode::KeyV, "V"),
+    ("KeyC", bevy::prelude::KeyCode::KeyC, "C"),
+    ("KeyX", bevy::prelude::KeyCode::KeyX, "X"),
+    ("KeyH", bevy::prelude::KeyCode::KeyH, "H"),
+    ("KeyT", bevy::prelude::KeyCode::KeyT, "T"),
+    ("KeyG", bevy::prelude::KeyCode::KeyG, "G"),
+    ("KeyO", bevy::prelude::KeyCode::KeyO, "O"),
+    ("KeyP", bevy::prelude::KeyCode::KeyP, "P"),
+    ("KeyK", bevy::prelude::KeyCode::KeyK, "K"),
+    ("KeyI", bevy::prelude::KeyCode::KeyI, "I"),
+    ("KeyJ", bevy::prelude::KeyCode::KeyJ, "J"),
+    ("KeyY", bevy::prelude::KeyCode::KeyY, "Y"),
+    ("Tab", bevy::prelude::KeyCode::Tab, "Tab"),
+    ("F5", bevy::prelude::KeyCode::F5, "F5"),
+    ("F6", bevy::prelude::KeyCode::F6, "F6"),
+];
+
+/// Remappable action keybindings persisted in [`PlayerProfileSave`].
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct KeybindProfile {
+    pub preset_idx: u8,
+    pub interact_key: String,
+    pub rotate_key: String,
+    pub upgrade_key: String,
+    pub craft_key: String,
+    pub heal_key: String,
+    pub turret_key: String,
+    pub generator_key: String,
+    pub save_base_key: String,
+}
+
+impl Default for KeybindProfile {
+    fn default() -> Self {
+        Self::preset(0)
+    }
+}
+
+impl KeybindProfile {
+    /// Returns a named keybind layout (`0 = Standard WASD`, `1 = Compact Action`, `2 = Left-Handed`).
+    pub fn preset(preset_idx: u8) -> Self {
+        match preset_idx % 3 {
+            1 => Self {
+                preset_idx: 1,
+                interact_key: "KeyE".to_owned(),
+                rotate_key: "KeyQ".to_owned(),
+                upgrade_key: "KeyV".to_owned(),
+                craft_key: "KeyC".to_owned(),
+                heal_key: "KeyX".to_owned(),
+                turret_key: "KeyT".to_owned(),
+                generator_key: "KeyG".to_owned(),
+                save_base_key: "F5".to_owned(),
+            },
+            2 => Self {
+                preset_idx: 2,
+                interact_key: "KeyO".to_owned(),
+                rotate_key: "KeyP".to_owned(),
+                upgrade_key: "KeyK".to_owned(),
+                craft_key: "KeyI".to_owned(),
+                heal_key: "KeyJ".to_owned(),
+                turret_key: "KeyY".to_owned(),
+                generator_key: "KeyU".to_owned(),
+                save_base_key: "F6".to_owned(),
+            },
+            _ => Self {
+                preset_idx: 0,
+                interact_key: "KeyF".to_owned(),
+                rotate_key: "KeyR".to_owned(),
+                upgrade_key: "KeyU".to_owned(),
+                craft_key: "Tab".to_owned(),
+                heal_key: "KeyH".to_owned(),
+                turret_key: "KeyT".to_owned(),
+                generator_key: "KeyG".to_owned(),
+                save_base_key: "F5".to_owned(),
+            },
+        }
+    }
+
+    pub fn keycode(name: &str) -> bevy::prelude::KeyCode {
+        KEY_LUT
+            .iter()
+            .find(|(k, _, _)| *k == name)
+            .map(|(_, code, _)| *code)
+            .unwrap_or(bevy::prelude::KeyCode::KeyF)
+    }
+
+    pub fn short_label(name: &str) -> &str {
+        KEY_LUT
+            .iter()
+            .find(|(k, _, _)| *k == name)
+            .map(|(_, _, short)| *short)
+            .unwrap_or("?")
+    }
+
+    /// Cycles the primary interact/vehicle/refuel key between F -> E -> O.
+    pub fn cycle_interact_key(&mut self) {
+        const CHOICES: &[&str] = &["KeyF", "KeyE", "KeyO"];
+        let cur = CHOICES
+            .iter()
+            .position(|k| *k == self.interact_key)
+            .unwrap_or(0);
+        self.interact_key = CHOICES[(cur + 1) % CHOICES.len()].to_owned();
+    }
+}
+
+/// Serializable placed structure entry for offline/local-host base persistence.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct SavedStructureEntry {
+    pub kind: u8,
+    pub tier: u8,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub yaw_steps: u8,
+    pub hp: u16,
+    pub max_hp: u16,
+    #[serde(default)]
+    pub is_open: bool,
+    #[serde(default)]
+    pub fuel: u16,
+}
+
+/// Persistent player base snapshot (`base_save.json`) inspired by APK `DataSaveMgr` / `HomeData`.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct BaseSaveData {
+    pub version: u32,
+    pub wood: u32,
+    pub stone: u32,
+    pub iron: u32,
+    pub fiber: u32,
+    pub ammo: u32,
+    pub bandages: u8,
+    pub generator_fuel: u16,
+    pub structures: Vec<SavedStructureEntry>,
+    pub owner_key: Option<LocalRoleKey>,
+    pub inventory: Option<crate::crafting::ItemInventory>,
+    pub craft_queue: crate::crafting::CraftQueue,
+}
+
+impl Default for BaseSaveData {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            wood: 180,
+            stone: 90,
+            iron: 45,
+            fiber: 40,
+            ammo: 60,
+            bandages: 2,
+            generator_fuel: 400,
+            structures: Vec::new(),
+            owner_key: None,
+            inventory: None,
+            craft_queue: crate::crafting::CraftQueue::default(),
+        }
+    }
+}
+
+impl BaseSaveData {
+    /// Local replacement storage uses the same account/server identity as role snapshots.
+    pub fn resolve_role_save_path(account: &str, server_id: u32) -> PathBuf {
+        // Fixed FNV-1a filename; the embedded full owner key is also checked before overwriting.
+        let mut hash = 0xcbf29ce484222325_u64;
+        for byte in account.as_bytes() {
+            hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+        }
+        Self::resolve_save_path()
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("bases")
+            .join(server_id.to_string())
+            .join(format!("{hash:016x}.json"))
+    }
+    /// Returns `~/.local/share/bevy_zero_game/base_save.json` (or `XDG_DATA_HOME` equivalent).
+    pub fn resolve_save_path() -> PathBuf {
+        PlayerProfileSave::resolve_save_path()
+            .parent()
+            .map(|dir| dir.join("base_save.json"))
+            .unwrap_or_else(|| std::env::temp_dir().join("bevy_zero_game_base_save.json"))
+    }
+
+    /// Loads saved base snapshot from disk if present and valid.
+    pub fn load_from_disk(path: &Path) -> Option<Self> {
+        let raw = std::fs::read_to_string(path).ok()?;
+        let data = serde_json::from_str::<Self>(&raw).ok()?;
+        (data.version == 1 || data.version == 2).then_some(data)
+    }
+
+    /// Atomically writes `base_save.json` via temporary sibling + rename.
+    pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
+        if path.exists() {
+            let raw = std::fs::read_to_string(path).map_err(|error| error.to_string())?;
+            let previous: Self = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+            if !(1..=2).contains(&previous.version) || previous.owner_key != self.owner_key {
+                return Err(
+                    "Existing base belongs to another owner or unsupported save version".to_owned(),
+                );
+            }
+        }
+        atomic_write_json(path, self)
+    }
+}
+
+fn atomic_write_json<T: Serialize>(path: &Path, val: &T) -> Result<(), String> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| format!("failed to create `{}`: {e}", parent.display()))?;
+    }
+    let body =
+        serde_json::to_string_pretty(val).map_err(|e| format!("failed to serialize JSON: {e}"))?;
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, body).map_err(|e| format!("failed to write `{}`: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| format!("failed to commit `{}`: {e}", path.display()))
+}
+
+/// Stable local replacement keys. Original server-side role ownership remains external.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LocalRoleKey {
+    pub account_name: String,
+    pub server_id: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct SavedFriendEntry {
+    pub name: String,
+    pub note: String,
+    pub online: bool,
+    pub relation_lv: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct SavedBlueprintSlot {
+    pub id: u32,
+    pub name: String,
+    pub part_count: u32,
+    pub floor_count: u32,
+    pub wood_cost: u32,
+    pub stone_cost: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(default)]
+pub struct SavedChatEntry {
+    pub channel: u8,
+    pub sender: String,
+    pub text: String,
+}
+
+/// Persistent lobby progression state backing Mail, Achievements, Talents, Blueprints,
+/// Friends, Legions, Activity Sign-In, Daily Gifts, VIP, and Chat panels.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct LobbyMetaSave {
+    pub active_title: String,
+    pub read_mail_ids: Vec<u32>,
+    pub claimed_mail_ids: Vec<u32>,
+    pub deleted_mail_ids: Vec<u32>,
+    pub claimed_achievement_ids: Vec<i32>,
+    pub talent_points: u32,
+    pub talent_physique_lv: u32,
+    pub talent_mental_lv: u32,
+    pub unlocked_talent_ids: Vec<i32>,
+    pub legion_name: String,
+    pub legion_notice: String,
+    pub joined_legion_id: Option<u32>,
+    pub friends: Vec<SavedFriendEntry>,
+    pub blacklisted_names: Vec<String>,
+    pub signed_in_days: Vec<u32>,
+    pub claimed_activity_ids: Vec<i32>,
+    pub claimed_daily_gifts: Vec<u32>,
+    pub first_punch_claimed: bool,
+    pub vip_daily_claimed: bool,
+    pub saved_blueprints: Vec<SavedBlueprintSlot>,
+    pub chat_history: Vec<SavedChatEntry>,
+    pub avatar_id: i32,
+    pub avatar_frame_id: i32,
+    pub hide_backpack: bool,
+    pub role_signature: String,
+    pub showcase_achievement_ids: Vec<i32>,
+    pub total_online_secs: u64,
+    pub war_history_bs_ids: Vec<u32>,
+    pub equipped_talent_ids: Vec<i32>,
+    pub talent_levels: HashMap<i32, u8>,
+    pub talent_active_scheme: u8,
+    pub talent_schemes: Vec<Vec<i32>>,
+    pub talent_selected_skill_id: i32,
+    pub talent_title_prefix_id: i32,
+    pub talent_title_suffix_id: i32,
+    pub subscribed_war_modes: Vec<u8>,
+}
+
+impl Default for LobbyMetaSave {
+    fn default() -> Self {
+        Self {
+            active_title: "Island Survivor".to_owned(),
+            read_mail_ids: Vec::new(),
+            claimed_mail_ids: Vec::new(),
+            deleted_mail_ids: Vec::new(),
+            claimed_achievement_ids: Vec::new(),
+            talent_points: 50,
+            talent_physique_lv: 1,
+            talent_mental_lv: 1,
+            unlocked_talent_ids: Vec::new(),
+            legion_name: String::new(),
+            legion_notice: "Fight together on Survival Island.".to_owned(),
+            joined_legion_id: None,
+            friends: vec![
+                SavedFriendEntry {
+                    name: "Lena_Recon".to_owned(),
+                    note: "Scout".to_owned(),
+                    online: true,
+                    relation_lv: 2,
+                },
+                SavedFriendEntry {
+                    name: "Marcus_Eng".to_owned(),
+                    note: "Builder".to_owned(),
+                    online: true,
+                    relation_lv: 3,
+                },
+                SavedFriendEntry {
+                    name: "Kira_Sniper".to_owned(),
+                    note: "Overwatch".to_owned(),
+                    online: false,
+                    relation_lv: 1,
+                },
+            ],
+            blacklisted_names: Vec::new(),
+            signed_in_days: vec![1],
+            claimed_activity_ids: Vec::new(),
+            claimed_daily_gifts: Vec::new(),
+            first_punch_claimed: false,
+            vip_daily_claimed: false,
+            saved_blueprints: vec![SavedBlueprintSlot {
+                id: 1,
+                name: "Starter Cabin".to_owned(),
+                part_count: 18,
+                floor_count: 4,
+                wood_cost: 180,
+                stone_cost: 90,
+            }],
+            chat_history: vec![
+                SavedChatEntry {
+                    channel: 0,
+                    sender: "Survival HQ".to_owned(),
+                    text: "100P UDP island matchmaking is ready.".to_owned(),
+                },
+                SavedChatEntry {
+                    channel: 1,
+                    sender: "Lena_Recon".to_owned(),
+                    text: "Supply drop landed near North Harbor!".to_owned(),
+                },
+            ],
+            avatar_id: 1,
+            avatar_frame_id: 0,
+            hide_backpack: false,
+            role_signature: "Ready to survive on the island.".to_owned(),
+            showcase_achievement_ids: vec![1],
+            total_online_secs: 5_400,
+            war_history_bs_ids: Vec::new(),
+            equipped_talent_ids: Vec::new(),
+            talent_levels: HashMap::new(),
+            talent_active_scheme: 0,
+            talent_schemes: vec![Vec::new(); 3],
+            talent_selected_skill_id: 0,
+            talent_title_prefix_id: 0,
+            talent_title_suffix_id: 0,
+            subscribed_war_modes: Vec::new(),
+        }
+    }
+}
+
+impl LobbyMetaSave {
+    pub fn completed_achievement_count(&self, profile: &PlayerProfileSave, total: usize) -> usize {
+        let base_done = 1usize + usize::from(profile.level > 1) + usize::from(self.joined_legion_id.is_some());
+        (base_done + self.claimed_achievement_ids.len()).min(total.max(1))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LocalAccountRoleSave {
+    pub account_name: String,
+    pub server_id: Option<u32>,
+    pub role: LocalRoleProfile,
+}
+
+/// Local replacement for a StoreMgr GsBagItem; instance identity is separate from item ID.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct LobbyStoreItemSave {
+    pub instance_id: i32,
+    pub item_id: i32,
+    pub count: i32,
+}
+
+/// Explicit role snapshot excludes login credentials and global client preferences.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct LocalRoleProfile {
+    pub role_name: String,
+    pub level: u32,
+    pub exp: u32,
+    pub gold: u64,
+    pub diamond: u64,
+    pub coupons: u64,
+    pub role_preset_id: i32,
+    pub sex_male: bool,
+    pub body_variant_idx: usize,
+    pub head_variant_idx: usize,
+    pub hair_variant_idx: usize,
+    pub skin_color_idx: usize,
+    pub skin_color_id: i32,
+    pub hair_color_id: i32,
+    pub head_item_id: i32,
+    pub face_item_id: i32,
+    pub equipped_prop_idx: usize,
+    pub bag_prop_indices: Vec<usize>,
+    #[serde(default)]
+    pub lobby_store_items: Vec<LobbyStoreItemSave>,
+    #[serde(default)]
+    pub lobby_equipped_instance_id: Option<i32>,
+    pub selected_bg_idx: usize,
+    #[serde(default)]
+    pub lobby_meta: LobbyMetaSave,
+}
+
+impl LocalRoleProfile {
+    fn capture(profile: &PlayerProfileSave) -> Self {
+        Self {
+            role_name: profile.role_name.clone(),
+            level: profile.level,
+            exp: profile.exp,
+            gold: profile.gold,
+            diamond: profile.diamond,
+            coupons: profile.coupons,
+            role_preset_id: profile.role_preset_id,
+            sex_male: profile.sex_male,
+            body_variant_idx: profile.body_variant_idx,
+            head_variant_idx: profile.head_variant_idx,
+            hair_variant_idx: profile.hair_variant_idx,
+            skin_color_idx: profile.skin_color_idx,
+            skin_color_id: profile.skin_color_id,
+            hair_color_id: profile.hair_color_id,
+            head_item_id: profile.head_item_id,
+            face_item_id: profile.face_item_id,
+            equipped_prop_idx: profile.equipped_prop_idx,
+            bag_prop_indices: profile.bag_prop_indices.clone(),
+            lobby_store_items: profile.lobby_store_items.clone(),
+            lobby_equipped_instance_id: profile.lobby_equipped_instance_id,
+            selected_bg_idx: profile.selected_bg_idx,
+            lobby_meta: profile.lobby_meta.clone(),
+        }
+    }
+
+    fn apply(self, profile: &mut PlayerProfileSave) {
+        profile.role_name = self.role_name;
+        profile.level = self.level;
+        profile.exp = self.exp;
+        profile.gold = self.gold;
+        profile.diamond = self.diamond;
+        profile.coupons = self.coupons;
+        profile.role_preset_id = self.role_preset_id;
+        profile.sex_male = self.sex_male;
+        profile.body_variant_idx = self.body_variant_idx;
+        profile.head_variant_idx = self.head_variant_idx;
+        profile.hair_variant_idx = self.hair_variant_idx;
+        profile.skin_color_idx = self.skin_color_idx;
+        profile.skin_color_id = self.skin_color_id;
+        profile.hair_color_id = self.hair_color_id;
+        profile.head_item_id = self.head_item_id;
+        profile.face_item_id = self.face_item_id;
+        profile.equipped_prop_idx = self.equipped_prop_idx;
+        profile.bag_prop_indices = self.bag_prop_indices;
+        profile.lobby_store_items = self.lobby_store_items;
+        profile.lobby_equipped_instance_id = self.lobby_equipped_instance_id;
+        profile.selected_bg_idx = self.selected_bg_idx;
+        profile.lobby_meta = self.lobby_meta;
+    }
+}
+
+/// Local offline profile, loadout, customization, and `SettingMgr`-aligned preferences
+/// persisted cleanly as JSON on disk.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Resource)]
+#[serde(default)]
+pub struct PlayerProfileSave {
+    pub native_settings: std::collections::BTreeMap<String, f32>,
+    /// Native PCKeyCodeCfg row ID to primary/secondary key chords; global client preference.
+    pub native_keybinds: std::collections::BTreeMap<i32, Vec<Vec<i32>>>,
+    pub schema_version: u32,
+    /// Persisted login identity (`PlayerPrefsData.Account`), independent of the role name.
+    pub account_name: String,
+    /// Editable character nickname (`RoleMgr.CreateRoleName`).
+    pub role_name: String,
+    pub level: u32,
+    pub exp: u32,
+    pub gold: u64,
+    pub diamond: u64,
+    pub coupons: u64,
+    pub role_preset_id: i32,
+    pub sex_male: bool,
+    pub body_variant_idx: usize,
+    pub head_variant_idx: usize,
+    pub hair_variant_idx: usize,
+    pub skin_color_idx: usize,
+    pub skin_color_id: i32,
+    pub hair_color_id: i32,
+    pub head_item_id: i32,
+    pub face_item_id: i32,
+    pub equipped_prop_idx: usize,
+    pub bag_prop_indices: Vec<usize>,
+    /// Role-owned lobby storage. StoreMgr stock is replaced by SGsItems; Init grants nothing.
+    pub lobby_store_items: Vec<LobbyStoreItemSave>,
+    pub lobby_equipped_instance_id: Option<i32>,
+    pub selected_bg_idx: usize,
+    pub music_volume: f32,
+    pub sfx_volume: f32,
+    pub fps_tier: u8,
+    pub quality_tier: u8,
+    pub lang_index: i32,
+    pub keybinds: KeybindProfile,
+    pub high_contrast_hud: bool,
+    #[serde(default = "default_true")]
+    pub show_control_hints: bool,
+    /// Legacy account-only ownership list, retained for migration. `local_roles` owns roles.
+    pub created_roles: Vec<String>,
+    pub local_roles: Vec<LocalAccountRoleSave>,
+    pub active_role_key: Option<LocalRoleKey>,
+    /// Old saves with ambiguous ownership retain their role data without assigning it.
+    pub unassigned_legacy_role: Option<LocalRoleProfile>,
+    #[serde(skip, default = "default_true")]
+    pub save_allowed: bool,
+    /// Last `AuthMgr.sessionKey` entered in `LoginAccoutPanel`.
+    pub session_key: String,
+    /// Cached account list mirroring `PlayerPrefs.GetString("dev_Accounts")`.
+    pub dev_accounts: Vec<String>,
+    /// Persistent lobby progression (mail, talents, blueprints, friends, legions, events, chat).
+    #[serde(default)]
+    pub lobby_meta: LobbyMetaSave,
+}
+
+impl Default for PlayerProfileSave {
+    fn default() -> Self {
+        Self {
+            native_settings: Default::default(),
+            native_keybinds: Default::default(),
+            schema_version: 2,
+            account_name: "Survivor_01".to_owned(),
+            role_name: "Survivor_01".to_owned(),
+            level: 1,
+            exp: 120,
+            gold: 2_500,
+            diamond: 180,
+            coupons: 50,
+            role_preset_id: 1,
+            sex_male: true,
+            body_variant_idx: 0,
+            head_variant_idx: 0,
+            hair_variant_idx: 0,
+            skin_color_idx: 0,
+            skin_color_id: 1,
+            hair_color_id: 150,
+            head_item_id: 20500,
+            face_item_id: 20550,
+            equipped_prop_idx: 4, // wq_m4_1 in manifest.props
+            bag_prop_indices: (0..10).collect(),
+            lobby_store_items: Vec::new(),
+            lobby_equipped_instance_id: None,
+            selected_bg_idx: 0,
+            music_volume: 0.45,
+            sfx_volume: 0.85,
+            fps_tier: 2,
+            quality_tier: 2,
+            lang_index: 0,
+            keybinds: KeybindProfile::default(),
+            high_contrast_hud: false,
+            show_control_hints: true,
+            created_roles: Vec::new(),
+            local_roles: Vec::new(),
+            active_role_key: None,
+            unassigned_legacy_role: None,
+            save_allowed: true,
+            session_key: String::new(),
+            dev_accounts: vec![
+                "Survivor_01".to_owned(),
+                "Andlua".to_owned(),
+                "AlphaScout".to_owned(),
+                "Builder_UA".to_owned(),
+            ],
+            lobby_meta: LobbyMetaSave::default(),
+        }
+    }
+}
+
+impl PlayerProfileSave {
+    /// Returns the OS-appropriate persistent profile save path (`~/.local/share/bevy_zero_game/profile.json`).
+    pub fn resolve_save_path() -> PathBuf {
+        if let Ok(xdg) = std::env::var("XDG_DATA_HOME")
+            && !xdg.trim().is_empty()
+        {
+            return PathBuf::from(xdg).join("bevy_zero_game/profile.json");
+        }
+        if let Ok(home) = std::env::var("HOME")
+            && !home.trim().is_empty()
+        {
+            return PathBuf::from(home).join(".local/share/bevy_zero_game/profile.json");
+        }
+        std::env::temp_dir().join("bevy_zero_game_profile.json")
+    }
+
+    /// Reads `profile.json` from `path`, gracefully falling back to [`Default::default()`].
+    pub fn load_from_disk_or_default(path: &Path) -> Self {
+        let Ok(raw) = std::fs::read_to_string(path) else {
+            return Self::default();
+        };
+        Self::decode_json(&raw).unwrap_or_else(|err| {
+            warn!("Profile load rejected: {err}. Existing save will be preserved.");
+            Self {
+                save_allowed: false,
+                ..Self::default()
+            }
+        })
+    }
+
+    /// Writes `self` atomically to `path`, creating parent directories as needed.
+    pub fn save_to_disk(&self, path: &Path) -> Result<(), String> {
+        if !self.save_allowed {
+            return Err("Existing profile could not be loaded; preserving that save.".to_owned());
+        }
+        let mut saved = self.clone();
+        saved.stash_active_role();
+        atomic_write_json(path, &saved)
+    }
+
+    /// Explicitly migrate the former single-profile format, where the role editor also
+    /// overwrote `account_name`. Only a sole recorded owner can recover that snapshot.
+    pub fn decode_json(raw: &str) -> Result<Self, String> {
+        let value: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+        let version = value
+            .get("schema_version")
+            .and_then(serde_json::Value::as_u64)
+            .unwrap_or(1);
+        if version > 2 {
+            return Err(format!("unsupported profile schema {version}"));
+        }
+        let mut profile: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
+        if version == 1 {
+            profile.role_name = profile.account_name.clone();
+            profile.created_roles.sort();
+            profile.created_roles.dedup();
+            if let [owner] = profile.created_roles.as_slice() {
+                let owner = owner.clone();
+                profile.local_roles.push(LocalAccountRoleSave {
+                    account_name: owner.clone(),
+                    // The old save did not record a server. Bind it once at next login.
+                    server_id: None,
+                    role: LocalRoleProfile::capture(&profile),
+                });
+                profile.account_name = owner;
+            } else {
+                profile.unassigned_legacy_role = Some(LocalRoleProfile::capture(&profile));
+            }
+            profile.schema_version = 2;
+        }
+        Ok(profile)
+    }
+
+    pub fn has_saved_role(&self, account: &str, server_id: u32) -> bool {
+        self.local_roles.iter().any(|entry| {
+            entry.account_name == account
+                && (entry.server_id == Some(server_id) || entry.server_id.is_none())
+        })
+    }
+
+    /// Activate only this account's role on the selected endpoint. A new account gets a
+    /// fresh character draft; account switching cannot inherit another player's role.
+    pub fn activate_role(&mut self, account: &str, server_id: u32) -> bool {
+        self.stash_active_role();
+        self.account_name = account.to_owned();
+        let key = LocalRoleKey {
+            account_name: account.to_owned(),
+            server_id,
+        };
+        let saved = self
+            .local_roles
+            .iter_mut()
+            .find(|entry| {
+                entry.account_name == account
+                    && (entry.server_id == Some(server_id) || entry.server_id.is_none())
+            })
+            .map(|entry| {
+                entry.server_id = Some(server_id);
+                entry.role.clone()
+            });
+        if let Some(role) = saved {
+            role.apply(self);
+            self.active_role_key = Some(key);
+            true
+        } else {
+            LocalRoleProfile::capture(&Self::default()).apply(self);
+            self.role_name.clear();
+            self.active_role_key = None;
+            false
+        }
+    }
+
+    pub fn complete_role_creation(&mut self, account: &str, server_id: u32) {
+        self.account_name = account.to_owned();
+        self.active_role_key = Some(LocalRoleKey {
+            account_name: account.to_owned(),
+            server_id,
+        });
+        self.stash_active_role();
+        if !self.created_roles.iter().any(|owner| owner == account) {
+            self.created_roles.push(account.to_owned());
+        }
+    }
+
+    fn stash_active_role(&mut self) {
+        let Some(key) = self.active_role_key.clone() else {
+            return;
+        };
+        let role = LocalRoleProfile::capture(self);
+        if let Some(entry) = self.local_roles.iter_mut().find(|entry| {
+            entry.account_name == key.account_name && entry.server_id == Some(key.server_id)
+        }) {
+            entry.role = role;
+        } else {
+            self.local_roles.push(LocalAccountRoleSave {
+                account_name: key.account_name,
+                server_id: Some(key.server_id),
+                role,
+            });
+        }
+    }
+
+}
+
+/// Injectable profile destination; native runtime uses the normal per-user save location.
+#[derive(Debug, Clone, Resource)]
+pub struct PlayerProfileStorage(pub PathBuf);
+
+impl Default for PlayerProfileStorage {
+    fn default() -> Self {
+        Self(PlayerProfileSave::resolve_save_path())
+    }
+}
