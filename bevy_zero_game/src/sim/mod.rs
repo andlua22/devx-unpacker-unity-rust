@@ -7,6 +7,7 @@ mod electricity;
 mod gathering;
 mod loot;
 mod monsters;
+mod step;
 mod survival;
 mod vehicles;
 

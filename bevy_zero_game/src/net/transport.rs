@@ -21,15 +21,13 @@ use crate::world_physics::{
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
     generate_default_resource_nodes, is_installed_playable_map, map_world_spec,
-    step_player_kinematics,
 };
 #[cfg(test)]
 use crate::world_physics::ResourceNodeKind;
 
 use crate::sim::{
-    BANDAGE_ITEM_ID, CLOTH_ITEM_ID, IRON_ITEM_ID, PLAYER_MOVE_SPEED, PLAYER_SPRINT_SPEED,
-    RIFLE_AMMO_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID, initial_inventory,
-    load_battle_level_thresholds, spawn_ring_pos,
+    BANDAGE_ITEM_ID, CLOTH_ITEM_ID, IRON_ITEM_ID, RIFLE_AMMO_ITEM_ID, STONE_ITEM_ID,
+    WOOD_ITEM_ID, initial_inventory, load_battle_level_thresholds, spawn_ring_pos,
 };
 #[cfg(test)]
 use crate::sim::{MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, STARTER_HIDE_HELMET_ID};
@@ -117,7 +115,7 @@ pub struct ServerShot {
 }
 
 impl ServerPlayer {
-    fn movement_animation(&self, depth: f32) -> u8 {
+    pub(crate) fn movement_animation(&self, depth: f32) -> u8 {
         let moving = self.velocity.xz().length_squared() > 0.04;
         if self.hp == 0 {
             PLAYER_ANIM_DEAD
@@ -186,7 +184,7 @@ pub struct ServerWorld {
     pub rejected_realm_packets: u32,
     pub(crate) saved_production: HashMap<String, (ItemInventory, CraftQueue)>,
     pub(crate) detached_building_owners: HashMap<u32, String>,
-    addr_to_id: HashMap<SocketAddr, u16>,
+    pub(crate) addr_to_id: HashMap<SocketAddr, u16>,
     grid: InterestGrid,
     pub terrain: TerrainColliderGrid,
     pub structures: Vec<ReplicatedStructure>,
@@ -1051,201 +1049,51 @@ impl ServerWorld {
         p.last_heard_tick = self.tick;
     }
 
-    /// Processes an authoritative building, harvest, combat, or crafting request from a client.
-    pub fn apply_world_op(
-        &mut self,
-        addr: &SocketAddr,
-        op: u8,
-        target_id: u32,
-        param_a: u8,
-        param_b: u8,
-        pos: [f32; 3],
-    ) {
-        let Some(&pid) = self.addr_to_id.get(addr) else {
-            return;
-        };
-        let is_vehicle_shot = matches!(
-            op,
-            super::protocol::OP_HIT_ENEMY | super::protocol::OP_HIT_VEHICLE
-        ) && self.vehicles.iter().any(|v| v.driver_id == pid && v.hp > 0);
-        let vehicle_damage = if is_vehicle_shot {
-            self.authorize_vehicle_shot(pid, param_a, Vec3::from_array(pos))
-        } else {
-            None
-        };
-        if is_vehicle_shot && vehicle_damage.is_none() {
-            return;
+    pub(crate) fn op_sync_effect(&mut self, pid: u16, target_id: u32, param_a: u8, pos: [f32; 3]) {
+        if self.pending_effects.len() < MAX_SYNC_EFFECTS {
+            self.pending_effects.push(NetEffectBroadcast {
+                effect_id: target_id as i32,
+                pos,
+                yaw: f32::from(param_a) * (std::f32::consts::TAU / 255.0),
+                target_player_id: pid,
+            });
         }
+    }
+
+    pub(crate) fn op_sync_sound(&mut self, pid: u16, target_id: u32, param_b: u8, pos: [f32; 3]) {
+        if self.pending_sounds.len() < MAX_SYNC_SOUNDS {
+            self.pending_sounds.push(NetSoundBroadcast {
+                sound_id: target_id as i32,
+                pos,
+                target_player_id: pid,
+                stop: param_b != 0,
+            });
+        }
+    }
+
+    pub(crate) fn op_camera_state(&mut self, pid: u16, param_a: u8) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        match op {
-            super::protocol::OP_MELEE_SWING => self.resolve_melee(addr, pid, param_a, Vec3::from_array(pos)),
-            super::protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, param_a),
-            super::protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, param_a, pos),
-            super::protocol::OP_HIT_VEHICLE => self.op_hit_vehicle(pid, target_id, param_b, vehicle_damage),
-            super::protocol::OP_RESET_VEHICLE => self.op_reset_vehicle(pid, target_id),
-            super::protocol::OP_PLACE_BUILD => self.op_place_build(pid, param_a, param_b, pos),
-            super::protocol::OP_UPGRADE_BUILD => self.op_upgrade_build(pid, target_id),
-            super::protocol::OP_TOGGLE_DOOR => self.op_toggle_door(target_id),
-            // Native production uses the signed 32-bit CraftRequest message.
-            super::protocol::OP_CRAFT_RECIPE => (),
-            super::protocol::OP_CONSUME_BANDAGE => self.op_consume_bandage(pid),
-            super::protocol::OP_SPEND_AMMO => self.op_spend_ammo(pid, target_id),
-            super::protocol::OP_HIT_ENEMY => self.op_hit_enemy(pid, target_id, param_b, vehicle_damage),
-            super::protocol::OP_LOOT_DROP => self.op_loot_drop(pid, target_id),
-            super::protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id),
-            super::protocol::OP_REFUEL_OR_TOGGLE_POWER => self.op_refuel_or_toggle_power(pid, target_id),
-            super::protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid, target_id),
-            super::protocol::OP_DEMOLISH_BUILD => self.op_demolish_build(pid, target_id),
-            super::protocol::OP_ROTATE_BUILD => self.op_rotate_build(pid, target_id),
-            super::protocol::OP_REPAIR_BUILD => self.op_repair_build(pid, target_id),
-            super::protocol::OP_RELOAD_WEAPON => self.op_reload_weapon(pid),
-            OP_BUILD_CHILD_PART => self.op_build_child_part(pid, param_a, param_b, pos),
-            OP_CHANGE_BUILDING_SKIN => self.op_change_building_skin(pid, target_id, param_a, param_b),
-            OP_PICKUP_BUILDING => self.op_pickup_building(pid, target_id),
-            OP_SYNC_EFFECT => {
-                if self.pending_effects.len() < MAX_SYNC_EFFECTS {
-                    self.pending_effects.push(NetEffectBroadcast {
-                        effect_id: target_id as i32,
-                        pos,
-                        yaw: f32::from(param_a) * (std::f32::consts::TAU / 255.0),
-                        target_player_id: pid,
-                    });
-                }
-            }
-            OP_SYNC_SOUND => {
-                if self.pending_sounds.len() < MAX_SYNC_SOUNDS {
-                    self.pending_sounds.push(NetSoundBroadcast {
-                        sound_id: target_id as i32,
-                        pos,
-                        target_player_id: pid,
-                        stop: param_b != 0,
-                    });
-                }
-            }
-            OP_CHANGE_CAMERA_STATE => {
-                p.camera_state = param_a;
-            }
-            OP_SYNC_PLAYER_SEX => {
-                p.sex_male = param_a != 0;
-                self.world_rev = self.world_rev.wrapping_add(1);
-            }
-            OP_LEARN_DRAWING => self.op_learn_drawing(pid, target_id),
-            OP_BAG_ACTION => {
-                let item_id = target_id as i32;
-                let qty = i32::from(param_b.max(1));
-                match BagAction::from_wire(param_a) {
-                    Some(BagAction::Use) => self.bag_use(pid, item_id),
-                    Some(BagAction::Discard) => self.bag_discard(pid, item_id, qty),
-                    None => {}
-                }
-            }
-            _ => {}
-        }
+        p.camera_state = param_a;
+    }
+
+    pub(crate) fn op_player_sex(&mut self, pid: u16, param_a: u8) {
+        let Some(p) = self.players.get_mut(&pid) else {
+            return;
+        };
+        p.sex_male = param_a != 0;
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     /// Advances simulation by `dt` and computes interest-filtered snapshots per connected human client.
     pub fn step_and_build_snapshots(&mut self, dt: f32) -> Vec<(SocketAddr, PacketKind)> {
-        self.tick = self.tick.wrapping_add(1);
-        self.step_needs(dt);
-        for player in self.players.values_mut().filter(|player| !player.is_bot) {
-            match player.craft_queue.advance(
-                &self.craft_catalog,
-                &mut player.inventory,
-                f64::from(dt),
-            ) {
-                Ok(grants) if !grants.is_empty() => self.world_rev = self.world_rev.wrapping_add(1),
-                Ok(_) => {}
-                Err(error) => warn!(
-                    "Production queue for player {} could not advance: {error}",
-                    player.player_id
-                ),
-            }
-        }
-        let t = self.tick as f32 * dt;
+        let driving_ids = self.step_sim(dt);
+        self.build_snapshots(&driving_ids)
+    }
 
-        self.step_nodes(dt);
-
-        self.step_loot_drops(dt);
-
-        self.step_power_grid(dt);
-        self.step_enemies(dt, t);
-        self.step_turrets(dt);
-        self.step_vehicles(dt);
-
-        self.step_reload(dt);
-
-        let driving_ids: Vec<u16> = self
-            .vehicles
-            .iter()
-            .filter_map(|v| (v.driver_id != 0).then_some(v.driver_id))
-            .collect();
-        for player in self.players.values_mut() {
-            if player.is_bot {
-                let orbit_speed = 0.25 + ((player.player_id % 5) as f32) * 0.05;
-                let phase = f32::from(player.player_id) * 0.37 + t * orbit_speed;
-                let radius = 12.0 + (player.player_id % 6) as f32 * 9.0;
-                let nx = self.terrain.spawn_xz.x + phase.cos() * radius;
-                let nz = self.terrain.spawn_xz.y + phase.sin() * radius;
-                let ny = self.terrain.ground_y(nx, nz);
-                let next_pos = Vec3::new(nx, ny, nz);
-                let delta = Vec2::new(next_pos.x - player.pos.x, next_pos.z - player.pos.z);
-                player.pos = next_pos;
-                if delta.length_squared() > 1e-6 {
-                    player.yaw = delta.x.atan2(delta.y);
-                }
-                player.has_gun = true;
-                let cycle = ((t + f32::from(player.player_id) * 0.43) % 6.0).abs();
-                if cycle < 0.45 {
-                    player.aiming = true;
-                    player.anim_state = PLAYER_ANIM_SHOOT;
-                } else if cycle < 1.3 {
-                    player.aiming = true;
-                    player.anim_state = PLAYER_ANIM_AIM_IDLE;
-                } else if (player.player_id % 3) == 0 {
-                    player.aiming = false;
-                    player.anim_state = PLAYER_ANIM_RUN;
-                } else {
-                    player.aiming = false;
-                    player.anim_state = PLAYER_ANIM_WALK;
-                }
-            } else if !driving_ids.contains(&player.player_id) {
-                let posture_mult = if player.prone {
-                    0.32
-                } else if player.crouch {
-                    0.55
-                } else if player.aiming {
-                    0.70
-                } else {
-                    1.0
-                };
-                let base_speed = if player.sprint && !player.crouch && !player.prone && !player.aiming
-                {
-                    PLAYER_SPRINT_SPEED
-                } else {
-                    PLAYER_MOVE_SPEED
-                };
-                let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH - 0.15;
-                let speed = if swimming { if player.sprint { 3.5 } else { 2.4 } } else { base_speed * posture_mult };
-                let jump = std::mem::take(&mut player.jump_pressed);
-                step_player_kinematics(
-                    &self.terrain,
-                    &self.structures,
-                    &self.nodes,
-                    &mut player.pos,
-                    player.wish_xz,
-                    &mut player.velocity,
-                    &mut player.grounded,
-                    jump || (swimming && player.ascend_held),
-                    player.descend,
-                    speed,
-                    dt,
-                );
-                player.anim_state = player.movement_animation(self.terrain.water_depth(player.pos));
-            }
-        }
-
+    /// Builds the interest-filtered packets of this tick for every connected human client.
+    fn build_snapshots(&mut self, driving_ids: &[u16]) -> Vec<(SocketAddr, PacketKind)> {
         let mut spatial_peers: Vec<SpatialPeer> = Vec::with_capacity(self.players.len());
         let mut sorted_ids: Vec<u16> = self.players.keys().copied().collect();
         sorted_ids.sort_unstable();
