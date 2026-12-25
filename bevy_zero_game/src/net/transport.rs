@@ -1665,22 +1665,7 @@ impl ServerWorld {
             }
             // Native production uses the signed 32-bit CraftRequest message.
             super::protocol::OP_CRAFT_RECIPE => (),
-            super::protocol::OP_CONSUME_BANDAGE => {
-                let healing = self
-                    .craft_catalog
-                    .item(BANDAGE_ITEM_ID)
-                    .and_then(|item| item.extras.first())
-                    .copied()
-                    .filter(|value| value.is_finite() && *value > 0.0)
-                    .unwrap_or(0.0) as u16;
-                if p.bandages() > 0 && p.hp < p.max_hp {
-                    if !p.spend(&[(BANDAGE_ITEM_ID, 1)]) {
-                        return;
-                    }
-                    p.hp = p.hp.saturating_add(healing).min(p.max_hp);
-                    self.world_rev = self.world_rev.wrapping_add(1);
-                }
-            }
+            super::protocol::OP_CONSUME_BANDAGE => self.op_consume_bandage(pid),
             super::protocol::OP_SPEND_AMMO => {
                 if !self.begin_authoritative_shot(pid, target_id as i32) {
                     return;
@@ -2039,49 +2024,12 @@ impl ServerWorld {
                 p.sex_male = param_a != 0;
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
-            OP_LEARN_DRAWING => {
-                let drawing_id = target_id as i32;
-                if self.craft_catalog.drawing(drawing_id).is_some()
-                    && !p.craft_context.learned_drawings.contains(&drawing_id)
-                    && p.inventory.amount(drawing_id) >= 1
-                    && p.spend(&[(drawing_id, 1)])
-                {
-                    p.craft_context.learned_drawings.insert(drawing_id);
-                    self.grant_battle_exp(pid, 50);
-                    self.world_rev = self.world_rev.wrapping_add(1);
-                }
-            }
+            OP_LEARN_DRAWING => self.op_learn_drawing(pid, target_id),
             OP_BAG_ACTION => {
                 let item_id = target_id as i32;
                 let qty = i32::from(param_b.max(1));
                 match BagAction::from_wire(param_a) {
-                    Some(BagAction::Use) => {
-                        if item_id == BANDAGE_ITEM_ID || item_id == 55102 {
-                            let heal = if item_id == 55102 { 45 } else { 25 };
-                            if p.inventory.amount(item_id) >= 1
-                                && p.hp < p.max_hp
-                                && p.spend(&[(item_id, 1)])
-                            {
-                                p.hp = p.hp.saturating_add(heal).min(p.max_hp);
-                                self.world_rev = self.world_rev.wrapping_add(1);
-                            }
-                        } else if let Some((food, water)) = self.craft_catalog.item(item_id).and_then(crate::settings::nutrition) {
-                            if (food > 0. && p.hunger < 100. || water > 0. && p.thirst < 100.) && p.spend(&[(item_id, 1)]) {
-                                p.hunger = (p.hunger + food).min(100.);
-                                p.thirst = (p.thirst + water).min(100.);
-                                self.world_rev = self.world_rev.wrapping_add(1);
-                            }
-                        } else if self.craft_catalog.drawing(item_id).is_some()
-                            && !p.craft_context.learned_drawings.contains(&item_id)
-                            && p.inventory.amount(item_id) >= 1
-                            && p.spend(&[(item_id, 1)])
-                        {
-                            p.craft_context.learned_drawings.insert(item_id);
-                            self.grant_battle_exp(pid, 50);
-                            self.world_rev = self.world_rev.wrapping_add(1);
-                        }
-                        // Anything else has no effect here yet, so the player keeps it.
-                    }
+                    Some(BagAction::Use) => self.bag_use(pid, item_id),
                     Some(BagAction::Discard) => self.bag_discard(pid, item_id, qty),
                     None => {}
                 }
@@ -2781,11 +2729,8 @@ impl ServerWorld {
     /// Advances simulation by `dt` and computes interest-filtered snapshots per connected human client.
     pub fn step_and_build_snapshots(&mut self, dt: f32) -> Vec<(SocketAddr, PacketKind)> {
         self.tick = self.tick.wrapping_add(1);
+        self.step_needs(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
-            if player.hp > 0 {
-                player.hunger = (player.hunger - dt * 0.04).max(0.);
-                player.thirst = (player.thirst - dt * 0.06).max(0.);
-            }
             match player.craft_queue.advance(
                 &self.craft_catalog,
                 &mut player.inventory,

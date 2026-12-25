@@ -2,6 +2,7 @@
 //! [`crate::net::transport`].
 
 mod loot;
+mod survival;
 
 use bevy::prelude::*;
 
