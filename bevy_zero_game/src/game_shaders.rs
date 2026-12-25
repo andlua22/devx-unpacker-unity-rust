@@ -38,11 +38,7 @@ pub struct GameShadersPlugin;
 impl Plugin for GameShadersPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "shaders/scope_lens.wesl");
-        if let Some(handlers) = app.world().get_resource::<GltfExtensionHandlers>()
-            && let Some(mut guard) = handlers.0.try_write()
-        {
-            guard.push(Box::new(UrpSurfaceGltfExtension::default()));
-        }
+        register_urp_surface_extension(app);
         app.add_plugins((
             MaterialPlugin::<BuildHologramMaterial>::default(),
             MaterialPlugin::<VfxAdditiveMaterial>::default(),
@@ -717,14 +713,21 @@ fn gltf_to_standard_material(material: &GltfMaterial) -> StandardMaterial {
     }
 }
 
-#[derive(Default)]
-struct UrpSurfaceGltfExtension {
-    upgraded_labels: HashMap<String, String>,
+/// Call after `DefaultPlugins`: the handler works on what the PBR glTF handler made before it.
+fn register_urp_surface_extension(app: &App) {
+    if let Some(handlers) = app.world().get_resource::<GltfExtensionHandlers>()
+        && let Some(mut guard) = handlers.0.try_write()
+    {
+        guard.push(Box::new(UrpSurfaceGltfExtension));
+    }
 }
+
+#[derive(Default)]
+struct UrpSurfaceGltfExtension;
 
 impl GltfExtensionHandler for UrpSurfaceGltfExtension {
     fn dyn_clone(&self) -> Box<dyn ErasedGltfExtensionHandler> {
-        Box::new(Self::default())
+        Box::new(Self)
     }
 
     fn on_material(
@@ -751,25 +754,11 @@ impl GltfExtensionHandler for UrpSurfaceGltfExtension {
             extras.devx_surface_shader.as_deref(),
             specular_factor,
         ) {
-            let urp_label = format!("{material_label}/urp");
-            load_context.add_labeled_asset(urp_label.clone(), std_mat);
-            self.upgraded_labels
-                .insert(material_label.to_owned(), urp_label);
-        }
-    }
-
-    fn on_spawn_mesh_and_material(
-        &mut self,
-        load_context: &mut LoadContext<'_>,
-        _primitive: &gltf::Primitive,
-        _mesh: &gltf::Mesh,
-        _material: &gltf::Material,
-        entity: &mut EntityWorldMut,
-        material_label: &str,
-    ) {
-        if let Some(urp_label) = self.upgraded_labels.get(material_label) {
-            let handle = load_context.get_label_handle::<StandardMaterial>(urp_label.clone());
-            entity.insert(MeshMaterial3d(handle));
+            // Replace the PBR handler's material under its own label. Never point the mesh at a
+            // second label: the scene keeps the first as a dependency, nothing else holds it, and
+            // Bevy frees it. If its textures have not arrived by then, the scene never finishes
+            // loading.
+            load_context.add_labeled_asset(format!("{material_label}/std"), std_mat);
         }
     }
 }
@@ -777,6 +766,118 @@ impl GltfExtensionHandler for UrpSurfaceGltfExtension {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bevy::asset::io::file::FileAssetReader;
+    use bevy::asset::io::{AssetReader, AssetReaderError, AssetSourceBuilder, AssetSourceId, PathStream, Reader};
+    use bevy::tasks::futures_lite::future::yield_now;
+    use std::path::Path;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::{Duration, Instant};
+
+    /// Reads the real assets, but holds back the statue textures of chunk c-21 until released.
+    #[derive(Clone)]
+    struct LateStatueTextures {
+        files: Arc<FileAssetReader>,
+        release: Arc<AtomicBool>,
+    }
+
+    impl AssetReader for LateStatueTextures {
+        async fn read<'a>(&'a self, path: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+            if path.to_string_lossy().contains("project_fuhuodaoshixiang") {
+                while !self.release.load(Ordering::Relaxed) {
+                    yield_now().await;
+                }
+            }
+            self.files.read(path).await
+        }
+
+        async fn read_meta<'a>(&'a self, path: &'a Path) -> Result<impl Reader + 'a, AssetReaderError> {
+            self.files.read_meta(path).await
+        }
+
+        async fn read_directory<'a>(&'a self, path: &'a Path) -> Result<Box<PathStream>, AssetReaderError> {
+            self.files.read_directory(path).await
+        }
+
+        async fn is_directory<'a>(&'a self, path: &'a Path) -> Result<bool, AssetReaderError> {
+            self.files.is_directory(path).await
+        }
+    }
+
+    fn update_until(app: &mut App, what: &str, done: impl Fn(&World) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !done(app.world()) {
+            assert!(Instant::now() < deadline, "{what}");
+            app.update();
+            std::thread::yield_now();
+        }
+    }
+
+    // The loading screen waits for every scene `with_dependencies`. Map 1 stayed on it whenever a
+    // chunk was parsed before the textures of one of its upgraded materials had arrived.
+    #[test]
+    fn a_scene_finishes_loading_when_textures_of_an_upgraded_material_arrive_late() {
+        let release = Arc::new(AtomicBool::new(false));
+        let reader = LateStatueTextures {
+            files: Arc::new(FileAssetReader::new(crate::config::resolve_assets_root())),
+            release: release.clone(),
+        };
+        let mut app = App::new();
+        app.register_asset_source(
+            AssetSourceId::Default,
+            AssetSourceBuilder::new(move || Box::new(reader.clone())),
+        )
+        .add_plugins(
+            DefaultPlugins
+                .set(bevy::window::WindowPlugin {
+                    primary_window: None,
+                    exit_condition: bevy::window::ExitCondition::DontExit,
+                    ..default()
+                })
+                .set(bevy::render::RenderPlugin {
+                    render_creation: bevy::render::settings::WgpuSettings {
+                        backends: None,
+                        ..default()
+                    }
+                    .into(),
+                    ..default()
+                })
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::audio::AudioPlugin>()
+                .disable::<bevy::log::LogPlugin>(),
+        );
+        register_urp_surface_extension(&app);
+        app.finish();
+        app.cleanup();
+
+        let server = app.world().resource::<AssetServer>().clone();
+        let scene: Handle<WorldAsset> = server.load("scenes/c-21.glb#Scene0");
+        update_until(&mut app, "c-21 was not parsed", |world| {
+            world.resource::<Assets<WorldAsset>>().contains(&scene)
+        });
+        // Frames in which a sub-asset that nothing holds is freed.
+        for _ in 0..4 {
+            app.update();
+        }
+        assert!(!server.is_loaded_with_dependencies(scene.id()), "the textures were not held back");
+        release.store(true, Ordering::Relaxed);
+        update_until(&mut app, "c-21 never finished loading", |_| {
+            server.is_loaded_with_dependencies(scene.id())
+        });
+
+        // The scene still wears the adapted material.
+        let world = &app.world().resource::<Assets<WorldAsset>>().get(&scene).unwrap().world;
+        let materials = app.world().resource::<Assets<StandardMaterial>>();
+        let statue: Vec<f32> = world
+            .try_query::<(&bevy::gltf::GltfMaterialName, &MeshMaterial3d<StandardMaterial>)>()
+            .unwrap()
+            .iter(world)
+            .filter(|(name, _)| name.0.starts_with("project_fuhuodaoshixiang"))
+            .map(|(_, material)| materials.get(&material.0).unwrap().reflectance)
+            .collect();
+        assert!(!statue.is_empty());
+        assert!(statue.iter().all(|&reflectance| reflectance == 0.14), "{statue:?}");
+    }
 
     #[test]
     fn urp_surface_adapter_eliminates_chalky_plastic_glare_on_trees_rocks_buildings_and_glass() {
