@@ -7,6 +7,7 @@ mod gathering;
 mod loot;
 mod monsters;
 mod survival;
+mod vehicles;
 
 use bevy::prelude::*;
 
