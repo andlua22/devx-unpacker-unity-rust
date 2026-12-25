@@ -359,9 +359,19 @@ impl ServerWorld {
     }
 
     pub(crate) fn place_swim_capture_player(&mut self, pid: u16) -> Option<Vec3> {
-        let boat = self.vehicles.iter().find(|vehicle| vehicle.kind.is_watercraft())?;
-        let point = [6.0, 12.0, 24.0, 48.0].into_iter().flat_map(|radius| {
-            (0..16).map(move |step| boat.pos.xz() + Vec2::from_angle(step as f32 * std::f32::consts::TAU / 16.0) * radius)
+        // Next to the moored boat, so that it is in the picture. A map with no boat (map 1) has
+        // nothing to stay near: rings from the spawn hub then reach out to the map's edge.
+        let boat = self.vehicles.iter().find(|vehicle| vehicle.kind.is_watercraft()).map(|vehicle| vehicle.pos.xz());
+        let (anchor, radii): (Vec2, Vec<f32>) = match boat {
+            Some(boat) => (boat, vec![6.0, 12.0, 24.0, 48.0]),
+            None => {
+                info!(map = self.terrain.map_id, "No boat on this map; the swim capture looks for deep water from the spawn hub");
+                let rings = (map_world_spec(self.terrain.map_id).map_half_extent / 25.0) as u16;
+                (self.terrain.spawn_xz, (1..=rings).map(|ring| f32::from(ring) * 25.0).collect())
+            }
+        };
+        let point = radii.into_iter().flat_map(|radius| {
+            (0..16).map(move |step| anchor + Vec2::from_angle(step as f32 * std::f32::consts::TAU / 16.0) * radius)
         }).find(|point| self.terrain.water_surface_y(*point) - self.terrain.seafloor_y(point.x, point.y) > 2.5)?;
         let position = Vec3::new(point.x, self.terrain.water_surface_y(point) - crate::world_physics::SWIM_FLOAT_DEPTH, point.y);
         let player = self.players.get_mut(&pid)?;
@@ -2445,6 +2455,16 @@ mod tests {
             .accept_or_reject_client(address, "Account_A".to_owned())
             .unwrap();
         (world, address, player_id)
+    }
+
+    #[test]
+    fn swim_capture_finds_deep_water_on_the_boatless_default_map() {
+        let (mut world, _, pid) = world_with_player();
+        assert!(!world.vehicles.iter().any(|vehicle| vehicle.kind.is_watercraft()));
+        let position = world.place_swim_capture_player(pid).expect("map 1 has deep water");
+        let surface = world.terrain.water_surface_y(position.xz());
+        assert!(surface - world.terrain.seafloor_y(position.x, position.z) > 2.5);
+        assert_eq!(world.players[&pid].pos, position);
     }
 
     #[test]

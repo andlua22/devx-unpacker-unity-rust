@@ -2239,7 +2239,7 @@ fn capture_swimmer(commands: &mut Commands, cfg: &mut SmokeCaptureConfig, ctx: &
     match cfg.swim_capture {
         SwimCapture::NotStarted if cfg.wait_frames >= 12 => {
             let Some(position) = ctx.client.local_player_id.and_then(|pid| ctx.server_opt.as_deref_mut()?.world.place_swim_capture_player(pid)) else {
-                error!("Smoke could not find deep water near a boat on the requested map"); exit.write(AppExit::error()); return;
+                error!("Smoke could not find deep water on the requested map"); exit.write(AppExit::error()); return;
             };
             ctx.survival.craft_menu_open = false;
             ctx.survival.exit_build_mode();
