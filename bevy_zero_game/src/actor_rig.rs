@@ -855,9 +855,8 @@ pub fn spawn_gltf_scenes(
 /// Loaded body source used to bind the native clips and locate the authoritative skeleton.
 #[derive(Component)]
 pub struct CharacterBodyGltf {
-    /// The body's own glTF, for its clips: only without the shared bank. Loading it next to the
-    /// `#Scene0` of the part reads the GLB twice, the second read replaces the scene, and Bevy
-    /// respawns the skeleton the animation was bound to.
+    /// The body's own glTF, for its clips: only without the shared bank. The part then has
+    /// [`SceneOfGltf`] for its scene.
     pub gltf: Option<Handle<Gltf>>,
     pub anim_bank: Option<Handle<Gltf>>,
     pub label: String,
@@ -874,30 +873,33 @@ fn spawn_character_parts(
     parent: &mut ChildSpawnerCommands,
     asset_server: &AssetServer,
     parts: [(&'static str, CharacterPartTintKind, Option<&GlbAssetEntry>); 6],
+    has_bank: bool,
 ) {
     for (label, tint_kind, entry) in parts {
         let Some(entry) = entry else {
             continue;
         };
-        let mut part = parent.spawn((
-            WorldAssetRoot(asset_server.load(format!("{}#Scene0", entry.asset_path))),
-            Name::new(label),
-            tint_kind,
-        ));
+        let mut part = parent.spawn((Name::new(label), tint_kind));
+        let body_gltf = (label == "CharPart_Body" && !has_bank)
+            .then(|| asset_server.load::<Gltf>(entry.asset_path.clone()));
+        match &body_gltf {
+            Some(gltf) => part.insert(SceneOfGltf(gltf.clone())),
+            None => part.insert(WorldAssetRoot(asset_server.load(format!("{}#Scene0", entry.asset_path)))),
+        };
         if label == "CharPart_Body" {
-            let bank = crate::config::resolve_assets_root()
-                .join(ROLE_ANIMATION_BANK_PATH)
-                .is_file()
-                .then(|| asset_server.load(ROLE_ANIMATION_BANK_PATH));
             part.insert(CharacterBodyGltf {
-                gltf: bank.is_none().then(|| asset_server.load(entry.asset_path.clone())),
-                anim_bank: bank,
+                gltf: body_gltf,
+                anim_bank: has_bank.then(|| asset_server.load(ROLE_ANIMATION_BANK_PATH)),
                 label: entry.name.clone(),
             });
         } else if label == "CharPart_Hair" && entry.skin_count == 0 {
             part.insert(RigidCharacterHair);
         }
     }
+}
+
+fn role_bank_installed() -> bool {
+    crate::config::resolve_assets_root().join(ROLE_ANIMATION_BANK_PATH).is_file()
 }
 
 /// Resolves starter clothes from the selected native preset before falling back to showcase variants.
@@ -966,6 +968,7 @@ pub fn spawn_modular_character(
             ("CharPart_Shoes", CharacterPartTintKind::Cloth, shoes),
             ("CharPart_Hair", CharacterPartTintKind::Hair, hair),
         ],
+        role_bank_installed(),
     );
 }
 
@@ -1114,6 +1117,7 @@ pub fn spawn_modular_character_from_profile_with_preview(
             ("CharPart_Shoes", CharacterPartTintKind::Cloth, shoes),
             ("CharPart_Hair", CharacterPartTintKind::Hair, hair),
         ],
+        role_bank_installed(),
     );
     if let Some(bag_entry) = bag {
         parent.spawn((
@@ -2370,7 +2374,7 @@ mod tests {
         app.world_mut()
             .commands()
             .entity(actor)
-            .with_children(|parent| spawn_character_parts(parent, &server, parts));
+            .with_children(|parent| spawn_character_parts(parent, &server, parts, true));
 
         // A second read would be over well within this time.
         let settle = std::time::Instant::now() + Duration::from_secs(3);
@@ -2384,6 +2388,67 @@ mod tests {
             std::thread::yield_now();
         }
         assert_eq!(replaced, 0, "the body scene was replaced after it loaded");
+    }
+
+    // Without the shared bank the body's own clips are wanted, so its scene comes from that request.
+    #[test]
+    fn without_the_bank_a_body_is_loaded_only_once_and_stays_bound() {
+        let manifest: AssetManifest =
+            serde_json::from_str(include_str!("../assets/manifest.json")).unwrap();
+        let body = select_character_body(&manifest, true, 0).unwrap();
+        let mut app = App::new();
+        app.add_plugins(crate::test_app::headless_plugins());
+        app.init_resource::<GameConfigs>()
+            .add_plugins(crate::res_mgr::ResMgrPlugin)
+            .add_systems(Update, bind_native_character_animations);
+        app.finish();
+        app.cleanup();
+        let server = app.world().resource::<AssetServer>().clone();
+        let mut events = bevy::ecs::message::MessageCursor::<AssetEvent<WorldAsset>>::default();
+        // Twice, as from one battle to the next: the second actor comes after the first is gone.
+        for round in 0..2 {
+            let actor = app.world_mut().spawn(CharacterAnimDriver::default()).id();
+            let parts = [
+                ("CharPart_Body", CharacterPartTintKind::Cloth, Some(body)),
+                ("CharPart_Trousers", CharacterPartTintKind::Cloth, None),
+                ("CharPart_Head", CharacterPartTintKind::Skin, None),
+                ("CharPart_Gloves", CharacterPartTintKind::Skin, None),
+                ("CharPart_Shoes", CharacterPartTintKind::Cloth, None),
+                ("CharPart_Hair", CharacterPartTintKind::Hair, None),
+            ];
+            app.world_mut()
+                .commands()
+                .entity(actor)
+                .with_children(|parent| spawn_character_parts(parent, &server, parts, false));
+
+            let deadline = std::time::Instant::now() + Duration::from_secs(60);
+            let mut bound = app.world_mut().query::<&CharacterBodyAnimation>();
+            // A second read would be over well within this time after the body is bound.
+            let mut settle = None;
+            let mut replaced = 0;
+            while settle.is_none_or(|until| std::time::Instant::now() < until) {
+                assert!(std::time::Instant::now() < deadline, "round {round}: the body was never bound");
+                app.update();
+                std::thread::yield_now();
+                replaced += events
+                    .read(app.world().resource::<Messages<AssetEvent<WorldAsset>>>())
+                    .filter(|event| matches!(event, AssetEvent::Modified { .. }))
+                    .count();
+                if settle.is_none() && bound.iter(app.world()).next().is_some() {
+                    settle = Some(std::time::Instant::now() + Duration::from_secs(3));
+                }
+            }
+            assert_eq!(replaced, 0, "round {round}: the body scene was replaced after it loaded");
+            let player = bound.single(app.world()).unwrap().player;
+            assert!(
+                app.world().get::<BoundAnimationSet>(player).is_some(),
+                "round {round}: the bound skeleton is gone"
+            );
+            app.world_mut().despawn(actor);
+            for _ in 0..10 {
+                app.update();
+            }
+        }
     }
 
     #[test]
