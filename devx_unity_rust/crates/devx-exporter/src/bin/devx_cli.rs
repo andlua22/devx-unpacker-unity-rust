@@ -2,11 +2,13 @@
 //! (including `Texture2D` ASTC/ETC/PVRTC/BCn), and ShaderLab / CG / SPIR-V / DXBC decompilation.
 
 use devx_codecs::gltf_scene::GltfSceneOptions;
+use devx_codecs::material_extras::ShaderRules;
 use devx_core::AssetCatalog;
 use devx_exporter::bevy_export::{BevyExportOptions, export_bevy_project};
 use devx_exporter::cdn_download::{
     CdnDownloadMode, CdnDownloadOptions, execute_cdn_download, plan_cdn_download,
 };
+use devx_exporter::pipeline::Profile;
 use devx_exporter::hierarchy::{
     HierarchyExportFormat, derive_bundle_stem, discover_hierarchy_groups,
     export_all_hierarchies_with_format, export_hierarchy_with_format, select_animation_clips,
@@ -62,14 +64,14 @@ Usage:
   devx_cli extract-ab <input> <out_dir> [--filter <substr>]
   devx_cli unpack <input> <out_dir> [--class <ClassName>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--tex png|jpg|webp|bmp|tga|dds] [--mesh obj|fbx|glb|dae|ply|stl] [--limit <N>]
   devx_cli decompile-shaders <input> <out_dir> [--bundle-filter <substr>] [--all-bundles]
-  devx_cli export-glb <input> <out.glb> [--bundle-filter <substr>] [--anim-bundle <substr|a|b>]... [--anim-clip <substr|=exact>]... [--root-name <name>] [--skeleton-only] [--with-deps] [--all-bundles] [--max-tex <px>] [--zero-root] [--skip-secondary-lods]
+  devx_cli export-glb <input> <out.glb> [--bundle-filter <substr>] [--anim-bundle <substr|a|b>]... [--anim-clip <substr|=exact>]... [--root-name <name>] [--skeleton-only] [--with-deps] [--all-bundles] [--max-tex <px>] [--zero-root] [--skip-secondary-lods] [--profile <file>]
   devx_cli export-fbx <input> <out.fbx> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
-  devx_cli export-gltf <input> <out.gltf> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
+  devx_cli export-gltf <input> <out.gltf> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>] [--profile <file>]
   devx_cli export-dae <input> <out.dae> [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--max-tex <px>]
-  devx_cli export-hierarchy <input> <out_dir> [--format glb|gltf|fbx|dae|obj] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--limit <N>] [--max-tex <px>]
+  devx_cli export-hierarchy <input> <out_dir> [--format glb|gltf|fbx|dae|obj] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--limit <N>] [--max-tex <px>] [--profile <file>]
   devx_cli export-prefab <input> <out_dir_or_pkg> [--name <stem>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--unitypackage] [--no-companions]
   devx_cli export-scene <input> <out_dir_or_pkg> [--name <stem>] [--bundle-filter <substr>] [--with-deps] [--all-bundles] [--unitypackage] [--no-companions]
-  devx_cli export-bevy <input> <out_dir> [--name <pkg>] [--scene <substr>]... [--char <substr>]... [--prop <substr>]... [--anim <substr>]... [--audio <substr>]... [--ui-sprite <substr>]... [--ui-panel <substr>]... [--max-scenes <N>] [--max-chars <N>] [--max-props <N>] [--max-audio <N>] [--max-fonts <N>] [--max-ui-sprites <N>] [--max-ui-panels <N>] [--max-tex <px>] [--ui-sprite-subdirs] [--assets-only] [--all]
+  devx_cli export-bevy <input> <out_dir> [--name <pkg>] [--scene <substr>]... [--char <substr>]... [--prop <substr>]... [--anim <substr>]... [--audio <substr>]... [--ui-sprite <substr>]... [--ui-panel <substr>]... [--max-scenes <N>] [--max-chars <N>] [--max-props <N>] [--max-audio <N>] [--max-fonts <N>] [--max-ui-sprites <N>] [--max-ui-panels <N>] [--max-tex <px>] [--ui-sprite-subdirs] [--assets-only] [--all] [--profile <file>]
   devx_cli export-unity-project <input> <out_dir> [--bundle-filter <substr>] [--all-bundles] [--max-scenes <N>] [--max-prefabs <N>] [--no-scripts]
   devx_cli dump-il2cpp <input> <out_dir> [--disasm] [--pseudo-c] [--fold-ifix] [--full-dump] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--dummy-dll] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names] [--filter-asm <name>]... [--filter-type <name>]...
   devx_cli disasm-il2cpp <input> (--rva <0xHEX> | --type <TypeName>... | --search <substr>) [--method <MethodName>] [--asm <Assembly>] [--all] [--limit <N>] [--disasm] [--pseudo-c] [--fold-ifix] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names]
@@ -750,7 +752,7 @@ fn load_workspace_for_hierarchy(
 fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -> Result<(), String> {
     let pos = positional_args(
         args,
-        &["--bundle-filter", "--max-tex", "--anim-bundle", "--anim-clip", "--root-name"],
+        &["--bundle-filter", "--max-tex", "--anim-bundle", "--anim-clip", "--root-name", "--profile"],
         &["--all-bundles", "--with-deps", "--zero-root", "--skip-secondary-lods", "--skeleton-only"],
     );
     let ext = format.extension();
@@ -818,6 +820,7 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
         skip_secondary_lods: has_flag(args, "--skip-secondary-lods"),
         skeleton_only,
         root_name_override,
+        shader_rules: profile_shader_rules(args)?,
         ..Default::default()
     };
 
@@ -860,7 +863,7 @@ fn cmd_export_single_hierarchy(args: &[String], format: HierarchyExportFormat) -
 fn cmd_export_hierarchy(args: &[String]) -> Result<(), String> {
     let pos = positional_args(
         args,
-        &["--format", "--bundle-filter", "--limit", "--max-tex"],
+        &["--format", "--bundle-filter", "--limit", "--max-tex", "--profile"],
         &["--all-bundles", "--with-deps"],
     );
     let input = pos
@@ -892,6 +895,7 @@ fn cmd_export_hierarchy(args: &[String]) -> Result<(), String> {
         max_texture_dim: max_tex,
         zero_root_transform: has_flag(args, "--zero-root"),
         skip_secondary_lods: has_flag(args, "--skip-secondary-lods"),
+        shader_rules: profile_shader_rules(args)?,
         ..Default::default()
     };
     let reports = export_all_hierarchies_with_format(
@@ -1040,6 +1044,14 @@ fn cmd_export_prefab_or_scene(args: &[String], is_scene: bool) -> Result<(), Str
     Ok(())
 }
 
+/// The shader names of the game profile that `--profile` names; none without the flag.
+fn profile_shader_rules(args: &[String]) -> Result<ShaderRules, String> {
+    match flag_value(args, "--profile")? {
+        Some(path) => Ok(Profile::read(Path::new(&path))?.shaders),
+        None => Ok(ShaderRules::default()),
+    }
+}
+
 /// The options that the flags of `export-bevy` ask for.
 fn bevy_options(args: &[String]) -> Result<BevyExportOptions, String> {
     let mut opts = BevyExportOptions::default();
@@ -1055,6 +1067,7 @@ fn bevy_options(args: &[String]) -> Result<BevyExportOptions, String> {
     opts.preserve_sprite_bundle_subdir = has_flag(args, "--ui-sprite-subdirs");
     opts.ui_panel_filters = flag_values(args, "--ui-panel")?;
     opts.assets_only = has_flag(args, "--assets-only");
+    opts.shader_rules = profile_shader_rules(args)?;
     // Explicit `--max-*` flags below still apply on top of `--all`.
     if has_flag(args, "--all") {
         opts.remove_limits();
@@ -1106,6 +1119,7 @@ fn cmd_export_bevy(args: &[String]) -> Result<(), String> {
             "--max-ui-sprites",
             "--max-ui-panels",
             "--max-tex",
+            "--profile",
         ],
         &["--all", "--assets-only", "--ui-sprite-subdirs"],
     );
@@ -3014,6 +3028,7 @@ public class Main : MonoBehaviour
             preserve_sprite_bundle_subdir: _,
             ui_panel_filters: _,
             assets_only: _,
+            shader_rules: _,
         } = bevy_options(&args(&["--all"])).unwrap();
         assert!(all);
         let counts = [
@@ -3033,6 +3048,21 @@ public class Main : MonoBehaviour
         assert_eq!((capped.max_props, capped.max_scenes), (Some(3), None));
         let plain = bevy_options(&args(&[])).unwrap();
         assert!(!plain.all && plain.max_props == Some(10) && plain.max_ui_nodes == Some(4096));
+    }
+
+    #[test]
+    fn export_bevy_takes_the_shader_names_of_its_profile() {
+        use super::{Path, Profile, ShaderRules, bevy_options};
+        let profile = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../bevy_zero_game/tools/pipeline.yaml"
+        );
+        let args = ["game.apk", "out", "--profile", profile].map(str::to_owned);
+        let rules = bevy_options(&args).unwrap().shader_rules;
+        assert_eq!(rules, Profile::read(Path::new(profile)).unwrap().shaders);
+        assert_ne!(rules, ShaderRules::default());
+        let plain = bevy_options(&args[..2]).unwrap().shader_rules;
+        assert_eq!(plain, ShaderRules::default());
     }
 
     #[test]

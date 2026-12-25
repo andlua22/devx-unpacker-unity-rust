@@ -14,6 +14,7 @@ use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
 use devx_codecs::animation::decode_animation_clip;
 use devx_codecs::gltf_scene::{ClipTargets, GltfSceneOptions, SharedExternalTextureCache};
+use devx_codecs::material_extras::ShaderRules;
 use devx_codecs::text_font::decode_font;
 use devx_codecs::texture::{TextureDecodeOptions, decode_sprite_cached, decode_texture2d, encode_png};
 use devx_plugin_api::{AssetRef, DecodedImage};
@@ -61,6 +62,9 @@ pub struct BevyExportOptions {
     /// When true, updates `<out_dir>/assets` and merges `<out_dir>/assets/manifest.json`
     /// without overwriting custom `Cargo.toml` / `src/*.rs` game files.
     pub assets_only: bool,
+    /// The game's shader names. Without them every material gets the generic approximation.
+    #[serde(default)]
+    pub shader_rules: ShaderRules,
 }
 
 impl Default for BevyExportOptions {
@@ -86,6 +90,7 @@ impl Default for BevyExportOptions {
             max_texture_dim: Some(1024),
             all: false,
             assets_only: false,
+            shader_rules: ShaderRules::default(),
         }
     }
 }
@@ -334,6 +339,7 @@ fn base_glb_options(workspace: &UnityWorkspaceData, opts: &BevyExportOptions) ->
         max_texture_dim: opts.max_texture_dim,
         zero_root_transform: false,
         skip_secondary_lods: true,
+        shader_rules: opts.shader_rules.clone(),
         ..Default::default()
     }
 }

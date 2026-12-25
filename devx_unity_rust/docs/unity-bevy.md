@@ -105,6 +105,26 @@ Bevy 0.20.1 has one `StandardMaterial::uv_transform` for all textures of a mater
 
 A viewer that supports the extension on every texture applies each slot's own values, so it can differ from Bevy for such a material. A renderer that needs per-slot values in Bevy has to read the extension or `devx_texture_st` itself. Code that assigns `uv_transform`, such as a scrolling tank track, has to compose with the value that is already there.
 
+## Material extras and shader names
+
+Every glTF material made from a Unity `Material` has `extras.devx_material`, with what the glTF material cannot hold:
+
+| Member | Content |
+| --- | --- |
+| `source_file`, `path_id` | The `ObjectId` of the material. |
+| `shader` | `name`, `source_file`, `path_id` and the `queue` tag, or `null` without a shader. `name` is `null` when the shader's file is not loaded. |
+| `keywords`, `invalid_keywords`, `tags`, `disabled_passes` | As the material stores them. |
+| `render_queue` | The material's own queue; `-1` takes the shader's. |
+| `floats`, `ints`, `colors` | Every saved property under Unity's name. Colours are not clamped. A value that is not finite is `null` and in `losses.json`. |
+| `textures` | By property: Unity's `scale` and `offset`, the `ObjectId` of the `texture` or `null`, and `index` when this file has a glTF texture with the image unchanged. Images of other properties are not written. |
+| `render_state` | `blend` (`src`, `dst`, `src_alpha`, `dst_alpha`, `op`, `op_alpha`), `cull`, `zwrite`, `ztest` and `color_mask` as Unity's enum numbers, of the first pass that draws the surface: a normal pass (not a `UsePass` or `GrabPass`) that is not for shadows, depth or `meta` and does not have a constant `ColorMask 0`. A pass with a constant `Cull Front` counts only when every such pass has one. |
+
+`render_state.source` is `shader` when the pass of the loaded shader gave the values. It is `material` when the shader was not loaded and the values are the material's own `_SrcBlend`, `_DstBlend`, `_Cull`, `_ZWrite` and so on, which the shader may not use.
+
+A bundle refers to its shaders without carrying them. To name them, give the exporter the files too: for this game `assets/shader/shaders.ab` and `assets/bin/Data/Resources/unity_builtin_extra` of the APK. Shaders of `unity_builtin_extra` are named by path id without the file.
+
+The exporter has no shader names of its own. A game profile lists them under `shaders`, as [the pipeline profile of bevy_zero_game](../../bevy_zero_game/tools/pipeline.yaml) does, and `export-bevy`, `export-glb`, `export-gltf`, `export-hierarchy` and `pipeline run` read it with `--profile`. Without it there is no `devx_surface_shader`, no `devx_terrain` and no shader-specific glTF conversion. The GUI exports without a profile.
+
 ## Use the interchange and runtime APIs
 
 [devx-unity-schema](../crates/devx-unity-schema/src/lib.rs) defines the engine-independent manifest, UI documents, controller graphs and scene data. New documents use schema version 2. Documents without a version load as version 1. Unsupported versions fail on read. `ObjectId` combines the normalized source path and signed 64-bit PathID. Resolve local `AssetRef` values through the panel's `source_files` mapping. Local transforms stay in Unity coordinates on disk. The shared `coordinates` module reflects X and converts quaternions at the Bevy or glTF boundary.

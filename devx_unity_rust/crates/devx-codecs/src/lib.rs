@@ -7,6 +7,7 @@ pub mod collada;
 pub mod fbx;
 pub mod gltf_scene;
 pub mod material;
+pub mod material_extras;
 pub mod mesh;
 pub mod particle;
 pub mod scene_extract;

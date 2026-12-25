@@ -2,6 +2,7 @@
 
 use crate::bevy_export::BevyExportOptions;
 use devx_codecs::gltf_scene::GltfSceneOptions;
+use devx_codecs::material_extras::ShaderRules;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
@@ -11,6 +12,8 @@ use std::path::{Component, Path, PathBuf};
 struct RawProfile {
     #[serde(default)]
     input: Option<PathBuf>,
+    #[serde(default)]
+    shaders: ShaderRules,
     steps: Vec<RawStep>,
 }
 
@@ -180,6 +183,8 @@ impl Step {
 
 #[derive(Debug, Clone)]
 pub struct Profile {
+    /// The game's shader names, for every step that writes materials.
+    pub shaders: ShaderRules,
     pub steps: Vec<Step>,
 }
 
@@ -268,6 +273,9 @@ impl Profile {
         if steps.is_empty() {
             return Err("the profile has no step".to_owned());
         }
-        Ok(Self { steps })
+        Ok(Self {
+            shaders: raw.shaders,
+            steps,
+        })
     }
 }

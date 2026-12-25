@@ -1,6 +1,7 @@
 use crate::bevy_export::{BevyExportOptions, BevyExportReport, ObjectCount, export_bevy_project};
 use crate::repack::{BundleFileEntry, build_unityfs_bundle};
-use devx_codecs::gltf_scene::export_hierarchy_to_glb;
+use devx_codecs::gltf_scene::{GltfSceneOptions, export_hierarchy_to_glb};
+use devx_codecs::material_extras::{ShaderRules, TerrainRules};
 use crate::runtime_scene::tests::{
     assets_file, assets_file_with_externals, binary_canvas, canvas_with_buttons, renderer, triangle,
 };
@@ -1081,8 +1082,14 @@ fn tiling_and_offset_are_written_for_every_texture_of_a_material() {
     let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
     let roots = [2, 11, 21, 31].map(|path_id| AssetRef { file_index: 0, path_id });
     let scope = LossScope::start();
-    let (glb, _) =
-        export_hierarchy_to_glb(&workspace, &roots, &[], &Default::default()).unwrap();
+    let options = GltfSceneOptions {
+        shader_rules: ShaderRules {
+            simple_lit: vec!["_URP/SimpleLit".to_owned()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (glb, _) = export_hierarchy_to_glb(&workspace, &roots, &[], &options).unwrap();
     let losses = scope.finish().losses;
     let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
     let gltf: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
@@ -1128,7 +1135,8 @@ fn tiling_and_offset_are_written_for_every_texture_of_a_material() {
 
     let plain = named("Plain");
     assert_eq!(plain["pbrMetallicRoughness"]["baseColorTexture"].get("extensions"), None);
-    assert_eq!(plain.get("extras"), None);
+    assert_eq!(plain["extras"].get("devx_texture_st"), None);
+    assert_eq!(plain["extras"].get("devx_surface_shader"), None);
 
     // An infinite value is written nowhere and recorded. The other slots keep theirs.
     let broken = named("Broken");
@@ -1158,4 +1166,330 @@ fn tiling_and_offset_are_written_for_every_texture_of_a_material() {
         let offset = written["offset"][axis].as_f64().unwrap();
         assert_eq!(gltf_uv[axis] * scale + offset, unity[axis]);
     }
+}
+
+/// The materials of the GLB of `roots`, by name.
+fn glb_materials(
+    workspace: &UnityWorkspaceData,
+    roots: &[i64],
+    options: &GltfSceneOptions,
+) -> (BTreeMap<String, Value>, Value) {
+    let roots: Vec<_> = roots
+        .iter()
+        .map(|&path_id| AssetRef { file_index: 0, path_id })
+        .collect();
+    let (glb, _) = export_hierarchy_to_glb(workspace, &roots, &[], options).unwrap();
+    let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let gltf: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+    let materials = gltf["materials"].as_array().unwrap().iter();
+    let materials = materials
+        .map(|m| (m["name"].as_str().unwrap().to_owned(), m.clone()))
+        .collect();
+    (materials, gltf)
+}
+
+fn pairs(entries: &[(&str, Value)]) -> Vec<Value> {
+    let pair = |(name, value): &(&str, Value)| json!({"first": name, "second": value});
+    entries.iter().map(pair).collect()
+}
+
+#[test]
+fn a_material_of_an_unknown_shader_keeps_every_property() {
+    let st = |x: f32, y: f32| json!({"x": x, "y": y});
+    let env = |texture: Value, scale: Value, offset: Value| {
+        json!({"m_Texture": texture, "m_Scale": scale, "m_Offset": offset})
+    };
+    let rgba = |r: f32, g: f32, b: f32, a: f32| json!({"r": r, "g": g, "b": b, "a": a});
+    let material = json!({
+        "m_Name": "Glow",
+        "m_Shader": to(70),
+        "m_ValidKeywords": ["_EMISSION", "_GLOW_ON"],
+        "m_InvalidKeywords": ["_GONE"],
+        "m_CustomRenderQueue": 3100,
+        "stringTagMap": [{"first": "RenderType", "second": "Transparent"}],
+        "disabledShaderPasses": ["SHADOWCASTER"],
+        "m_SavedProperties": {
+            "m_TexEnvs": pairs(&[
+                ("_MainTex", env(to(200), st(1.0, 1.0), st(0.0, 0.0))),
+                ("_NoiseTex", env(to(201), st(2.0, 3.0), st(0.25, 0.5))),
+                ("_Empty", env(to(0), st(4.0, 1.0), st(0.0, 0.0))),
+            ]),
+            "m_Ints": pairs(&[("_Frames", json!(16))]),
+            "m_Floats": pairs(&[("_Strength", json!(-2.5)), ("_DstBlendMode", json!(1.0)),
+                ("_Metallic", json!(7.0))]),
+            "m_Colors": pairs(&[("_TintColor", rgba(4.0, 0.5, -1.0, 2.0))]),
+        },
+    });
+    let constant = |val: f32| json!({"val": val, "name": "<noninit>"});
+    let named = |val: f32, name: &str| json!({"val": val, "name": name});
+    let pass = |mode: &str, cull: Value, dst: Value| {
+        json!({"m_State": {
+            "m_Name": mode,
+            "m_Tags": {"tags": [{"first": "LIGHTMODE", "second": mode}]},
+            "culling": cull,
+            "zWrite": constant(0.0),
+            "zTest": constant(4.0),
+            "rtBlend0": {
+                "srcBlend": constant(5.0), "destBlend": dst,
+                "srcBlendAlpha": constant(1.0), "destBlendAlpha": constant(0.0),
+                "blendOp": constant(0.0), "blendOpAlpha": constant(0.0),
+                "colMask": constant(14.0),
+            },
+        }})
+    };
+    let shader = json!({"m_ParsedForm": {
+        "m_Name": "Custom/Nobody Knows",
+        "m_PropInfo": {"m_Props": [{"m_Name": "_Side", "m_Type": 2, "m_DefValue[0]": 1.0}]},
+        "m_SubShaders": [{
+            "m_Tags": {"tags": [{"first": "QUEUE", "second": "Transparent"}]},
+            "m_Passes": [
+                pass("ShadowCaster", constant(2.0), constant(0.0)),
+                pass("UniversalForward", named(0.0, "_Side"), named(0.0, "_DstBlendMode")),
+            ],
+        }],
+    }});
+    let mut objects = renderer(1, 100, &[50]);
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, material));
+    objects.push((ClassId::Shader, 70, shader));
+    objects.push((ClassId::Texture2D, 200, texture("Main")));
+    objects.push((ClassId::Texture2D, 201, texture("Noise")));
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let (materials, _) = glb_materials(&workspace, &[2], &Default::default());
+
+    let id = |path_id: i64| json!({"source_file": "sample/a.assets", "path_id": path_id});
+    let glow = &materials["Glow"]["extras"]["devx_material"];
+    assert_eq!(
+        *glow,
+        json!({
+            "version": 1,
+            "source_file": "sample/a.assets",
+            "path_id": 50,
+            "shader": {"name": "Custom/Nobody Knows", "source_file": "sample/a.assets",
+                       "path_id": 70, "queue": "Transparent"},
+            "keywords": ["_EMISSION", "_GLOW_ON"],
+            "invalid_keywords": ["_GONE"],
+            "render_queue": 3100,
+            "tags": {"RenderType": "Transparent"},
+            "disabled_passes": ["SHADOWCASTER"],
+            "floats": {"_Strength": -2.5, "_DstBlendMode": 1.0, "_Metallic": 7.0},
+            "ints": {"_Frames": 16},
+            "colors": {"_TintColor": [4.0, 0.5, -1.0, 2.0]},
+            "textures": {
+                "_MainTex": {"scale": [1.0, 1.0], "offset": [0.0, 0.0], "texture": id(200),
+                             "index": 0},
+                "_NoiseTex": {"scale": [2.0, 3.0], "offset": [0.25, 0.5], "texture": id(201)},
+                "_Empty": {"scale": [4.0, 1.0], "offset": [0.0, 0.0], "texture": null},
+            },
+            // The forward pass: culling is the default of `_Side`, which the material does
+            // not store, and the destination factor is the material's `_DstBlendMode`.
+            "render_state": {
+                "source": "shader", "pass": "UniversalForward",
+                "blend": {"src": 5, "dst": 1, "src_alpha": 1, "dst_alpha": 0, "op": 0,
+                          "op_alpha": 0},
+                "cull": 1, "zwrite": 0, "ztest": 4, "color_mask": 14,
+            },
+        })
+    );
+    // No rule names it, so the generic approximation applies and no other shader extra.
+    assert_eq!(materials["Glow"]["extras"].get("devx_surface_shader"), None);
+}
+
+#[test]
+fn render_state_is_that_of_the_pass_that_draws_the_surface() {
+    let constant = |val: f32| json!({"val": val, "name": "<noninit>"});
+    let pass = |name: &str, mode: &str, kind: i32, color_mask: f32, dst: f32| {
+        json!({"m_Type": kind, "m_State": {
+            "m_Name": name,
+            "m_Tags": {"tags": [{"first": "LIGHTMODE", "second": mode}]},
+            "rtBlend0": {"srcBlend": constant(5.0), "destBlend": constant(dst),
+                         "colMask": constant(color_mask)},
+        }})
+    };
+    let shader = |passes: Value| {
+        json!({"m_ParsedForm": {"m_Name": "Game/Alpha", "m_SubShaders": [{"m_Passes": passes}]}})
+    };
+    // A grab pass and a depth pre-pass ahead of the forward pass, and a depth mask alone.
+    let alpha = shader(json!([
+        pass("Grab", "Always", 2, 15.0, 1.0),
+        pass("ZOnly", "PreForward", 0, 0.0, 0.0),
+        pass("ForwardLit", "UniversalForward", 0, 15.0, 10.0),
+    ]));
+    let mask = shader(json!([
+        pass("Shadow", "ShadowCaster", 0, 0.0, 0.0),
+        pass("Mask", "UniversalForward", 0, 0.0, 0.0),
+    ]));
+    // A pass of the back faces writes colour ahead of the forward pass. A shader with no
+    // other colour pass than that draws them.
+    let culled = |name: &str, mode: &str, cull: f32| {
+        let mut pass = pass(name, mode, 0, 15.0, 10.0);
+        pass["m_State"]["culling"] = constant(cull);
+        pass
+    };
+    let translucent = shader(json!([
+        culled("ZOnly", "PreForward", 1.0),
+        culled("ForwardLit", "UniversalForward", 2.0),
+    ]));
+    let back = shader(json!([
+        culled("BackFaces", "UniversalForward", 1.0),
+        culled("MoreBackFaces", "SRPDefaultUnlit", 1.0),
+    ]));
+    let using = |name: &str, shader: i64| json!({"m_Name": name, "m_Shader": to(shader)});
+    let mut objects = renderer(1, 100, &[50]);
+    objects.extend(renderer(10, 100, &[51]));
+    objects.extend(renderer(20, 100, &[52]));
+    objects.extend(renderer(30, 100, &[53]));
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, using("Alpha", 70)));
+    objects.push((ClassId::Material, 51, using("Mask", 71)));
+    objects.push((ClassId::Material, 52, using("Translucent", 72)));
+    objects.push((ClassId::Material, 53, using("Back", 73)));
+    objects.push((ClassId::Shader, 70, alpha));
+    objects.push((ClassId::Shader, 71, mask));
+    objects.push((ClassId::Shader, 72, translucent));
+    objects.push((ClassId::Shader, 73, back));
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let (materials, _) = glb_materials(&workspace, &[2, 11, 21, 31], &Default::default());
+
+    let state = |name: &str| materials[name]["extras"]["devx_material"]["render_state"].clone();
+    let alpha = state("Alpha");
+    assert_eq!(alpha["pass"], "ForwardLit");
+    assert_eq!((&alpha["blend"]["dst"], &alpha["color_mask"]), (&json!(10), &json!(15)));
+    let mask = state("Mask");
+    assert_eq!((&mask["pass"], &mask["color_mask"]), (&json!("Mask"), &json!(0)));
+    let translucent = state("Translucent");
+    assert_eq!((&translucent["pass"], &translucent["cull"]), (&json!("ForwardLit"), &json!(2)));
+    let back = state("Back");
+    assert_eq!((&back["pass"], &back["cull"]), (&json!("BackFaces"), &json!(1)));
+}
+
+#[test]
+fn a_texture_that_a_later_material_adds_has_its_index_in_every_material() {
+    let slot = |name: &str, texture: i64| {
+        json!({"first": name, "second": {"m_Texture": to(texture)}})
+    };
+    let paint = |name: &str, slots: Vec<Value>| {
+        json!({"m_Name": name, "m_SavedProperties": {"m_TexEnvs": slots}})
+    };
+    let mut objects = renderer(1, 100, &[50]);
+    objects.extend(renderer(10, 100, &[51]));
+    objects.push((ClassId::Mesh, 100, triangle()));
+    let first = paint("First", vec![slot("_MainTex", 200), slot("_Mask", 201)]);
+    objects.push((ClassId::Material, 50, first));
+    objects.push((ClassId::Material, 51, paint("Second", vec![slot("_MainTex", 201)])));
+    for id in [200, 201] {
+        objects.push((ClassId::Texture2D, id, texture(&format!("Map{id}"))));
+    }
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let (materials, _) = glb_materials(&workspace, &[2, 11], &Default::default());
+
+    let added = &materials["Second"]["pbrMetallicRoughness"]["baseColorTexture"]["index"];
+    assert!(added.is_u64());
+    let mask = &materials["First"]["extras"]["devx_material"]["textures"]["_Mask"];
+    assert_eq!(mask["index"], *added);
+}
+
+#[test]
+fn a_value_that_is_not_finite_is_null_and_recorded() {
+    let broken = json!({"m_Name": "Broken", "m_SavedProperties": {
+        "m_Floats": pairs(&[("_Bad", json!(12345.0)), ("_Good", json!(2.0))]),
+        // Finite as JSON, infinite as the `f32` that Unity stores.
+        "m_Colors": pairs(&[("_Glow", json!({"r": 1e39, "g": 0.0, "b": 0.0, "a": 1.0}))]),
+    }});
+    let mut objects = renderer(1, 100, &[50]);
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, broken));
+    let mut bytes = assets_file(objects);
+    // JSON has no NaN, so it takes the place of the marker in the written file.
+    let marker = 12345_f32.to_le_bytes();
+    let at = bytes.windows(4).position(|window| window == marker).unwrap();
+    bytes[at..at + 4].copy_from_slice(&f32::NAN.to_le_bytes());
+    let workspace = workspace(vec![("sample/a.assets", bytes)]);
+    let scope = LossScope::start();
+    let (materials, _) = glb_materials(&workspace, &[2], &Default::default());
+    let losses = scope.finish().losses;
+
+    let extra = &materials["Broken"]["extras"]["devx_material"];
+    assert_eq!(extra["floats"], json!({"_Bad": null, "_Good": 2.0}));
+    assert_eq!(extra["colors"]["_Glow"], json!([null, 0.0, 0.0, 1.0]));
+    let lost: Vec<_> = losses
+        .iter()
+        .filter(|loss| loss.path_id == 50)
+        .map(|loss| (loss.class.as_str(), loss.stage.as_str(), loss.reason.as_str()))
+        .collect();
+    let reason = "decode: _Bad, _Glow held NaN or infinity and was written as null";
+    assert_eq!(lost, [("Material", "material", reason)]);
+}
+
+#[test]
+fn builtin_shaders_are_named_by_path_id_and_missing_ones_are_recorded() {
+    let using = |name: &str, file: i32, path_id: i64| {
+        json!({"m_Name": name, "m_Shader": {"m_FileID": file, "m_PathID": path_id}})
+    };
+    let mut objects = renderer(1, 100, &[50]);
+    objects.extend(renderer(10, 100, &[51]));
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, using("Spark", 1, 200)));
+    objects.push((ClassId::Material, 51, using("Elsewhere", 2, 200)));
+    let externals = ["Resources/unity_builtin_extra", "archive:/CAB-shaders/CAB-shaders"];
+    let bytes = assets_file_with_externals(&externals, objects);
+    let workspace = workspace(vec![("sample/a.assets", bytes)]);
+    let scope = LossScope::start();
+    let (materials, _) = glb_materials(&workspace, &[2, 11], &Default::default());
+    let losses = scope.finish().losses;
+
+    let shader = |name: &str| materials[name]["extras"]["devx_material"]["shader"].clone();
+    assert_eq!(
+        shader("Spark"),
+        json!({"name": "Legacy Shaders/Particles/Additive",
+               "source_file": "Resources/unity_builtin_extra", "path_id": 200, "queue": null})
+    );
+    assert_eq!(
+        shader("Elsewhere"),
+        json!({"name": null, "source_file": "archive:/CAB-shaders/CAB-shaders",
+               "path_id": 200, "queue": null})
+    );
+    let shaders: Vec<_> = losses.iter().filter(|l| l.class == "Shader").collect();
+    assert_eq!(shaders.len(), 1, "{shaders:?}");
+    assert_eq!(shaders[0].source_file, "archive:/CAB-shaders/CAB-shaders");
+}
+
+#[test]
+fn shader_rules_decide_what_is_terrain() {
+    let slot = |name: &str, texture: i64| {
+        json!({"first": name, "second": {"m_Texture": to(texture)}})
+    };
+    let ground = json!({
+        "m_Name": "Ground",
+        "m_Shader": to(70),
+        "m_SavedProperties": {"m_TexEnvs": [
+            slot("_Control", 200), slot("_Splat0", 201), slot("_Splat1", 202),
+            slot("_Splat2", 203),
+        ]},
+    });
+    let mut objects = renderer(1, 100, &[50]);
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, ground));
+    let shader = json!({"m_ParsedForm": {"m_Name": "Game/Ground/2"}});
+    objects.push((ClassId::Shader, 70, shader));
+    for id in 200..=203 {
+        objects.push((ClassId::Texture2D, id, texture(&format!("Map{id}"))));
+    }
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let terrain = |rules: ShaderRules| {
+        let options = GltfSceneOptions { shader_rules: rules, ..Default::default() };
+        let (materials, _) = glb_materials(&workspace, &[2], &options);
+        materials["Ground"]["extras"].get("devx_terrain").cloned()
+    };
+    assert_eq!(terrain(ShaderRules::default()), None);
+    let rules = ShaderRules {
+        terrain: Some(TerrainRules {
+            layers: BTreeMap::from([("Game/Ground/2".to_owned(), 2)]),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let written = terrain(rules).unwrap();
+    assert_eq!(written["shader"], "Game/Ground/2");
+    assert_eq!(written["layers"].as_array().unwrap().len(), 2);
 }

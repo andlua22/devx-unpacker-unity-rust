@@ -7,6 +7,27 @@
 # tables, editing manifest.json) is not covered, so their results would be lost.
 #
 # Paths are relative to this file. `bundles` are parts of bundle paths.
+#
+# `shaders` is what the game knows about the shaders of the original. The import_*.py scripts
+# pass this file to devx_cli with --profile; an export without it has no devx_surface_shader
+# and no devx_terrain extra. Every material has the devx_material extra either way.
+
+shaders:
+  # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
+  simple_lit: [_URP/SimpleLit, _URP/Rock.SimpleLit]
+  # No specular highlights.
+  diffuse: [_URP/Foliage/Tree.VertexLit, _URP/LambertLit]
+  # Splat terrain: the _Splat<i> layers each shader reads.
+  terrain:
+    layers:
+      "_URP/TerrainMeshBase/4 Textures": 4
+      "_URP/TerrainMeshBase/3 Textures": 3
+      "_URP/TerrainMeshBase/2 Textures": 2
+      "_URP/TerrainMeshBase/1 Textures": 1
+      "_URP/TerrainMeshBase/1 Texture": 1
+    family: TerrainMeshBase
+    # Bundles taken without their shader bundle do not name it.
+    assumed: "_URP/TerrainMeshBase/{layers} Textures"
 
 steps:
   # import_arena_equipment.py. The script also puts the three models into manifest props.

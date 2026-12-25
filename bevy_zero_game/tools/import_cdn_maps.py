@@ -272,6 +272,8 @@ def export_landmarks() -> None:
                 "export-glb",
                 str(ab_path),
                 str(out),
+                "--profile",
+                str(Path(__file__).with_name("pipeline.yaml")),
                 "--skip-secondary-lods",
                 "--zero-root",
                 "--max-tex",

@@ -26,7 +26,8 @@ def main():
             bundle.write_bytes(apk.read(member))
             relative = f'models/{stem}.glb'
             exported = work / f'{stem}.glb'
-            subprocess.run([CLI, 'export-glb', bundle, exported, '--zero-root', '--skip-secondary-lods', '--max-tex', '512'], check=True)
+            subprocess.run([CLI, 'export-glb', bundle, exported, '--zero-root', '--skip-secondary-lods', '--max-tex', '512',
+                            '--profile', Path(__file__).with_name('pipeline.yaml')], check=True)
             with exported.open('rb') as source:
                 header = source.read(20)
                 doc = json.loads(source.read(struct.unpack_from('<I', header, 12)[0]))

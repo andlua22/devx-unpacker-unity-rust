@@ -14,6 +14,8 @@ use crate::hierarchy::{
 };
 use crate::names::{Names, Owner, Portable};
 use crate::{ExportAssetOptions, build_export_artifact_with_cache, source_file_of};
+use devx_codecs::gltf_scene::GltfSceneOptions;
+use devx_codecs::material_extras::ShaderRules;
 use devx_core::AssetCatalog;
 use devx_plugin_api::{AssetRef, InMemoryHostContext};
 use devx_plugins_builtin::default_plugin_registry;
@@ -56,6 +58,8 @@ pub struct JobSpec {
     /// The primary unit and its dependencies, then the context, each part sorted by id.
     pub units: Vec<JobUnit>,
     pub export: Export,
+    /// The profile's shader names.
+    pub shaders: ShaderRules,
     /// See [`Scope::skip_internal`].
     pub skip_internal: bool,
     /// Looks at the models and clips of the primary unit and exports nothing.
@@ -124,7 +128,11 @@ pub fn execute(spec: &JobSpec) -> Result<()> {
             warnings: load_warnings(&workspace),
             ..JobRecord::default()
         },
-        Export::Bevy(step) => bevy(spec, workspace, &scope, &step.options())?,
+        Export::Bevy(step) => {
+            let mut options = step.options();
+            options.shader_rules.clone_from(&spec.shaders);
+            bevy(spec, workspace, &scope, &options)?
+        }
         Export::Glb(step) => glb(spec, workspace, &scope, step)?,
         Export::Unpack(step) => unpack(spec, workspace, &scope, step)?,
     };
@@ -274,7 +282,10 @@ fn glb(
             &clips,
             &token.file,
             HierarchyExportFormat::Glb,
-            &step.options(),
+            &GltfSceneOptions {
+                shader_rules: spec.shaders.clone(),
+                ..step.options()
+            },
         )?;
         if let Some(owner) = root_owner(&mut names, &workspace, &roots, &stem) {
             names.claim(&token, &stem, owner, &[]);
@@ -386,7 +397,13 @@ pub(super) fn key_of(tool: &str, spec: &JobSpec) -> Result<String> {
         .iter()
         .map(|u| (units::identity(&u.unit), u.role))
         .collect();
-    let how = (&spec.export, spec.skip_internal, spec.survey, &spec.clips);
+    let how = (
+        &spec.export,
+        &spec.shaders,
+        spec.skip_internal,
+        spec.survey,
+        &spec.clips,
+    );
     let text = serde_json::to_vec(&(tool, spec.kind, how, units)).map_err(PipelineError::json)?;
     Ok(digest(&text))
 }

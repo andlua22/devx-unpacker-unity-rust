@@ -531,6 +531,8 @@ def _export_one_worker(args: tuple[str, str, str, str]) -> tuple[str, list[float
             "export-glb",
             ws_str,
             str(staged),
+            "--profile",
+            str(Path(__file__).with_name("pipeline.yaml")),
             "--bundle-filter",
             f"sceneprefab/{stem}.ab",
             "--with-deps",

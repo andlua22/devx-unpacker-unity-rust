@@ -6,6 +6,9 @@
 //! glTF 2.0 coordinates ready for Bevy 0.20 (`WorldAssetRoot` / `SceneRoot`).
 
 use crate::animation::{DecodedAnimationClip, TrackProperty, decode_animation_clip, unity_path_crc32};
+use crate::material_extras::{
+    ShaderFacts, ShaderOfMaterial, ShaderRules, TextureBinding, builtin_shader_name, devx_material,
+};
 use crate::material::{DecodedMaterial, MaterialAlphaMode, MaterialTextureSlot, decode_material};
 use crate::mesh::{DecodedMeshFull, EXTRA_UV_NAMES, decode_mesh_full, pack_glb};
 use crate::scene_extract::{
@@ -16,6 +19,7 @@ use crate::scene_extract::{
 use crate::texture::{TextureDecodeOptions, decode_texture2d, encode_png};
 use crate::{CodecError, CodecResult};
 use devx_plugin_api::{AssetRef, DecodedImage};
+use devx_unity_schema::ObjectId;
 use devx_unity_io::{
     UnityValue, UnityWorkspaceData, extract_bool_field, extract_i32_field, extract_i64_field,
     losses, read_object,
@@ -87,6 +91,8 @@ pub struct GltfSceneOptions {
     pub skeleton_only: bool,
     /// Optional explicit name override for the top-level root node (e.g. `"RoleAnimRoot"`).
     pub root_name_override: Option<String>,
+    /// The game's shader names. Without them every material gets the generic approximation.
+    pub shader_rules: ShaderRules,
 }
 
 impl Default for GltfSceneOptions {
@@ -105,6 +111,7 @@ impl Default for GltfSceneOptions {
             shared_texture_cache: None,
             skeleton_only: false,
             root_name_override: None,
+            shader_rules: ShaderRules::default(),
         }
     }
 }
@@ -369,6 +376,8 @@ fn build_gltf_scene_core<'a>(
         }));
     }
 
+    ctx.write_material_extras();
+
     // Bind deferred skins after the entire bone node forest exists.
     ctx.finalize_pending_skins()?;
 
@@ -496,6 +505,8 @@ struct GltfBuildCtx<'a> {
 
     texture_cache: HashMap<(UnityRef, TexturePacking), json::Index<json::Texture>>,
     material_cache: HashMap<UnityRef, json::Index<json::Material>>,
+    shader_cache: HashMap<UnityRef, Option<Arc<ShaderFacts>>>,
+    pending_material_extras: Vec<PendingMaterialExtras>,
     default_sampler: Option<json::Index<json::texture::Sampler>>,
     mesh_geo_cache: HashMap<UnityRef, CachedMeshGeometry>,
     mesh_mat_cache: HashMap<MeshCacheKey, usize>,
@@ -553,6 +564,8 @@ impl<'a> GltfBuildCtx<'a> {
             visiting_transforms: HashSet::new(),
             texture_cache: HashMap::new(),
             material_cache: HashMap::new(),
+            shader_cache: HashMap::new(),
+            pending_material_extras: Vec::new(),
             default_sampler: None,
             mesh_geo_cache: HashMap::new(),
             mesh_mat_cache: HashMap::new(),
@@ -640,12 +653,29 @@ impl<'a> GltfBuildCtx<'a> {
 
     /// Records a reference into a file that is not loaded, under that file's name.
     fn lose_external(&self, source_file: usize, fid: i32, pid: i64, class: &str, reason: &str) {
+        let name = self.external_name(source_file, fid);
+        losses::record(&name, pid, class, "reference", reason);
+    }
+
+    /// What a file that is not loaded is called.
+    fn external_name(&self, source_file: usize, fid: i32) -> String {
         match self.workspace.external_file_name(source_file, fid) {
-            Some(name) => losses::record(name, pid, class, "reference", reason),
+            Some(name) => name.to_owned(),
             None => {
                 let file = self.workspace.files.get(source_file).map_or("", |f| f.virtual_path.as_str());
-                losses::record(&format!("{file}#m_FileID={fid}"), pid, class, "reference", reason);
+                format!("{file}#m_FileID={fid}")
             }
+        }
+    }
+
+    /// The id of what a PPtr of `source_file` points at, whether or not its file is loaded.
+    fn object_id(&self, source_file: usize, fid: i32, pid: i64) -> ObjectId {
+        match self.workspace.resolve_external_file(source_file, fid) {
+            Some(file) => {
+                let file = self.workspace.files.get(file).map_or("", |f| f.virtual_path.as_str());
+                ObjectId::new(file, pid)
+            }
+            None => ObjectId::new(&self.external_name(source_file, fid), pid),
         }
     }
 
@@ -1843,10 +1873,13 @@ impl<'a> GltfBuildCtx<'a> {
                 losses::hint(file, slot.texture_path_id, losses::HINT_USE, &reason);
             }
         }
-        let terrain = self.export_terrain_layer_metadata(mat_ref, &decoded);
-        let shader = self.material_shader_name(mat_ref, &decoded);
-        let simple = matches!(shader.as_deref(), Some("_URP/SimpleLit" | "_URP/Rock.SimpleLit"));
-        let diffuse = matches!(shader.as_deref(), Some("_URP/Foliage/Tree.VertexLit" | "_URP/LambertLit"));
+        let shader = self.material_shader(mat_ref, &decoded);
+        let shader_name = shader.as_ref().and_then(|shader| shader.name.as_deref());
+        let terrain = self.export_terrain_layer_metadata(mat_ref, &decoded, shader_name);
+        let rules = &self.opts.shader_rules;
+        let listed = |names: &[String]| shader_name.is_some_and(|name| names.iter().any(|n| n == name));
+        let simple = listed(&rules.simple_lit);
+        let diffuse = listed(&rules.diffuse);
         let base_smoothness = simple && decoded.find_float(&["_BaseMapAlphaAsSmoothness"]).unwrap_or(0.0) > 0.0;
         let spec = decoded.find_color(&["_SpecColor"]).unwrap_or([0.5; 4]);
         let normal_slot = if simple {
@@ -1953,15 +1986,14 @@ impl<'a> GltfBuildCtx<'a> {
         if let Some(terrain) = terrain {
             extras.insert("devx_terrain".to_owned(), terrain);
         } else if simple || diffuse {
-            extras.insert("devx_surface_shader".to_owned(), json!(shader));
+            extras.insert("devx_surface_shader".to_owned(), json!(shader_name));
         }
+        let (generic, textures) = self.material_extras(mat_ref, &mat_obj, &decoded, shader.as_ref());
+        extras.insert("devx_material".to_owned(), generic);
         let st = self.raw_texture_st(mat_ref, &decoded);
         if !st.is_empty() {
             extras.insert("devx_texture_st".to_owned(), st.into());
         }
-        let extras = (!extras.is_empty()).then(|| {
-            json::extras::RawValue::from_string(serde_json::Value::Object(extras).to_string()).unwrap()
-        });
         let mat_idx = json::Index::push(
             &mut self.root.materials,
             json::Material {
@@ -1983,40 +2015,63 @@ impl<'a> GltfBuildCtx<'a> {
                 emissive_texture,
                 emissive_factor,
                 extensions,
-                extras,
+                extras: Default::default(),
             },
         );
+        self.pending_material_extras.push(PendingMaterialExtras {
+            material: mat_idx.value(),
+            extras,
+            textures,
+        });
         self.material_cache.insert(mat_ref, mat_idx);
         Some(mat_idx)
+    }
+
+    /// Writes the extras of every material. It runs after all of them are made, so that
+    /// `devx_material` can name the textures that a later material added to the file.
+    fn write_material_extras(&mut self) {
+        for mut pending in std::mem::take(&mut self.pending_material_extras) {
+            let slots = pending
+                .extras
+                .get_mut("devx_material")
+                .and_then(|generic| generic.get_mut("textures"));
+            if let Some(slots) = slots {
+                for (property, texture) in &pending.textures {
+                    let key = (*texture, TexturePacking::Original);
+                    if let Some(index) = self.texture_cache.get(&key)
+                        && let Some(slot) = slots.get_mut(property)
+                    {
+                        slot["index"] = json!(index.value());
+                    }
+                }
+            }
+            if let Some(material) = self.root.materials.get_mut(pending.material) {
+                let text = serde_json::Value::Object(pending.extras).to_string();
+                material.extras = json::extras::RawValue::from_string(text).ok();
+            }
+        }
     }
 
     /// Retains native TerrainMeshBase layer textures and shader scalars for a per-fragment
     /// renderer. A control map is blend data, never an albedo image. Keeping originals avoids
     /// flattening 40-90 repeated tiles into a low-resolution whole-chunk texture.
-    fn export_terrain_layer_metadata(&mut self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<serde_json::Value> {
+    fn export_terrain_layer_metadata(&mut self, mat_ref: UnityRef, material: &DecodedMaterial, shader_name: Option<&str>) -> Option<serde_json::Value> {
         if !self.opts.include_textures { return None; }
+        let rules = self.opts.shader_rules.terrain.as_ref()?;
         let control_slot = material.find_texture_slot(&["_Control"])?;
         let control_ref = self.resolve_material_tex_pptr(mat_ref.0, control_slot.texture_file_id, control_slot.texture_path_id)?;
-        let shader_name: String = self.material_shader_name(mat_ref, material)
-            .unwrap_or_else(|| {
-                let active_splats = (0..4)
-                    .filter(|&i| {
-                        let key = format!("_Splat{i}");
-                        material
-                            .find_texture_slot(&[&key])
-                            .is_some_and(|s| s.texture_path_id != 0)
-                    })
-                    .count();
-                format!("_URP/TerrainMeshBase/{} Textures", active_splats.max(1))
-            });
-        let max_layer_slots = match shader_name.as_str() {
-            "_URP/TerrainMeshBase/4 Textures" => 4,
-            "_URP/TerrainMeshBase/3 Textures" => 3,
-            "_URP/TerrainMeshBase/2 Textures" => 2,
-            "_URP/TerrainMeshBase/1 Textures" | "_URP/TerrainMeshBase/1 Texture" => 1,
-            s if s.contains("TerrainMeshBase") => 4,
-            _ => return None,
-        };
+        let shader_name: String = shader_name.map(str::to_owned).unwrap_or_else(|| {
+            let active_splats = (0..4)
+                .filter(|&i| {
+                    let key = format!("_Splat{i}");
+                    material
+                        .find_texture_slot(&[&key])
+                        .is_some_and(|s| s.texture_path_id != 0)
+                })
+                .count();
+            rules.assumed_name(active_splats)
+        });
+        let max_layer_slots = rules.layers_of(&shader_name)?;
         let control = self.get_or_create_texture_ext(control_ref, TexturePacking::Original, true)?;
         let control_uri = self.root.textures.get(control.value())
             .and_then(|t| self.root.images.get(t.source.value()))
@@ -2121,13 +2176,81 @@ impl<'a> GltfBuildCtx<'a> {
         }
     }
 
-    fn material_shader_name(&self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<String> {
-        if material.shader_path_id == 0 {
+    /// The shader of a material: from its object, or by path id for one of
+    /// `unity_builtin_extra`, which bundles refer to without carrying it.
+    fn material_shader(&mut self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<MaterialShader> {
+        let (fid, pid) = (material.shader_file_id, material.shader_path_id);
+        if pid == 0 {
             return None;
         }
-        let file = self.workspace.resolve_external_file(mat_ref.0, material.shader_file_id)?;
-        let shader = self.try_read_object((file, material.shader_path_id))?;
-        shader.class.properties().get("m_ParsedForm")?.as_object()?.get("m_Name")?.as_str().map(str::to_owned)
+        let file = self.workspace.resolve_external_file(mat_ref.0, fid);
+        let path = match file {
+            Some(file) => self.workspace.files.get(file).map(|f| f.virtual_path.clone()),
+            None => self.workspace.external_file_name(mat_ref.0, fid).map(str::to_owned),
+        };
+        let builtin = path
+            .filter(|path| is_builtin_extra(path))
+            .and_then(|_| builtin_shader_name(pid));
+        let facts = file.and_then(|file| self.shader_facts((file, pid)));
+        if file.is_none() && builtin.is_none() {
+            let reason = "decode: referenced, but this external file is not loaded, so the shader's name is unknown";
+            self.lose_external(mat_ref.0, fid, pid, "Shader", reason);
+        }
+        let name = facts
+            .as_ref()
+            .and_then(|facts| facts.name.clone())
+            .or_else(|| builtin.map(str::to_owned));
+        Some(MaterialShader { id: self.object_id(mat_ref.0, fid, pid), name, facts })
+    }
+
+    fn shader_facts(&mut self, shader: UnityRef) -> Option<Arc<ShaderFacts>> {
+        if let Some(facts) = self.shader_cache.get(&shader) {
+            return facts.clone();
+        }
+        let facts = self.try_read_object(shader).map(|object| Arc::new(ShaderFacts::read(&object)));
+        self.shader_cache.insert(shader, facts.clone());
+        facts
+    }
+
+    /// The `devx_material` extra of a material, without texture indices, and the object that
+    /// each of its texture properties holds.
+    fn material_extras(
+        &self,
+        mat_ref: UnityRef,
+        object: &UnityObject,
+        material: &DecodedMaterial,
+        shader: Option<&MaterialShader>,
+    ) -> (serde_json::Value, Vec<(String, UnityRef)>) {
+        let mut loaded = Vec::new();
+        let textures: Vec<TextureBinding<'_>> = material
+            .textures
+            .iter()
+            .map(|slot| {
+                let (fid, pid) = (slot.texture_file_id, slot.texture_path_id);
+                if pid != 0
+                    && let Some(file) = self.workspace.resolve_external_file(mat_ref.0, fid)
+                {
+                    loaded.push((slot.property_name.clone(), (file, pid)));
+                }
+                let texture = (pid != 0).then(|| self.object_id(mat_ref.0, fid, pid));
+                TextureBinding { slot, texture }
+            })
+            .collect();
+        let shader = shader.map(|shader| ShaderOfMaterial {
+            id: shader.id.clone(),
+            name: shader.name.as_deref(),
+            facts: shader.facts.as_deref(),
+        });
+        let source = self.object_id(mat_ref.0, 0, mat_ref.1);
+        let (extra, non_finite) = devx_material(source, object, material, shader.as_ref(), &textures);
+        if !non_finite.is_empty() {
+            let reason = format!(
+                "decode: {} held NaN or infinity and was written as null",
+                non_finite.join(", ")
+            );
+            self.lose(mat_ref, "Material", "material", reason);
+        }
+        (extra, loaded)
     }
 
     fn resolve_material_tex_pptr(
@@ -2867,6 +2990,27 @@ impl<'a> GltfBuildCtx<'a> {
 /// Converts Unity row-major `m_BindPose` matrix to right-handed glTF column-major matrix
 /// via mirror conjugation `M' = S * M * S` where `S = diag(-1, 1, 1, 1)`.
 pub use devx_unity_schema::coordinates::unity_bindpose_row_major_to_gltf_col_major;
+
+/// The extras of a material that are not written yet.
+struct PendingMaterialExtras {
+    /// The index of the material in the glTF file.
+    material: usize,
+    extras: serde_json::Map<String, serde_json::Value>,
+    /// The texture properties whose object is in a loaded file.
+    textures: Vec<(String, UnityRef)>,
+}
+
+/// What `get_or_create_material` knows about the shader of a material.
+struct MaterialShader {
+    id: ObjectId,
+    name: Option<String>,
+    facts: Option<Arc<ShaderFacts>>,
+}
+
+fn is_builtin_extra(path: &str) -> bool {
+    let name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    name.eq_ignore_ascii_case("unity_builtin_extra")
+}
 
 /// Whether the slot has tiling or an offset.
 fn has_texture_st(slot: &MaterialTextureSlot) -> bool {

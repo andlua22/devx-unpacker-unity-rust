@@ -789,3 +789,58 @@ fn publishing_does_not_hold_a_large_document() {
     assert_eq!(audit["coverage"]["scene_objects"], 1, "{audit}");
     assert!(grown < 16 * MB, "{} MB for {} MB", grown / MB, size / MB);
 }
+
+#[test]
+fn the_shader_names_of_the_profile_reach_the_jobs() {
+    let lit = json!({"m_Name": "Lit", "m_Shader": {"m_PathID": 40}});
+    let shader = json!({"m_ParsedForm": {"m_Name": "Game/Lit"}});
+    let mut objects = renderer(1, 20, &[]);
+    objects[3].2["m_Materials"] = json!([{"m_PathID": 30}]);
+    objects.push((ClassId::Mesh, 20, triangle()));
+    objects.push((ClassId::Material, 30, lit));
+    objects.push((ClassId::Shader, 40, shader));
+    let lit = bundle("CAB-lit", &[], objects);
+    // A `glb` step takes the names as its options, a `bevy` step through `export-bevy`.
+    for step in ["glb", "bevy"] {
+        let setup = Setup::new();
+        fs::write(setup.path("in/model/lit.ab"), &lit).unwrap();
+        let steps = format!(
+            "steps:\n- name: a\n  input: in\n  bundles: [model/lit]\n  {step}: {{}}\n"
+        );
+        let surface = || {
+            let written = files(&setup.path("out"));
+            let glb = written
+                .iter()
+                .find(|(path, _)| path.to_string().ends_with(".glb"))
+                .unwrap()
+                .1;
+            let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+            let gltf: Value = serde_json::from_slice(&glb[20..20 + length]).unwrap();
+            let extras = &gltf["materials"][0]["extras"];
+            assert_eq!(extras["devx_material"]["shader"]["name"], "Game/Lit");
+            extras.get("devx_surface_shader").cloned()
+        };
+
+        setup.profile(&steps);
+        assert_eq!(setup.run("out", false).unwrap().exported, 1);
+        assert_eq!(surface(), None, "{step}");
+        // Other names are another export.
+        setup.profile(&format!("shaders: {{diffuse: [Game/Lit]}}\n{steps}"));
+        let again = setup.run("out", true).unwrap();
+        assert_eq!((again.cached, again.exported), (0, 1));
+        assert_eq!(surface(), Some(json!("Game/Lit")), "{step}");
+    }
+}
+
+#[test]
+fn the_profile_of_the_game_lists_its_shaders() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../bevy_zero_game/tools/pipeline.yaml");
+    let rules = Profile::read(&path).unwrap().shaders;
+    assert_eq!(rules.simple_lit, ["_URP/SimpleLit", "_URP/Rock.SimpleLit"]);
+    assert_eq!(rules.diffuse, ["_URP/Foliage/Tree.VertexLit", "_URP/LambertLit"]);
+    let terrain = rules.terrain.unwrap();
+    assert_eq!(terrain.layers["_URP/TerrainMeshBase/3 Textures"], 3);
+    assert_eq!(terrain.family, "TerrainMeshBase");
+    assert!(terrain.assumed.contains("{layers}"));
+}

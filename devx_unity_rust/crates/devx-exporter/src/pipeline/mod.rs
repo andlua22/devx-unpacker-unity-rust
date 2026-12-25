@@ -24,6 +24,7 @@ use crate::bevy_export::clips::{self, ClipPlan, ClipSurvey, JobClips};
 use job::{JobRecord, JobSpec, JobUnit, Role};
 use log::{Event, Log, Planned, State};
 use sha2::{Digest, Sha256};
+use devx_codecs::material_extras::ShaderRules;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::{File, TryLockError};
 use std::io::Write;
@@ -307,6 +308,7 @@ fn select(step: &Step, input: &Input) -> Result<Selection> {
 struct Recipe<'a> {
     step: usize,
     export: &'a Export,
+    shaders: &'a ShaderRules,
     input: &'a Input,
     selection: &'a Selection,
     primary: usize,
@@ -353,6 +355,7 @@ impl Recipe<'_> {
             kind: self.input.kind,
             units,
             export: self.export.clone(),
+            shaders: self.shaders.clone(),
             skip_internal: self.selection.has_public && (unit.is_core() || internal(&unit.id)),
             survey: self.survey,
             clips: self.clips,
@@ -395,6 +398,7 @@ fn survey_jobs(
             let recipe = Recipe {
                 step: number,
                 export: &step.export,
+                shaders: &profile.shaders,
                 input,
                 selection,
                 primary,
@@ -457,6 +461,7 @@ fn export_jobs(
             let recipe = Recipe {
                 step: number,
                 export: &step.export,
+                shaders: &profile.shaders,
                 input,
                 selection,
                 primary,

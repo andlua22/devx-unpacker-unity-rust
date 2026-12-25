@@ -85,7 +85,8 @@ def install(cache, download=False):
         export = stage / 'export'
         subprocess.run([CLI, 'export-bevy', bundle_dir, export, '--assets-only', '--scene', 'scene/i-', '--scene', 'scene/m-',
                         '--max-scenes', str(len(chunks)), '--max-chars', '0', '--max-props', '0', '--max-audio', '0',
-                        '--max-fonts', '0', '--max-ui-sprites', '0', '--max-ui-panels', '0'], check=True)
+                        '--max-fonts', '0', '--max-ui-sprites', '0', '--max-ui-panels', '0',
+                        '--profile', Path(__file__).with_name('pipeline.yaml')], check=True)
         output = export / 'assets'
         entries = json.loads((output / 'manifest.json').read_bytes())['scenes']
         if len(entries) != len(chunks) or {entry['name'] for entry in entries} != chunks:

@@ -459,7 +459,7 @@ pub fn decode_cubemap(
     })
 }
 
-fn parse_kv_pairs(val: &UnityValue) -> Vec<(String, &UnityValue)> {
+pub(crate) fn parse_kv_pairs(val: &UnityValue) -> Vec<(String, &UnityValue)> {
     let Some(arr) = val.as_array() else {
         return Vec::new();
     };
