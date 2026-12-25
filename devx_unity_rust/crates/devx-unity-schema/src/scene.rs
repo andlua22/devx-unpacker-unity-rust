@@ -1,7 +1,7 @@
 //! Hierarchies remain in Unity local space until instantiated.
 use crate::{
     DecodedAnimationClip, ObjectId, animator::DecodedAnimatorController, legacy_version,
-    particle::ParticleAssets, read_version,
+    particle::ParticleAssets, read_version, settings::SceneSettings,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -136,6 +136,10 @@ pub struct Scene<F = Value> {
     /// The materials, textures and meshes that the particle systems of the scene use.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub particle_assets: Option<ParticleAssets>,
+    /// Fog, ambient light, sky and lightmaps, one entry for each scene file of the hierarchy
+    /// that has `RenderSettings`. A prefab has none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub scene_settings: Vec<SceneSettings>,
     #[serde(default)]
     pub warnings: Vec<String>,
     #[serde(default, flatten)]

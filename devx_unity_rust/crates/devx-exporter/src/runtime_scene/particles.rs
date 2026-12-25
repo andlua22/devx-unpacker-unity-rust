@@ -36,7 +36,7 @@ fn lose(ws: &UnityWorkspaceData, r: AssetRef, class: &str, reason: &str) {
 
 /// As [`unity_value_to_json`], but a number that JSON cannot hold becomes its name, which the
 /// typed reader understands.
-fn json_fields(value: &UnityValue) -> Value {
+pub(crate) fn json_fields(value: &UnityValue) -> Value {
     match value {
         UnityValue::Float(f) if f.is_nan() => "nan".into(),
         UnityValue::Float(f) if f.is_infinite() => {
@@ -53,7 +53,7 @@ fn json_fields(value: &UnityValue) -> Value {
 }
 
 /// What a `PPtr` of `r`'s file points at, or why it cannot be found.
-fn target(
+pub(crate) fn target(
     ws: &UnityWorkspaceData,
     r: AssetRef,
     file_id: i64,
@@ -290,14 +290,14 @@ impl ParticleExport {
             }
         }
         for id in materials {
-            if let Some(material) = self.material(ws, &id) {
+            if let Some(material) = self.material(ws, &id, STAGE) {
                 textures.extend(self.bound.get(&id).into_iter().flatten().cloned());
                 used.written.extend(self.object(ws, &id));
                 used.assets.materials.push(material);
             }
         }
         for id in textures {
-            if let Some(texture) = self.texture(ws, names, max_texture_dim, &id) {
+            if let Some(texture) = self.texture(ws, names, max_texture_dim, &id, PARTICLE_FILES) {
                 used.assets.textures.push(texture);
             }
         }
@@ -310,7 +310,33 @@ impl ParticleExport {
         used
     }
 
-    fn material(&mut self, ws: &UnityWorkspaceData, id: &ObjectId) -> Option<ParticleMaterial> {
+    /// A material that is no particle system's, such as a skybox, with those of its textures
+    /// that can be exported below `files`. What cannot be read gets a loss record.
+    pub(super) fn material_with_textures(
+        &mut self,
+        ws: &UnityWorkspaceData,
+        names: &mut Names,
+        max_texture_dim: Option<u32>,
+        r: AssetRef,
+        files: Destination,
+    ) -> Option<(ParticleMaterial, Vec<ParticleTexture>)> {
+        let id = identity(ws, r);
+        let material = self.material(ws, &id, files.stage)?;
+        let bound: BTreeSet<ObjectId> =
+            self.bound.get(&id).into_iter().flatten().cloned().collect();
+        let textures = bound
+            .iter()
+            .filter_map(|id| self.texture(ws, names, max_texture_dim, id, files))
+            .collect();
+        Some((material, textures))
+    }
+
+    fn material(
+        &mut self,
+        ws: &UnityWorkspaceData,
+        id: &ObjectId,
+        stage: &str,
+    ) -> Option<ParticleMaterial> {
         if let Some(found) = self.materials.get(id) {
             return found.clone();
         }
@@ -326,7 +352,9 @@ impl ParticleExport {
                 })
             }
             Err(why) => {
-                lose(ws, r, "Material", &format!("decode: {why}"));
+                let file = &ws.files[r.file_index].virtual_path;
+                let reason = format!("decode: {why}");
+                losses::record(file, r.path_id, "Material", stage, reason);
                 None
             }
         };
@@ -341,13 +369,18 @@ impl ParticleExport {
         names: &mut Names,
         max_dim: Option<u32>,
         id: &ObjectId,
+        files: Destination,
     ) -> Option<ParticleTexture> {
         if let Some(found) = self.textures.get(id) {
             return found.clone();
         }
         let r = self.object(ws, id)?;
-        let found = texture(ws, names, max_dim, r)
-            .map_err(|(class, why)| lose(ws, r, &class, &why))
+        let found = texture(ws, names, max_dim, r, files)
+            .map_err(|(class, why)| {
+                if let Some(file) = ws.files.get(r.file_index) {
+                    losses::record(&file.virtual_path, r.path_id, &class, files.stage, why);
+                }
+            })
             .ok();
         self.textures.insert(id.clone(), found.clone());
         found
@@ -366,11 +399,24 @@ impl ParticleExport {
     }
 }
 
+/// Where the textures of a material go, and the stage of what is said about them.
+#[derive(Clone, Copy)]
+pub(super) struct Destination {
+    pub dir: &'static str,
+    pub stage: &'static str,
+}
+
+const PARTICLE_FILES: Destination = Destination {
+    dir: "particles",
+    stage: STAGE,
+};
+
 fn texture(
     ws: &UnityWorkspaceData,
     names: &mut Names,
     max_dim: Option<u32>,
     r: AssetRef,
+    files: Destination,
 ) -> Result<ParticleTexture, (String, String)> {
     let Some(object) = read(ws, r) else {
         return Err((
@@ -409,7 +455,7 @@ fn texture(
             "cap: {}x{} downscaled to fit {max} px",
             image.width, image.height
         );
-        lose(ws, r, &class, &reason);
+        losses::record(&file.virtual_path, r.path_id, &class, files.stage, reason);
         let resized = image::DynamicImage::ImageRgba8(full)
             .resize(max, max, image::imageops::FilterType::Triangle)
             .to_rgba8();
@@ -421,9 +467,10 @@ fn texture(
     let name = object.name().unwrap_or_default();
     let stem = crate::hierarchy::sanitize_stem(&name);
     let owner = names.owner(&file.virtual_path, r.path_id, &name);
+    let dir = files.dir;
     let asset_path = names
-        .add_image("particles", &stem, &png, owner)
-        .map_err(|e| fail(format!("write: particles/{stem}.png: {e}")))?;
+        .add_image(dir, &stem, &png, owner)
+        .map_err(|e| fail(format!("write: {dir}/{stem}.png: {e}")))?;
     losses::written(&asset_path, &file.virtual_path, r.path_id);
 
     let settings = object.get("m_TextureSettings").and_then(UnityValue::as_object);

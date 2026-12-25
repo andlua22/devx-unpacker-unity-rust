@@ -5,6 +5,7 @@ pub mod animator;
 pub mod coordinates;
 pub mod particle;
 pub mod scene;
+pub mod settings;
 pub mod ui;
 
 pub const SCHEMA_VERSION: u32 = 2;

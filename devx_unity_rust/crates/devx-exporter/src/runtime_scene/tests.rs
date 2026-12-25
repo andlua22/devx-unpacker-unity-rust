@@ -586,6 +586,29 @@ fn encode(node: &TypeTreeNode, value: &serde_json::Value, out: &mut Vec<u8>) {
     }
 }
 
+/// An object of `class` as a 2021.3 player serializes it.
+pub(crate) fn encoded(class: ClassId, value: &serde_json::Value) -> Vec<u8> {
+    let version = "2021.3.23f1".parse().unwrap();
+    let tree = TpkTypeTreeBlob::embedded()
+        .get_typetree_node(class, &version)
+        .unwrap();
+    let mut bytes = Vec::new();
+    encode(&tree, value, &mut bytes);
+    bytes
+}
+
+/// A stripped file of objects that are serialized already.
+pub(crate) fn raw_assets_file(objects: Vec<(ClassId, i64, Vec<u8>)>) -> Vec<u8> {
+    let version = "2021.3.23f1".parse().unwrap();
+    let tpk = TpkTypeTreeBlob::embedded();
+    let offsets = Default::default();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+    for (class, id, bytes) in objects {
+        add(&mut file, class, vec![(id, bytes)]);
+    }
+    file.write_vec().unwrap()
+}
+
 pub(crate) fn assets_file(objects: Vec<(ClassId, i64, serde_json::Value)>) -> Vec<u8> {
     assets_file_with_externals(&[], objects)
 }

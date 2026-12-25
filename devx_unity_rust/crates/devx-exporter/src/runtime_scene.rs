@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 
 mod colliders;
 pub(crate) mod particles;
+pub(crate) mod settings;
 
 fn identity(ws: &UnityWorkspaceData, r: AssetRef) -> ObjectId {
     ObjectId::new(&ws.files[r.file_index].virtual_path, r.path_id)
@@ -123,6 +124,7 @@ pub(crate) fn extract(
         nav_mesh: None,
         collision_meshes: vec![],
         particle_assets: None,
+        scene_settings: vec![],
         warnings: vec![],
         extensions: Default::default(),
     };

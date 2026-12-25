@@ -78,6 +78,10 @@ pub(super) struct JobRecord {
     pub survey: Option<ClipSurvey>,
     /// Of a `bevy` job, with tokens for names.
     pub manifest: Option<BevyExportManifest>,
+    /// The text of `project_settings.json`, of a `bevy` job that loaded the global managers. Kept
+    /// as text, since a number read back from JSON may differ in its last digit.
+    #[serde(default)]
+    pub project_settings: Option<String>,
     pub losses: Vec<Loss>,
     /// Source file, path id, rank and reason.
     pub hints: Vec<(String, i64, u8, String)>,
@@ -205,6 +209,11 @@ fn bevy(
         }
     }
     record.manifest = Some(extracted.manifest);
+    record.project_settings = extracted
+        .project_settings
+        .map(|settings| serde_json::to_string_pretty(&settings))
+        .transpose()
+        .map_err(PipelineError::json)?;
     let textures = root.join("scenes/textures");
     if textures.is_dir() {
         std::fs::rename(textures, spec.out.join(TEXTURES))?;

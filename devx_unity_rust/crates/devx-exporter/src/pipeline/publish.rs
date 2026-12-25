@@ -17,6 +17,7 @@ use crate::export_ledger::{self, Input, Inventory, Previous};
 use crate::hierarchy::sanitize_stem;
 use crate::names::{Names, Unowned, retoken_text};
 use devx_unity_io::losses::Record;
+use devx_unity_schema::settings::ProjectSettings;
 use devx_unity_schema::{BevyExportManifest, BevyGlbEntry, BevyMediaEntry, Loss, ObjectId};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs::FileType;
@@ -73,9 +74,34 @@ struct Combined {
     inventory: Inventory,
     transforms: HashMap<(String, i64), i64>,
     warnings: Vec<String>,
+    /// The text of `project_settings.json`.
+    project_settings: Option<String>,
 }
 
 impl Combined {
+    /// The first job that has settings gives them. Other ones, of another input, are recorded.
+    fn add_project_settings(&mut self, more: &str) -> Result<()> {
+        let Some(kept) = &self.project_settings else {
+            self.project_settings = Some(more.to_owned());
+            return Ok(());
+        };
+        if kept == more {
+            return Ok(());
+        }
+        let other: ProjectSettings = serde_json::from_str(more).map_err(PipelineError::json)?;
+        for (class, id) in other.sources {
+            self.record.losses.insert(Loss {
+                source_file: id.source_file,
+                path_id: id.path_id,
+                class,
+                stage: "project_settings".to_owned(),
+                reason: "filter: project_settings.json holds the settings of another input"
+                    .to_owned(),
+            });
+        }
+        Ok(())
+    }
+
     fn add_manifest(&mut self, mut more: BevyExportManifest) {
         let Some(into) = &mut self.manifest else {
             self.manifest = Some(more);
@@ -214,6 +240,9 @@ fn take(
     combined
         .warnings
         .extend(record.warnings.iter().map(|w| retoken_text(w, &tokens)));
+    if let Some(settings) = &record.project_settings {
+        combined.add_project_settings(settings)?;
+    }
     if let Some(manifest) = &record.manifest {
         let mut manifest = manifest.clone();
         manifest
@@ -317,6 +346,9 @@ fn assemble_root(
     tidy(&mut manifest);
     let text = serde_json::to_string_pretty(&manifest).map_err(PipelineError::json)?;
     commit.put("manifest.json", text.as_bytes())?;
+    if let Some(text) = &combined.project_settings {
+        commit.put(crate::project_settings::FILE_NAME, text.as_bytes())?;
+    }
 
     let mut record = std::mem::take(&mut combined.record);
     for (output, objects) in std::mem::take(&mut record.written) {

@@ -214,6 +214,7 @@ pub fn export_bevy_project(
         manifest,
         mut warnings,
         discovered_groups,
+        project_settings,
     } = extract_assets(workspace, &mut names, &assets_dir, opts, None)?;
 
     // Every file of the run now gets its name, in place of the token it was written under.
@@ -235,6 +236,12 @@ pub fn export_bevy_project(
             .map_err(|e| ExportError::Yaml(format!("manifest serialize: {e}")))?
     };
     commit.put("manifest.json", manifest_text.as_bytes())?;
+    // An input without the managers leaves what an earlier run wrote.
+    if let Some(settings) = &project_settings {
+        let text = serde_json::to_vec_pretty(settings)
+            .map_err(|e| ExportError::Yaml(format!("project settings serialize: {e}")))?;
+        commit.put(crate::project_settings::FILE_NAME, &text)?;
+    }
     follow_moves_in_documents(&mut commit, &mut resolution)?;
 
     for loss in &workspace.load_losses {
@@ -319,6 +326,8 @@ pub(crate) struct Extracted {
     pub manifest: BevyExportManifest,
     pub warnings: Vec<String>,
     pub discovered_groups: usize,
+    /// `project_settings.json`, when a loaded file holds the managers that it is made of.
+    pub project_settings: Option<devx_unity_schema::settings::ProjectSettings>,
 }
 
 pub(crate) fn unity_version_of(workspace: &UnityWorkspaceData) -> String {
@@ -682,6 +691,14 @@ pub(crate) fn extract_assets(
                 );
                 scene.particle_assets =
                     Some(std::mem::take(&mut used.assets)).filter(|assets| !assets.is_empty());
+                let mut settings = crate::runtime_scene::settings::collect(
+                    workspace,
+                    names,
+                    &mut particles,
+                    opts.max_texture_dim,
+                    &group.roots,
+                );
+                scene.scene_settings = std::mem::take(&mut settings.settings);
                 let clips_file = names.companion(&token, "clips.json");
                 let has_clips = book.write_model(workspace, &rep.summary.clips, &clips_file)?;
                 book.keep_model(&rep.summary.clips);
@@ -697,6 +714,7 @@ pub(crate) fn extract_assets(
                         mark_written(workspace, &path, object);
                     }
                     used.mark(workspace, &path);
+                    settings.mark(workspace, &path);
                     Some(path)
                 };
                 if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
@@ -789,6 +807,14 @@ pub(crate) fn extract_assets(
         );
         scene.particle_assets =
             Some(std::mem::take(&mut used.assets)).filter(|assets| !assets.is_empty());
+        let mut settings = crate::runtime_scene::settings::collect(
+            workspace,
+            names,
+            &mut particles,
+            opts.max_texture_dim,
+            &group.roots,
+        );
+        scene.scene_settings = std::mem::take(&mut settings.settings);
         let path = token.path.clone();
         std::fs::write(&token.file, serde_json::to_vec(&scene)
             .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
@@ -800,6 +826,7 @@ pub(crate) fn extract_assets(
             mark_written(workspace, &path, object);
         }
         used.mark(workspace, &path);
+        settings.mark(workspace, &path);
         for &root in &group.roots {
             mark_written(workspace, &path, root);
         }
@@ -845,6 +872,7 @@ pub(crate) fn extract_assets(
         manifest,
         warnings,
         discovered_groups,
+        project_settings: crate::project_settings::extract(workspace),
     })
 }
 
@@ -2855,6 +2883,10 @@ serde_json = "1"
         ("lib.rs", include_str!("../../devx-unity-schema/src/lib.rs")),
         ("ui.rs", include_str!("../../devx-unity-schema/src/ui.rs")),
         ("scene.rs", include_str!("../../devx-unity-schema/src/scene.rs")),
+        (
+            "settings.rs",
+            include_str!("../../devx-unity-schema/src/settings.rs"),
+        ),
         ("animator.rs", include_str!("../../devx-unity-schema/src/animator.rs")),
         ("particle.rs", include_str!("../../devx-unity-schema/src/particle.rs")),
         ("particle/read.rs", include_str!("../../devx-unity-schema/src/particle/read.rs")),

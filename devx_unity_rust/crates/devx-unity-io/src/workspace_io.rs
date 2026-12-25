@@ -59,6 +59,8 @@ pub struct UnityWorkspaceData {
     pub load_losses: Vec<devx_unity_schema::Loss>,
     /// Fast O(1) lookup from lowercased virtual-path basename (e.g. `cab-...`) to `files` index.
     pub(crate) file_basename_index: HashMap<String, usize>,
+    /// Lowercased whole virtual path to `files` index, to find a file beside another one.
+    file_path_index: HashMap<String, usize>,
     /// Lazy cache mapping lowercased internal `CAB-*` names to unloaded `deferred_bundles` indices.
     pub(crate) deferred_cab_index: Option<HashMap<String, usize>>,
 }
@@ -75,6 +77,7 @@ impl UnityWorkspaceData {
             deferred_bundles: Vec::new(),
             load_losses: Vec::new(),
             file_basename_index: HashMap::new(),
+            file_path_index: HashMap::new(),
             deferred_cab_index: None,
         }
     }
@@ -82,6 +85,7 @@ impl UnityWorkspaceData {
     /// Populates `bundle_container_paths` from `AssetBundle` (`class_id == 142`) objects.
     pub fn finalize_indices(&mut self) {
         self.file_basename_index.clear();
+        self.file_path_index.clear();
         self.finalize_indices_from(0);
     }
 
@@ -92,6 +96,8 @@ impl UnityWorkspaceData {
             if !vbase.is_empty() {
                 self.file_basename_index.entry(vbase).or_insert(idx);
             }
+            let path = loaded.virtual_path.replace('\\', "/").to_ascii_lowercase();
+            self.file_path_index.entry(path).or_insert(idx);
         }
         let mut cross_file_paths = Vec::new();
         for (src_idx, loaded) in self.files.iter_mut().enumerate().skip(start_idx) {
@@ -178,6 +184,9 @@ impl UnityWorkspaceData {
 
     /// Resolves `m_FileID` relative to `source_file_index` to a global `file_index`
     /// using `SerializedFile.externals` matched against loaded `virtual_path`s.
+    ///
+    /// Bundles hold files of the same name, such as `BuildPlayer-x.sharedAssets`, so a file of
+    /// the bundle (or folder) of the source comes before one of that name elsewhere.
     pub fn resolve_external_file(&self, source_file_index: usize, m_file_id: i32) -> Option<usize> {
         if m_file_id == 0 {
             return Some(source_file_index);
@@ -188,15 +197,21 @@ impl UnityWorkspaceData {
         let target_name = path_basename_lower(&external.path);
         let target_fallback = path_basename_lower(&external.temp_empty);
 
-        if !target_name.is_empty()
-            && let Some(&idx) = self.file_basename_index.get(&target_name)
-        {
-            return Some(idx);
-        }
-        if !target_fallback.is_empty()
-            && let Some(&idx) = self.file_basename_index.get(&target_fallback)
-        {
-            return Some(idx);
+        let beside = src
+            .container_name
+            .as_deref()
+            .or_else(|| src.virtual_path.rsplit_once('/').map(|(folder, _)| folder))
+            .map(|folder| folder.replace('\\', "/").to_ascii_lowercase());
+        for name in [&target_name, &target_fallback] {
+            if name.is_empty() {
+                continue;
+            }
+            let sibling = beside
+                .as_ref()
+                .and_then(|folder| self.file_path_index.get(&format!("{folder}/{name}")));
+            if let Some(&idx) = sibling.or_else(|| self.file_basename_index.get(name)) {
+                return Some(idx);
+            }
         }
 
         self.files.iter().position(|f| {
@@ -478,6 +493,59 @@ mod tests {
             store.read_slice("archive:/CAB-1234abcd/level0.resS", 6, 5),
             Some(&b"WORLD"[..])
         );
+    }
+
+    #[test]
+    fn an_external_is_the_file_beside_the_source_before_one_of_that_name_elsewhere() {
+        use unity_asset_binary::asset::{FileIdentifier, SerializedFileParser};
+        let empty = || {
+            use rabex::files::serializedfile::{SerializedType, builder::SerializedFileBuilder};
+            let version = "2021.3.23f1".parse().unwrap();
+            let tpk = rabex::tpk::TpkTypeTreeBlob::embedded();
+            let offsets = Default::default();
+            let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+            // The parser takes a file of no objects for a broken one.
+            let class = rabex::objects::ClassId::GameObject;
+            let index = file.add_type_uncached(SerializedType::simple(class, None));
+            file.add_object_untyped_with(1, class, index, vec![0; 16].into())
+                .unwrap();
+            file.write_vec().unwrap()
+        };
+        let file = |external: Option<&str>| {
+            let mut file = SerializedFileParser::from_bytes(empty()).unwrap();
+            file.externals.extend(external.map(|path| FileIdentifier {
+                temp_empty: String::new(),
+                guid: [0; 16],
+                type_: 0,
+                path: path.to_owned(),
+            }));
+            file
+        };
+        let mut workspace = UnityWorkspaceData::new("game".into());
+        let mut push = |path: &str, container: Option<&str>, external: Option<&str>| {
+            workspace.files.push(LoadedAssetFile {
+                file_index: workspace.files.len(),
+                container_name: container.map(str::to_owned),
+                virtual_path: path.to_owned(),
+                kind: ContainerKind::AssetBundle,
+                file: file(external),
+                raw_bytes: None,
+                bundle_container_paths: HashMap::new(),
+            });
+        };
+        let shared = Some("archive:/x/shared");
+        push("a.ab/scene", Some("a.ab"), shared);
+        push("a.ab/shared", Some("a.ab"), None);
+        push("b.ab/scene", Some("b.ab"), shared);
+        push("b.ab/Shared", Some("b.ab"), None);
+        push("folder/level0", None, shared);
+        push("folder/shared", None, None);
+        push("c.ab/scene", Some("c.ab"), shared);
+        workspace.finalize_indices();
+        let found = |source| workspace.resolve_external_file(source, 1);
+        assert_eq!([found(0), found(2), found(4)], [Some(1), Some(3), Some(5)]);
+        // Nothing beside it: the first file of the name.
+        assert_eq!(found(6), Some(1));
     }
 
     #[test]

@@ -3,6 +3,7 @@
 pub mod bevy_export;
 mod export_ledger;
 mod names;
+mod project_settings;
 mod runtime_scene;
 pub mod cdn_download;
 mod clip_sidecar;

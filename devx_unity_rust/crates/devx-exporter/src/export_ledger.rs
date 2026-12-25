@@ -14,12 +14,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 /// Mesh, `Texture2D`, `Cubemap`, `Texture3D`, `Texture2DArray`, `CubemapArray`,
-/// `AnimationClip`, `Sprite`, `AudioClip`, `Font`, `ParticleSystem` and `ParticleSystemRenderer`.
+/// `AnimationClip`, `Sprite`, `AudioClip`, `Font`, `ParticleSystem`, `ParticleSystemRenderer`,
+/// `RenderSettings` and `LightmapSettings`.
 /// Each object of these classes ends up in an output file or in a loss record.
-const SWEPT: [i32; 12] = [43, 28, 89, 117, 187, 188, 74, 213, 83, 128, 198, 199];
+const SWEPT: [i32; 14] = [
+    43, 28, 89, 117, 187, 188, 74, 213, 83, 128, 198, 199, 104, 157,
+];
 
 /// Stages of records about something that was written, but not completely.
-const PARTIAL_STAGES: [&str; 8] = [
+const PARTIAL_STAGES: [&str; 9] = [
     "texture",
     "particle",
     "mesh",
@@ -28,6 +31,7 @@ const PARTIAL_STAGES: [&str; 8] = [
     "ui_nodes",
     "audio",
     crate::clip_sidecar::STAGE,
+    crate::runtime_scene::settings::STAGE,
 ];
 
 /// Stages of records that only say that something was not written.
@@ -154,6 +158,7 @@ fn fallback_reason(class_id: i32) -> &'static str {
         213 => "filter: neither exported as a UI sprite nor used by an exported panel",
         89 | 117 | 187 | 188 => "filter: this texture class is not exported",
         198 | 199 => "filter: no exported hierarchy or panel document holds it",
+        104 | 157 => "filter: no exported hierarchy document holds it",
         _ => "filter: not exported by this run",
     }
 }
