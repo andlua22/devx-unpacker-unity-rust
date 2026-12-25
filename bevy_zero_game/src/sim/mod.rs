@@ -1,6 +1,7 @@
 //! Server game rules: `impl ServerWorld` blocks split by domain. The struct itself stays in
 //! [`crate::net::transport`].
 
+mod gathering;
 mod loot;
 mod survival;
 

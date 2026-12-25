@@ -18,11 +18,13 @@ use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
-    ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure, ResourceNodeKind,
+    ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
     generate_default_resource_nodes, is_installed_playable_map, map_world_spec,
     step_player_kinematics,
 };
+#[cfg(test)]
+use crate::world_physics::ResourceNodeKind;
 
 use crate::sim::{
     BANDAGE_ITEM_ID, CLOTH_ITEM_ID, EXPLOSIVE_PLAYER_RADIUS_M, IRON_ITEM_ID, PLAYER_HIT_RADIUS_M,
@@ -1394,43 +1396,7 @@ impl ServerWorld {
         };
         match op {
             super::protocol::OP_MELEE_SWING => self.resolve_melee(addr, pid, param_a, Vec3::from_array(pos)),
-            super::protocol::OP_HARVEST_NODE => {
-                let node_id = target_id as u16;
-                if let Some(node) = self.nodes.iter_mut().find(|n| n.id == node_id && n.hp > 0) {
-                    let tool = param_a;
-                    let dmg: u16 = match tool {
-                        1 => 42, // stone hatchet bonus
-                        2 => 30, // knife
-                        _ => 22, // firearm/unarmed
-                    };
-                    node.hp = node.hp.saturating_sub(dmg);
-                    if node.hp == 0 {
-                        node.respawn_secs = 30.0;
-                    }
-                    let node_kind = node.kind;
-                    let node_pos = node.pos;
-                    let gather_mult = i32::from(self.battle_rules.gather_multiplier.max(1));
-                    match node_kind {
-                        ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => {
-                            p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 16 * gather_mult)]);
-                            p.grant(&self.craft_catalog, &[(CLOTH_ITEM_ID, 6 * gather_mult)]);
-                        }
-                        ResourceNodeKind::OreBoulder => {
-                            p.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 14 * gather_mult)]);
-                            p.grant(&self.craft_catalog, &[(IRON_ITEM_ID, 6 * gather_mult)]);
-                        }
-                        ResourceNodeKind::SupplyCrate => {
-                            p.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 12 * gather_mult)]);
-                            p.grant(&self.craft_catalog, &[(BANDAGE_ITEM_ID, 1)]);
-                            p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 8 * gather_mult)]);
-                        }
-                    }
-                    if node.hp == 0 && node_kind == ResourceNodeKind::SupplyCrate {
-                        self.spawn_loot_drop(LootDropKind::DropSack, node_pos);
-                    }
-                    self.world_rev = self.world_rev.wrapping_add(1);
-                }
-            }
+            super::protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, param_a),
             super::protocol::OP_HIT_PLAYER => {
                 if !self.battle_rules.pvp_enabled {
                     return;
@@ -2746,15 +2712,7 @@ impl ServerWorld {
         }
         let t = self.tick as f32 * dt;
 
-        for node in &mut self.nodes {
-            if node.hp == 0 && node.respawn_secs > 0.0 {
-                node.respawn_secs = (node.respawn_secs - dt).max(0.0);
-                if node.respawn_secs <= 0.0 {
-                    node.hp = node.max_hp;
-                    self.world_rev = self.world_rev.wrapping_add(1);
-                }
-            }
-        }
+        self.step_nodes(dt);
 
         self.step_loot_drops(dt);
 
