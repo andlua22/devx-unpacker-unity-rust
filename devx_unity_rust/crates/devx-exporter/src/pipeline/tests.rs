@@ -143,6 +143,42 @@ fn clips_of_other_bundles_go_to_models_as_in_one_export() {
     );
 }
 
+#[test]
+fn a_showcase_clip_that_no_model_takes_keeps_its_events_as_in_one_export() {
+    let setup = Setup::new();
+    let input = setup.path("in");
+    fs::create_dir_all(input.join("anim")).unwrap();
+    fs::write(input.join("model/man_hero.ab"), skinned()).unwrap();
+    // Listed for the showcase of the hero's gender, which has no node of that path.
+    let key = |time: f32| json!({"time": time, "value": {"x": time, "y": 0.0, "z": 0.0}});
+    let curve = json!({"path": "Nowhere", "curve": {"m_Curve": [key(0.0), key(1.0)]}});
+    let clip = json!({"m_Name": "wave", "m_SampleRate": 30.0, "m_PositionCurves": [curve],
+                      "m_Events": [{"time": 0.5, "functionName": "PlaySound", "intParameter": 7}]});
+    let wave = bundle("CAB-wave", &[], vec![(ClassId::AnimationClip, 1, clip)]);
+    fs::write(input.join("anim/wave.ab"), wave).unwrap();
+
+    let report = setup.run("out", false).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+
+    let whole = setup.path("whole");
+    let mut options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    options.remove_limits();
+    let mut workspace = load_path(input).unwrap();
+    export_bevy_project(&mut workspace, &whole, &options).unwrap();
+
+    let (ours, theirs) = (setup.path("out/assets"), whole.join("assets"));
+    let sidecar = json_of(&theirs.join("animations/wave.json"));
+    assert_eq!(sidecar["clips"][0]["events"][0]["int"], 7);
+    assert_eq!(json_of(&ours.join("animations/wave.json")), sidecar);
+    assert_eq!(
+        json_of(&ours.join("losses.json")),
+        json_of(&theirs.join("losses.json"))
+    );
+}
+
 /// An input folder, a profile for all of it, and an output directory beside them.
 struct Setup {
     dir: tempfile::TempDir,

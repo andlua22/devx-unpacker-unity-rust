@@ -208,6 +208,9 @@ pub(crate) struct ClipPlan {
     /// By the order of `GENDERS`.
     showcase: [Vec<ClipId>; 3],
     assigned: BTreeMap<ModelId, Vec<ClipId>>,
+    /// The clips that a model of some job takes, from its showcase list or as assigned. A
+    /// clip of a showcase list that no model of the gender binds is not one of them.
+    taken: HashSet<ClipId>,
     /// Why a clip is missing if no job writes it: file, path id, rank and reason.
     pub hints: Vec<(String, i64, u8, String)>,
     pub losses: Vec<Loss>,
@@ -301,8 +304,11 @@ pub(crate) fn plan(surveys: &[(&ClipSurvey, bool)]) -> ClipPlan {
                 .is_some_and(|at| listed[at].contains(&clip.clip))
         };
         match pick_model(candidates, &loose.name, &loose.container_path, listed) {
-            Picked::Listed => {}
+            Picked::Listed => {
+                plan.taken.insert(clip.clip.clone());
+            }
             Picked::Model(index) => {
+                plan.taken.insert(clip.clip.clone());
                 loads[index] += 1;
                 assigned
                     .entry(models[index].id.clone())
@@ -336,16 +342,10 @@ impl ClipPlan {
     /// The part of the plan for the models that `survey` saw.
     pub(crate) fn for_job(&self, survey: &ClipSurvey) -> JobClips {
         let mut clips = JobClips::default();
-        let taken: HashSet<&ClipId> = self
-            .showcase
-            .iter()
-            .chain(self.assigned.values())
-            .flatten()
-            .collect();
         clips.elsewhere = survey
             .clips
             .iter()
-            .filter(|clip| taken.contains(&clip.clip))
+            .filter(|clip| self.taken.contains(&clip.clip))
             .map(|clip| clip.clip.clone())
             .collect();
         for model in &survey.models {
