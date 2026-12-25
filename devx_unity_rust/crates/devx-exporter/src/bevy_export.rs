@@ -4,11 +4,12 @@
 //! TrueType/OpenType fonts, and UI sprites from loaded/deferred Unity bundles into a
 //! ready-to-run Bevy `0.20.1` crate with `manifest.json` and multi-mode stage viewer.
 
-use crate::hierarchy::{
-    DiscoveredHierarchyGroup, derive_bundle_stem, discover_groups, export_hierarchy_glb,
-    sanitize_stem,
-};
+use crate::clip_sidecar::ClipBook;
 use crate::export_ledger::{self, Previous};
+use crate::hierarchy::{
+    DiscoveredHierarchyGroup, derive_bundle_stem, discover_groups, sanitize_stem,
+    write_hierarchy_glb,
+};
 use crate::names::{Commit, Legacy, Names, Owner, Resolution, Unowned, recover, write_atomic};
 use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
@@ -599,6 +600,7 @@ pub(crate) fn extract_assets(
         HashMap::new()
     };
 
+    let mut book = ClipBook::default();
     for (group_index, group) in groups.into_iter().enumerate() {
         if let Some(reason) = group_skip_reason(workspace, &group, has_non_internal_groups, opts) {
             lose_group(workspace, &group, reason);
@@ -648,14 +650,31 @@ pub(crate) fn extract_assets(
             }
         };
         let token = names.stage(subdir, "glb");
-        match export_hierarchy_glb(workspace, &group.roots, &extra_for_group, &token.file, &glb_opts) {
+        match write_hierarchy_glb(
+            workspace,
+            &group.roots,
+            &extra_for_group,
+            &token.file,
+            &glb_opts,
+        ) {
             Ok(rep) => {
                 if rep.summary.mesh_count == 0 {
                     runtime_groups.push(group);
                     continue;
                 }
-                let scene = crate::runtime_scene::extract(workspace, &group.roots, &token.stem,
-                    &token.path, &rep.summary, &manifest.audio);
+                let mut scene = crate::runtime_scene::extract(
+                    workspace,
+                    &group.roots,
+                    &token.stem,
+                    &token.path,
+                    &rep.summary,
+                    &manifest.audio,
+                );
+                let components = scene.objects.iter_mut().flat_map(|o| &mut o.components);
+                book.resolve_controllers(workspace, components);
+                let clips_file = names.companion(&token, "clips.json");
+                let has_clips = book.write_model(workspace, &rep.summary.clips, &clips_file)?;
+                book.keep_model(&rep.summary.clips);
                 warnings.extend(scene.warnings.iter().cloned());
                 let hierarchy = if scene.objects.is_empty() {
                     None
@@ -663,12 +682,18 @@ pub(crate) fn extract_assets(
                     let path = format!("{subdir}/{}.unity.json", token.stem);
                     std::fs::write(names.companion(&token, "unity.json"), serde_json::to_vec(&scene)
                         .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
-                    mark_scene_clips(workspace, &path, &scene);
+                    mark_scene_clips(workspace, &path, &scene, &mut book);
                     Some(path)
                 };
                 if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
-                    let companions: &[&str] = if hierarchy.is_some() { &["unity.json"] } else { &[] };
-                    names.claim(&token, &stem, owner, companions);
+                    let companions: Vec<&str> = [
+                        (hierarchy.is_some(), "unity.json"),
+                        (has_clips, "clips.json"),
+                    ]
+                    .into_iter()
+                    .filter_map(|(written, ext)| written.then_some(ext))
+                    .collect();
+                    names.claim(&token, &stem, owner, &companions);
                 }
                 let glb_path = token.path.clone();
                 for &object in rep.summary.written.iter().chain(&group.roots) {
@@ -732,9 +757,11 @@ pub(crate) fn extract_assets(
         }
         let stem = sanitize_stem(&group.stem);
         let token = names.stage("runtime", "unity.json");
-        let scene = crate::runtime_scene::extract(
+        let mut scene = crate::runtime_scene::extract(
             workspace, &group.roots, &token.stem, "", &Default::default(), &manifest.audio,
         );
+        let components = scene.objects.iter_mut().flat_map(|o| &mut o.components);
+        book.resolve_controllers(workspace, components);
         warnings.extend(scene.warnings.iter().cloned());
         if scene.objects.is_empty() {
             lose_group(workspace, &group, "decode: no GameObject resolved, so nothing was written");
@@ -746,7 +773,7 @@ pub(crate) fn extract_assets(
         if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
             names.claim(&token, &stem, owner, &[]);
         }
-        mark_scene_clips(workspace, &path, &scene);
+        mark_scene_clips(workspace, &path, &scene, &mut book);
         for &root in &group.roots {
             mark_written(workspace, &path, root);
         }
@@ -779,7 +806,13 @@ pub(crate) fn extract_assets(
         scope,
         &mut manifest,
         &mut warnings,
+        &mut book,
     );
+
+    // 7. Clips that no model holds, and what of each clip is in no file.
+    let elsewhere = planned.map(|p| p.elsewhere(workspace)).unwrap_or_default();
+    let primary = |file_index| in_scope(scope, file_index);
+    book.finish(workspace, names, opts.all, primary, &elsewhere)?;
 
     Ok(Extracted {
         manifest,
@@ -2378,6 +2411,7 @@ fn export_ui_panel_assets(
     scope: Option<&Scope>,
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
+    book: &mut ClipBook,
 ) {
     use crate::ui_canvas::{UiExtractionCache, extract_ui_canvas_cached};
 
@@ -2580,6 +2614,12 @@ fn export_ui_panel_assets(
             ));
         }
 
+        let mut nodes = vec![&mut doc.root];
+        while let Some(node) = nodes.pop() {
+            book.resolve_controllers(workspace, node.components.iter_mut());
+            nodes.extend(&mut node.children);
+        }
+
         let panel_stem = sanitize_stem(&doc.name);
         let owner = names.owner(&panel_id.source_file, panel_id.path_id, &doc.name);
         let written = serde_json::to_vec_pretty(doc)
@@ -2606,10 +2646,12 @@ fn export_ui_panel_assets(
         // The clips are written into the panel document, and its nodes are exported with it.
         for &clip in &extracted.clips {
             mark_written(workspace, &panel_rel, clip);
+            book.keep_panel_clip(clip);
         }
         let mut nodes = vec![&doc.root];
         while let Some(node) = nodes.pop() {
             mark_written(workspace, &panel_rel, node.go_ref);
+            mark_controller_clips(workspace, &panel_rel, node.components.iter(), &mut *book);
             nodes.extend(&node.children);
         }
         mark_written(workspace, &panel_rel, doc.root_ref);
@@ -2652,12 +2694,28 @@ fn hint(workspace: &UnityWorkspaceData, object: AssetRef, rank: u8, reason: &str
 }
 
 /// The animation clips that a runtime or sidecar scene carries in its controllers.
-fn mark_scene_clips(workspace: &UnityWorkspaceData, output: &str, scene: &devx_unity_schema::scene::Scene) {
+fn mark_scene_clips(
+    workspace: &UnityWorkspaceData,
+    output: &str,
+    scene: &devx_unity_schema::scene::Scene,
+    book: &mut ClipBook,
+) {
     let components = scene.objects.iter().flat_map(|object| &object.components);
+    mark_controller_clips(workspace, output, components, book);
+}
+
+/// The clips in the controllers of `components` are held whole by the document `output`.
+fn mark_controller_clips<'a>(
+    workspace: &UnityWorkspaceData,
+    output: &str,
+    components: impl Iterator<Item = &'a devx_unity_schema::scene::ComponentData>,
+    book: &mut ClipBook,
+) {
     for controller in components.filter_map(|component| component.controller.as_ref()) {
         for (link, clip) in controller.graph.clip_links.iter().zip(&controller.clips) {
             if let (Some(object), Some(_)) = (link.asset_ref, clip) {
                 mark_written(workspace, output, object);
+                book.keep_scene_clip(object);
             }
         }
     }

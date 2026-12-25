@@ -327,12 +327,27 @@ pub(crate) struct JobClips {
     /// `GENDERS`.
     showcase: [Vec<ClipId>; 3],
     assigned: Vec<(ModelId, Vec<ClipId>)>,
+    /// The clips of this job's files that a model of any job takes.
+    #[serde(default)]
+    elsewhere: Vec<ClipId>,
 }
 
 impl ClipPlan {
     /// The part of the plan for the models that `survey` saw.
     pub(crate) fn for_job(&self, survey: &ClipSurvey) -> JobClips {
         let mut clips = JobClips::default();
+        let taken: HashSet<&ClipId> = self
+            .showcase
+            .iter()
+            .chain(self.assigned.values())
+            .flatten()
+            .collect();
+        clips.elsewhere = survey
+            .clips
+            .iter()
+            .filter(|clip| taken.contains(&clip.clip))
+            .map(|clip| clip.clip.clone())
+            .collect();
         for model in &survey.models {
             if let Some(gender) = model.gender
                 && let Some(at) = GENDERS.iter().position(|g| *g == gender)
@@ -370,6 +385,12 @@ fn refs(indices: &HashMap<&str, usize>, clips: &[ClipId]) -> Vec<AssetRef> {
 }
 
 impl JobClips {
+    /// The clips of this job's files that a model takes, in this job or another.
+    pub(super) fn elsewhere(&self, workspace: &UnityWorkspaceData) -> BTreeSet<AssetRef> {
+        let indices = file_indices(workspace);
+        refs(&indices, &self.elsewhere).into_iter().collect()
+    }
+
     /// The files that have to be loaded for the clips.
     pub(crate) fn files(&self) -> impl Iterator<Item = &str> {
         let assigned = self.assigned.iter().flat_map(|a| &a.1);

@@ -19,7 +19,7 @@ use crate::scene_extract::{
 use crate::texture::{TextureDecodeOptions, decode_texture2d, encode_png};
 use crate::{CodecError, CodecResult};
 use devx_plugin_api::{AssetRef, DecodedImage};
-use devx_unity_schema::ObjectId;
+use devx_unity_schema::{ObjectId, UnboundTrack};
 use devx_unity_io::{
     UnityValue, UnityWorkspaceData, extract_bool_field, extract_i32_field, extract_i64_field,
     losses, read_object,
@@ -135,6 +135,17 @@ pub struct GltfSceneSummary {
     /// reported to [`losses::written`] as their files are written.
     #[serde(skip)]
     pub written: Vec<AssetRef>,
+    /// The clips of the glTF animations, in their order.
+    #[serde(skip)]
+    pub clips: Vec<SceneClip>,
+}
+
+/// A clip that is one of the animations of a model.
+#[derive(Debug, Clone)]
+pub struct SceneClip {
+    pub clip: AssetRef,
+    /// The Transform tracks of the clip that are not in the model.
+    pub unbound_tracks: Vec<UnboundTrack>,
 }
 
 /// External `.gltf` bundle output containing JSON text, binary `.bin` buffer, and PNG textures.
@@ -312,6 +323,7 @@ fn build_gltf_summary(ctx: &GltfBuildCtx<'_>) -> GltfSceneSummary {
         triangle_count: ctx.triangle_count,
         bone_names,
         animation_names,
+        clips: ctx.clips.clone(),
         written: ctx
             .written
             .iter()
@@ -519,6 +531,7 @@ struct GltfBuildCtx<'a> {
     secondary_lod_renderers: HashSet<UnityRef>,
     triangle_count: usize,
     written: BTreeSet<UnityRef>,
+    clips: Vec<SceneClip>,
     /// The hierarchy has an enabled renderer with a mesh, so a model is written for it.
     draws: bool,
 }
@@ -577,6 +590,7 @@ impl<'a> GltfBuildCtx<'a> {
             secondary_lod_renderers: HashSet::new(),
             triangle_count: 0,
             written: BTreeSet::new(),
+            clips: Vec::new(),
             draws: false,
         }
     }
@@ -2648,8 +2662,17 @@ impl<'a> GltfBuildCtx<'a> {
                     continue;
                 }
             };
-            if self.push_decoded_animation_clip(&clip, &hash_to_node, &path_to_node) {
+            if let Some(unbound_tracks) =
+                self.push_decoded_animation_clip(&clip, &hash_to_node, &path_to_node)
+            {
                 self.written.insert(c_ref);
+                self.clips.push(SceneClip {
+                    clip: AssetRef {
+                        file_index: c_ref.0,
+                        path_id: c_ref.1,
+                    },
+                    unbound_tracks,
+                });
             } else if let Some(file) = self.workspace.files.get(c_ref.0) {
                 let reason = if clip.tracks.is_empty() {
                     "filter: it has no transform curve that can be decoded"
@@ -2747,14 +2770,20 @@ impl<'a> GltfBuildCtx<'a> {
         clip: &DecodedAnimationClip,
         hash_to_node: &HashMap<u32, usize>,
         path_to_node: &HashMap<String, usize>,
-    ) -> bool {
+    ) -> Option<Vec<UnboundTrack>> {
+        let mut unbound = Vec::new();
         let mut channels = Vec::new();
         let mut samplers = Vec::new();
         let mut targeted_pairs: HashSet<(usize, u8)> = HashSet::new();
         let mut has_duration_span = false;
 
         for track in &clip.tracks {
+            let lost = UnboundTrack {
+                path_hash: track.path_hash,
+                property: track.property,
+            };
             if track.times.is_empty() {
+                unbound.push(lost);
                 continue;
             }
             let target_node = hash_to_node.get(&track.path_hash).copied().or_else(|| {
@@ -2764,6 +2793,7 @@ impl<'a> GltfBuildCtx<'a> {
                     .and_then(|p| path_to_node.get(p).copied())
             });
             let Some(node_idx) = target_node else {
+                unbound.push(lost);
                 continue;
             };
 
@@ -2774,6 +2804,7 @@ impl<'a> GltfBuildCtx<'a> {
             };
             if !targeted_pairs.insert((node_idx, prop_tag)) {
                 // glTF spec forbids two channels targeting the same (node, path) in one Animation.
+                unbound.push(lost);
                 continue;
             }
 
@@ -2783,6 +2814,7 @@ impl<'a> GltfBuildCtx<'a> {
             };
             let key_count = track.times.len().min(track.values.len() / stride);
             if key_count == 0 {
+                unbound.push(lost);
                 continue;
             }
 
@@ -2917,7 +2949,7 @@ impl<'a> GltfBuildCtx<'a> {
         }
 
         if channels.is_empty() {
-            return false;
+            return None;
         }
 
         self.root.animations.push(json::Animation {
@@ -2927,7 +2959,7 @@ impl<'a> GltfBuildCtx<'a> {
             extensions: None,
             extras: Default::default(),
         });
-        true
+        Some(unbound)
     }
 
     fn align_bin_4(&mut self) -> usize {
@@ -3382,6 +3414,7 @@ mod tests {
             dense_curves: 4,
             constant_curves: 0,
             events: Vec::new(),
+            ..Default::default()
         };
         ctx.push_decoded_animation_clip(&clip, &hash_to_node, &path_to_node);
         assert_eq!(ctx.root.animations.len(), 1);

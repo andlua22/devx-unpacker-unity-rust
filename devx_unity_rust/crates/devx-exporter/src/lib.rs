@@ -5,6 +5,7 @@ mod export_ledger;
 mod names;
 mod runtime_scene;
 pub mod cdn_download;
+mod clip_sidecar;
 pub mod hierarchy;
 pub mod index_cache;
 pub mod pipeline;

@@ -417,6 +417,58 @@ fn unpack_and_glb_steps_write_the_picked_files() {
 }
 
 #[test]
+fn a_glb_step_publishes_the_sidecar_of_its_clips_and_what_they_lose() {
+    // A clip with an event and a curve for each of `paths`.
+    let walk = |paths: &[&str]| {
+        let curves: Vec<_> = paths
+            .iter()
+            .map(|path| {
+                let key = |time: f32| json!({"time": time, "value": {"x": time, "y": 0.0}});
+                json!({"path": path, "curve": {"m_Curve": [key(0.0), key(1.0)]}})
+            })
+            .collect();
+        let event = json!({"time": 0.5, "functionName": "Say", "data": "hello"});
+        let clip = json!({"m_Name": "walk", "m_SampleRate": 30.0, "m_PositionCurves": curves,
+                          "m_Events": [event]});
+        bundle("CAB-walk", &[], vec![(ClassId::AnimationClip, 1, clip)])
+    };
+    let setup = Setup::new();
+    fs::create_dir_all(setup.path("in/anim")).unwrap();
+    fs::write(setup.path("in/model/man_hero.ab"), skinned()).unwrap();
+    fs::write(setup.path("in/anim/walk.ab"), walk(&["Bone", "Nowhere"])).unwrap();
+    setup.profile(
+        "input: in\nsteps:\n- name: models\n  bundles: [model/man_hero]\n  with: [anim/]\n  \
+         out: models\n  glb: {}\n",
+    );
+
+    let report = setup.run("out", false).unwrap();
+    assert!(report.failed.is_empty(), "{:?}", report.failed);
+    let models = setup.path("out/models");
+    let names = || -> Vec<String> { files(&models).into_keys().collect() };
+    assert_eq!(
+        names(),
+        ["losses.json", "man_hero.clips.json", "man_hero.glb"]
+    );
+    let sidecar = json_of(&models.join("man_hero.clips.json"));
+    assert_eq!(sidecar["clips"][0]["events"][0]["string"], "hello");
+    let losses = json_of(&models.join("losses.json"));
+    assert_eq!(losses.as_array().unwrap().len(), 1, "{losses}");
+    assert_eq!(losses[0]["stage"], "curve");
+    let reason = losses[0]["reason"].as_str().unwrap();
+    assert!(reason.starts_with("filter: 1 of 2 transform curves"), "{reason}");
+
+    // A job from the cache says the same.
+    let again = setup.run("out", false).unwrap();
+    assert_eq!((again.cached, again.synced.written), (1, 0));
+    assert_eq!(json_of(&models.join("losses.json")), losses);
+
+    // With nothing lost any more, the record of the loss goes.
+    fs::write(setup.path("in/anim/walk.ab"), walk(&["Bone"])).unwrap();
+    setup.run("out", false).unwrap();
+    assert_eq!(names(), ["man_hero.clips.json", "man_hero.glb"]);
+}
+
+#[test]
 fn a_directory_is_loaded_in_the_order_of_its_names() {
     let dir = tempfile::tempdir().unwrap();
     for name in ["m", "c", "x", "a", "k", "b", "z", "d", "q", "f"] {

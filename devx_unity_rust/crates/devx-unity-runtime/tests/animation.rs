@@ -132,7 +132,7 @@ fn layered(mode: i32) -> Scene {
     ctrl.graph.state_machines.push(machine);
     let mut clip = ctrl.clips[0].clone().unwrap();
     clip.name = "Lift".into();
-    clip.events = vec![(0.125, "Lift".into())];
+    clip.events = vec![(0.125, "Lift").into()];
     clip.tracks = vec![
         track(TrackProperty::Translation, vec![0., 2., 0., 0., 6., 0.]),
         turn(),
@@ -343,7 +343,7 @@ fn a_self_transition_fires_each_event_once() {
     let mut scene = walking();
     let ctrl = scene.objects[0].components[0].controller.as_mut().unwrap();
     ctrl.clips[0].as_mut().unwrap().events = [(0.1, "a"), (0.35, "b"), (0.6, "c"), (0.85, "d")]
-        .map(|(time, name)| (time, name.into()))
+        .map(|(time, name)| (time, name).into())
         .to_vec();
     ctrl.graph.state_machines[0].states[0].transitions[0].destination_state_idx = Some(0);
     let (mut app, _, anim) = actor(&scene, 0.25);

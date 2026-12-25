@@ -3,9 +3,10 @@
 //! and Unity hierarchy path CRC32 hashes.
 
 use crate::{CodecResult};
-use devx_unity_io::{UnityValue, extract_bool_field, extract_i32_field};
+use devx_unity_io::{UnityValue, class_name_for, extract_bool_field, extract_i32_field};
 use unity_asset_binary::object::UnityObject;
 
+pub use devx_unity_schema::{AnimationClipEvent, ClipCurve, ClipObjectRef};
 pub use devx_unity_schema::{DecodedAnimationClip, DecodedAnimationTrack, TrackProperty};
 pub use devx_unity_schema::{UiAnimChannel, DecodedUiAnimTrack, DecodedUiAnimationClip};
 
@@ -34,7 +35,67 @@ pub fn loop_time_loss(obj: &UnityObject) -> Option<&'static str> {
         .then_some("decode: no m_MuscleClip.m_LoopTime, loop_time is written as false")
 }
 
-/// Decodes a Unity `AnimationClip` (`class_id == 74`) into sampled transform tracks.
+/// The most keys a curve is sampled to: 5 minutes at 120 keys a second.
+pub const MAX_SAMPLES: usize = 36_000;
+
+fn number(map: &indexmap::IndexMap<String, UnityValue>, key: &str) -> f32 {
+    map.get(key).and_then(UnityValue::as_f64).unwrap_or(0.0) as f32
+}
+
+fn text(map: &indexmap::IndexMap<String, UnityValue>, key: &str) -> String {
+    let value = map.get(key).and_then(UnityValue::as_str);
+    value.unwrap_or_default().to_owned()
+}
+
+/// A `PPtr` that points somewhere. Its target is looked up by `clip_resolve`.
+fn object_ref(value: Option<&UnityValue>) -> Option<ClipObjectRef> {
+    let map = value?.as_object()?;
+    let path_id = map.get("m_PathID").and_then(UnityValue::as_i64)?;
+    (path_id != 0).then(|| ClipObjectRef {
+        file_id: map.get("m_FileID").and_then(extract_i32_field).unwrap_or(0),
+        path_id,
+        ..ClipObjectRef::default()
+    })
+}
+
+fn parse_events(props: &indexmap::IndexMap<String, UnityValue>) -> Vec<AnimationClipEvent> {
+    let events = props.get("m_Events").and_then(UnityValue::as_array);
+    events
+        .into_iter()
+        .flatten()
+        .filter_map(UnityValue::as_object)
+        .map(|event| AnimationClipEvent {
+            time: sanitize_f32(number(event, "time"), 0.0),
+            function: text(event, "functionName"),
+            string: text(event, "data"),
+            float: sanitize_f32(number(event, "floatParameter"), 0.0),
+            int: event
+                .get("intParameter")
+                .and_then(extract_i32_field)
+                .unwrap_or(0),
+            object: object_ref(event.get("objectReferenceParameter")),
+        })
+        .collect()
+}
+
+/// What the curve bindings of a clip give.
+#[derive(Default)]
+struct Bindings {
+    tracks: Vec<DecodedAnimationTrack>,
+    curves: Vec<ClipCurve>,
+    dropped: Vec<String>,
+    /// A curve needs more than [`MAX_SAMPLES`] keys.
+    truncated: bool,
+}
+
+impl Bindings {
+    fn count(&self) -> usize {
+        self.tracks.len() + self.curves.len() + self.dropped.len()
+    }
+}
+
+/// Decodes a Unity `AnimationClip` (`class_id == 74`): Transform curves into sampled tracks,
+/// every other curve into `curves`, and its events.
 pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationClip> {
     let props = obj.class.properties();
     let name = props
@@ -56,92 +117,103 @@ pub fn decode_animation_clip(obj: &UnityObject) -> CodecResult<DecodedAnimationC
         .unwrap_or(0);
     let loop_time = read_loop_time(obj).unwrap_or(false);
 
-    let mut events = Vec::new();
-    if let Some(arr) = props.get("m_Events").and_then(UnityValue::as_array) {
-        for ev in arr {
-            if let Some(m) = ev.as_object() {
-                let t = m.get("time").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
-                let fn_name = m
-                    .get("functionName")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("Event")
-                    .to_owned();
-                events.push((t, fn_name));
-            }
-        }
-    }
-
-    // 1. Try modern Mecanim `m_MuscleClip` + `m_ClipBindingConstant`.
-    if let (Some(mc), Some(bindings_obj)) = (
-        props.get("m_MuscleClip").and_then(UnityValue::as_object),
-        props.get("m_ClipBindingConstant").and_then(UnityValue::as_object),
-    ) {
-        let start_time = mc.get("m_StartTime").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
-        let stop_time = mc.get("m_StopTime").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
-        let duration = (stop_time - start_time).max(0.0);
-
-        if let Some(clip_data) = mc
-            .get("m_Clip")
-            .and_then(UnityValue::as_object)
-            .and_then(|c| c.get("data"))
-            .and_then(UnityValue::as_object)
-        {
-            let streamed = parse_streamed_clip(clip_data.get("m_StreamedClip"));
-            let dense = parse_dense_clip(clip_data.get("m_DenseClip"));
-            let constants = parse_constant_clip(clip_data.get("m_ConstantClip"));
-
-            let streamed_curves = streamed.curve_count;
-            let dense_curves = dense.curve_count;
-            let constant_curves = constants.len();
-
-            let mut scalars: Vec<ScalarCurve> =
-                Vec::with_capacity(streamed_curves + dense_curves + constant_curves);
-            scalars.extend(streamed.curves);
-            scalars.extend(dense.curves);
-            for v in constants {
-                scalars.push(ScalarCurve::Constant(v));
-            }
-            let total_curves = scalars.len();
-
-            let tracks = decode_generic_bindings(
-                bindings_obj.get("genericBindings"),
-                &scalars,
-                duration,
-                sample_rate,
-            );
-
-            if !tracks.is_empty() || total_curves > 0 {
-                return Ok(DecodedAnimationClip {
-                    name,
-                    duration_secs: duration,
-                    sample_rate,
-                    wrap_mode,
-                    loop_time,
-                    tracks,
-                    total_curves,
-                    streamed_curves,
-                    dense_curves,
-                    constant_curves,
-                    events,
-                });
-            }
-        }
-    }
-
-    // 2. Fallback: legacy `m_PositionCurves`, `m_RotationCurves`, `m_ScaleCurves`.
-    let (legacy_tracks, legacy_duration) = decode_legacy_curves(props);
-    Ok(DecodedAnimationClip {
+    let events = parse_events(props);
+    let muscle = props.get("m_MuscleClip").and_then(UnityValue::as_object);
+    let start_time = muscle.map_or(0.0, |mc| number(mc, "m_StartTime"));
+    let stop_time = muscle.map_or(0.0, |mc| number(mc, "m_StopTime"));
+    let muscle_duration = (stop_time - start_time).max(0.0);
+    let binding_constant = props
+        .get("m_ClipBindingConstant")
+        .and_then(UnityValue::as_object);
+    let generic = binding_constant
+        .and_then(|b| b.get("genericBindings"))
+        .and_then(UnityValue::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let clip = DecodedAnimationClip {
         name,
-        duration_secs: legacy_duration,
         sample_rate,
         wrap_mode,
         loop_time,
-        total_curves: legacy_tracks.len(),
-        tracks: legacy_tracks,
-        streamed_curves: 0,
-        dense_curves: 0,
-        constant_curves: 0,
         events,
+        start_time,
+        stop_time,
+        ..DecodedAnimationClip::default()
+    };
+
+    // 1. Try modern Mecanim `m_MuscleClip` + `m_ClipBindingConstant`.
+    if let Some(clip_data) = muscle
+        .and_then(|mc| mc.get("m_Clip"))
+        .and_then(UnityValue::as_object)
+        .and_then(|c| c.get("data"))
+        .and_then(UnityValue::as_object)
+        && binding_constant.is_some()
+    {
+        let streamed = parse_streamed_clip(clip_data.get("m_StreamedClip"));
+        let dense = parse_dense_clip(clip_data.get("m_DenseClip"));
+        let constants = parse_constant_clip(clip_data.get("m_ConstantClip"));
+
+        let streamed_curves = streamed.curve_count;
+        let dense_curves = dense.curve_count;
+        let constant_curves = constants.len();
+
+        let mut scalars: Vec<ScalarCurve> =
+            Vec::with_capacity(streamed_curves + dense_curves + constant_curves);
+        scalars.extend(streamed.curves);
+        scalars.extend(dense.curves);
+        for v in constants {
+            scalars.push(ScalarCurve::Constant(v));
+        }
+        let total_curves = scalars.len();
+
+        if total_curves > 0 {
+            let mapping = binding_constant
+                .and_then(|b| b.get("pptrCurveMapping"))
+                .and_then(UnityValue::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let bindings =
+                decode_generic_bindings(generic, mapping, &scalars, muscle_duration, sample_rate);
+            return Ok(DecodedAnimationClip {
+                duration_secs: muscle_duration,
+                binding_count: bindings.count(),
+                tracks: bindings.tracks,
+                curves: bindings.curves,
+                dropped: bindings.dropped,
+                truncated: bindings.truncated,
+                total_curves,
+                streamed_curves,
+                dense_curves,
+                constant_curves,
+                ..clip
+            });
+        }
+    }
+
+    // 2. Fallback: legacy `m_PositionCurves`, `m_RotationCurves` and the other curve arrays.
+    let (mut bindings, legacy_duration) = decode_legacy_curves(props, sample_rate);
+    let mut duration_secs = legacy_duration;
+    let mut stop_time = legacy_duration;
+    if bindings.count() == 0 {
+        // A Mecanim clip without curve data. Its events fire only if it lasts; a clip with
+        // neither keeps the duration 0 that playback has always seen.
+        stop_time = clip.stop_time;
+        if !clip.events.is_empty() {
+            duration_secs = muscle_duration;
+        }
+        let lost = "the clip has bindings but no curve data";
+        bindings.dropped = vec![lost.to_owned(); generic.len()];
+    }
+    Ok(DecodedAnimationClip {
+        duration_secs,
+        stop_time,
+        binding_count: bindings.count(),
+        total_curves: bindings.tracks.len(),
+        tracks: bindings.tracks,
+        curves: bindings.curves,
+        dropped: bindings.dropped,
+        truncated: bindings.truncated,
+        ..clip
     })
 }
 
@@ -366,7 +438,7 @@ fn build_sample_times(duration: f32, sample_rate: f32, all_constant: bool) -> Ve
     }
     let dt = (1.0 / sample_rate.max(24.0)).max(1.0 / 120.0);
     let steps = (duration / dt).ceil() as usize;
-    let steps = steps.clamp(1, 2000);
+    let steps = steps.clamp(1, MAX_SAMPLES);
     let mut times = Vec::with_capacity(steps + 1);
     for i in 0..steps {
         times.push((i as f32 / steps as f32) * duration);
@@ -375,37 +447,125 @@ fn build_sample_times(duration: f32, sample_rate: f32, all_constant: bool) -> Ve
     times
 }
 
+fn exceeds_sample_limit(duration: f32, sample_rate: f32) -> bool {
+    let dt = (1.0 / sample_rate.max(24.0)).max(1.0 / 120.0);
+    duration.is_finite() && (duration / dt).ceil() > MAX_SAMPLES as f32
+}
+
+/// The keys of one scalar curve. A key inside a run of equal values is left out, which does
+/// not change the line between the keys. `None` if a value is not finite.
+fn sample_curve(
+    curve: &ScalarCurve,
+    duration: f32,
+    sample_rate: f32,
+) -> Option<(Vec<f32>, Vec<f32>)> {
+    let times = build_sample_times(duration, sample_rate, curve.is_constant());
+    let values: Vec<f32> = times.iter().map(|&t| curve.eval(t)).collect();
+    if values.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let inside_run = |i: usize| {
+        i > 0 && i + 1 < values.len() && values[i - 1] == values[i] && values[i] == values[i + 1]
+    };
+    let kept = (0..values.len()).filter(|&i| !inside_run(i));
+    Some(kept.map(|i| (times[i], values[i])).unzip())
+}
+
+/// Turns the values of a curve of object references, which are indices into the clip's
+/// `pptrCurveMapping`, into indices into the curve's own list.
+fn take_objects(curve: &mut ClipCurve, mapping: &[UnityValue]) -> bool {
+    let mut used: Vec<usize> = Vec::new();
+    for value in &mut curve.values {
+        let index = value.round();
+        if index < 0.0 || index as usize >= mapping.len() {
+            return false;
+        }
+        let index = index as usize;
+        let at = used.iter().position(|&i| i == index).unwrap_or_else(|| {
+            used.push(index);
+            used.len() - 1
+        });
+        *value = at as f32;
+    }
+    // A null reference is a value too: it keeps its place with path id 0.
+    curve.objects = used
+        .into_iter()
+        .map(|i| object_ref(Some(&mapping[i])).unwrap_or_default())
+        .collect();
+    true
+}
+
 fn decode_generic_bindings(
-    bindings_val: Option<&UnityValue>,
+    bindings: &[UnityValue],
+    mapping: &[UnityValue],
     scalars: &[ScalarCurve],
     duration: f32,
     sample_rate: f32,
-) -> Vec<DecodedAnimationTrack> {
-    let Some(arr) = bindings_val.and_then(UnityValue::as_array) else {
-        return Vec::new();
-    };
-    let mut tracks = Vec::new();
+) -> Bindings {
+    let mut out = Bindings::default();
     let mut curve_cursor = 0usize;
 
-    for b in arr {
+    for b in bindings {
         let Some(m) = b.as_object() else {
+            out.dropped.push("a binding is not a structure".to_owned());
             continue;
         };
         let type_id = m.get("typeID").and_then(extract_i32_field).unwrap_or(0);
-        let attribute = m.get("attribute").and_then(extract_i32_field).unwrap_or(0);
-        let is_pptr = m.get("isPPtrCurve").and_then(extract_i32_field).unwrap_or(0) != 0;
+        // A CRC32: the upper half of the values does not fit an `i32`.
+        let attribute = m.get("attribute").and_then(UnityValue::as_i64).unwrap_or(0) as u32;
+        let custom_type = m.get("customType").and_then(extract_i32_field).unwrap_or(0) as u8;
+        let is_pptr = m
+            .get("isPPtrCurve")
+            .and_then(extract_i32_field)
+            .unwrap_or(0)
+            != 0
+            || m.get("isPPtrCurve").and_then(extract_bool_field) == Some(true);
         let path_hash = m.get("path").and_then(UnityValue::as_i64).unwrap_or(0) as u32;
-        let width = binding_width(type_id, attribute);
+        let transform = type_id == 4 && matches!(attribute, 1..=4) && !is_pptr;
+        let width = if transform {
+            binding_width(type_id, attribute as i32)
+        } else {
+            1
+        };
 
-        if is_pptr || curve_cursor + width > scalars.len() {
+        if curve_cursor + width > scalars.len() {
             curve_cursor += width;
+            out.dropped.push(format!(
+                "class {type_id} attribute {attribute} has no curve data"
+            ));
             continue;
         }
 
         let slice = &scalars[curve_cursor..curve_cursor + width];
         curve_cursor += width;
+        out.truncated |= exceeds_sample_limit(duration, sample_rate)
+            && !slice.iter().all(ScalarCurve::is_constant);
 
-        if type_id != 4 || !matches!(attribute, 1..=4) {
+        if !transform {
+            let Some((times, values)) = sample_curve(&slice[0], duration, sample_rate) else {
+                out.dropped.push(format!(
+                    "class {type_id} attribute {attribute} has values that are not finite"
+                ));
+                continue;
+            };
+            let mut curve = ClipCurve {
+                path_hash,
+                class_id: type_id,
+                component: class_name_for(type_id),
+                script: object_ref(m.get("script")),
+                attribute,
+                custom_type,
+                times,
+                values,
+                ..ClipCurve::default()
+            };
+            if is_pptr && !take_objects(&mut curve, mapping) {
+                out.dropped.push(format!(
+                    "class {type_id} attribute {attribute} refers to an object that the clip does not list"
+                ));
+                continue;
+            }
+            out.curves.push(curve);
             continue;
         }
 
@@ -464,10 +624,11 @@ fn decode_generic_bindings(
                 }
                 (TrackProperty::Rotation, vals)
             }
+            // `transform` admits 1 to 4 only.
             _ => continue,
         };
 
-        tracks.push(DecodedAnimationTrack {
+        out.tracks.push(DecodedAnimationTrack {
             path_hash,
             path_name: None,
             property,
@@ -476,79 +637,198 @@ fn decode_generic_bindings(
         });
     }
 
-    tracks
+    out
+}
+
+fn legacy_keys(
+    curve: &indexmap::IndexMap<String, UnityValue>,
+) -> Vec<&indexmap::IndexMap<String, UnityValue>> {
+    let keys = curve
+        .get("curve")
+        .and_then(UnityValue::as_object)
+        .and_then(|c| c.get("m_Curve"))
+        .and_then(UnityValue::as_array);
+    keys.into_iter()
+        .flatten()
+        .filter_map(UnityValue::as_object)
+        .collect()
+}
+
+/// A legacy float curve at `t`: the cubic through two keys and their slopes, which holds the
+/// first value when a slope is infinite, as Unity's stepped keys are.
+fn hermite(keys: &[[f32; 4]], t: f32) -> f32 {
+    let next = keys.partition_point(|k| k[0] <= t);
+    let [t0, v0, _, out_slope] = keys[next.saturating_sub(1)];
+    let Some(&[t1, v1, in_slope, _]) = keys.get(next) else {
+        return v0;
+    };
+    let dt = t1 - t0;
+    if next == 0 || dt <= 0.0 || !out_slope.is_finite() || !in_slope.is_finite() {
+        return v0;
+    }
+    let s = (t - t0) / dt;
+    let (s2, s3) = (s * s, s * s * s);
+    (2.0 * s3 - 3.0 * s2 + 1.0) * v0
+        + (s3 - 2.0 * s2 + s) * dt * out_slope
+        + (-2.0 * s3 + 3.0 * s2) * v1
+        + (s3 - s2) * dt * in_slope
+}
+
+/// The part of a legacy float or object curve that names what it animates.
+fn legacy_curve_target(curve: &indexmap::IndexMap<String, UnityValue>) -> ClipCurve {
+    let path = text(curve, "path");
+    let property = text(curve, "attribute");
+    let class_id = curve
+        .get("classID")
+        .and_then(extract_i32_field)
+        .unwrap_or(0);
+    ClipCurve {
+        path_hash: unity_path_crc32(&path),
+        path: Some(path),
+        class_id,
+        component: class_name_for(class_id),
+        script: object_ref(curve.get("script")),
+        attribute: unity_path_crc32(&property),
+        property: (!property.is_empty()).then_some(property),
+        ..ClipCurve::default()
+    }
 }
 
 fn decode_legacy_curves(
     props: &indexmap::IndexMap<String, UnityValue>,
-) -> (Vec<DecodedAnimationTrack>, f32) {
-    let mut tracks = Vec::new();
+    sample_rate: f32,
+) -> (Bindings, f32) {
+    let mut out = Bindings::default();
     let mut max_time = 0.0f32;
+    let array = |field: &str| {
+        let items = props.get(field).and_then(UnityValue::as_array);
+        items.map(Vec::as_slice).unwrap_or_default()
+    };
 
     for (field, property) in [
         ("m_PositionCurves", TrackProperty::Translation),
         ("m_RotationCurves", TrackProperty::Rotation),
         ("m_ScaleCurves", TrackProperty::Scale),
     ] {
-        let Some(arr) = props.get(field).and_then(UnityValue::as_array) else {
-            continue;
-        };
-        for item in arr {
+        for item in array(field) {
             let Some(m) = item.as_object() else {
+                out.dropped
+                    .push(format!("an entry of {field} is not a structure"));
                 continue;
             };
-            let path = m.get("path").and_then(|v| v.as_str()).unwrap_or("").to_owned();
+            let path = text(m, "path");
             let path_hash = unity_path_crc32(&path);
-            let Some(keys) = m
-                .get("curve")
-                .and_then(UnityValue::as_object)
-                .and_then(|c| c.get("m_Curve"))
-                .and_then(UnityValue::as_array)
-            else {
-                continue;
-            };
+            let keys = legacy_keys(m);
 
             let mut times = Vec::with_capacity(keys.len());
             let mut values = Vec::new();
             let mut prev_q = [0.0f32, 0.0, 0.0, 1.0];
-            for k in keys {
-                let Some(km) = k.as_object() else {
+            for km in keys {
+                let t = number(km, "time");
+                let Some(val_map) = km.get("value").and_then(UnityValue::as_object) else {
                     continue;
                 };
-                let t = km.get("time").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
                 max_time = max_time.max(t);
                 times.push(t);
-                if let Some(val_map) = km.get("value").and_then(UnityValue::as_object) {
-                    let x = val_map.get("x").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
-                    let y = val_map.get("y").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
-                    let z = val_map.get("z").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
-                    if property == TrackProperty::Rotation {
-                        let w = val_map.get("w").and_then(UnityValue::as_f64).unwrap_or(1.0) as f32;
-                        let mut q = normalize_quat([x, y, z, w]);
-                        if dot4(prev_q, q) < 0.0 {
-                            q = [-q[0], -q[1], -q[2], -q[3]];
-                        }
-                        prev_q = q;
-                        values.extend_from_slice(&q);
-                    } else {
-                        values.extend_from_slice(&[x, y, z]);
+                let [x, y, z] = ["x", "y", "z"].map(|axis| number(val_map, axis));
+                if property == TrackProperty::Rotation {
+                    let w = val_map.get("w").and_then(UnityValue::as_f64).unwrap_or(1.0) as f32;
+                    let mut q = normalize_quat([x, y, z, w]);
+                    if dot4(prev_q, q) < 0.0 {
+                        q = [-q[0], -q[1], -q[2], -q[3]];
                     }
+                    prev_q = q;
+                    values.extend_from_slice(&q);
+                } else {
+                    values.extend_from_slice(&[x, y, z]);
                 }
             }
 
-            if !times.is_empty() {
-                tracks.push(DecodedAnimationTrack {
-                    path_hash,
-                    path_name: (!path.is_empty()).then_some(path),
-                    property,
-                    times,
-                    values,
-                });
+            if times.is_empty() {
+                out.dropped.push(format!("a curve of {field} has no keys"));
+                continue;
             }
+            out.tracks.push(DecodedAnimationTrack {
+                path_hash,
+                path_name: (!path.is_empty()).then_some(path),
+                property,
+                times,
+                values,
+            });
         }
     }
 
-    (tracks, max_time)
+    for item in array("m_FloatCurves") {
+        let Some(m) = item.as_object() else {
+            out.dropped
+                .push("an entry of m_FloatCurves is not a structure".to_owned());
+            continue;
+        };
+        let keys: Vec<[f32; 4]> = legacy_keys(m)
+            .into_iter()
+            .map(|k| ["time", "value", "inSlope", "outSlope"].map(|field| number(k, field)))
+            .collect();
+        let Some(&[end, ..]) = keys.last() else {
+            out.dropped
+                .push("a curve of m_FloatCurves has no keys".to_owned());
+            continue;
+        };
+        max_time = max_time.max(end);
+        out.truncated |= exceeds_sample_limit(end, sample_rate) && keys.len() > 1;
+        let times = build_sample_times(end, sample_rate, keys.len() == 1);
+        let values: Vec<f32> = times.iter().map(|&t| hermite(&keys, t)).collect();
+        if values.iter().any(|v| !v.is_finite()) {
+            out.dropped
+                .push("a curve of m_FloatCurves has values that are not finite".to_owned());
+            continue;
+        }
+        out.curves.push(ClipCurve {
+            times,
+            values,
+            ..legacy_curve_target(m)
+        });
+    }
+
+    for item in array("m_PPtrCurves") {
+        let Some(m) = item.as_object() else {
+            out.dropped
+                .push("an entry of m_PPtrCurves is not a structure".to_owned());
+            continue;
+        };
+        let keys = m.get("curve").and_then(UnityValue::as_array);
+        let mut curve = legacy_curve_target(m);
+        for key in keys.into_iter().flatten().filter_map(UnityValue::as_object) {
+            let t = number(key, "time");
+            max_time = max_time.max(t);
+            curve.times.push(t);
+            curve.values.push(curve.objects.len() as f32);
+            curve
+                .objects
+                .push(object_ref(key.get("value")).unwrap_or_default());
+        }
+        if curve.times.is_empty() {
+            out.dropped
+                .push("a curve of m_PPtrCurves has no keys".to_owned());
+            continue;
+        }
+        out.curves.push(curve);
+    }
+
+    for (field, reason) in [
+        (
+            "m_EulerCurves",
+            "a legacy Euler rotation curve is not decoded",
+        ),
+        (
+            "m_CompressedRotationCurves",
+            "a compressed legacy rotation curve is not decoded",
+        ),
+    ] {
+        let lost = array(field).iter().map(|_| reason.to_owned());
+        out.dropped.extend(lost);
+    }
+
+    (out, max_time)
 }
 
 fn sanitize_f32(v: f32, fallback: f32) -> f32 {
@@ -740,6 +1020,7 @@ pub fn decode_ui_animation_clip(obj: &UnityObject) -> CodecResult<DecodedUiAnima
         wrap_mode,
         loop_time,
         tracks,
+        events: parse_events(props),
     })
 }
 
@@ -805,6 +1086,153 @@ mod tests {
             assert_eq!((ui.loop_time, ui.wrap_mode), (expected, 0));
             assert!(loop_time_loss(&object).is_none());
         }
+    }
+
+    fn value(json: serde_json::Value) -> UnityValue {
+        match json {
+            serde_json::Value::Null => UnityValue::Null,
+            serde_json::Value::Bool(b) => UnityValue::Bool(b),
+            serde_json::Value::Number(n) => match n.as_i64() {
+                Some(n) => UnityValue::Integer(n),
+                None => UnityValue::Float(n.as_f64().unwrap()),
+            },
+            serde_json::Value::String(s) => UnityValue::String(s),
+            serde_json::Value::Array(a) => UnityValue::Array(a.into_iter().map(value).collect()),
+            serde_json::Value::Object(o) => {
+                UnityValue::Object(o.into_iter().map(|(k, v)| (k, value(v))).collect())
+            }
+        }
+    }
+
+    /// A Mecanim clip of one second whose curves are constants.
+    fn muscle_clip(bindings: serde_json::Value, constants: &[f32]) -> UnityObject {
+        let fields = serde_json::json!({
+            "m_Name": "clip",
+            "m_MuscleClip": {
+                "m_StartTime": 0.0,
+                "m_StopTime": 1.0,
+                "m_LoopTime": true,
+                "m_Clip": {"data": {"m_ConstantClip": {"data": constants}}},
+            },
+            "m_ClipBindingConstant": {
+                "genericBindings": bindings,
+                "pptrCurveMapping": [{"m_FileID": 0, "m_PathID": 7}],
+            },
+            "m_Events": [{
+                "time": 0.5,
+                "functionName": "PlaySound",
+                "data": "grass",
+                "floatParameter": 1.5,
+                "intParameter": 42,
+                "objectReferenceParameter": {"m_FileID": 0, "m_PathID": 9},
+            }],
+        });
+        let mut clip = UnityClass::new(74, "AnimationClip".into(), "1".into());
+        let UnityValue::Object(fields) = value(fields) else {
+            unreachable!()
+        };
+        for (key, value) in fields {
+            clip.set(key, value);
+        }
+        UnityObject::from_info_and_class(ObjectInfo::new(1, 0, 0, 74, 0), clip)
+    }
+
+    fn binding(type_id: i32, attribute: u32, custom_type: u8) -> serde_json::Value {
+        serde_json::json!({"typeID": type_id, "attribute": attribute, "customType": custom_type,
+                           "isPPtrCurve": 0, "path": unity_path_crc32("Bone")})
+    }
+
+    #[test]
+    fn an_is_active_curve_and_a_blend_shape_curve_are_kept() {
+        let active = unity_path_crc32("m_IsActive");
+        let shape = unity_path_crc32("smile");
+        let clip = muscle_clip(
+            serde_json::json!([binding(1, active, 0), binding(137, shape, 20)]),
+            &[1.0, 75.0],
+        );
+        let clip = decode_animation_clip(&clip).unwrap();
+        assert!(clip.tracks.is_empty() && clip.dropped.is_empty());
+        assert_eq!((clip.binding_count, clip.curves.len()), (2, 2));
+        let found: Vec<_> = clip
+            .curves
+            .iter()
+            .map(|c| {
+                (
+                    c.component.as_str(),
+                    c.attribute,
+                    c.custom_type,
+                    c.values.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("GameObject", active, 0, vec![1.0]),
+                ("SkinnedMeshRenderer", shape, 20, vec![75.0]),
+            ]
+        );
+        // Without the files around it, a clip names no path and no property.
+        assert!(
+            clip.curves
+                .iter()
+                .all(|c| c.path.is_none() && c.property.is_none())
+        );
+    }
+
+    #[test]
+    fn a_curve_of_objects_and_a_curve_without_data_are_told_apart() {
+        let mut sprite = binding(212, 1, 23);
+        sprite["isPPtrCurve"] = 1.into();
+        let lost = binding(1, unity_path_crc32("m_IsActive"), 0);
+        let clip = decode_animation_clip(&muscle_clip(serde_json::json!([sprite, lost]), &[0.0]));
+        let clip = clip.unwrap();
+        assert_eq!(
+            (clip.binding_count, clip.curves.len(), clip.dropped.len()),
+            (2, 1, 1)
+        );
+        assert_eq!(clip.curves[0].values, [0.0]);
+        assert_eq!(clip.curves[0].objects[0].path_id, 7);
+    }
+
+    #[test]
+    fn the_loop_flag_and_every_event_argument_are_read() {
+        let object = muscle_clip(serde_json::json!([]), &[0.0]);
+        let clip = decode_animation_clip(&object).unwrap();
+        assert!(clip.loop_time);
+        assert_eq!(
+            (clip.start_time, clip.stop_time, clip.duration_secs),
+            (0.0, 1.0, 1.0)
+        );
+        let event = &clip.events[0];
+        assert_eq!(
+            (event.time, event.function.as_str(), event.string.as_str()),
+            (0.5, "PlaySound", "grass")
+        );
+        assert_eq!((event.float, event.int), (1.5, 42));
+        assert_eq!(event.object.as_ref().map(|o| o.path_id), Some(9));
+        assert_eq!(
+            decode_ui_animation_clip(&object).unwrap().events,
+            clip.events
+        );
+
+        // The document form is read back, and so is the tuple of older documents.
+        let text = serde_json::to_string(&clip.events).unwrap();
+        let read: Vec<AnimationClipEvent> = serde_json::from_str(&text).unwrap();
+        assert_eq!(read, clip.events);
+        let old: Vec<AnimationClipEvent> = serde_json::from_str(r#"[[0.5, "Step"]]"#).unwrap();
+        assert_eq!(old, [AnimationClipEvent::from((0.5, "Step"))]);
+    }
+
+    #[test]
+    fn a_long_clip_is_not_cut_to_2000_keys() {
+        assert_eq!(build_sample_times(100.0, 30.0, false).len(), 3001);
+        assert!(!exceeds_sample_limit(100.0, 30.0));
+        assert!(exceeds_sample_limit(2000.0, 30.0));
+        assert_eq!(
+            build_sample_times(2000.0, 30.0, false).len(),
+            MAX_SAMPLES + 1
+        );
     }
 
     #[test]

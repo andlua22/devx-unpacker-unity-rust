@@ -19,7 +19,14 @@ use std::path::Path;
 const SWEPT: [i32; 10] = [43, 28, 89, 117, 187, 188, 74, 213, 83, 128];
 
 /// Stages of records about something that was written, but not completely.
-const PARTIAL_STAGES: [&str; 5] = ["texture", "mesh", "skin", "ui_nodes", "audio"];
+const PARTIAL_STAGES: [&str; 6] = [
+    "texture",
+    "mesh",
+    "skin",
+    "ui_nodes",
+    "audio",
+    crate::clip_sidecar::STAGE,
+];
 
 /// Stages of records that only say that something was not written.
 const SKIP_STAGES: [&str; 4] = ["sweep", "group", "ui_panel", "load"];
@@ -177,7 +184,12 @@ impl Inventory {
 /// Records every swept object that was neither written nor already recorded.
 fn sweep(inventory: &Inventory, record: &mut Record, written: &ObjectSet) {
     let mut recorded = ObjectSet::new();
-    for loss in &record.losses {
+    // A record about a part of a clip does not say why the clip itself is missing.
+    let of_objects = record
+        .losses
+        .iter()
+        .filter(|l| l.stage != crate::clip_sidecar::STAGE);
+    for loss in of_objects {
         add(&mut recorded, &loss.source_file, loss.path_id);
     }
     for (file, path_id, class_id) in &inventory.objects {

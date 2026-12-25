@@ -1,5 +1,6 @@
 //! Scene, prefab, and rigged hierarchy batch/single exporters (`.glb`, `.gltf`, `.fbx`, `.dae`, `.obj`+`.mtl`).
 
+use crate::clip_sidecar::ClipBook;
 use crate::{ExportError, ExportResult};
 use devx_codecs::collada::export_scene_to_dae;
 use devx_codecs::fbx::export_scene_to_fbx;
@@ -95,6 +96,44 @@ pub fn export_hierarchy_glb(
     out_path: &Path,
     opts: &GltfSceneOptions,
 ) -> ExportResult<HierarchyGlbReport> {
+    let report = write_hierarchy_glb(workspace, roots, extra_clips, out_path, opts)?;
+    write_clip_sidecar(
+        workspace,
+        &mut ClipBook::default(),
+        &report.summary,
+        out_path,
+    )?;
+    Ok(report)
+}
+
+/// The `<model>.clips.json` beside a model, if it has animations. These exports keep no
+/// `losses.json`, so what of the clips is in neither the model nor that file is listed in
+/// `<model>.clips.losses.json`, in the same form.
+fn write_clip_sidecar(
+    workspace: &UnityWorkspaceData,
+    book: &mut ClipBook,
+    summary: &GltfSceneSummary,
+    model_path: &Path,
+) -> ExportResult<()> {
+    let path = model_path.with_extension("clips.json");
+    let (written, losses) = book.write_unlisted(workspace, &summary.clips, &path)?;
+    // An empty list replaces the records of an earlier export.
+    if written || !losses.is_empty() {
+        let bytes = serde_json::to_vec_pretty(&losses)
+            .map_err(|e| ExportError::Yaml(format!("clip losses serialize: {e}")))?;
+        std::fs::write(model_path.with_extension("clips.losses.json"), bytes)?;
+    }
+    Ok(())
+}
+
+/// The model alone, without the sidecar of its clips.
+pub(crate) fn write_hierarchy_glb(
+    workspace: &UnityWorkspaceData,
+    roots: &[AssetRef],
+    extra_clips: &[AssetRef],
+    out_path: &Path,
+    opts: &GltfSceneOptions,
+) -> ExportResult<HierarchyGlbReport> {
     let (glb_bytes, summary) = export_hierarchy_to_glb(workspace, roots, extra_clips, opts)?;
     if let Some(parent) = out_path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -173,6 +212,7 @@ fn summary_from_scene_doc(scene: &SceneDocument) -> GltfSceneSummary {
         bone_names,
         animation_names,
         written: Vec::new(),
+        clips: Vec::new(),
     }
 }
 
@@ -234,6 +274,12 @@ pub fn export_hierarchy_gltf_dir(
     std::fs::write(out_gltf_path, bundle.gltf_json.as_bytes())?;
     std::fs::write(out_dir.join(format!("{stem}.bin")), &bundle.bin_bytes)?;
     write_relative_files(out_dir, &bundle.textures)?;
+    write_clip_sidecar(
+        workspace,
+        &mut ClipBook::default(),
+        &bundle.summary,
+        out_gltf_path,
+    )?;
 
     Ok(build_format_report(
         workspace,
@@ -690,6 +736,7 @@ pub fn export_all_hierarchies(
 
     let mut used_stems = HashSet::new();
     let mut reports = Vec::new();
+    let mut book = ClipBook::default();
 
     for group in groups.into_iter().take(limit.unwrap_or(usize::MAX)) {
         let mut stem = sanitize_stem(&group.stem);
@@ -701,9 +748,10 @@ pub fn export_all_hierarchies(
             stem = format!("{stem}_{n}");
         }
         let out_path = out_dir.join(format!("{stem}.glb"));
-        match export_hierarchy_glb(workspace, &group.roots, &extra_clips, &out_path, opts) {
+        match write_hierarchy_glb(workspace, &group.roots, &extra_clips, &out_path, opts) {
             Ok(rep) => {
                 if rep.summary.mesh_count > 0 {
+                    write_clip_sidecar(workspace, &mut book, &rep.summary, &out_path)?;
                     reports.push(rep);
                 } else {
                     let _ = std::fs::remove_file(&out_path);

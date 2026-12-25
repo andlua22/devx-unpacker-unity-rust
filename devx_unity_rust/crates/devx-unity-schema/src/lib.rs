@@ -41,7 +41,7 @@ fn read_version<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error>
 }
 
 /// Unlike a file index this key survives reordering and merging workspaces.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct ObjectId {
     #[serde(deserialize_with = "read_source_file")]
     pub source_file: String,
@@ -186,6 +186,8 @@ pub struct DecodedUiAnimationClip {
     /// say that the clip is playing.
     pub loop_time: bool,
     pub tracks: Vec<DecodedUiAnimTrack>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub events: Vec<AnimationClipEvent>,
 }
 
 impl Default for BevyExportManifest {
@@ -255,7 +257,160 @@ pub struct DecodedAnimationClip {
     pub streamed_curves: usize,
     pub dense_curves: usize,
     pub constant_curves: usize,
-    pub events: Vec<(f32, String)>,
+    pub events: Vec<AnimationClipEvent>,
+    /// `m_MuscleClip.m_StartTime` and `m_StopTime`; 0 and the last key time of a legacy clip.
+    pub start_time: f32,
+    pub stop_time: f32,
+    /// Every curve that is not one of the Transform `tracks`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub curves: Vec<ClipCurve>,
+    /// How many curve bindings the clip has: the `tracks`, the `curves` and the `dropped`.
+    pub binding_count: usize,
+    /// Why each binding that is in neither list could not be read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub dropped: Vec<String>,
+    /// The clip is longer than the sample limit, so it has fewer keys than its sample rate asks.
+    pub truncated: bool,
+}
+
+/// What a clip refers to outside itself: the object of an event, a script or a sprite.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipObjectRef {
+    /// Unity's `m_FileID` and `m_PathID`, relative to the file of the clip.
+    pub file_id: i32,
+    pub path_id: i64,
+    /// The three below are unknown when the file of the object is not loaded.
+    pub source_file: Option<String>,
+    pub class: Option<String>,
+    /// `m_Name`, or `Namespace.Class` of a `MonoScript`.
+    pub name: Option<String>,
+}
+
+/// One entry of `m_Events`: Unity calls `function` at `time` with one of the arguments.
+///
+/// Older documents hold `[time, function]`, which is still read.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct AnimationClipEvent {
+    pub time: f32,
+    pub function: String,
+    /// `data`, Unity's `stringParameter`.
+    pub string: String,
+    pub float: f32,
+    pub int: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub object: Option<ClipObjectRef>,
+}
+
+impl From<(f32, &str)> for AnimationClipEvent {
+    fn from((time, function): (f32, &str)) -> Self {
+        Self {
+            time,
+            function: function.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for AnimationClipEvent {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Form {
+            Tuple(f32, String),
+            Fields {
+                time: f32,
+                function: String,
+                #[serde(default)]
+                string: String,
+                #[serde(default)]
+                float: f32,
+                #[serde(default)]
+                int: i32,
+                #[serde(default)]
+                object: Option<ClipObjectRef>,
+            },
+        }
+        Ok(match Form::deserialize(deserializer)? {
+            Form::Tuple(time, function) => Self::from((time, function.as_str())),
+            Form::Fields {
+                time,
+                function,
+                string,
+                float,
+                int,
+                object,
+            } => Self {
+                time,
+                function,
+                string,
+                float,
+                int,
+                object,
+            },
+        })
+    }
+}
+
+/// A curve of a clip that animates something else than a Transform, sampled like a track.
+/// `None` means unknown: the export could not name it and records that as a loss.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ClipCurve {
+    /// CRC32 of the node path below the `Animator`.
+    pub path_hash: u32,
+    pub path: Option<String>,
+    pub class_id: i32,
+    /// Class name of the component, or `GameObject`.
+    pub component: String,
+    /// The `MonoScript` of a `MonoBehaviour` curve.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub script: Option<ClipObjectRef>,
+    /// The serialized property path, such as `m_IsActive` or `blendShape.smile`.
+    pub property: Option<String>,
+    /// The hash or index that `property` was found by, and Unity's binding type.
+    pub attribute: u32,
+    pub custom_type: u8,
+    pub times: Vec<f32>,
+    pub values: Vec<f32>,
+    /// Set for a curve of object references: each value is an index into this list.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<ClipObjectRef>,
+}
+
+impl ClipCurve {
+    /// Whether the node, the property and, of a `MonoBehaviour`, the script are all known.
+    pub fn is_resolved(&self) -> bool {
+        self.path.is_some()
+            && self.property.is_some()
+            && (self.class_id != 114 || self.script.as_ref().is_some_and(|s| s.name.is_some()))
+    }
+}
+
+/// `<model>.clips.json`, beside a model, lists its animations in their order in the model.
+/// `animations/<clip>.json` holds one clip that no model holds.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct AnimationSidecar {
+    #[serde(default = "legacy_version", deserialize_with = "read_version")]
+    pub schema_version: u32,
+    pub clips: Vec<SidecarClip>,
+}
+
+/// A Transform curve of a clip that the model beside the sidecar does not have.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct UnboundTrack {
+    pub path_hash: u32,
+    pub property: TrackProperty,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SidecarClip {
+    pub source: ObjectId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unbound_tracks: Vec<UnboundTrack>,
+    /// Without its `tracks`: those are in the model.
+    #[serde(flatten)]
+    pub clip: DecodedAnimationClip,
 }
 
 /// Standard IEEE 802.3 CRC32 hash used by Unity `Animator` / `AnimationClip` hierarchy paths.

@@ -3,6 +3,7 @@
 pub mod animation;
 pub mod animator;
 pub mod audio;
+pub mod clip_resolve;
 pub mod collada;
 pub mod fbx;
 pub mod gltf_scene;

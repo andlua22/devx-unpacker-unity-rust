@@ -7,10 +7,10 @@ use super::units::{self, InputKind, Unit};
 use super::{PipelineError, Result, digest, file_digest};
 use crate::bevy_export::clips::{self, ClipSurvey, JobClips};
 use crate::bevy_export::{Scope, extract_assets};
+use crate::clip_sidecar::ClipBook;
 use crate::export_ledger::{self, Inventory};
 use crate::hierarchy::{
-    HierarchyExportFormat, discover_hierarchy_groups, export_hierarchy_with_format, sanitize_stem,
-    select_animation_clips,
+    discover_hierarchy_groups, sanitize_stem, select_animation_clips, write_hierarchy_glb,
 };
 use crate::names::{Names, Owner, Portable};
 use crate::{ExportAssetOptions, build_export_artifact_with_cache, source_file_of};
@@ -276,19 +276,24 @@ fn glb(
             |file| file.strip_suffix(".glb").unwrap_or(file).to_owned(),
         );
         let token = names.stage("", "glb");
-        export_hierarchy_with_format(
+        let report = write_hierarchy_glb(
             &workspace,
             &roots,
             &clips,
             &token.file,
-            HierarchyExportFormat::Glb,
             &GltfSceneOptions {
                 shader_rules: spec.shaders.clone(),
                 ..step.options()
             },
         )?;
+        // A `glb` step has no ledger of its own: the publish step takes these records.
+        let path = names.companion(&token, "clips.json");
+        let animations = &report.summary.clips;
+        let (sidecar, lost) = ClipBook::default().write_unlisted(&workspace, animations, &path)?;
+        record.losses = lost;
         if let Some(owner) = root_owner(&mut names, &workspace, &roots, &stem) {
-            names.claim(&token, &stem, owner, &[]);
+            let companions: &[&str] = if sidecar { &["clips.json"] } else { &[] };
+            names.claim(&token, &stem, owner, companions);
         }
     }
     record.staged = names.detach(&spec.out.join(FILES))?;

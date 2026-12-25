@@ -323,12 +323,23 @@ pub(crate) fn binary_canvas() -> Vec<u8> {
 
 /// A canvas of `count` buttons. Button `n`, from 2, has GameObject `n` and RectTransform `n * 10`.
 pub(crate) fn canvas_with_buttons(count: i64) -> Vec<u8> {
+    canvas_with(count, &[], Vec::new())
+}
+
+/// [`canvas_with_buttons`] with the components `canvas` on GameObject 1 too, and the objects
+/// `extra` in the file.
+pub(crate) fn canvas_with(
+    count: i64,
+    canvas: &[i64],
+    extra: Vec<(ClassId, i64, serde_json::Value)>,
+) -> Vec<u8> {
     let version = "2021.3.23f1".parse().unwrap();
     let tpk = TpkTypeTreeBlob::embedded();
     let offsets = Default::default();
     let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
     let buttons = 2..2 + count;
-    let mut objects = vec![(1, object("Canvas", true, &[10, 11]))];
+    let root = [&[10, 11], canvas].concat();
+    let mut objects = vec![(1, object("Canvas", true, &root))];
     objects.extend(buttons.clone().map(|n| {
         let components = [n * 10, n * 10 + 1, n * 10 + 3];
         (n, object("Button", true, &components))
@@ -346,6 +357,11 @@ pub(crate) fn canvas_with_buttons(count: i64) -> Vec<u8> {
     let mut rects = vec![(10, rect(1, 0, &children, 1920., 1080.))];
     rects.extend(buttons.clone().map(|n| (n * 10, rect(n, 10, &[], 480., 120.))));
     add(&mut file, ClassId::RectTransform, rects);
+    for (class, id, value) in extra {
+        let mut bytes = Vec::new();
+        encode(&tpk.get_typetree_node(class, &version).unwrap(), &value, &mut bytes);
+        add(&mut file, class, vec![(id, bytes)]);
+    }
     let mut canvas = vec![];
     pointer(&mut canvas, 1);
     canvas.push(1);

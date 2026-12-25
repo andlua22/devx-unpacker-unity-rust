@@ -3226,6 +3226,7 @@ mod tests {
                 sample_rate: 60.0,
                 wrap_mode: 0,
                 loop_time: clip_ref.path_id == 2,
+                events: Vec::new(),
                 tracks: vec![DecodedUiAnimTrack {
                     path_hash: 0,
                     path_name: None,

@@ -303,6 +303,13 @@ fn assemble_root(
     let (resolution, mut commit) =
         names.finish(&BTreeMap::new(), &HashMap::new(), Unowned::Identical)?;
     let Some(manifest) = combined.manifest.take() else {
+        // Without a `bevy` step there is no ledger to settle. What is left are the records of
+        // the clips of `glb` steps.
+        if !combined.record.losses.is_empty() {
+            let text = serde_json::to_string_pretty(&combined.record.losses)
+                .map_err(PipelineError::json)?;
+            commit.put("losses.json", text.as_bytes())?;
+        }
         commit.commit()?;
         return Ok(());
     };

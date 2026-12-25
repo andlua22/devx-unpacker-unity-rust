@@ -1031,8 +1031,9 @@ fn show_media_view(
                     ui.separator();
                     ui.strong(format!("Animation Events ({})", clip.events.len()));
                     ui.horizontal_wrapped(|ui| {
-                        for (t, fn_name) in &clip.events {
-                            ui.monospace(format!("{t:.3}s -> {fn_name}"));
+                        for event in &clip.events {
+                            let (t, name) = (event.time, &event.function);
+                            ui.monospace(format!("{t:.3}s -> {name}"));
                         }
                     });
                 }
@@ -4324,6 +4325,7 @@ mod ui_affine_preview_tests {
                 times: vec![0.0],
                 values: vec![value],
             }).collect(),
+            events: Vec::new(),
         }
     }
 

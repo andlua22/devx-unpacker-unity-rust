@@ -30,6 +30,8 @@ pub struct AnimationEvent {
     pub clip: usize,
     pub time: f32,
     pub method: String,
+    /// The clip's event, for the argument that `method` takes.
+    pub args: schema::AnimationClipEvent,
 }
 pub struct AnimationPlugin;
 impl Plugin for AnimationPlugin {
@@ -132,7 +134,7 @@ pub fn crossings(
 ) -> Vec<(f32, String)> {
     crossings_with_clip_time(clip, start, end, looping)
         .into_iter()
-        .map(|(absolute_time, _, method)| (absolute_time, method))
+        .map(|(absolute_time, event)| (absolute_time, event.function.clone()))
         .collect()
 }
 
@@ -141,7 +143,7 @@ fn crossings_with_clip_time(
     start: f32,
     end: f32,
     looping: bool,
-) -> Vec<(f32, f32, String)> {
+) -> Vec<(f32, &schema::AnimationClipEvent)> {
     let d = clip.duration_secs;
     if end == start || d <= 0. || !start.is_finite() || !end.is_finite() {
         return vec![];
@@ -149,13 +151,13 @@ fn crossings_with_clip_time(
     let direction = (end - start).signum();
     let (start, end) = (start * direction, end * direction);
     let mut events = vec![];
-    for (t, name) in &clip.events {
-        let mut at = *t * direction;
+    for event in &clip.events {
+        let mut at = event.time * direction;
         if looping && at <= start {
             at += ((start - at) / d).floor().mul_add(d, d)
         }
         while at > start && at <= end {
-            events.push((at * direction, *t, name.clone()));
+            events.push((at * direction, event));
             if !looping || at + d <= at {
                 break;
             }
@@ -436,7 +438,7 @@ impl Evaluation<'_> {
             };
 
             if source.speed.abs() > 1e-6 {
-                for (time, clip_time, method) in
+                for (time, event) in
                     crossings_with_clip_time(clip, interval.start, interval.end, source.is_loop)
                 {
                     let elapsed = (time - interval.start) / (ratio * source.speed);
@@ -445,8 +447,9 @@ impl Evaluation<'_> {
                         AnimationEvent {
                             owner: self.owner,
                             clip: clip_idx,
-                            time: clip_time,
-                            method,
+                            time: event.time,
+                            method: event.function.clone(),
+                            args: event.clone(),
                         },
                     ));
                 }
@@ -579,7 +582,7 @@ impl Evaluation<'_> {
                     duration: d,
                     loops: ((end - time) / length).round() as i32,
                 };
-                for (t, clip_time, method) in
+                for (t, event) in
                     crossings_with_clip_time(clip, interval.start, interval.end, s.is_loop)
                 {
                     let elapsed = (t - interval.start) / (ratio * s.speed);
@@ -588,8 +591,9 @@ impl Evaluation<'_> {
                         AnimationEvent {
                             owner: self.owner,
                             clip: i,
-                            time: clip_time,
-                            method,
+                            time: event.time,
+                            method: event.function.clone(),
+                            args: event.clone(),
                         },
                     ));
                 }

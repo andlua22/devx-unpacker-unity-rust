@@ -3,14 +3,24 @@ use crate::repack::{BundleFileEntry, build_unityfs_bundle};
 use devx_codecs::gltf_scene::{GltfSceneOptions, export_hierarchy_to_glb};
 use devx_codecs::material_extras::{ShaderRules, TerrainRules};
 use crate::runtime_scene::tests::{
-    assets_file, assets_file_with_externals, binary_canvas, canvas_with_buttons, renderer, triangle,
+    assets_file, assets_file_with_externals, binary_canvas, canvas_with, canvas_with_buttons,
+    renderer, triangle,
+};
+use crate::hierarchy::{
+    collect_loaded_animation_clips, discover_hierarchy_groups, export_all_hierarchies,
+    export_hierarchy_glb, export_hierarchy_gltf_dir,
 };
 use devx_plugin_api::AssetRef;
 use devx_unity_io::{
     ContainerKind, UnityWorkspaceData, WorkspaceLoadOptions, load_path, load_path_with_options,
     losses::LossScope, vfs::ingest_bytes,
 };
-use devx_unity_schema::Loss;
+use devx_unity_schema::{
+    AnimationSidecar, Loss,
+    scene::{ComponentData, Scene},
+    ui::UiPanelDoc,
+    unity_path_crc32,
+};
 use rabex::files::bundlefile::CompressionType;
 use rabex::objects::ClassId;
 use serde_json::{Value, json};
@@ -129,6 +139,303 @@ fn all() -> BevyExportOptions {
     };
     options.remove_limits();
     options
+}
+
+/// A Mecanim clip of one second with constant curves, each the `typeID`, `customType`,
+/// attribute and node path of a binding and its value.
+fn mecanim_clip(name: &str, curves: &[(i32, u8, u32, &str, &[f32])], events: Value) -> Value {
+    let bindings: Vec<_> = curves
+        .iter()
+        .map(|&(class, custom, attribute, path, _)| {
+            json!({"typeID": class, "customType": custom, "attribute": attribute,
+                   "path": unity_path_crc32(path)})
+        })
+        .collect();
+    let values: Vec<f32> = curves.iter().flat_map(|curve| curve.4).copied().collect();
+    let data = json!({"m_ConstantClip": {"data": values}});
+    json!({
+        "m_Name": name,
+        "m_SampleRate": 30.0,
+        "m_MuscleClip": {"m_StopTime": 1.0, "m_LoopTime": true, "m_Clip": {"data": data}},
+        "m_ClipBindingConstant": {"genericBindings": bindings},
+        "m_Events": events,
+    })
+}
+
+#[test]
+fn what_a_model_cannot_hold_of_a_clip_is_in_a_sidecar_or_recorded() {
+    let mut objects = node(1, "Hero", true, 0, &[11], &[]);
+    objects.extend(node(10, "Bone", true, 2, &[], &[12]));
+    let skin = json!({"m_GameObject": to(10), "m_Enabled": true, "m_Mesh": to(20)});
+    objects.push((ClassId::SkinnedMeshRenderer, 12, skin));
+    let mut mesh = triangle();
+    let channel = json!({"name": "smile", "nameHash": unity_path_crc32("smile"),
+                         "frameIndex": 0, "frameCount": 1});
+    mesh["m_Shapes"] = json!({"channels": [channel]});
+    objects.push((ClassId::Mesh, 20, mesh));
+    let active = unity_path_crc32("m_IsActive");
+    let event = json!({"time": 0.5, "functionName": "Say", "data": "hello", "intParameter": 3});
+    let walk = mecanim_clip(
+        "walk",
+        &[
+            (4, 0, 1, "Bone", &[1.0, 2.0, 3.0]),
+            (4, 0, 1, "Nowhere", &[1.0, 2.0, 3.0]),
+            (1, 0, active, "Bone", &[0.0]),
+            (137, 20, unity_path_crc32("smile"), "Bone", &[75.0]),
+            (137, 0, 12345, "Bone", &[1.0]),
+            // The clip data ends before this binding.
+            (137, 0, 999, "Bone", &[]),
+        ],
+        json!([event]),
+    );
+    objects.push((ClassId::AnimationClip, 300, walk));
+    // Nothing of it is a Transform curve, so no model holds it.
+    let shout = mecanim_clip("shout", &[(1, 0, active, "Bone", &[1.0])], json!([event]));
+    objects.push((ClassId::AnimationClip, 301, shout));
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let tmp = tempfile::tempdir().unwrap();
+    let report = export(&mut workspace, tmp.path(), &all());
+    assert_all_accounted(&report);
+    assert_eq!(count(&report, "AnimationClip"), (2, 2, 0));
+
+    let read = |path: &Path| -> AnimationSidecar {
+        serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+    };
+    let model = &report
+        .manifest
+        .characters
+        .first()
+        .unwrap_or_else(|| &report.manifest.props[0]);
+    let beside = tmp
+        .path()
+        .join("assets")
+        .join(&model.asset_path)
+        .with_extension("clips.json");
+    let clips = read(&beside).clips;
+    assert_eq!(clips.len(), 1);
+    let walk = &clips[0].clip;
+    assert!(walk.loop_time);
+    assert_eq!(
+        (walk.stop_time, walk.binding_count, walk.tracks.len()),
+        (1.0, 6, 0)
+    );
+    assert_eq!(clips[0].unbound_tracks.len(), 1);
+    assert_eq!(
+        clips[0].unbound_tracks[0].path_hash,
+        unity_path_crc32("Nowhere")
+    );
+    assert_eq!(walk.events[0].string, "hello");
+    assert_eq!(walk.events[0].int, 3);
+    let curves: Vec<_> = walk
+        .curves
+        .iter()
+        .map(|c| {
+            (
+                c.path.as_deref(),
+                c.component.as_str(),
+                c.property.as_deref(),
+                c.values[0],
+            )
+        })
+        .collect();
+    assert_eq!(
+        curves,
+        [
+            (Some("Bone"), "GameObject", Some("m_IsActive"), 0.0),
+            (
+                Some("Bone"),
+                "SkinnedMeshRenderer",
+                Some("blendShape.smile"),
+                75.0
+            ),
+            (Some("Bone"), "SkinnedMeshRenderer", None, 1.0),
+        ]
+    );
+    let alone = read(&tmp.path().join("assets/animations/shout.json")).clips;
+    assert_eq!(alone[0].source.path_id, 301);
+    assert_eq!(
+        alone[0].clip.curves[0].property.as_deref(),
+        Some("m_IsActive")
+    );
+
+    let found: Vec<_> = saved(tmp.path())
+        .into_iter()
+        .filter(|l| l.class == "AnimationClip")
+        .map(|l| (l.path_id, l.stage, l.reason))
+        .collect();
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert!(
+        found
+            .iter()
+            .all(|(id, stage, _)| *id == 300 && stage == "curve"),
+        "{found:?}"
+    );
+    let reasons: Vec<_> = found.iter().map(|f| f.2.as_str()).collect();
+    assert_eq!(
+        reasons[0],
+        "decode: 1 curves are not read: class 137 attribute 999 has no curve data"
+    );
+    assert!(
+        reasons[1].starts_with("decode: 1 of 3 other curves are unresolved"),
+        "{reasons:?}"
+    );
+    assert!(
+        reasons[2].starts_with("filter: 1 of 2 transform curves"),
+        "{reasons:?}"
+    );
+
+    // A second run over the same output keeps the records and the files.
+    let report = export(&mut workspace, tmp.path(), &all());
+    assert_all_accounted(&report);
+    assert_eq!(
+        saved(tmp.path())
+            .iter()
+            .filter(|l| l.stage == "curve")
+            .count(),
+        3
+    );
+    assert!(beside.is_file() && tmp.path().join("assets/animations/shout.json").is_file());
+}
+
+/// An Animator at path id 900 with the controller of one clip, which switches the node at
+/// `path` on. Its GameObject is 1.
+fn switching_animator(path: &str) -> Objects {
+    let active = unity_path_crc32("m_IsActive");
+    let switch = mecanim_clip("switch", &[(1, 0, active, path, &[1.0])], json!([]));
+    vec![
+        (
+            ClassId::Animator,
+            900,
+            json!({"m_GameObject": to(1), "m_Enabled": true, "m_Controller": to(901)}),
+        ),
+        (
+            ClassId::AnimatorController,
+            901,
+            json!({"m_AnimationClips": [to(902)]}),
+        ),
+        (ClassId::AnimationClip, 902, switch),
+    ]
+}
+
+/// The path and property of the curve of the one controller clip in `components`.
+fn switched(components: &[&ComponentData]) -> (Option<String>, Option<String>) {
+    let mut clips = components
+        .iter()
+        .filter_map(|c| c.controller.as_ref())
+        .flat_map(|c| c.clips.iter().flatten());
+    let curve = &clips.next().unwrap().curves[0];
+    assert!(clips.next().is_none());
+    (curve.path.clone(), curve.property.clone())
+}
+
+fn named(path: &str) -> (Option<String>, Option<String>) {
+    (Some(path.to_owned()), Some("m_IsActive".to_owned()))
+}
+
+#[test]
+fn the_clips_of_controllers_in_documents_name_what_they_point_at() {
+    // Without a mesh the hierarchy is a runtime document, with one it is beside a model.
+    for meshed in [false, true] {
+        let mut objects = node(1, "Owner", true, 0, &[11], &[900]);
+        let extra: &[i64] = if meshed { &[12] } else { &[] };
+        objects.extend(node(10, "Child", true, 2, &[], extra));
+        if meshed {
+            let skin = json!({"m_GameObject": to(10), "m_Enabled": true, "m_Mesh": to(20)});
+            objects.push((ClassId::SkinnedMeshRenderer, 12, skin));
+            objects.push((ClassId::Mesh, 20, triangle()));
+        }
+        objects.extend(switching_animator("Child"));
+        let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+        let tmp = tempfile::tempdir().unwrap();
+        let report = export(&mut workspace, tmp.path(), &all());
+        assert_all_accounted(&report);
+
+        let assets = tmp.path().join("assets");
+        let path = match report.manifest.runtime_scenes.first() {
+            Some(entry) => assets.join(&entry.asset_path),
+            None => {
+                let model = report.manifest.characters.iter();
+                let model = model.chain(&report.manifest.props).next().unwrap();
+                assets.join(&model.asset_path).with_extension("unity.json")
+            }
+        };
+        assert_eq!(report.manifest.runtime_scenes.is_empty(), meshed);
+        let scene: Scene = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let components: Vec<_> = scene.objects.iter().flat_map(|o| &o.components).collect();
+        assert_eq!(switched(&components), named("Child"), "meshed: {meshed}");
+    }
+
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("Canvas.assets");
+    let canvas = canvas_with(1, &[900], switching_animator("Button"));
+    fs::write(&input, canvas).unwrap();
+    let mut workspace = load_path(input).unwrap();
+    let out = tmp.path().join("export");
+    let report = export(&mut workspace, &out, &all());
+    assert_all_accounted(&report);
+    let panel = &report.manifest.ui_panels[0];
+    let bytes = fs::read(out.join("assets").join(&panel.asset_path)).unwrap();
+    let panel: UiPanelDoc = serde_json::from_slice(&bytes).unwrap();
+    let components: Vec<_> = panel.root.components.iter().collect();
+    assert_eq!(switched(&components), named("Button"));
+}
+
+#[test]
+fn an_export_without_a_ledger_lists_what_a_model_and_its_sidecar_do_not_hold() {
+    let mut objects = node(1, "Hero", true, 0, &[11], &[]);
+    objects.extend(node(10, "Bone", true, 2, &[], &[12]));
+    let skin = json!({"m_GameObject": to(10), "m_Enabled": true, "m_Mesh": to(20)});
+    objects.push((ClassId::SkinnedMeshRenderer, 12, skin));
+    objects.push((ClassId::Mesh, 20, triangle()));
+    let walk = mecanim_clip(
+        "walk",
+        &[
+            (4, 0, 1, "Bone", &[1.0, 2.0, 3.0]),
+            (4, 0, 1, "Nowhere", &[1.0, 2.0, 3.0]),
+            (137, 0, 12345, "Bone", &[1.0]),
+        ],
+        json!([]),
+    );
+    objects.push((ClassId::AnimationClip, 300, walk));
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let roots: Vec<AssetRef> = discover_hierarchy_groups(&workspace, None)
+        .into_iter()
+        .flat_map(|group| group.roots)
+        .collect();
+    let clips = collect_loaded_animation_clips(&workspace);
+    let options = GltfSceneOptions::default();
+
+    let lost = |model: &Path| -> Vec<(i64, String, String)> {
+        assert!(model.with_extension("clips.json").is_file(), "{model:?}");
+        let path = model.with_extension("clips.losses.json");
+        let losses: Vec<Loss> = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        losses
+            .into_iter()
+            .map(|l| {
+                let kind = l.reason.split_once(" (").map_or(&*l.reason, |r| r.0);
+                (l.path_id, l.stage, kind.to_owned())
+            })
+            .collect()
+    };
+    let curve = |reason: &str| (300, "curve".to_owned(), reason.to_owned());
+    let expected = [
+        curve("decode: 1 of 1 other curves are unresolved"),
+        curve("filter: 1 of 2 transform curves address no node of an exported model that plays the clip"),
+    ];
+
+    let tmp = tempfile::tempdir().unwrap();
+    let glb = tmp.path().join("one.glb");
+    export_hierarchy_glb(&workspace, &roots, &clips, &glb, &options).unwrap();
+    assert_eq!(lost(&glb), expected);
+
+    let gltf = tmp.path().join("two.gltf");
+    export_hierarchy_gltf_dir(&workspace, &roots, &clips, &gltf, &options).unwrap();
+    assert_eq!(lost(&gltf), expected);
+
+    let all_dir = tmp.path().join("all");
+    let reports = export_all_hierarchies(&workspace, &all_dir, None, None, true, &options).unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(lost(&reports[0].output_path), expected);
 }
 
 #[test]

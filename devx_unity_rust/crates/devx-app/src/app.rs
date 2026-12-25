@@ -799,7 +799,8 @@ mod tests {
                 streamed_curves: 0,
                 dense_curves: 3,
                 constant_curves: 0,
-                events: vec![(0.5, "Step".into())],
+                events: vec![(0.5, "Step").into()],
+                ..Default::default()
             },
             selected_track: 0,
         };
