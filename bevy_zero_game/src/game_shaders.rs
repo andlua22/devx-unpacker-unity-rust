@@ -827,25 +827,7 @@ mod tests {
             AssetSourceId::Default,
             AssetSourceBuilder::new(move || Box::new(reader.clone())),
         )
-        .add_plugins(
-            DefaultPlugins
-                .set(bevy::window::WindowPlugin {
-                    primary_window: None,
-                    exit_condition: bevy::window::ExitCondition::DontExit,
-                    ..default()
-                })
-                .set(bevy::render::RenderPlugin {
-                    render_creation: bevy::render::settings::WgpuSettings {
-                        backends: None,
-                        ..default()
-                    }
-                    .into(),
-                    ..default()
-                })
-                .disable::<bevy::winit::WinitPlugin>()
-                .disable::<bevy::audio::AudioPlugin>()
-                .disable::<bevy::log::LogPlugin>(),
-        );
+        .add_plugins(crate::test_app::headless_plugins());
         register_urp_surface_extension(&app);
         app.finish();
         app.cleanup();

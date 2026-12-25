@@ -631,6 +631,33 @@ mod smoke_pose;
 mod smoke_scenario;
 mod smoke_terrain;
 
+#[cfg(test)]
+mod test_app {
+    use bevy::app::PluginGroupBuilder;
+    use bevy::prelude::*;
+
+    /// `DefaultPlugins` with no window, GPU, audio or log: real asset loading for tests.
+    pub(crate) fn headless_plugins() -> PluginGroupBuilder {
+        DefaultPlugins
+            .set(bevy::window::WindowPlugin {
+                primary_window: None,
+                exit_condition: bevy::window::ExitCondition::DontExit,
+                ..default()
+            })
+            .set(bevy::render::RenderPlugin {
+                render_creation: bevy::render::settings::WgpuSettings {
+                    backends: None,
+                    ..default()
+                }
+                .into(),
+                ..default()
+            })
+            .disable::<bevy::winit::WinitPlugin>()
+            .disable::<bevy::audio::AudioPlugin>()
+            .disable::<bevy::log::LogPlugin>()
+    }
+}
+
 impl SmokeCaptureConfig {
     fn select_server(&mut self, client: &mut crate::net::gs::Client2Gs) -> Result<Option<u32>, String> {
         let Some(map) = self.requested_map else {

@@ -88,12 +88,15 @@ impl ResMgr {
     }
 }
 
-/// Retains strong handles to modular character GLBs & scenes spawned across Lobby/InGame
+/// Retains strong handles to the modular character scenes spawned across Lobby/InGame
 /// so rapid `MainLobby -> WarChoice -> LoadingScene -> InGame` transitions never drop and
 /// reload active character sub-assets mid-spawn.
+///
+/// Only the scene: requesting the GLB itself beside its `#Scene0` reads the file again, which
+/// replaces the scene and respawns what was spawned from it.
 #[derive(Resource, Default)]
 pub struct PinnedCharacterAssets {
-    pub handles: std::collections::HashMap<String, (Handle<bevy::gltf::Gltf>, Handle<WorldAsset>)>,
+    pub handles: std::collections::HashMap<String, Handle<WorldAsset>>,
 }
 
 /// Registers [`ResMgr`] and keeps it synchronized with `GameConfigs` & `AssetManifest`.
@@ -115,18 +118,14 @@ impl Plugin for ResMgrPlugin {
     }
 }
 
-fn pin_spawned_character_part_assets(
-    asset_server: Res<AssetServer>,
+pub(crate) fn pin_spawned_character_part_assets(
     mut pinned: ResMut<PinnedCharacterAssets>,
     parts: Query<&WorldAssetRoot, Added<crate::actor_rig::CharacterPartTintKind>>,
 ) {
     for root in &parts {
         if let Some(asset_path) = root.0.path() {
             let base = asset_path.path().to_string_lossy().replace('\\', "/");
-            pinned
-                .handles
-                .entry(base.clone())
-                .or_insert_with(|| (asset_server.load(base), root.0.clone()));
+            pinned.handles.entry(base).or_insert_with(|| root.0.clone());
         }
     }
 }
