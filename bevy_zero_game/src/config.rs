@@ -1252,6 +1252,24 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
+    /// A version 3 base save as the game wrote it at commit 5c181f3.
+    const BASE_SAVE_V3: &str = include_str!("config/fixtures/base_v3.json");
+
+    #[test]
+    fn a_version_3_base_save_loads_every_value_it_was_written_with() {
+        let tmp = temp_base("base_v3", BASE_SAVE_V3);
+        let base = BaseSaveData::load_from_disk(&tmp).expect("version 3 loads");
+        let _ = std::fs::remove_file(&tmp);
+        let written: serde_json::Value = serde_json::from_str(BASE_SAVE_V3).expect("json");
+        assert_eq!(serde_json::to_value(&base).expect("serialize"), written);
+        // The same account on the same server finds the file where it was left.
+        let data_dir = PlayerProfileSave::resolve_save_path();
+        assert_eq!(
+            BaseSaveData::resolve_role_save_path("Account_A", 7),
+            data_dir.parent().expect("parent").join("bases/7/fc1e171cba95c148.json")
+        );
+    }
+
     /// A version 2 base save as the game wrote it before version 3: a generator and a tier 3 wall.
     const BASE_SAVE_V2: &str = r#"{
         "version": 2,

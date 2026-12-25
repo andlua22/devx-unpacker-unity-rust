@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::config::{
-    BaseSaveData, LobbyMetaSave, SavedBlueprintSlot, SavedChatEntry, SavedFriendEntry,
+    LobbyMetaSave, SavedBlueprintSlot, SavedChatEntry, SavedFriendEntry,
     list_ui_icon_assets, resolve_ui_icon_path,
 };
 use crate::net::transport::NetClientState;
@@ -1490,7 +1490,6 @@ fn prepare_blueprint_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) {
     set_node_text(&mut doc.root, "txt_myq", &ctx.profile.diamond.to_string());
     set_node_text(&mut doc.root, "txt_coupon", &ctx.profile.coupons.to_string());
 
-    let disk_base = BaseSaveData::load_from_disk(&BaseSaveData::resolve_save_path());
     let slots = &ctx.profile.lobby_meta.saved_blueprints;
     let first = slots.first().cloned().unwrap_or(SavedBlueprintSlot {
         id: 1,
@@ -1500,18 +1499,17 @@ fn prepare_blueprint_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) {
         wood_cost: 180,
         stone_cost: 90,
     });
-    let live_buildings = disk_base.as_ref().map_or(first.part_count, |b| b.structures.len() as u32);
-    let live_wood = disk_base.as_ref().map_or(first.wood_cost, |b| b.wood);
-    let live_stone = disk_base.as_ref().map_or(first.stone_cost, |b| b.stone);
-    let live_iron = disk_base.as_ref().map_or(45, |b| b.iron);
-    let total_mat = live_wood + live_stone + live_iron;
+    // The totals are those of the first slot. A slot records no iron, so that number is fixed.
+    // [designed]
+    let iron = 45;
+    let total_mat = first.wood_cost + first.stone_cost + iron;
 
-    set_node_text(&mut doc.root, "txt_cost_building", &live_buildings.to_string());
+    set_node_text(&mut doc.root, "txt_cost_building", &first.part_count.to_string());
     set_node_text(&mut doc.root, "txt_cost_floor", &first.floor_count.to_string());
     set_node_text(&mut doc.root, "txt_cost_total", &total_mat.to_string());
-    set_node_text(&mut doc.root, "txt_cost_wood", &live_wood.to_string());
-    set_node_text(&mut doc.root, "txt_cost_stone", &live_stone.to_string());
-    set_node_text(&mut doc.root, "txt_cost_iron", &live_iron.to_string());
+    set_node_text(&mut doc.root, "txt_cost_wood", &first.wood_cost.to_string());
+    set_node_text(&mut doc.root, "txt_cost_stone", &first.stone_cost.to_string());
+    set_node_text(&mut doc.root, "txt_cost_iron", &iron.to_string());
 
     let total_rows = slots.len().max(1);
     if let Some(scp) = find_panel_node_mut(&mut doc.root, "scp_task")

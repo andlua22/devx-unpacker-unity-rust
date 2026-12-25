@@ -71,7 +71,7 @@ decoded `.oc` configuration tables) with an authoritative 100-player `std::net` 
     Local UDP protocol v7 replicates the held item, survival supplies and vehicle motion:
     run the same version of the client and dedicated server.
   - **Persistent Base Saves & Accessible BattlePanel HUD (`[F5]`)**: Atomic `BaseSaveData` snapshots
-    (`~/.local/share/bevy_zero_game/base_save.json`), APK `1BattlePanel_*` framing, a player-centered crop of the original map texture,
+    (`~/.local/share/bevy_zero_game/bases/<server>/<account hash>.json`), APK `1BattlePanel_*` framing, a player-centered crop of the original map texture,
     weapon/tool slot icons, `Tab` bag, backquote crafting, `8` quick medicine, and a 100-player stress-bot
     toggle, and high-contrast A11y HUD styling. Match supplies live in `BagMgr`; only native depot goods, GS offers and lobby cosmetics enter `StoreMgr`.
 - `DevSandbox` (`F12`) — Asset Explorer (`F1` Scene Explorer, `F2` Battle Stage, `F3` Model &

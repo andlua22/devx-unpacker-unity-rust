@@ -1,0 +1,42 @@
+{
+  "version": 3,
+  "wood": 420,
+  "stone": 210,
+  "iron": 88,
+  "fiber": 55,
+  "ammo": 120,
+  "bandages": 4,
+  "generator_fuel": 750,
+  "structures": [
+    {
+      "part_id": 505117,
+      "x": 4.25,
+      "y": 12.0,
+      "z": -8.5,
+      "yaw_deg": 270,
+      "hp": 150000,
+      "max_hp": 200000,
+      "is_open": true,
+      "fuel": 750
+    }
+  ],
+  "owner_key": {
+    "account_name": "Account_A",
+    "server_id": 10
+  },
+  "inventory": {
+    "50001": 90,
+    "50006": 12
+  },
+  "craft_queue": {
+    "entries": [
+      {
+        "drawing_id": 7,
+        "remaining_count": 2,
+        "remaining_seconds": 1.5,
+        "batch_seconds": 4.0,
+        "facility_id": 3
+      }
+    ]
+  }
+}

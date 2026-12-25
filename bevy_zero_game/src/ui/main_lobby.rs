@@ -13,7 +13,7 @@ use bevy::ui_widgets::{Activate, Button, observe};
 
 use crate::auth::{AuthMgr, NAME_ERR_EMPTY, NAME_ERR_SPECIAL, PlatformMgr, check_name};
 use crate::config::{
-    BaseSaveData, GameConfigs, KeybindProfile, LocalizationDb,
+    GameConfigs, KeybindProfile, LocalizationDb,
     PlayerProfileSave, PlayerProfileStorage, PlayerSessionPrefs, SavedBlueprintSlot,
     SavedChatEntry, SavedFriendEntry,
 };
@@ -3379,7 +3379,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             ctx.ui_state.status_toast.clear();
         }
         LobbyAction::SaveBlueprintSlot => {
-            let disk_base = BaseSaveData::load_from_disk(&BaseSaveData::resolve_save_path());
             let next_id = ctx
                 .profile
                 .lobby_meta
@@ -3389,14 +3388,14 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 .max()
                 .unwrap_or(0)
                 + 1;
-            let part_count = disk_base.as_ref().map_or(24, |b| (b.structures.len() as u32).max(12));
+            // A new slot has fixed numbers: the lobby has no base to measure. [designed]
             let slot = SavedBlueprintSlot {
                 id: next_id,
                 name: format!("Fortress Blueprint #{next_id}"),
-                part_count,
-                floor_count: (part_count / 4).max(2),
-                wood_cost: disk_base.as_ref().map_or(240, |b| b.wood.max(120)),
-                stone_cost: disk_base.as_ref().map_or(140, |b| b.stone.max(80)),
+                part_count: 24,
+                floor_count: 6,
+                wood_cost: 240,
+                stone_cost: 140,
             };
             if ctx.profile.lobby_meta.saved_blueprints.len() < 12 {
                 ctx.profile.lobby_meta.saved_blueprints.push(slot);

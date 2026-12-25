@@ -168,7 +168,7 @@ pub fn decode_base_save(raw: &str) -> Result<DecodedBaseSave, String> {
     }
 }
 
-/// Persistent player base snapshot (`base_save.json`) inspired by APK `DataSaveMgr` / `HomeData`.
+/// Persistent player base snapshot (`bases/<server>/<account hash>.json`) inspired by APK `DataSaveMgr` / `HomeData`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct BaseSaveData {
@@ -213,21 +213,13 @@ impl BaseSaveData {
         for byte in account.as_bytes() {
             hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
         }
-        Self::resolve_save_path()
+        PlayerProfileSave::resolve_save_path()
             .parent()
             .unwrap_or_else(|| Path::new("."))
             .join("bases")
             .join(server_id.to_string())
             .join(format!("{hash:016x}.json"))
     }
-    /// Returns `~/.local/share/bevy_zero_game/base_save.json` (or `XDG_DATA_HOME` equivalent).
-    pub fn resolve_save_path() -> PathBuf {
-        PlayerProfileSave::resolve_save_path()
-            .parent()
-            .map(|dir| dir.join("base_save.json"))
-            .unwrap_or_else(|| std::env::temp_dir().join("bevy_zero_game_base_save.json"))
-    }
-
     /// Loads saved base snapshot from disk if present and valid. A file in the old format or a
     /// refused one gives no base, as a missing file does.
     pub fn load_from_disk(path: &Path) -> Option<Self> {
@@ -245,7 +237,7 @@ impl BaseSaveData {
         }
     }
 
-    /// Atomically writes `base_save.json` via temporary sibling + rename. Replaces a file of the
+    /// Atomically writes the base file via temporary sibling + rename. Replaces a file of the
     /// old format, but not a damaged one, one of a newer version or one of another owner.
     pub fn save_atomic(&self, path: &Path) -> Result<(), String> {
         if path.exists() {
