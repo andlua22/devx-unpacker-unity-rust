@@ -1,22 +1,26 @@
 //! Pure-Bevy 1:1 `EasyBuildSystem` `BuildManager` & `BuilderBehaviour` controller backed by
 //! decoded `cfg.BuildPart.json`, socket support validation, and UDP structure operations.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use bevy::prelude::*;
 
 use crate::audio_mgr::AudioManager;
 use crate::config::{
     BuildPartDetectCfgEntry, BuildPartEntry, BuildSkinCfgEntry, DecodedOcFile, GameConfigs,
-    resolve_assets_root,
+    LocalizationDb, resolve_assets_root,
 };
 use crate::effect_mgr::EffectMgr;
 use crate::net::protocol::{
     OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::NetClientState;
+use crate::sim::building::{next_tier, place_cost};
+use crate::sim::ids::part_id;
+use crate::sim::tables::GameTables;
 use crate::states::AppState;
 use crate::survival::{HotbarItem, SurvivalSessionState};
+use crate::ui::panel_loader::strip_rich_text_tags;
 use crate::world_physics::{
     BuildPieceKind, ReplicatedStructure, TerrainColliderGrid, WorldRayHit, compute_build_snap,
 };
@@ -111,52 +115,6 @@ impl BuildManager {
                 .push(skin.clone());
         }
         self.synced = !self.by_id.is_empty();
-    }
-
-    pub fn base_part_id(kind: BuildPieceKind, tier: u8) -> i32 {
-        let base = match kind {
-            BuildPieceKind::Foundation => 24000,
-            BuildPieceKind::Wall => 24012,
-            BuildPieceKind::Roof => 24036,
-            BuildPieceKind::DoorFrame => 24076,
-            BuildPieceKind::Door => 24056,
-            BuildPieceKind::Ramp => 24008,
-            BuildPieceKind::Workbench => 28000,
-            BuildPieceKind::Turret => 504101,
-            BuildPieceKind::Generator => 24080,
-            BuildPieceKind::Battery => 24084,
-            BuildPieceKind::ElectricTurret => 504111,
-            BuildPieceKind::TriangleFoundation => 24004,
-            BuildPieceKind::HalfWall => 24016,
-            BuildPieceKind::WindowWall => 24044,
-            BuildPieceKind::TriangleRoof => 24040,
-            BuildPieceKind::SlopedRoof => 24024,
-            BuildPieceKind::LStairs => 24028,
-            BuildPieceKind::DoubleDoor => 24060,
-            BuildPieceKind::Fence => 24020,
-            BuildPieceKind::TerritoryCabinet => 26006,
-            BuildPieceKind::Furnace => 26508,
-        };
-        if matches!(
-            kind,
-            BuildPieceKind::Foundation
-                | BuildPieceKind::TriangleFoundation
-                | BuildPieceKind::Wall
-                | BuildPieceKind::HalfWall
-                | BuildPieceKind::WindowWall
-                | BuildPieceKind::Fence
-                | BuildPieceKind::Roof
-                | BuildPieceKind::TriangleRoof
-                | BuildPieceKind::SlopedRoof
-                | BuildPieceKind::LStairs
-                | BuildPieceKind::DoorFrame
-                | BuildPieceKind::Door
-                | BuildPieceKind::DoubleDoor
-        ) {
-            base + i32::from(tier.saturating_sub(1).min(3))
-        } else {
-            base
-        }
     }
 
     /// Generates `EasyBuildSystem` sockets for a placed `ReplicatedStructure`.
@@ -410,7 +368,7 @@ impl BuildManager {
             candidate_pos + Vec3::new(half.x + pad_pos.x, half.y * 2.0 + pad_pos.y, half.z + pad_pos.z);
 
         for existing in structures {
-            let ex_part_id = Self::base_part_id(existing.kind, existing.tier);
+            let ex_part_id = part_id(existing.kind, existing.tier);
             if rule.ignore_part_id.contains(&ex_part_id) {
                 continue;
             }
@@ -528,7 +486,7 @@ impl BuildManager {
             if stab <= 0.0 {
                 unsupported.push(s.id);
             }
-            let part_id = Self::base_part_id(s.kind, s.tier);
+            let part_id = part_id(s.kind, s.tier);
             let skin_id = structure_skins.get(&s.id).copied().unwrap_or(0);
             self.part_dic.insert(
                 s.id,
@@ -577,6 +535,14 @@ pub fn perform_builder_operation(
         .map_or(Vec3::ZERO, |s| s.pos);
     match op_kind {
         BuilderOpKind::Upgrade => {
+            // Nothing to ask for, and nothing to play, at the top of the chain.
+            if client
+                .structures
+                .get(&target_id)
+                .is_some_and(|s| next_tier(s.kind, s.tier).is_none())
+            {
+                return;
+            }
             client.send_world_op(OP_UPGRADE_BUILD, target_id, 0, 0, pos);
             fx.play_effect_at_world_pos(35, pos, 0.0, Some(configs));
             audio.play_at_pos(487, pos, Some(configs));
@@ -638,7 +604,7 @@ impl BuildPartCatalog {
     pub fn from_entries(entries: &[BuildPartEntry]) -> Self {
         let mut by_kind = HashMap::new();
         for kind in BuildPieceKind::ALL {
-            if let Some(entry) = match_entry_for_kind(kind, entries) {
+            if let Some(entry) = entries.iter().find(|e| e.id == part_id(kind, 1)) {
                 by_kind.insert(kind as u8, entry.clone());
             }
         }
@@ -678,39 +644,6 @@ impl BuildPartCatalog {
     pub fn can_rotate_after_build(&self, kind: BuildPieceKind) -> bool {
         self.entry_for(kind).is_none_or(|e| e.can_rotate_after_build)
     }
-}
-
-fn match_entry_for_kind(
-    kind: BuildPieceKind,
-    entries: &[BuildPartEntry],
-) -> Option<&BuildPartEntry> {
-    let preferred_id = BuildManager::base_part_id(kind, 1);
-    if let Some(exact) = entries.iter().find(|e| e.id == preferred_id) {
-        return Some(exact);
-    }
-    let needle = match kind {
-        BuildPieceKind::Foundation => "地基",
-        BuildPieceKind::TriangleFoundation => "三角地基",
-        BuildPieceKind::Wall => "墙壁",
-        BuildPieceKind::HalfWall => "半墙",
-        BuildPieceKind::WindowWall => "窗户墙",
-        BuildPieceKind::Roof => "天花板",
-        BuildPieceKind::TriangleRoof => "三角天花板",
-        BuildPieceKind::SlopedRoof => "屋顶",
-        BuildPieceKind::LStairs => "L形楼梯",
-        BuildPieceKind::DoorFrame => "门框",
-        BuildPieceKind::Door => "单扇门",
-        BuildPieceKind::DoubleDoor => "双扇门",
-        BuildPieceKind::Fence => "围栏",
-        BuildPieceKind::Ramp => "台阶",
-        BuildPieceKind::Workbench => "工作台",
-        BuildPieceKind::TerritoryCabinet => "领地柜",
-        BuildPieceKind::Furnace => "熔炉",
-        BuildPieceKind::Turret | BuildPieceKind::ElectricTurret => "机枪",
-        BuildPieceKind::Generator => "发电",
-        BuildPieceKind::Battery => "蓄电",
-    };
-    entries.iter().find(|e| e.name.contains(needle))
 }
 
 /// Live client-side `BuildManager` / `BuilderBehaviour` placement and operation state.
@@ -753,7 +686,40 @@ impl Default for BuilderManagerState {
     }
 }
 
-/// Result of evaluating a candidate building placement against sockets, collisions, terrain, and wood stock.
+/// What placing a piece takes, beside what the player holds of that item.
+#[derive(Debug, Clone)]
+pub struct PlacementStock {
+    pub item_name: String,
+    pub need: i32,
+    pub have: i32,
+}
+
+impl PlacementStock {
+    /// Reads the cost the server charges. A shape without one cannot be paid for.
+    pub fn of(
+        kind: BuildPieceKind,
+        configs: &GameConfigs,
+        l10n: &LocalizationDb,
+        inventory: &BTreeMap<i32, i32>,
+    ) -> Self {
+        let (item_id, need) = place_cost(&GameTables::shared(), kind).unwrap_or((0, i32::MAX));
+        let item_name = configs
+            .item_cfgs
+            .iter()
+            .find(|item| item.id == item_id)
+            .map_or_else(
+                || format!("Item #{item_id}"),
+                |item| strip_rich_text_tags(l10n.tr(&item.name)),
+            );
+        Self {
+            item_name,
+            need,
+            have: inventory.get(&item_id).copied().unwrap_or(0),
+        }
+    }
+}
+
+/// Result of evaluating a candidate building placement against sockets, collisions, terrain, and material stock.
 #[derive(Debug, Clone)]
 pub struct BuildPlacementEval {
     pub valid: bool,
@@ -853,7 +819,7 @@ pub fn evaluate_build_placement(
     kind: BuildPieceKind,
     rot_steps: u8,
     free_build_mode: bool,
-    wood_stock: u32,
+    stock: &PlacementStock,
 ) -> BuildPlacementEval {
     let (pos, snapped_rot, snapped_to_socket, stability_pct) = if free_build_mode {
         (hit.point, rot_steps & 3, false, 100)
@@ -880,7 +846,7 @@ pub fn evaluate_build_placement(
         (p, r, false, stab)
     };
 
-    if wood_stock < kind.wood_cost() {
+    if stock.have < stock.need {
         return BuildPlacementEval {
             valid: false,
             pos,
@@ -888,9 +854,11 @@ pub fn evaluate_build_placement(
             snapped_to_socket,
             stability_pct,
             reason: format!(
-                "Need {} Wood for {} (Have {wood_stock})",
-                kind.wood_cost(),
-                kind.label()
+                "Need {} {} for {} (Have {})",
+                stock.need,
+                stock.item_name,
+                kind.label(),
+                stock.have
             ),
         };
     }
@@ -1039,9 +1007,10 @@ pub fn evaluate_build_placement(
         snapped_to_socket,
         stability_pct,
         reason: format!(
-            "[LMB] Place {} (-{} Wood) | [R] Rotate | {} ({stability_pct}%)",
+            "[LMB] Place {} (-{} {}) | [R] Rotate | {} ({stability_pct}%)",
             kind.label(),
-            kind.wood_cost(),
+            stock.need,
+            stock.item_name,
             snap_tag,
         ),
     }
@@ -1113,6 +1082,10 @@ mod tests {
     use super::*;
     use crate::world_physics::{SEA_LEVEL_Y, WorldHitTarget};
 
+    fn stock(have: i32) -> PlacementStock {
+        PlacementStock { item_name: "Wood".to_owned(), need: 50, have }
+    }
+
     #[test]
     fn loads_real_build_part_cfg_and_maps_all_piece_kinds() {
         let catalog = BuildPartCatalog::load_default().expect("cfg.BuildPart.json must load");
@@ -1125,6 +1098,29 @@ mod tests {
         }
         assert_eq!(catalog.rot_step_delta(BuildPieceKind::Foundation), 1);
         assert!(catalog.can_rotate_after_build(BuildPieceKind::Foundation));
+        for kind in BuildPieceKind::ALL {
+            assert_eq!(catalog.entry_for(kind).unwrap().id, part_id(kind, 1), "{kind:?}");
+        }
+        // The rows of these four were wrong ids before, with other rotation rules.
+        for kind in [BuildPieceKind::Workbench, BuildPieceKind::Generator, BuildPieceKind::Battery] {
+            assert!(catalog.can_rotate_after_build(kind), "{kind:?}");
+        }
+        assert_eq!(catalog.rot_step_delta(BuildPieceKind::Generator), 1);
+        assert_eq!(catalog.rot_step_delta(BuildPieceKind::Battery), 1);
+    }
+
+    #[test]
+    fn placement_stock_is_the_server_cost_beside_the_held_amount_of_that_item() {
+        let inventory = BTreeMap::from([(50001, 30), (26006, 1), (26024, 9)]);
+        let (configs, l10n) = (GameConfigs::default(), LocalizationDb::default());
+        for (kind, need, have) in [
+            (BuildPieceKind::Wall, 50, 30),
+            (BuildPieceKind::Workbench, 30, 30),
+            (BuildPieceKind::TerritoryCabinet, 1, 1),
+        ] {
+            let stock = PlacementStock::of(kind, &configs, &l10n, &inventory);
+            assert_eq!((stock.need, stock.have), (need, have), "{kind:?}");
+        }
     }
 
     #[test]
@@ -1155,7 +1151,7 @@ mod tests {
             BuildPieceKind::Wall,
             0,
             false,
-            100,
+            &stock(100),
         );
         assert!(eval_ok.valid, "wall should snap to foundation edge: {}", eval_ok.reason);
 
@@ -1179,7 +1175,7 @@ mod tests {
             BuildPieceKind::Wall,
             0,
             false,
-            100,
+            &stock(100),
         );
         assert!(!eval_dup.valid, "duplicate socket placement must fail");
 
@@ -1198,7 +1194,7 @@ mod tests {
             BuildPieceKind::Door,
             0,
             false,
-            100,
+            &stock(100),
         );
         assert!(!unsupported.valid);
         let free_ok = evaluate_build_placement(
@@ -1209,7 +1205,7 @@ mod tests {
             BuildPieceKind::Door,
             0,
             true,
-            100,
+            &stock(100),
         );
         assert!(free_ok.valid);
     }
@@ -1375,7 +1371,7 @@ mod tests {
                 wall_kind,
                 0,
                 false,
-                200,
+                &stock(200),
             );
             assert!(eval.valid, "{wall_kind:?} should snap validly to foundation edge");
             assert!(eval.snapped_to_socket);
@@ -1402,7 +1398,7 @@ mod tests {
             BuildPieceKind::DoubleDoor,
             2,
             false,
-            200,
+            &stock(200),
         );
         assert!(d_eval.valid && d_eval.snapped_to_socket);
         assert_eq!(d_eval.rot_steps, 0);
@@ -1421,7 +1417,7 @@ mod tests {
             BuildPieceKind::SlopedRoof,
             0,
             false,
-            200,
+            &stock(200),
         );
         assert!(r_eval.valid && r_eval.snapped_to_socket);
 
@@ -1438,7 +1434,7 @@ mod tests {
             BuildPieceKind::TriangleFoundation,
             0,
             false,
-            200,
+            &stock(200),
         );
         assert!(adj_eval.valid && adj_eval.snapped_to_socket);
 
@@ -1455,7 +1451,7 @@ mod tests {
             BuildPieceKind::TerritoryCabinet,
             0,
             false,
-            200,
+            &stock(200),
         );
         assert!(tc_eval.valid);
     }

@@ -212,7 +212,6 @@ pub struct ServerWorld {
     last_broadcast_rev: u32,
     pub chat_log: Vec<(u8, u16, String, String)>,
     pub monster_specs: crate::monster_controller::MonsterSpecTable,
-    #[allow(dead_code, reason = "the cfg rules for buildings, vehicles and monsters read it")]
     pub(crate) tables: Arc<GameTables>,
     pub(crate) hand_tools: crate::weapons::HandAttackController,
     pub(crate) gun_stats: GunStatsTable,
@@ -2490,6 +2489,7 @@ fn clamp_utf8(s: &str, max_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::building::part_hp;
 
     fn accepted(kind: PacketKind) -> bool {
         let PacketKind::CraftResult { accepted, .. } = kind else {
@@ -3162,7 +3162,7 @@ mod tests {
     }
 
     fn structure(id: u32, owner_id: u16, kind: BuildPieceKind, tier: u8, pos: Vec3) -> ReplicatedStructure {
-        let max_hp = kind.max_hp_for_tier(tier);
+        let max_hp = part_hp(&GameTables::shared(), kind, tier).unwrap();
         ReplicatedStructure { id, owner_id, kind, tier, pos, rot_steps: 0, hp: max_hp, max_hp, is_open: false }
     }
 
@@ -3444,52 +3444,68 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_cost_stone_and_iron_by_tier_and_stop_at_the_cfg_chain_or_tier_4() {
+    fn a_workbench_takes_stone_and_iron_by_tier_and_a_wall_takes_its_next_cfg_row() {
         use crate::net::protocol::OP_UPGRADE_BUILD;
         let (mut world, address, pid) = world_with_player();
         let materials = |world: &ServerWorld| (held(world, pid, STONE_ITEM_ID), held(world, pid, IRON_ITEM_ID));
         let upgrade = |world: &mut ServerWorld| {
             world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
         };
-        // cfg has three workbench levels and five wall levels.
-        for (kind, hp, top) in [(BuildPieceKind::Workbench, [320, 480, 640], 3), (BuildPieceKind::Wall, [400, 600, 800], 4)] {
-            // Somebody else's piece, far away: neither is checked.
-            world.structures = vec![structure(1, 999, kind, 1, Vec3::splat(900.0))];
-            set_items(&mut world, pid, STONE_ITEM_ID, 19);
-            set_items(&mut world, pid, IRON_ITEM_ID, 100);
-            upgrade(&mut world);
-            assert_eq!((world.structures[0].tier, materials(&world)), (1, (19, 100)));
+        // Somebody else's piece, far away: neither is checked.
+        let far = Vec3::splat(900.0);
+        // The Workbench keeps the temporary stone and iron cost and stops at cfg's third level.
+        world.structures = vec![structure(1, 999, BuildPieceKind::Workbench, 1, far)];
+        set_items(&mut world, pid, STONE_ITEM_ID, 19);
+        set_items(&mut world, pid, IRON_ITEM_ID, 100);
+        upgrade(&mut world);
+        assert_eq!((world.structures[0].tier, materials(&world)), (1, (19, 100)));
 
-            set_items(&mut world, pid, STONE_ITEM_ID, 200);
-            world.structures[0].hp = 1;
+        set_items(&mut world, pid, STONE_ITEM_ID, 200);
+        world.structures[0].hp = 1;
+        upgrade(&mut world);
+        let piece = &world.structures[0];
+        assert_eq!((piece.tier, piece.hp, piece.max_hp), (2, 4000, 4000));
+        assert_eq!(materials(&world), (180, 100));
+        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 487);
+
+        set_items(&mut world, pid, IRON_ITEM_ID, 14);
+        upgrade(&mut world);
+        assert_eq!((world.structures[0].tier, materials(&world)), (2, (180, 14)));
+
+        set_items(&mut world, pid, IRON_ITEM_ID, 100);
+        upgrade(&mut world);
+        let piece = &world.structures[0];
+        assert_eq!((piece.tier, piece.hp, piece.max_hp), (3, 5000, 5000));
+        assert_eq!(materials(&world), (140, 85));
+        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 488);
+
+        upgrade(&mut world);
+        assert_eq!((world.structures[0].tier, materials(&world)), (3, (140, 85)));
+
+        // A wall climbs all five cfg levels; lv5 has less HP than lv4.
+        world.structures = vec![structure(1, 999, BuildPieceKind::Wall, 1, far)];
+        world.structures[0].hp = 1;
+        for (tier, hp, item_id, num, sound) in [
+            (2, 4000, STONE_ITEM_ID, 300, 487),
+            (3, 6000, IRON_ITEM_ID, 200, 488),
+            (4, 8000, 50010, 30, 489),
+            (5, 6000, 51009, 30, 489),
+        ] {
+            set_items(&mut world, pid, item_id, num - 1);
+            upgrade(&mut world);
+            assert_eq!(world.structures[0].tier, tier - 1);
+            assert_eq!(held(&world, pid, item_id), num - 1);
+
+            set_items(&mut world, pid, item_id, num + 7);
             upgrade(&mut world);
             let piece = &world.structures[0];
-            assert_eq!((piece.tier, piece.hp, piece.max_hp), (2, hp[0], hp[0]), "{kind:?}");
-            assert_eq!(materials(&world), (180, 100));
-            assert_eq!(world.pending_sounds.last().unwrap().sound_id, 487);
-
-            set_items(&mut world, pid, IRON_ITEM_ID, 14);
-            upgrade(&mut world);
-            assert_eq!((world.structures[0].tier, materials(&world)), (2, (180, 14)));
-
-            set_items(&mut world, pid, IRON_ITEM_ID, 100);
-            upgrade(&mut world);
-            let piece = &world.structures[0];
-            assert_eq!((piece.tier, piece.hp, piece.max_hp), (3, hp[1], hp[1]), "{kind:?}");
-            assert_eq!(materials(&world), (140, 85));
-            assert_eq!(world.pending_sounds.last().unwrap().sound_id, 488);
-
-            upgrade(&mut world);
-            if top == 4 {
-                let piece = &world.structures[0];
-                assert_eq!((piece.tier, piece.hp, piece.max_hp), (4, hp[2], hp[2]), "{kind:?}");
-                assert_eq!(materials(&world), (80, 55));
-                assert_eq!(world.pending_sounds.last().unwrap().sound_id, 489);
-                upgrade(&mut world);
-            }
-            let spent = if top == 4 { (80, 55) } else { (140, 85) };
-            assert_eq!((world.structures[0].tier, materials(&world)), (top, spent), "{kind:?}");
+            assert_eq!((piece.tier, piece.hp, piece.max_hp), (tier, hp, hp));
+            assert_eq!(held(&world, pid, item_id), 7);
+            assert_eq!(world.pending_sounds.last().unwrap().sound_id, sound);
         }
+        set_items(&mut world, pid, 51009, 100);
+        upgrade(&mut world);
+        assert_eq!((world.structures[0].tier, held(&world, pid, 51009)), (5, 100));
 
         // The parts with one cfg level cannot be upgraded at all.
         set_items(&mut world, pid, STONE_ITEM_ID, 200);
@@ -3509,10 +3525,10 @@ mod tests {
     }
 
     #[test]
-    fn demolish_refunds_half_the_wood_and_pickup_all_of_it_at_any_tier() {
+    fn demolish_refunds_half_the_placement_wood_and_pickup_all_of_it_at_any_tier() {
         let (mut world, address, pid) = world_with_player();
         let near = world.players[&pid].pos + Vec3::X * 3.0;
-        for (kind, half, full) in [(BuildPieceKind::Workbench, 15, 30), (BuildPieceKind::Wall, 7, 15)] {
+        for (kind, half, full) in [(BuildPieceKind::Workbench, 15, 30), (BuildPieceKind::Wall, 25, 50)] {
             // Demolish also takes another player's piece while raiding is on; pickup never does.
             for (op, owner_id, refund) in [
                 (crate::net::protocol::OP_DEMOLISH_BUILD, pid, half),
@@ -3526,6 +3542,195 @@ mod tests {
                 assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + refund, "{kind:?} op {op} owner {owner_id}");
                 assert_eq!(world.structures.len(), usize::from(refund == 0));
             }
+        }
+    }
+
+    /// The cfg.BuildPart rows of a shape from lv1 along `nextId`.
+    fn cfg_chain(kind: BuildPieceKind) -> Vec<crate::config::BuildPartEntry> {
+        let tables = GameTables::shared();
+        let mut chain = Vec::new();
+        let mut next = part_id(kind, 1);
+        while next > 0 {
+            let row = tables.build_parts.iter().find(|row| row.id == next).unwrap();
+            next = row.next_id;
+            chain.push(row.clone());
+        }
+        chain
+    }
+
+    /// A player holding plenty of every item a building can cost, the crafted ones included.
+    fn world_with_materials() -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        for kind in BuildPieceKind::ALL {
+            for row in cfg_chain(kind) {
+                set_items(&mut world, pid, row.material_info.unwrap().item_id, 10_000);
+            }
+        }
+        for item_id in [WOOD_ITEM_ID, STONE_ITEM_ID, IRON_ITEM_ID] {
+            set_items(&mut world, pid, item_id, 10_000);
+        }
+        (world, address, pid)
+    }
+
+    /// Runs `act` and returns what it did to every item count the player holds.
+    fn inventory_change(
+        world: &mut ServerWorld,
+        pid: u16,
+        act: impl FnOnce(&mut ServerWorld),
+    ) -> std::collections::BTreeMap<i32, i32> {
+        let mut change: std::collections::BTreeMap<i32, i32> =
+            world.players[&pid].inventory.counts().iter().map(|(&id, &num)| (id, -num)).collect();
+        act(world);
+        for (&id, &num) in world.players[&pid].inventory.counts() {
+            *change.entry(id).or_default() += num;
+        }
+        change.retain(|_, num| *num != 0);
+        change
+    }
+
+    fn place_at_the_player(world: &mut ServerWorld, address: &SocketAddr, pid: u16, kind: BuildPieceKind) {
+        let pos = world.players[&pid].pos.to_array();
+        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: part_id(kind, 1), pos };
+        world.structures.clear();
+        world.apply_world_request(address, request);
+    }
+
+    #[test]
+    fn every_supported_part_places_and_upgrades_from_cfg() {
+        use crate::net::protocol::OP_UPGRADE_BUILD;
+        let (mut world, address, pid) = world_with_materials();
+        for kind in BuildPieceKind::ALL {
+            let chain = cfg_chain(kind);
+            for (tier, row) in (1_u8..).zip(&chain) {
+                let info = row.material_info.as_ref().unwrap();
+                let change = inventory_change(&mut world, pid, |world| {
+                    if tier == 1 {
+                        place_at_the_player(world, &address, pid, kind);
+                    } else {
+                        let id = world.structures[0].id;
+                        world.apply_world_op(&address, OP_UPGRADE_BUILD, id, 0, 0, [0.0; 3]);
+                    }
+                });
+                let piece = &world.structures[0];
+                assert_eq!((piece.tier, i32::from(piece.hp), i32::from(piece.max_hp)), (tier, info.hp, info.hp), "{kind:?}");
+                // The temporary costs, pinned by `temporary_costs_only_for_the_six`, are not cfg's.
+                let temporary = if tier == 1 {
+                    matches!(
+                        kind,
+                        BuildPieceKind::Workbench
+                            | BuildPieceKind::Turret
+                            | BuildPieceKind::Generator
+                            | BuildPieceKind::Battery
+                            | BuildPieceKind::ElectricTurret
+                            | BuildPieceKind::Furnace
+                    )
+                } else {
+                    kind == BuildPieceKind::Workbench
+                };
+                if !temporary {
+                    assert_eq!(change, [(info.item_id, -info.need_num)].into(), "{kind:?} lv{tier}");
+                }
+            }
+            let id = world.structures[0].id;
+            let change = inventory_change(&mut world, pid, |world| {
+                world.apply_world_op(&address, OP_UPGRADE_BUILD, id, 0, 0, [0.0; 3]);
+            });
+            assert!(change.is_empty(), "{kind:?} past its chain: {change:?}");
+            assert_eq!(usize::from(world.structures[0].tier), chain.len(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn temporary_costs_only_for_the_six() {
+        use crate::net::protocol::{OP_DEMOLISH_BUILD, OP_UPGRADE_BUILD};
+        // Literals on purpose: the table in sim/building.rs is what is being checked.
+        let six = [
+            (BuildPieceKind::Workbench, 30),
+            (BuildPieceKind::Turret, 45),
+            (BuildPieceKind::Generator, 35),
+            (BuildPieceKind::Battery, 25),
+            (BuildPieceKind::ElectricTurret, 55),
+            (BuildPieceKind::Furnace, 25),
+        ];
+        let (mut world, address, pid) = world_with_materials();
+        for kind in BuildPieceKind::ALL {
+            let chain = cfg_chain(kind);
+            let cost = |tier: usize| {
+                let info = chain[tier].material_info.as_ref().unwrap();
+                (info.item_id, info.need_num)
+            };
+            let (item_id, num) = six
+                .iter()
+                .find(|&&(temporary, _)| temporary == kind)
+                .map_or_else(|| cost(0), |&(_, wood)| (50001, wood));
+
+            let change = inventory_change(&mut world, pid, |world| place_at_the_player(world, &address, pid, kind));
+            assert_eq!(change, [(item_id, -num)].into(), "place {kind:?}");
+
+            let id = world.structures[0].id;
+            for tier in 1..chain.len() {
+                let change = inventory_change(&mut world, pid, |world| {
+                    world.apply_world_op(&address, OP_UPGRADE_BUILD, id, 0, 0, [0.0; 3]);
+                });
+                let expected = match (kind, tier) {
+                    (BuildPieceKind::Workbench, 1) => [(50006, -20)].into(),
+                    (BuildPieceKind::Workbench, _) => [(50006, -40), (50008, -15)].into(),
+                    _ => std::collections::BTreeMap::from([(cost(tier).0, -cost(tier).1)]),
+                };
+                assert_eq!(change, expected, "upgrade {kind:?} from lv{tier}");
+            }
+
+            // Demolish and pickup go by the placement cost at any level.
+            for (op, back) in [(OP_DEMOLISH_BUILD, num / 2), (OP_PICKUP_BUILDING, num)] {
+                world.structures = vec![structure(id, pid, kind, chain.len() as u8, world.players[&pid].pos)];
+                let change = inventory_change(&mut world, pid, |world| {
+                    world.apply_world_op(&address, op, id, 0, 0, [0.0; 3]);
+                });
+                let expected: std::collections::BTreeMap<i32, i32> =
+                    (back > 0).then_some((item_id, back)).into_iter().collect();
+                assert_eq!(change, expected, "op {op} on {kind:?}");
+                assert!(world.structures.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn a_repair_takes_the_missing_share_of_the_fix_list_and_restores_full_hp() {
+        use crate::net::protocol::OP_REPAIR_BUILD;
+        let (mut world, address, pid) = world_with_player();
+        let near = world.players[&pid].pos + Vec3::X * 3.0;
+        let repair = |world: &mut ServerWorld| {
+            world.apply_world_op(&address, OP_REPAIR_BUILD, 1, 0, 0, [0.0; 3]);
+        };
+        // cfg fixMaterialInfos: a lv1 wall 50 wood, a lv2 wall 300 stone, a lv1 workbench
+        // 250 wood and 50 iron ingots, with entries of 0 beside them.
+        for (kind, tier, hp, costs) in [
+            (BuildPieceKind::Wall, 1, 750, vec![(WOOD_ITEM_ID, 25)]),
+            (BuildPieceKind::Wall, 1, 1499, vec![(WOOD_ITEM_ID, 1)]),
+            (BuildPieceKind::Wall, 2, 1000, vec![(STONE_ITEM_ID, 225)]),
+            (BuildPieceKind::Workbench, 1, 1000, vec![(WOOD_ITEM_ID, 167), (IRON_ITEM_ID, 34)]),
+        ] {
+            world.structures = vec![structure(1, 999, kind, tier, near)];
+            world.structures[0].hp = hp;
+            for &(item_id, num) in &costs {
+                set_items(&mut world, pid, item_id, num);
+            }
+            // One item short of the last entry: nothing is taken and nothing is repaired.
+            let (short, num) = costs[costs.len() - 1];
+            set_items(&mut world, pid, short, num - 1);
+            let change = inventory_change(&mut world, pid, repair);
+            assert!(change.is_empty(), "{kind:?}: {change:?}");
+            assert_eq!(world.structures[0].hp, hp);
+
+            set_items(&mut world, pid, short, num);
+            let change = inventory_change(&mut world, pid, repair);
+            let expected = costs.iter().map(|&(item_id, num)| (item_id, -num)).collect();
+            assert_eq!(change, expected, "{kind:?} at {hp}");
+            assert_eq!(world.structures[0].hp, world.structures[0].max_hp);
+
+            // A whole piece is not charged for.
+            set_items(&mut world, pid, short, num);
+            assert!(inventory_change(&mut world, pid, repair).is_empty());
         }
     }
 
@@ -3648,7 +3853,7 @@ mod tests {
         let mut wall = structure(2, pid, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2);
         (wall.rot_steps, wall.hp) = (2, 55);
         let mut door = structure(3, pid, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2);
-        (door.rot_steps, door.is_open, door.max_hp) = (1, true, 7);
+        (door.rot_steps, door.is_open, door.hp, door.max_hp) = (1, true, 3, 7);
         let mut wreck = structure(4, pid, BuildPieceKind::Roof, 1, at);
         wreck.hp = 0;
         world.structures = vec![generator, wall, door, wreck];
@@ -3667,13 +3872,13 @@ mod tests {
             .iter()
             .map(|s| (s.owner_id, s.kind, s.tier, s.pos, s.rot_steps, s.hp, s.max_hp, s.is_open))
             .collect();
-        // A piece at 0 HP is not saved; a max_hp below the tier's is raised to it.
+        // A piece at 0 HP is not saved. max_hp is cfg's, and a piece keeps the share of HP it had.
         assert_eq!(
             pieces,
             [
-                (owner, BuildPieceKind::Generator, 1, at, 3, 123, 240, false),
-                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2, 2, 55, 600, false),
-                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2, 1, 360, 360, true),
+                (owner, BuildPieceKind::Generator, 1, at, 3, 123, 2000, false),
+                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2, 2, 55, 6000, false),
+                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2, 1, 514, 1200, true),
             ]
         );
         let gen_id = restored.structures[0].id;
@@ -3689,7 +3894,7 @@ mod tests {
     }
 
     #[test]
-    fn a_save_names_parts_by_cfg_id_and_keeps_levels_the_port_cannot_reach_yet() {
+    fn a_save_names_parts_by_cfg_id_and_takes_max_hp_from_cfg() {
         let (mut world, address, pid) = world_with_player();
         let at = world.players[&pid].pos;
         let mut door = structure(3, pid, BuildPieceKind::Door, 2, at);
@@ -3709,14 +3914,27 @@ mod tests {
 
         // A lv5 wall, a BuildPart without a shape in the port and HP past `u16`.
         saved.structures.truncate(2);
-        (saved.structures[0].part_id, saved.structures[0].max_hp) = (24107, 200_000);
+        saved.structures[0].part_id = 24107;
+        (saved.structures[0].hp, saved.structures[0].max_hp) = (100_000, 200_000);
         saved.structures[1].part_id = 28000;
+        // The port's old numbers for a lv2 wall, half gone, and a sliver that must not round to 0.
+        let old = |hp, max_hp| {
+            let mut entry = saved.structures[0].clone();
+            (entry.part_id, entry.hp, entry.max_hp) = (24013, hp, max_hp);
+            entry
+        };
+        let extra = [old(200, 400), old(1, 1_000_000)];
+        saved.structures.extend(extra);
         let mut restored = ServerWorld::new("Base ids");
         restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
         restored.import_saved_base(&saved).unwrap();
         assert_eq!(
-            restored.structures.iter().map(|s| (s.kind, s.tier, s.max_hp)).collect::<Vec<_>>(),
-            [(BuildPieceKind::Wall, 5, u16::MAX)]
+            restored.structures.iter().map(|s| (s.kind, s.tier, s.hp, s.max_hp)).collect::<Vec<_>>(),
+            [
+                (BuildPieceKind::Wall, 5, 3000, 6000),
+                (BuildPieceKind::Wall, 2, 2000, 4000),
+                (BuildPieceKind::Wall, 2, 1, 4000),
+            ]
         );
 
         saved.version = 2;

@@ -1,5 +1,5 @@
 //! Phase 3 in-game survival hotbar, crafting recipes, building placement/upgrade helpers,
-//! and APK building-part upgrade tier visibility (`lv1..lv4`) + hinged door toggle logic.
+//! and APK building-part upgrade tier visibility (`lv1..lv5`) + hinged door toggle logic.
 
 use bevy::prelude::*;
 
@@ -299,7 +299,7 @@ const PREFAB_ROOT_NAMES: &[&str] = &[
     "diancipao_01",
 ];
 
-/// Applies the authoritative upgrade tier (`1..=4`) and open-door hinge state directly across
+/// Applies the authoritative upgrade tier (`1..=5`) and open-door hinge state directly across
 /// child meshes inside exported APK `assets/models/*_lv1.glb` building prefabs, keeping prefab
 /// root nodes visible while hiding collider debug meshes (`Cube`, `collider_*`, `*_LOD2`).
 pub fn apply_structure_tier_and_door_pose(
@@ -311,7 +311,7 @@ pub fn apply_structure_tier_and_door_pose(
     vis_q: &mut Query<&mut Visibility>,
     tf_q: &mut Query<&mut Transform>,
 ) {
-    let want_t = tier.clamp(1, 4);
+    let want_t = tier.clamp(1, 5);
     let want_model = format!("model_{want_t}");
     let want_lv = format!("_lv{want_t}");
     let mut stack = vec![root];

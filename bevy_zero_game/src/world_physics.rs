@@ -338,51 +338,6 @@ impl BuildPieceKind {
         }
     }
 
-    pub fn wood_cost(self) -> u32 {
-        match self {
-            Self::Foundation => 20,
-            Self::Wall => 15,
-            Self::Roof => 15,
-            Self::DoorFrame => 15,
-            Self::Door => 10,
-            Self::Ramp => 20,
-            Self::Workbench => 30,
-            Self::Turret => 45,
-            Self::Generator => 35,
-            Self::Battery => 25,
-            Self::ElectricTurret => 55,
-            Self::TriangleFoundation => 15,
-            Self::HalfWall => 10,
-            Self::WindowWall => 15,
-            Self::TriangleRoof => 12,
-            Self::SlopedRoof => 18,
-            Self::LStairs => 25,
-            Self::DoubleDoor => 18,
-            Self::Fence => 12,
-            Self::TerritoryCabinet => 40,
-            Self::Furnace => 25,
-        }
-    }
-
-    pub fn max_hp_for_tier(self, tier: u8) -> u16 {
-        let base: u16 = match self {
-            Self::Foundation | Self::Roof => 250,
-            Self::TriangleFoundation | Self::TriangleRoof | Self::SlopedRoof => 200,
-            Self::Wall | Self::DoorFrame | Self::Ramp => 200,
-            Self::HalfWall | Self::Fence => 140,
-            Self::WindowWall => 180,
-            Self::Door => 180,
-            Self::DoubleDoor | Self::LStairs | Self::Furnace => 220,
-            Self::Workbench => 160,
-            Self::Turret => 260,
-            Self::Generator => 240,
-            Self::Battery => 200,
-            Self::ElectricTurret => 280,
-            Self::TerritoryCabinet => 400,
-        };
-        base.saturating_mul(u16::from(tier.clamp(1, 4)))
-    }
-
     /// Half-extents `(hx, hy, hz)` in local piece coordinates (`+Z` forward, `+Y` up).
     pub fn local_half_extents(self) -> Vec3 {
         match self {

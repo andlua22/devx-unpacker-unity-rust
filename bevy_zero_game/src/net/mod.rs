@@ -253,6 +253,8 @@ mod tests {
             (found, door)
         };
 
+        // A lv2 foundation takes 300 stone (cfg.BuildPart 24001); the starter inventory has 60.
+        app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(50006, 300);
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_world_op(protocol::OP_UPGRADE_BUILD, found_id, 0, 0, Vec3::ZERO);
@@ -561,6 +563,8 @@ mod tests {
         for _ in 0..8 {
             app.update();
         }
+        // The lv2 foundation upgrade below takes 300 stone.
+        app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(50006, 300);
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             assert!(

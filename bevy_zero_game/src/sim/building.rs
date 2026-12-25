@@ -2,14 +2,105 @@
 
 use bevy::prelude::*;
 
+use crate::config::BuildPartEntry;
 use crate::crafting::{CraftQueue, ItemInventory};
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::ServerWorld;
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
+use crate::sim::tables::GameTables;
 use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
 use crate::world_physics::{
     BuildPieceKind, PERSONAL_ISLAND_MAP_ID, ReplicatedStructure, WATER_SWIM_DEPTH,
 };
+
+// [designed] temporary until step 9: no source for the cfg materials. These six shapes keep the
+// wood they cost to place, and the Workbench keeps its stone and iron upgrade cost. Their HP and
+// level chains come from cfg like those of every other shape.
+fn temporary_place_wood(kind: BuildPieceKind) -> Option<i32> {
+    match kind {
+        BuildPieceKind::Workbench => Some(30),
+        BuildPieceKind::Turret => Some(45),
+        BuildPieceKind::Generator => Some(35),
+        BuildPieceKind::Battery => Some(25),
+        BuildPieceKind::ElectricTurret => Some(55),
+        BuildPieceKind::Furnace => Some(25),
+        _ => None,
+    }
+}
+
+fn temporary_workbench_upgrade_cost(tier: u8) -> Vec<(i32, i32)> {
+    vec![
+        (STONE_ITEM_ID, i32::from(tier) * 20),
+        (IRON_ITEM_ID, (i32::from(tier) - 1) * 15),
+    ]
+}
+
+/// The cfg.BuildPart row of a shape at a tier.
+fn part_row(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<&BuildPartEntry> {
+    let id = part_id(kind, tier);
+    tables.build_parts.iter().find(|row| row.id == id)
+}
+
+/// The full HP of a shape at a tier.
+pub(crate) fn part_hp(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<u16> {
+    let info = part_row(tables, kind, tier)?.material_info.as_ref()?;
+    Some(hp_from_u32(u32::try_from(info.hp).unwrap_or(0)))
+}
+
+/// The item and number that placing a shape takes. Demolish and pickup give back from the same.
+/// The cfg cost is `materialInfo` of the lv1 row, as [ARM64 MockServer.OnCBuildJiaju] charges it.
+pub(crate) fn place_cost(tables: &GameTables, kind: BuildPieceKind) -> Option<(i32, i32)> {
+    if let Some(wood) = temporary_place_wood(kind) {
+        return Some((WOOD_ITEM_ID, wood));
+    }
+    let info = part_row(tables, kind, 1)?.material_info.as_ref()?;
+    Some((info.item_id, info.need_num))
+}
+
+/// The tier an upgrade leads to, or `None` at the end of the `nextId` chain.
+pub(crate) fn next_tier(kind: BuildPieceKind, tier: u8) -> Option<u8> {
+    (tier < part_levels(kind)).then(|| tier + 1)
+}
+
+/// What the upgrade from `tier` takes: `materialInfo` of the next row. The Workbench follows
+/// `nextId` too although its rows say `canUpgrade` is false [designed]; the real rule, with
+/// cfg.WorkbenchLevelUpCfg, is not ported.
+pub(crate) fn upgrade_cost(
+    tables: &GameTables,
+    kind: BuildPieceKind,
+    tier: u8,
+) -> Option<Vec<(i32, i32)>> {
+    let next = next_tier(kind, tier)?;
+    if kind == BuildPieceKind::Workbench {
+        return Some(temporary_workbench_upgrade_cost(tier));
+    }
+    let info = part_row(tables, kind, next)?.material_info.as_ref()?;
+    Some(vec![(info.item_id, info.need_num)])
+}
+
+/// [designed; the server's amounts are unknown] A repair restores full HP and takes the share of
+/// every `fixMaterialInfos` entry that the missing HP is of the whole, rounded up.
+fn repair_cost(
+    tables: &GameTables,
+    kind: BuildPieceKind,
+    tier: u8,
+    hp: u16,
+    max_hp: u16,
+) -> Option<Vec<(i32, i32)>> {
+    let row = part_row(tables, kind, tier)?;
+    let missing = u64::from(max_hp.saturating_sub(hp));
+    let max_hp = u64::from(max_hp.max(1));
+    Some(
+        row.fix_material_infos
+            .iter()
+            .filter(|fix| fix.need_num > 0)
+            .map(|fix| {
+                let num = (fix.need_num as u64 * missing).div_ceil(max_hp);
+                (fix.item_id, i32::try_from(num).unwrap_or(i32::MAX))
+            })
+            .collect(),
+    )
+}
 
 impl ServerWorld {
     /// Seeds a starter Personal Island homestead veranda (2x2 foundation + ramp + workbench + furnace
@@ -31,7 +122,7 @@ impl ServerWorld {
         let mut push_piece = |kind: BuildPieceKind, pos: Vec3, rot_steps: u8| -> u32 {
             let id = self.next_build_id;
             self.next_build_id = self.next_build_id.wrapping_add(1);
-            let max_hp = kind.max_hp_for_tier(1);
+            let max_hp = part_hp(&self.tables, kind, 1).unwrap_or(1);
             self.structures.push(ReplicatedStructure {
                 id,
                 owner_id,
@@ -97,10 +188,11 @@ impl ServerWorld {
         if !yaw.is_multiple_of(90) {
             return;
         }
-        let cost = kind.wood_cost();
-        if p.wood() < cost {
+        let (Some(cost), Some(max_hp)) =
+            (place_cost(&self.tables, kind), part_hp(&self.tables, kind, 1))
+        else {
             return;
-        }
+        };
         let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
         let p_pos = Vec3::new(
             pos[0].clamp(min_b.x, max_b.x),
@@ -115,10 +207,9 @@ impl ServerWorld {
         if duplicate {
             return;
         }
-        if !p.spend(&[(WOOD_ITEM_ID, cost as i32)]) {
+        if !p.spend(&[cost]) {
             return;
         }
-        let max_hp = kind.max_hp_for_tier(1);
         let id = self.next_build_id;
         self.next_build_id = self.next_build_id.wrapping_add(1);
         let is_open = kind == BuildPieceKind::Generator;
@@ -159,29 +250,22 @@ impl ServerWorld {
         let Some(st) = self.structures.iter_mut().find(|s| s.id == target_id) else {
             return;
         };
-        // cfg has no level past the end of the chain, so no part id could name it. The cap of 4
-        // is the one of the costs and HP below.
-        if st.tier >= part_levels(st.kind).min(4) {
+        let (Some(tier), Some(cost)) = (
+            next_tier(st.kind, st.tier),
+            upgrade_cost(&self.tables, st.kind, st.tier),
+        ) else {
             return;
-        }
-        let stone_cost = u32::from(st.tier) * 20;
-        let iron_cost = if st.tier >= 2 {
-            u32::from(st.tier - 1) * 15
-        } else {
-            0
         };
-        if p.stone() < stone_cost || p.iron() < iron_cost {
+        let Some(max_hp) = part_hp(&self.tables, st.kind, tier) else {
+            return;
+        };
+        if !p.spend(&cost) {
             return;
         }
-        if !p.spend(&[
-            (STONE_ITEM_ID, stone_cost as i32),
-            (IRON_ITEM_ID, iron_cost as i32),
-        ]) {
-            return;
-        }
-        st.tier += 1;
-        st.max_hp = st.kind.max_hp_for_tier(st.tier);
-        st.hp = st.max_hp;
+        st.tier = tier;
+        // cfg gives some shapes less HP at lv5 than at lv4.
+        st.max_hp = max_hp;
+        st.hp = max_hp;
         let st_pos = st.pos;
         let up_sound_id = match st.tier {
             2 => 487,
@@ -233,9 +317,12 @@ impl ServerWorld {
             self.generator_fuels.remove(&removed.id);
             self.generator_active.remove(&removed.id);
             self.structure_skins.remove(&removed.id);
-            let refund = (removed.kind.wood_cost() / 2).max(1) as i32;
-            if let Some(p_mut) = self.players.get_mut(&pid) {
-                p_mut.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, refund)]);
+            // [designed] Half the placement cost, rounded down: a cost of one item gives nothing.
+            if let Some((item_id, num)) = place_cost(&self.tables, removed.kind)
+                && num / 2 > 0
+                && let Some(p_mut) = self.players.get_mut(&pid)
+            {
+                p_mut.grant(&self.craft_catalog, &[(item_id, num / 2)]);
             }
             self.pending_effects.push(NetEffectBroadcast {
                 effect_id: 25,
@@ -271,18 +358,17 @@ impl ServerWorld {
             return;
         };
         let p_pos = p.pos;
-        if p.wood() >= 5
-            && let Some(st) = self.structures.iter_mut().find(|s| {
-                s.id == target_id && s.hp < s.max_hp && s.pos.distance(p_pos) <= 14.0
-            })
-        {
-            st.hp = st.hp.saturating_add(120).min(st.max_hp);
-            let st_pos = st.pos;
-            if let Some(p_mut) = self.players.get_mut(&pid)
-                && !p_mut.spend(&[(WOOD_ITEM_ID, 5)])
-            {
+        if let Some(st) = self.structures.iter_mut().find(|s| {
+            s.id == target_id && s.hp < s.max_hp && s.pos.distance(p_pos) <= 14.0
+        }) {
+            let Some(cost) = repair_cost(&self.tables, st.kind, st.tier, st.hp, st.max_hp) else {
+                return;
+            };
+            if !p.spend(&cost) {
                 return;
             }
+            st.hp = st.max_hp;
+            let st_pos = st.pos;
             self.pending_sounds.push(NetSoundBroadcast {
                 sound_id: 486,
                 pos: [st_pos.x, st_pos.y, st_pos.z],
@@ -325,9 +411,11 @@ impl ServerWorld {
             self.generator_fuels.remove(&removed.id);
             self.generator_active.remove(&removed.id);
             self.structure_skins.remove(&removed.id);
-            let wood_refund = removed.kind.wood_cost() as i32;
-            if let Some(p_mut) = self.players.get_mut(&pid) {
-                p_mut.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, wood_refund)]);
+            // [designed] The whole placement cost.
+            if let Some(cost) = place_cost(&self.tables, removed.kind)
+                && let Some(p_mut) = self.players.get_mut(&pid)
+            {
+                p_mut.grant(&self.craft_catalog, &[cost]);
             }
             self.pending_effects.push(NetEffectBroadcast {
                 effect_id: 25,
@@ -478,6 +566,13 @@ impl ServerWorld {
             };
             let id = self.next_build_id;
             self.next_build_id = self.next_build_id.wrapping_add(1);
+            // Full HP comes from cfg, not from the file, which may hold the numbers of an older
+            // build. The piece keeps the share of HP it had left.
+            let max_hp = part_hp(&self.tables, kind, tier)
+                .unwrap_or_else(|| hp_from_u32(entry.max_hp))
+                .max(1);
+            let saved_max = u64::from(entry.max_hp.max(1));
+            let hp = (u64::from(entry.hp) * u64::from(max_hp) + saved_max / 2) / saved_max;
             self.structures.push(ReplicatedStructure {
                 id,
                 owner_id,
@@ -485,9 +580,8 @@ impl ServerWorld {
                 tier,
                 pos: Vec3::new(entry.x, entry.y, entry.z),
                 rot_steps: rot_steps(entry.yaw_deg),
-                hp: hp_from_u32(entry.hp.max(1)),
-                // Levels past 4 have no HP of their own until the values come from cfg.
-                max_hp: hp_from_u32(entry.max_hp).max(kind.max_hp_for_tier(tier.clamp(1, 4))),
+                hp: hp.clamp(1, u64::from(max_hp)) as u16,
+                max_hp,
                 is_open: entry.is_open,
             });
             if owner_id == 0

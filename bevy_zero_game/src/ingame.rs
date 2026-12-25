@@ -2,7 +2,7 @@
 //! - Streams real exported `lite4.0.apk` terrain chunks (`a-55..d-02`) via [`TerrainColliderGrid`]
 //! - Replicates up to 100 players/bots over real island elevation and placed buildings
 //! - Supports resource gathering (trees, ore boulders, crates), grid/socket building placement
-//!   (`diji_lv1..gongzuotai_lv1`), tier upgrades (`Lv.1..Lv.4`), hinged doors (`[E]`), crafting
+//!   (`diji_lv1..gongzuotai_lv1`), tier upgrades (`Lv.1..Lv.5`), hinged doors (`[E]`), crafting
 //!   (`[Tab]`), and hitscan combat + VFX tracers (`Pure Bevy 0.20`).
 
 use std::collections::HashMap;
@@ -28,8 +28,12 @@ use crate::actor_rig::{
     spawn_modular_character_from_profile,
 };
 use crate::battle::BattleLoadingSet;
-use crate::builder_manager::{BuildPartCatalog, BuilderManagerState, evaluate_build_placement};
-use crate::config::{AssetManifest, BaseSaveData, GameConfigs, KeybindProfile, PlayerProfileSave};
+use crate::builder_manager::{
+    BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement,
+};
+use crate::config::{
+    AssetManifest, BaseSaveData, GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave,
+};
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
@@ -37,6 +41,8 @@ use crate::net::protocol::{
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
+use crate::sim::building::next_tier;
+use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
 use crate::vehicle_combat::VehicleCombatTable;
@@ -773,6 +779,7 @@ struct InGameInputCtx<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,
     actions: Res<'w, crate::settings::GameActions>,
     configs: Res<'w, GameConfigs>,
+    l10n: Res<'w, LocalizationDb>,
     profile: Res<'w, PlayerProfileSave>,
     audio: ResMut<'w, crate::audio_mgr::AudioManager>,
     fx: ResMut<'w, crate::effect_mgr::EffectMgr>,
@@ -1372,7 +1379,7 @@ fn handle_ingame_hotkeys_and_actions(
     };
 
     if let Some(sid) = ctx.survival.aimed_structure_id
-        && let Some((st_kind, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.pos))
+        && let Some((st_kind, st_tier, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.tier, s.pos))
     {
         if !modal_open && !ctx.survival.build_mode && ctx.actions.down(11)
             && matches!(st_kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
@@ -1380,7 +1387,7 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.client
                 .send_world_op(OP_TOGGLE_DOOR, sid, 0, 0, Vec3::ZERO);
             ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.75);
-        } else if ctx.survival.build_mode && ctx.actions.down(716) {
+        } else if ctx.survival.build_mode && ctx.actions.down(716) && next_tier(st_kind, st_tier).is_some() {
             ctx.client
                 .send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
             ctx.audio.play_at_pos(487, st_pos, Some(&ctx.configs));
@@ -1555,13 +1562,13 @@ fn handle_ingame_hotkeys_and_actions(
                 kind,
                 ctx.survival.build_rot_steps,
                 free_build,
-                ctx.client.wood,
+                &PlacementStock::of(kind, &ctx.configs, &ctx.l10n, &ctx.client.inventory),
             );
             let detect_overlap = !free_build
                 && eval.valid
                 && ctx.build_mgr_opt.as_deref().is_some_and(|bm| {
                     bm.check_detect_overlap(
-                        crate::builder_manager::BuildManager::base_part_id(kind, 1),
+                        part_id(kind, 1),
                         eval.pos,
                         kind,
                         &structures,
@@ -1661,20 +1668,24 @@ fn handle_ingame_hotkeys_and_actions(
                     }
                     Some((d, WorldHitTarget::Structure(sid))) if d <= 12.0 => {
                         let st = ctx.client.structures.get(&sid);
+                        let next = st.and_then(|s| next_tier(s.kind, s.tier));
                         if st.is_some_and(|s| {
                             matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
                         }) {
-                            "[E] Open/Close Door | [U] Upgrade Tier".to_owned()
+                            if next.is_some() {
+                                "[E] Open/Close Door | [U] Upgrade Tier".to_owned()
+                            } else {
+                                "[E] Open/Close Door".to_owned()
+                            }
                         } else if st.is_some_and(|s| s.kind == BuildPieceKind::Generator) {
                             format!(
                                 "[{interact_lbl}] Refuel/Toggle Generator | Grid Power {}%",
                                 ctx.client.base_power_pct
                             )
+                        } else if let Some(level) = next {
+                            format!("[U] Upgrade to Lv.{level} | Aim Build Piece")
                         } else {
-                            format!(
-                                "[U] Upgrade to Lv.{} | Aim Build Piece",
-                                st.map(|s| (s.tier + 1).min(4)).unwrap_or(2)
-                            )
+                            "Aim Build Piece".to_owned()
                         }
                     }
                     Some((d, WorldHitTarget::Player(pid))) if d <= 80.0 && crate::settings::setting_value(&ctx.profile, "OpenNameKey") > 0.5 => {

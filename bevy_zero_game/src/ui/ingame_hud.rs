@@ -17,7 +17,7 @@ use crate::audio_mgr::{AudioManager, SoundEffectMgr};
 use crate::bag_mgr::{BagMgr, BagSelection, BagUseOutcome};
 use crate::battle_sc_mgr::BattleScMgr;
 use crate::builder_manager::{
-    BuildManager, BuilderManagerState, BuilderOpKind, perform_builder_operation,
+    BuilderManagerState, BuilderOpKind, PlacementStock, perform_builder_operation,
 };
 use crate::config::{
     DrawingCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root,
@@ -28,6 +28,7 @@ use crate::net::protocol::{
     BagAction, OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
+use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
 use crate::survival::{BagBuildTab, HotbarItem, SurvivalSessionState};
 use crate::ui::battle_map::{BattleMapState, active_compass_marker_bearing};
@@ -855,6 +856,9 @@ fn spawn_ingame_hud(
                             &asset_server,
                             &font_source,
                             metrics.scale,
+                            &configs,
+                            &l10n,
+                            &client.inventory,
                         );
 
                         let lens_mat = scope_lens_mats.add(crate::game_shaders::ScopeLensUiMaterial {
@@ -1194,6 +1198,9 @@ fn spawn_build_sub_bar(
     asset_server: &AssetServer,
     font: &FontSource,
     scale: f32,
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+    inventory: &BTreeMap<i32, i32>,
 ) {
     let s = scale.clamp(0.7, 1.3);
     frame
@@ -1243,6 +1250,7 @@ fn spawn_build_sub_bar(
             ];
             for kind in ordered {
                 let (icon_path, short_lbl) = build_piece_icon_and_short(kind);
+                let price = PlacementStock::of(kind, configs, l10n, inventory);
                 bar.spawn((
                     BuildSubTile { kind },
                     Button,
@@ -1275,7 +1283,7 @@ fn spawn_build_sub_bar(
                     ));
                     tile.spawn((
                         Pickable::IGNORE,
-                        Text::new(format!("{short_lbl} ({})", kind.wood_cost())),
+                        Text::new(format!("{short_lbl} ({} {})", price.need, price.item_name)),
                         TextFont {
                             font: font.clone(),
                             font_size: FontSize::Px((10.0 * s).clamp(9.0, 12.0)),
@@ -1466,7 +1474,7 @@ fn handle_native_battle_panel_clicks(
                         .structures
                         .get(&sid)
                         .and_then(|st| {
-                            let part_id = BuildManager::base_part_id(st.kind, 1);
+                            let part_id = part_id(st.kind, 1);
                             let list: Vec<i32> = ctx
                                 .configs
                                 .build_skin_cfgs

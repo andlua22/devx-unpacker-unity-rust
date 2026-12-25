@@ -1554,6 +1554,11 @@ fn smoke_capture_driver(
         AppState::InGame if !cfg.seeded_ingame_sample && cfg.wait_frames >= 40 => {
             cfg.seeded_ingame_sample = true;
             if let Some(terrain) = ctx.terrain_opt.as_deref() {
+                // The three pieces take 140 wood and the starter inventory holds 120. A refused
+                // piece is silent, so the capture grants the difference first.
+                if let Some(server) = ctx.server_opt.as_deref_mut() {
+                    server.world.gm_grant_local_item(crate::sim::WOOD_ITEM_ID, 100);
+                }
                 let hub = terrain.spawn_xz;
                 let gy = terrain.ground_y(hub.x, hub.y - 4.2);
                 ctx.client.send_place_build(
