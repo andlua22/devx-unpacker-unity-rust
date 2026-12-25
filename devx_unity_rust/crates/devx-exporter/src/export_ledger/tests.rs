@@ -7,7 +7,7 @@ use crate::runtime_scene::tests::{
 use devx_plugin_api::AssetRef;
 use devx_unity_io::{
     ContainerKind, UnityWorkspaceData, WorkspaceLoadOptions, load_path, load_path_with_options,
-    vfs::ingest_bytes,
+    losses::LossScope, vfs::ingest_bytes,
 };
 use devx_unity_schema::Loss;
 use rabex::files::bundlefile::CompressionType;
@@ -1024,4 +1024,138 @@ fn an_unreadable_vertex_attribute_is_left_out_and_recorded() {
     let glb = mesh_glb(&workspace, 20);
     assert!(!attribute_names(&glb.0).contains(&"TANGENT"));
     assert!(attribute_names(&glb.0).contains(&"COLOR_0"));
+}
+
+#[test]
+fn tiling_and_offset_are_written_for_every_texture_of_a_material() {
+    let env = |name: &str, texture: i64, scale: [f32; 2], offset: [f32; 2]| {
+        let st = |[x, y]: [f32; 2]| json!({"x": x, "y": y});
+        json!({"first": name,
+               "second": {"m_Texture": to(texture), "m_Scale": st(scale), "m_Offset": st(offset)}})
+    };
+    let paint = |name: &str, envs: Vec<Value>| {
+        let white = json!({"r": 1.0, "g": 1.0, "b": 1.0, "a": 1.0});
+        json!({"m_Name": name, "m_SavedProperties": {
+            "m_TexEnvs": envs, "m_Colors": [{"first": "_EmissionColor", "second": white}]}})
+    };
+    let tiled = ([2.0, 3.0], [0.25, 0.5]);
+    let (one, zero) = ([1.0, 1.0], [0.0, 0.0]);
+    // A simple URP shader takes its occlusion from the albedo alpha, and `_NSMap`.
+    let mut simple = paint(
+        "Simple",
+        vec![env("_MainTex", 204, tiled.0, tiled.1), env("_NSMap", 205, [4.0, 1.0], zero)],
+    );
+    simple["m_Shader"] = to(70);
+    simple["m_ValidKeywords"] = json!(["_NORMALMAP"]);
+    let lit = paint(
+        "Lit",
+        vec![
+            env("_MainTex", 200, tiled.0, tiled.1),
+            env("_BumpMap", 201, [4.0, 1.0], zero),
+            env("_MetallicGlossMap", 202, one, zero),
+            env("_EmissionMap", 203, one, [0.5, 0.25]),
+            env("_DetailMask", 0, [5.0, 5.0], zero),
+        ],
+    );
+    let plain = paint("Plain", vec![env("_MainTex", 200, one, zero)]);
+    let mut broken = paint(
+        "Broken",
+        vec![env("_MainTex", 200, one, zero), env("_BumpMap", 201, [4.0, 1.0], zero)],
+    );
+    // Finite as JSON, infinite as the `f32` that Unity stores.
+    broken["m_SavedProperties"]["m_TexEnvs"][0]["second"]["m_Scale"]["x"] = 1e39.into();
+
+    let mut objects = Objects::new();
+    for (first, material) in [(1, 50), (10, 51), (20, 52), (30, 53)] {
+        objects.extend(renderer(first, 100, &[material]));
+    }
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, lit));
+    objects.push((ClassId::Material, 51, simple));
+    objects.push((ClassId::Material, 52, plain));
+    objects.push((ClassId::Material, 53, broken));
+    objects.push((ClassId::Shader, 70, json!({"m_ParsedForm": {"m_Name": "_URP/SimpleLit"}})));
+    for id in 200..=205 {
+        objects.push((ClassId::Texture2D, id, texture(&format!("Map{id}"))));
+    }
+    let workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+    let roots = [2, 11, 21, 31].map(|path_id| AssetRef { file_index: 0, path_id });
+    let scope = LossScope::start();
+    let (glb, _) =
+        export_hierarchy_to_glb(&workspace, &roots, &[], &Default::default()).unwrap();
+    let losses = scope.finish().losses;
+    let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+    let gltf: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+
+    let used = gltf["extensionsUsed"].as_array().unwrap();
+    assert!(used.contains(&"KHR_texture_transform".into()), "{used:?}");
+    assert_eq!(gltf.get("extensionsRequired"), None);
+    let named = |name: &str| {
+        let materials = gltf["materials"].as_array().unwrap();
+        materials.iter().find(|m| m["name"] == name).unwrap()
+    };
+    let transform = |texture: &Value| texture["extensions"]["KHR_texture_transform"].clone();
+    // V is flipped: `offset.y` is `1 - scale.y - offset.y`. No other member is written.
+    let base = json!({"offset": [0.25, -2.5], "scale": [2.0, 3.0]});
+    let across = json!({"offset": [0.0, 0.0], "scale": [4.0, 1.0]});
+
+    let lit = named("Lit");
+    let pbr = &lit["pbrMetallicRoughness"];
+    assert_eq!(transform(&pbr["baseColorTexture"]), base);
+    assert_eq!(transform(&lit["normalTexture"]), across);
+    assert_eq!(pbr["metallicRoughnessTexture"].get("extensions"), None);
+    assert!(pbr["metallicRoughnessTexture"]["index"].is_u64());
+    assert_eq!(
+        transform(&lit["emissiveTexture"]),
+        json!({"offset": [0.5, -0.25], "scale": [1.0, 1.0]})
+    );
+    assert_eq!(
+        lit["extras"]["devx_texture_st"],
+        json!({
+            "_MainTex": {"scale": [2.0, 3.0], "offset": [0.25, 0.5]},
+            "_BumpMap": {"scale": [4.0, 1.0], "offset": [0.0, 0.0]},
+            "_EmissionMap": {"scale": [1.0, 1.0], "offset": [0.5, 0.25]},
+            "_DetailMask": {"scale": [5.0, 5.0], "offset": [0.0, 0.0]},
+        })
+    );
+
+    let simple = named("Simple");
+    assert_eq!(transform(&simple["occlusionTexture"]), base);
+    assert_eq!(transform(&simple["normalTexture"]), across);
+    assert_eq!(transform(&simple["pbrMetallicRoughness"]["metallicRoughnessTexture"]), across);
+    assert_eq!(simple["extras"]["devx_surface_shader"], "_URP/SimpleLit");
+    assert!(simple["extras"]["devx_texture_st"]["_MainTex"].is_object());
+
+    let plain = named("Plain");
+    assert_eq!(plain["pbrMetallicRoughness"]["baseColorTexture"].get("extensions"), None);
+    assert_eq!(plain.get("extras"), None);
+
+    // An infinite value is written nowhere and recorded. The other slots keep theirs.
+    let broken = named("Broken");
+    let base_color = &broken["pbrMetallicRoughness"]["baseColorTexture"];
+    assert!(base_color["index"].is_u64());
+    assert_eq!(base_color.get("extensions"), None);
+    assert_eq!(transform(&broken["normalTexture"]), across);
+    assert_eq!(
+        broken["extras"]["devx_texture_st"],
+        json!({"_BumpMap": {"scale": [4.0, 1.0], "offset": [0.0, 0.0]}})
+    );
+    let lost: Vec<_> = losses
+        .iter()
+        .filter(|loss| loss.path_id == 53)
+        .map(|loss| (loss.class.as_str(), loss.stage.as_str(), loss.reason.as_str()))
+        .collect();
+    let reason = "decode: the tiling of _MainTex held NaN or infinity and was left out";
+    assert_eq!(lost, [("Material", "material", reason)]);
+
+    // The same texel as in Unity: `uv * scale + offset` with V flipped before and after.
+    let [u, v] = [0.125_f64, 0.75];
+    let unity = [u * 2.0 + 0.25, 1.0 - (v * 3.0 + 0.5)];
+    let written = &base;
+    let gltf_uv = [u, 1.0 - v];
+    for axis in 0..2 {
+        let scale = written["scale"][axis].as_f64().unwrap();
+        let offset = written["offset"][axis].as_f64().unwrap();
+        assert_eq!(gltf_uv[axis] * scale + offset, unity[axis]);
+    }
 }

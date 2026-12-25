@@ -6,7 +6,7 @@
 //! glTF 2.0 coordinates ready for Bevy 0.20 (`WorldAssetRoot` / `SceneRoot`).
 
 use crate::animation::{DecodedAnimationClip, TrackProperty, decode_animation_clip, unity_path_crc32};
-use crate::material::{DecodedMaterial, MaterialAlphaMode, decode_material};
+use crate::material::{DecodedMaterial, MaterialAlphaMode, MaterialTextureSlot, decode_material};
 use crate::mesh::{DecodedMeshFull, EXTRA_UV_NAMES, decode_mesh_full, pack_glb};
 use crate::scene_extract::{
     collect_fallback_clip_refs, extract_lod_group_renderers,
@@ -1843,7 +1843,7 @@ impl<'a> GltfBuildCtx<'a> {
                 losses::hint(file, slot.texture_path_id, losses::HINT_USE, &reason);
             }
         }
-        let terrain_extras = self.export_terrain_layer_metadata(mat_ref, &decoded);
+        let terrain = self.export_terrain_layer_metadata(mat_ref, &decoded);
         let shader = self.material_shader_name(mat_ref, &decoded);
         let simple = matches!(shader.as_deref(), Some("_URP/SimpleLit" | "_URP/Rock.SimpleLit"));
         let diffuse = matches!(shader.as_deref(), Some("_URP/Foliage/Tree.VertexLit" | "_URP/LambertLit"));
@@ -1861,12 +1861,7 @@ impl<'a> GltfBuildCtx<'a> {
             decoded.albedo_slot().and_then(|slot| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
                     .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::Original))
-                    .map(|idx| json::texture::Info {
-                        index: idx,
-                        tex_coord: 0,
-                        extensions: None,
-                        extras: Default::default(),
-                    })
+                    .map(|idx| self.texture_info(idx, slot))
             })
         } else {
             None
@@ -1880,12 +1875,7 @@ impl<'a> GltfBuildCtx<'a> {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
                     .and_then(|tref| self.get_or_create_texture(tref, packing))
                     .inspect(|_| { if matches!(packing, TexturePacking::SmoothnessAlpha(_)) { roughness = 1.0; } })
-                    .map(|idx| json::texture::Info {
-                        index: idx,
-                        tex_coord: 0,
-                        extensions: None,
-                        extras: Default::default(),
-                    })
+                    .map(|idx| self.texture_info(idx, slot))
             })
         } else {
             None
@@ -1899,7 +1889,9 @@ impl<'a> GltfBuildCtx<'a> {
                         index: idx,
                         scale: decoded.find_float(&["_BumpScale"]).unwrap_or(1.0),
                         tex_coord: 0,
-                        extensions: None,
+                        extensions: self.texture_transform(slot).map(|others| {
+                            json::extensions::material::NormalTexture { others }
+                        }),
                         extras: Default::default(),
                     })
             })
@@ -1908,21 +1900,26 @@ impl<'a> GltfBuildCtx<'a> {
         };
 
         let occlusion_texture = if simple && !base_smoothness && self.opts.include_textures && decoded.alpha_mode() == MaterialAlphaMode::Opaque {
-            decoded.albedo_slot().and_then(|slot| self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id))
-                .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::OcclusionAlpha))
-                .map(|index| json::material::OcclusionTexture { index, strength: json::material::StrengthFactor(1.0), tex_coord: 0, extensions: None, extras: Default::default() })
+            decoded.albedo_slot().and_then(|slot| {
+                self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
+                    .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::OcclusionAlpha))
+                    .map(|index| json::material::OcclusionTexture {
+                        index,
+                        strength: json::material::StrengthFactor(1.0),
+                        tex_coord: 0,
+                        extensions: self.texture_transform(slot).map(|others| {
+                            json::extensions::material::OcclusionTexture { others }
+                        }),
+                        extras: Default::default(),
+                    })
+            })
         } else { None };
         let emission_active = !simple && !diffuse && decoded.has_active_emission();
         let emissive_texture = if self.opts.include_textures && emission_active {
             decoded.emission_slot().and_then(|slot| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
                     .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::Original))
-                    .map(|idx| json::texture::Info {
-                        index: idx,
-                        tex_coord: 0,
-                        extensions: None,
-                        extras: Default::default(),
-                    })
+                    .map(|idx| self.texture_info(idx, slot))
             })
         } else {
             None
@@ -1949,9 +1946,22 @@ impl<'a> GltfBuildCtx<'a> {
             if !self.root.extensions_used.iter().any(|used| used == name) { self.root.extensions_used.push(name.into()); }
             let color = [spec[0], spec[1], spec[2]].map(|value| value.clamp(0.0, 1.0));
             let factor = if diffuse || decoded.find_float(&["_SpecularHighlights"]) == Some(0.0) { 0.0 } else { color.into_iter().fold(0.0, f32::max) };
-            Material { specular: Some(Specular { specular_factor: SpecularFactor(factor), specular_color_factor: SpecularColorFactor(color.map(|value| value / factor.max(0.0001)).map(|value| value.min(1.0))), ..Default::default() }) }
+            Material { specular: Some(Specular { specular_factor: SpecularFactor(factor), specular_color_factor: SpecularColorFactor(color.map(|value| value / factor.max(0.0001)).map(|value| value.min(1.0))), ..Default::default() }), ..Default::default() }
         });
         let double_sided = decoded.double_sided();
+        let mut extras = serde_json::Map::new();
+        if let Some(terrain) = terrain {
+            extras.insert("devx_terrain".to_owned(), terrain);
+        } else if simple || diffuse {
+            extras.insert("devx_surface_shader".to_owned(), json!(shader));
+        }
+        let st = self.raw_texture_st(mat_ref, &decoded);
+        if !st.is_empty() {
+            extras.insert("devx_texture_st".to_owned(), st.into());
+        }
+        let extras = (!extras.is_empty()).then(|| {
+            json::extras::RawValue::from_string(serde_json::Value::Object(extras).to_string()).unwrap()
+        });
         let mat_idx = json::Index::push(
             &mut self.root.materials,
             json::Material {
@@ -1973,7 +1983,7 @@ impl<'a> GltfBuildCtx<'a> {
                 emissive_texture,
                 emissive_factor,
                 extensions,
-                extras: terrain_extras.or_else(|| (simple || diffuse).then(|| json::extras::RawValue::from_string(json!({"devx_surface_shader": shader}).to_string()).unwrap())),
+                extras,
             },
         );
         self.material_cache.insert(mat_ref, mat_idx);
@@ -1983,7 +1993,7 @@ impl<'a> GltfBuildCtx<'a> {
     /// Retains native TerrainMeshBase layer textures and shader scalars for a per-fragment
     /// renderer. A control map is blend data, never an albedo image. Keeping originals avoids
     /// flattening 40-90 repeated tiles into a low-resolution whole-chunk texture.
-    fn export_terrain_layer_metadata(&mut self, mat_ref: UnityRef, material: &DecodedMaterial) -> json::Extras {
+    fn export_terrain_layer_metadata(&mut self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<serde_json::Value> {
         if !self.opts.include_textures { return None; }
         let control_slot = material.find_texture_slot(&["_Control"])?;
         let control_ref = self.resolve_material_tex_pptr(mat_ref.0, control_slot.texture_file_id, control_slot.texture_path_id)?;
@@ -2045,7 +2055,7 @@ impl<'a> GltfBuildCtx<'a> {
         if layers.is_empty() {
             return None;
         }
-        json::extras::RawValue::from_string(json!({"devx_terrain": {
+        Some(json!({
             "version": 1,
             "shader": shader_name,
             "control_texture": control.value(),
@@ -2053,7 +2063,62 @@ impl<'a> GltfBuildCtx<'a> {
             "control_st": [control_slot.scale[0], control_slot.scale[1], control_slot.offset[0], control_slot.offset[1]],
             "normal_enabled": material.valid_keywords.iter().any(|k| k == "_NORMALMAP"),
             "layers": layers,
-        }}).to_string()).ok()
+        }))
+    }
+
+    /// The `devx_texture_st` extra: `m_Scale` and `m_Offset`, as Unity stores them, of every slot
+    /// that has tiling or an offset, bound or not. A slot that is not listed has neither.
+    fn raw_texture_st(&self, mat_ref: UnityRef, material: &DecodedMaterial) -> serde_json::Map<String, serde_json::Value> {
+        let mut st = serde_json::Map::new();
+        let mut non_finite = Vec::new();
+        for slot in material.textures.iter().filter(|slot| has_texture_st(slot)) {
+            if is_finite_st(slot) {
+                st.insert(slot.property_name.clone(), json!({"scale": slot.scale, "offset": slot.offset}));
+            } else {
+                non_finite.push(slot.property_name.as_str());
+            }
+        }
+        if !non_finite.is_empty() {
+            let reason = format!(
+                "decode: the tiling of {} held NaN or infinity and was left out",
+                non_finite.join(", ")
+            );
+            self.lose(mat_ref, "Material", "material", reason);
+        }
+        st
+    }
+
+    /// The `KHR_texture_transform` of a texture that `slot` binds, or `None` without tiling or
+    /// offset.
+    ///
+    /// Unity samples `uv * scale + offset` with V = 0 at the bottom. UVs and images are both
+    /// flipped on export, so in glTF the same texel is at
+    /// `uv * scale + [offset.x, 1 - scale.y - offset.y]`.
+    fn texture_transform(&mut self, slot: &MaterialTextureSlot) -> Option<serde_json::Map<String, serde_json::Value>> {
+        if !has_texture_st(slot) || !is_finite_st(slot) {
+            return None;
+        }
+        let name = "KHR_texture_transform";
+        if !self.root.extensions_used.iter().any(|used| used == name) {
+            self.root.extensions_used.push(name.into());
+        }
+        // Raw JSON for all three kinds of texture info: the typed field of `texture::Info` would
+        // write `"texCoord": null`, and normal and occlusion textures have no typed field.
+        let offset = [slot.offset[0], 1.0 - slot.scale[1] - slot.offset[1]];
+        let transform = json!({"offset": offset, "scale": slot.scale});
+        Some([(name.to_owned(), transform)].into_iter().collect())
+    }
+
+    /// A base-colour, metallic-roughness or emissive texture, with the transform of its slot.
+    fn texture_info(&mut self, index: json::Index<json::Texture>, slot: &MaterialTextureSlot) -> json::texture::Info {
+        json::texture::Info {
+            index,
+            tex_coord: 0,
+            extensions: self.texture_transform(slot).map(|others| {
+                json::extensions::texture::Info { others, ..Default::default() }
+            }),
+            extras: Default::default(),
+        }
     }
 
     fn material_shader_name(&self, mat_ref: UnityRef, material: &DecodedMaterial) -> Option<String> {
@@ -2802,6 +2867,18 @@ impl<'a> GltfBuildCtx<'a> {
 /// Converts Unity row-major `m_BindPose` matrix to right-handed glTF column-major matrix
 /// via mirror conjugation `M' = S * M * S` where `S = diag(-1, 1, 1, 1)`.
 pub use devx_unity_schema::coordinates::unity_bindpose_row_major_to_gltf_col_major;
+
+/// Whether the slot has tiling or an offset.
+fn has_texture_st(slot: &MaterialTextureSlot) -> bool {
+    slot.scale != [1.0, 1.0] || slot.offset != [0.0, 0.0]
+}
+
+/// Whether the transform in glTF coordinates can be written as JSON.
+fn is_finite_st(slot: &MaterialTextureSlot) -> bool {
+    let [sx, sy] = slot.scale;
+    let [ox, oy] = slot.offset;
+    [sx, sy, ox, oy, 1.0 - sy - oy].iter().all(|value| value.is_finite())
+}
 
 /// Replaces NaN and infinity with zero. True when there were any.
 fn zero_non_finite<const N: usize>(values: &mut [[f32; N]]) -> bool {

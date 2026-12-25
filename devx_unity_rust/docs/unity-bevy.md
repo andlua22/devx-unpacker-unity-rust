@@ -90,6 +90,21 @@ The [December 15, 2026 audit](panel-audit-2026-12-15.json) lists the 25 files ou
 "$cli" diff devx_unity_rust/docs/panel-audit-2026-12-15.json "$RUN/reports/local-panels.json"
 ```
 
+## Texture tiling and offset
+
+A glTF export writes the `m_Scale` and `m_Offset` of a material in two places.
+
+- Every texture of the material that has them gets `KHR_texture_transform` with the values of the slot that it came from. V is flipped on export, so `scale` is `m_Scale` and `offset` is `[m_Offset.x, 1 - m_Scale.y - m_Offset.y]`. The extension is listed in `extensionsUsed`, not in `extensionsRequired`.
+- The material extra `devx_texture_st` keeps the Unity values of every slot that has them, including slots that are not exported, such as `_Mask` or `_PannerTex`: `{"_MainTex": {"scale": [2, 3], "offset": [0.25, 0.5]}}`. A slot that is not listed has a scale of 1 and no offset.
+
+Bevy 0.20.1 has one `StandardMaterial::uv_transform` for all textures of a material. `bevy_gltf` takes it from the base colour texture and ignores the others:
+
+- Without a transform on the base colour, every texture is sampled without one, including a normal or emissive map that has its own.
+- With one, every texture follows the base colour, including a map whose own slot is not tiled.
+- `bevy_gltf` warns when a metallic-roughness or emissive texture has a different transform. It does not warn for normal and occlusion textures, or for a texture without a transform.
+
+A viewer that supports the extension on every texture applies each slot's own values, so it can differ from Bevy for such a material. A renderer that needs per-slot values in Bevy has to read the extension or `devx_texture_st` itself. Code that assigns `uv_transform`, such as a scrolling tank track, has to compose with the value that is already there.
+
 ## Use the interchange and runtime APIs
 
 [devx-unity-schema](../crates/devx-unity-schema/src/lib.rs) defines the engine-independent manifest, UI documents, controller graphs and scene data. New documents use schema version 2. Documents without a version load as version 1. Unsupported versions fail on read. `ObjectId` combines the normalized source path and signed 64-bit PathID. Resolve local `AssetRef` values through the panel's `source_files` mapping. Local transforms stay in Unity coordinates on disk. The shared `coordinates` module reflects X and converts quaternions at the Bevy or glTF boundary.
