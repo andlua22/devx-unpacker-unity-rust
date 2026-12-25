@@ -437,6 +437,9 @@ impl LobbyMetaSave {
     }
 }
 
+/// The only profile schema that is read and written.
+const PROFILE_SCHEMA_VERSION: u32 = 2;
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LocalAccountRoleSave {
     pub account_name: String,
@@ -579,12 +582,11 @@ pub struct PlayerProfileSave {
     pub high_contrast_hud: bool,
     #[serde(default = "default_true")]
     pub show_control_hints: bool,
-    /// Legacy account-only ownership list, retained for migration. `local_roles` owns roles.
+    /// Added to at role creation and read by nothing else: `local_roles` owns roles. It stays
+    /// because schema 2 has it.
     pub created_roles: Vec<String>,
     pub local_roles: Vec<LocalAccountRoleSave>,
     pub active_role_key: Option<LocalRoleKey>,
-    /// Old saves with ambiguous ownership retain their role data without assigning it.
-    pub unassigned_legacy_role: Option<LocalRoleProfile>,
     #[serde(skip, default = "default_true")]
     pub save_allowed: bool,
     /// Last `AuthMgr.sessionKey` entered in `LoginAccoutPanel`.
@@ -601,7 +603,7 @@ impl Default for PlayerProfileSave {
         Self {
             native_settings: Default::default(),
             native_keybinds: Default::default(),
-            schema_version: 2,
+            schema_version: PROFILE_SCHEMA_VERSION,
             account_name: "Survivor_01".to_owned(),
             role_name: "Survivor_01".to_owned(),
             level: 1,
@@ -635,7 +637,6 @@ impl Default for PlayerProfileSave {
             created_roles: Vec::new(),
             local_roles: Vec::new(),
             active_role_key: None,
-            unassigned_legacy_role: None,
             save_allowed: true,
             session_key: String::new(),
             dev_accounts: vec![
@@ -689,43 +690,23 @@ impl PlayerProfileSave {
         atomic_write_json(path, &saved)
     }
 
-    /// Explicitly migrate the former single-profile format, where the role editor also
-    /// overwrote `account_name`. Only a sole recorded owner can recover that snapshot.
+    /// Reads a profile of the current schema. A file of another schema, or without one, is an
+    /// error, so it is kept as it is and not written over. [designed]
     pub fn decode_json(raw: &str) -> Result<Self, String> {
         let value: serde_json::Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-        let version = value
-            .get("schema_version")
-            .and_then(serde_json::Value::as_u64)
-            .unwrap_or(1);
-        if version > 2 {
-            return Err(format!("unsupported profile schema {version}"));
+        let version = value.get("schema_version").and_then(serde_json::Value::as_u64);
+        if version != Some(u64::from(PROFILE_SCHEMA_VERSION)) {
+            return Err(match version {
+                Some(version) => format!("unsupported profile schema {version}"),
+                None => "profile has no schema number".to_owned(),
+            });
         }
-        let mut profile: Self = serde_json::from_value(value).map_err(|e| e.to_string())?;
-        if version == 1 {
-            profile.role_name = profile.account_name.clone();
-            profile.created_roles.sort();
-            profile.created_roles.dedup();
-            if let [owner] = profile.created_roles.as_slice() {
-                let owner = owner.clone();
-                profile.local_roles.push(LocalAccountRoleSave {
-                    account_name: owner.clone(),
-                    // The old save did not record a server. Bind it once at next login.
-                    server_id: None,
-                    role: LocalRoleProfile::capture(&profile),
-                });
-                profile.account_name = owner;
-            } else {
-                profile.unassigned_legacy_role = Some(LocalRoleProfile::capture(&profile));
-            }
-            profile.schema_version = 2;
-        }
-        Ok(profile)
+        serde_json::from_value(value).map_err(|e| e.to_string())
     }
 
     pub fn has_saved_role(&self, account: &str, server_id: u32) -> bool {
         self.local_roles.iter().any(|entry| {
-            entry.account_name == account
-                && (entry.server_id == Some(server_id) || entry.server_id.is_none())
+            entry.account_name == account && entry.server_id == Some(server_id)
         })
     }
 
@@ -740,15 +721,9 @@ impl PlayerProfileSave {
         };
         let saved = self
             .local_roles
-            .iter_mut()
-            .find(|entry| {
-                entry.account_name == account
-                    && (entry.server_id == Some(server_id) || entry.server_id.is_none())
-            })
-            .map(|entry| {
-                entry.server_id = Some(server_id);
-                entry.role.clone()
-            });
+            .iter()
+            .find(|entry| entry.account_name == account && entry.server_id == Some(server_id))
+            .map(|entry| entry.role.clone());
         if let Some(role) = saved {
             role.apply(self);
             self.active_role_key = Some(key);

@@ -1,0 +1,413 @@
+{
+  "native_settings": {
+    "volume": 0.75
+  },
+  "native_keybinds": {
+    "24": [
+      [
+        306
+      ],
+      [
+        306,
+        326
+      ]
+    ]
+  },
+  "schema_version": 2,
+  "account_name": "Account_A",
+  "role_name": "Hero",
+  "level": 7,
+  "exp": 345,
+  "gold": 4321,
+  "diamond": 77,
+  "coupons": 9,
+  "role_preset_id": 3,
+  "sex_male": false,
+  "body_variant_idx": 1,
+  "head_variant_idx": 2,
+  "hair_variant_idx": 3,
+  "skin_color_idx": 4,
+  "skin_color_id": 5,
+  "hair_color_id": 151,
+  "head_item_id": 20501,
+  "face_item_id": 20551,
+  "equipped_prop_idx": 6,
+  "bag_prop_indices": [
+    2,
+    3
+  ],
+  "lobby_store_items": [
+    {
+      "instance_id": 11,
+      "item_id": 22,
+      "count": 33
+    }
+  ],
+  "lobby_equipped_instance_id": 11,
+  "selected_bg_idx": 2,
+  "music_volume": 0.25,
+  "sfx_volume": 0.5,
+  "fps_tier": 3,
+  "quality_tier": 1,
+  "lang_index": 2,
+  "keybinds": {
+    "preset_idx": 2,
+    "interact_key": "KeyO",
+    "rotate_key": "KeyP",
+    "upgrade_key": "KeyK",
+    "craft_key": "KeyI",
+    "heal_key": "KeyJ",
+    "turret_key": "KeyY",
+    "generator_key": "KeyU",
+    "save_base_key": "F6"
+  },
+  "high_contrast_hud": true,
+  "show_control_hints": false,
+  "created_roles": [
+    "Account_A"
+  ],
+  "local_roles": [
+    {
+      "account_name": "Account_B",
+      "server_id": 42,
+      "role": {
+        "role_name": "Other",
+        "level": 7,
+        "exp": 345,
+        "gold": 4321,
+        "diamond": 77,
+        "coupons": 9,
+        "role_preset_id": 3,
+        "sex_male": false,
+        "body_variant_idx": 1,
+        "head_variant_idx": 2,
+        "hair_variant_idx": 3,
+        "skin_color_idx": 4,
+        "skin_color_id": 5,
+        "hair_color_id": 151,
+        "head_item_id": 20501,
+        "face_item_id": 20551,
+        "equipped_prop_idx": 6,
+        "bag_prop_indices": [
+          2,
+          3
+        ],
+        "lobby_store_items": [
+          {
+            "instance_id": 11,
+            "item_id": 22,
+            "count": 33
+          }
+        ],
+        "lobby_equipped_instance_id": 11,
+        "selected_bg_idx": 2,
+        "lobby_meta": {
+          "active_title": "Pinned",
+          "read_mail_ids": [],
+          "claimed_mail_ids": [],
+          "deleted_mail_ids": [],
+          "claimed_achievement_ids": [],
+          "talent_points": 4,
+          "talent_physique_lv": 1,
+          "talent_mental_lv": 1,
+          "unlocked_talent_ids": [],
+          "legion_name": "",
+          "legion_notice": "Fight together on Survival Island.",
+          "joined_legion_id": null,
+          "friends": [
+            {
+              "name": "Lena_Recon",
+              "note": "Scout",
+              "online": true,
+              "relation_lv": 2
+            },
+            {
+              "name": "Marcus_Eng",
+              "note": "Builder",
+              "online": true,
+              "relation_lv": 3
+            },
+            {
+              "name": "Kira_Sniper",
+              "note": "Overwatch",
+              "online": false,
+              "relation_lv": 1
+            }
+          ],
+          "blacklisted_names": [],
+          "signed_in_days": [
+            1
+          ],
+          "claimed_activity_ids": [],
+          "claimed_daily_gifts": [],
+          "first_punch_claimed": false,
+          "vip_daily_claimed": false,
+          "saved_blueprints": [
+            {
+              "id": 1,
+              "name": "Starter Cabin",
+              "part_count": 18,
+              "floor_count": 4,
+              "wood_cost": 180,
+              "stone_cost": 90
+            }
+          ],
+          "chat_history": [
+            {
+              "channel": 0,
+              "sender": "Survival HQ",
+              "text": "100P UDP island matchmaking is ready."
+            },
+            {
+              "channel": 1,
+              "sender": "Lena_Recon",
+              "text": "Supply drop landed near North Harbor!"
+            }
+          ],
+          "avatar_id": 1,
+          "avatar_frame_id": 0,
+          "hide_backpack": false,
+          "role_signature": "Ready to survive on the island.",
+          "showcase_achievement_ids": [
+            1
+          ],
+          "total_online_secs": 5400,
+          "war_history_bs_ids": [],
+          "equipped_talent_ids": [],
+          "talent_levels": {
+            "12": 3
+          },
+          "talent_active_scheme": 0,
+          "talent_schemes": [
+            [],
+            [],
+            []
+          ],
+          "talent_selected_skill_id": 0,
+          "talent_title_prefix_id": 0,
+          "talent_title_suffix_id": 0,
+          "subscribed_war_modes": []
+        }
+      }
+    },
+    {
+      "account_name": "Account_A",
+      "server_id": 10,
+      "role": {
+        "role_name": "Hero",
+        "level": 7,
+        "exp": 345,
+        "gold": 4321,
+        "diamond": 77,
+        "coupons": 9,
+        "role_preset_id": 3,
+        "sex_male": false,
+        "body_variant_idx": 1,
+        "head_variant_idx": 2,
+        "hair_variant_idx": 3,
+        "skin_color_idx": 4,
+        "skin_color_id": 5,
+        "hair_color_id": 151,
+        "head_item_id": 20501,
+        "face_item_id": 20551,
+        "equipped_prop_idx": 6,
+        "bag_prop_indices": [
+          2,
+          3
+        ],
+        "lobby_store_items": [
+          {
+            "instance_id": 11,
+            "item_id": 22,
+            "count": 33
+          }
+        ],
+        "lobby_equipped_instance_id": 11,
+        "selected_bg_idx": 2,
+        "lobby_meta": {
+          "active_title": "Pinned",
+          "read_mail_ids": [],
+          "claimed_mail_ids": [],
+          "deleted_mail_ids": [],
+          "claimed_achievement_ids": [],
+          "talent_points": 4,
+          "talent_physique_lv": 1,
+          "talent_mental_lv": 1,
+          "unlocked_talent_ids": [],
+          "legion_name": "",
+          "legion_notice": "Fight together on Survival Island.",
+          "joined_legion_id": null,
+          "friends": [
+            {
+              "name": "Lena_Recon",
+              "note": "Scout",
+              "online": true,
+              "relation_lv": 2
+            },
+            {
+              "name": "Marcus_Eng",
+              "note": "Builder",
+              "online": true,
+              "relation_lv": 3
+            },
+            {
+              "name": "Kira_Sniper",
+              "note": "Overwatch",
+              "online": false,
+              "relation_lv": 1
+            }
+          ],
+          "blacklisted_names": [],
+          "signed_in_days": [
+            1
+          ],
+          "claimed_activity_ids": [],
+          "claimed_daily_gifts": [],
+          "first_punch_claimed": false,
+          "vip_daily_claimed": false,
+          "saved_blueprints": [
+            {
+              "id": 1,
+              "name": "Starter Cabin",
+              "part_count": 18,
+              "floor_count": 4,
+              "wood_cost": 180,
+              "stone_cost": 90
+            }
+          ],
+          "chat_history": [
+            {
+              "channel": 0,
+              "sender": "Survival HQ",
+              "text": "100P UDP island matchmaking is ready."
+            },
+            {
+              "channel": 1,
+              "sender": "Lena_Recon",
+              "text": "Supply drop landed near North Harbor!"
+            }
+          ],
+          "avatar_id": 1,
+          "avatar_frame_id": 0,
+          "hide_backpack": false,
+          "role_signature": "Ready to survive on the island.",
+          "showcase_achievement_ids": [
+            1
+          ],
+          "total_online_secs": 5400,
+          "war_history_bs_ids": [],
+          "equipped_talent_ids": [],
+          "talent_levels": {
+            "12": 3
+          },
+          "talent_active_scheme": 0,
+          "talent_schemes": [
+            [],
+            [],
+            []
+          ],
+          "talent_selected_skill_id": 0,
+          "talent_title_prefix_id": 0,
+          "talent_title_suffix_id": 0,
+          "subscribed_war_modes": []
+        }
+      }
+    }
+  ],
+  "active_role_key": {
+    "account_name": "Account_A",
+    "server_id": 10
+  },
+  "unassigned_legacy_role": null,
+  "session_key": "key",
+  "dev_accounts": [
+    "Account_A"
+  ],
+  "lobby_meta": {
+    "active_title": "Pinned",
+    "read_mail_ids": [],
+    "claimed_mail_ids": [],
+    "deleted_mail_ids": [],
+    "claimed_achievement_ids": [],
+    "talent_points": 4,
+    "talent_physique_lv": 1,
+    "talent_mental_lv": 1,
+    "unlocked_talent_ids": [],
+    "legion_name": "",
+    "legion_notice": "Fight together on Survival Island.",
+    "joined_legion_id": null,
+    "friends": [
+      {
+        "name": "Lena_Recon",
+        "note": "Scout",
+        "online": true,
+        "relation_lv": 2
+      },
+      {
+        "name": "Marcus_Eng",
+        "note": "Builder",
+        "online": true,
+        "relation_lv": 3
+      },
+      {
+        "name": "Kira_Sniper",
+        "note": "Overwatch",
+        "online": false,
+        "relation_lv": 1
+      }
+    ],
+    "blacklisted_names": [],
+    "signed_in_days": [
+      1
+    ],
+    "claimed_activity_ids": [],
+    "claimed_daily_gifts": [],
+    "first_punch_claimed": false,
+    "vip_daily_claimed": false,
+    "saved_blueprints": [
+      {
+        "id": 1,
+        "name": "Starter Cabin",
+        "part_count": 18,
+        "floor_count": 4,
+        "wood_cost": 180,
+        "stone_cost": 90
+      }
+    ],
+    "chat_history": [
+      {
+        "channel": 0,
+        "sender": "Survival HQ",
+        "text": "100P UDP island matchmaking is ready."
+      },
+      {
+        "channel": 1,
+        "sender": "Lena_Recon",
+        "text": "Supply drop landed near North Harbor!"
+      }
+    ],
+    "avatar_id": 1,
+    "avatar_frame_id": 0,
+    "hide_backpack": false,
+    "role_signature": "Ready to survive on the island.",
+    "showcase_achievement_ids": [
+      1
+    ],
+    "total_online_secs": 5400,
+    "war_history_bs_ids": [],
+    "equipped_talent_ids": [],
+    "talent_levels": {
+      "12": 3
+    },
+    "talent_active_scheme": 0,
+    "talent_schemes": [
+      [],
+      [],
+      []
+    ],
+    "talent_selected_skill_id": 0,
+    "talent_title_prefix_id": 0,
+    "talent_title_suffix_id": 0,
+    "subscribed_war_modes": []
+  }
+}

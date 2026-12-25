@@ -1151,34 +1151,40 @@ mod tests {
         assert_eq!(profile.role_name, "Role_B");
     }
 
+    /// A schema 2 profile as the game wrote it at commit 5c181f3, with no value left at its
+    /// default. It still has the `unassigned_legacy_role` key that was written then.
+    const PROFILE_SCHEMA_2: &str = include_str!("config/fixtures/profile_schema2.json");
+
     #[test]
-    fn legacy_role_migrates_only_to_its_single_recorded_owner_once() {
-        let raw = r#"{"account_name":"OldNickname","created_roles":["Account_A"],"gold":4321}"#;
-        let mut profile = PlayerProfileSave::decode_json(raw).expect("legacy save");
-        assert_eq!(profile.account_name, "Account_A");
+    fn a_schema_2_profile_loads_every_value_it_was_written_with() {
+        let profile = PlayerProfileSave::decode_json(PROFILE_SCHEMA_2).expect("schema 2");
+        let mut written: serde_json::Value = serde_json::from_str(PROFILE_SCHEMA_2).expect("json");
+        let removed = written.as_object_mut().expect("object").remove("unassigned_legacy_role");
+        assert_eq!(removed, Some(serde_json::Value::Null));
+        // Every other key is read into a field and written back with the same value.
+        assert_eq!(serde_json::to_value(&profile).expect("serialize"), written);
+        assert!(profile.has_saved_role("Account_A", 10));
+        assert!(profile.has_saved_role("Account_B", 42));
         assert!(!profile.has_saved_role("Account_B", 10));
-        assert!(profile.activate_role("Account_A", 10));
-        assert_eq!(profile.role_name, "OldNickname");
-        assert_eq!(profile.gold, 4321);
-        assert!(!profile.has_saved_role("Account_A", 11));
-        let raw = serde_json::to_string(&profile).expect("serialized migrated save");
-        let restored = PlayerProfileSave::decode_json(&raw).expect("schema 2");
-        assert_eq!(restored, profile);
     }
 
     #[test]
-    fn ambiguous_legacy_ownership_preserves_data_without_granting_a_role() {
-        let raw = r#"{"account_name":"OldNickname","created_roles":["A","B"],"gold":4321}"#;
-        let mut profile = PlayerProfileSave::decode_json(raw).expect("legacy save");
-        assert!(!profile.has_saved_role("A", 10));
-        assert!(!profile.has_saved_role("B", 10));
-        assert!(!profile.activate_role("A", 10));
-        let legacy = profile
-            .unassigned_legacy_role
-            .as_ref()
-            .expect("retained role data");
-        assert_eq!(legacy.role_name, "OldNickname");
-        assert_eq!(legacy.gold, 4321);
+    fn a_profile_of_an_older_or_no_schema_is_refused_and_preserved() {
+        let tmp = std::env::temp_dir().join(format!(
+            "bevy_zero_game_old_profile_{}.json",
+            std::process::id()
+        ));
+        for old in [
+            r#"{"account_name":"OldNickname","gold":4321}"#,
+            r#"{"schema_version":1,"account_name":"OldNickname","gold":4321}"#,
+        ] {
+            std::fs::write(&tmp, old).expect("old fixture");
+            let loaded = PlayerProfileSave::load_from_disk_or_default(&tmp);
+            assert_eq!(loaded.gold, PlayerProfileSave::default().gold);
+            assert!(loaded.save_to_disk(&tmp).is_err());
+            assert_eq!(std::fs::read_to_string(&tmp).expect("preserved"), old);
+        }
+        let _ = std::fs::remove_file(tmp);
     }
 
     #[test]
