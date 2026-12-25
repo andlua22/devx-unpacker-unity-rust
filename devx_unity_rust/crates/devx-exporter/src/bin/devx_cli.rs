@@ -9,6 +9,7 @@ use devx_exporter::cdn_download::{
     CdnDownloadMode, CdnDownloadOptions, execute_cdn_download, plan_cdn_download,
 };
 use devx_exporter::pipeline::Profile;
+use devx_exporter::sceneinfo::{self, SceneinfoOptions, decode_sceneinfo};
 use devx_exporter::hierarchy::{
     HierarchyExportFormat, derive_bundle_stem, discover_hierarchy_groups,
     export_all_hierarchies_with_format, export_hierarchy_with_format, select_animation_clips,
@@ -76,6 +77,7 @@ Usage:
   devx_cli dump-il2cpp <input> <out_dir> [--disasm] [--pseudo-c] [--fold-ifix] [--full-dump] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--dummy-dll] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names] [--filter-asm <name>]... [--filter-type <name>]...
   devx_cli disasm-il2cpp <input> (--rva <0xHEX> | --type <TypeName>... | --search <substr>) [--method <MethodName>] [--asm <Assembly>] [--all] [--limit <N>] [--disasm] [--pseudo-c] [--fold-ifix] [--body-mode <off|assembly|csharp|both>] [--max-method-bytes <N>] [--max-insns <N>] [--no-hex] [--no-cfg] [--no-annotations] [--no-field-names]
   devx_cli decode-oc <input> <out_dir> [--filter <substr>]... [--raw <substr>]... [--compact] [--summary] [--strict]
+  devx_cli decode-sceneinfo <sceneinfo_dir>... <out_dir> --config <dir> --bounds <prefab_bounds.json> [--maps 1,2,3,4,5,6]
   devx_cli download-cdn <input> [out_dir] [--mode our-version|all-missing|full] [--vehicles] [--filter <substr|a|b>]... [--pkg-type <N>] [--jobs <N>] [--limit <N>] [--list-only] [--address-config <path>]"
     );
 }
@@ -110,6 +112,7 @@ fn main() -> ExitCode {
         "dump-il2cpp" => cmd_dump_il2cpp(&args[1..]),
         "disasm-il2cpp" => cmd_disasm_il2cpp(&args[1..]),
         "decode-oc" => cmd_decode_oc(&args[1..]),
+        "decode-sceneinfo" => cmd_decode_sceneinfo(&args[1..]),
         "download-cdn" => cmd_download_cdn(&args[1..]),
         other => Err(format!("unknown subcommand `{other}`")),
     };
@@ -2091,6 +2094,53 @@ fn cmd_decode_oc(args: &[String]) -> Result<(), String> {
     }
     if strict && !decoded.errors.is_empty() {
         return Err(format!("decode-oc failed with {} error(s) in --strict mode", decoded.errors.len()));
+    }
+    Ok(())
+}
+
+fn cmd_decode_sceneinfo(args: &[String]) -> Result<(), String> {
+    let mut dirs: Vec<PathBuf> = positional_args(args, &["--config", "--bounds", "--maps"], &[])
+        .into_iter()
+        .map(PathBuf::from)
+        .collect();
+    if let Some(flag) = dirs.iter().find(|d| d.to_string_lossy().starts_with("--")) {
+        return Err(format!("decode-sceneinfo: unknown flag `{}`", flag.display()));
+    }
+    let out_dir = dirs.pop().filter(|_| !dirs.is_empty()).ok_or(
+        "decode-sceneinfo requires <sceneinfo_dir>... <out_dir>",
+    )?;
+    let required = |flag: &str| {
+        flag_value(args, flag)?
+            .map(PathBuf::from)
+            .ok_or_else(|| format!("decode-sceneinfo requires `{flag}`"))
+    };
+    let maps = match flag_value(args, "--maps")? {
+        Some(list) => list
+            .split(',')
+            .map(|m| m.trim().parse().map_err(|_| format!("`{m}` is not a map number")))
+            .collect::<Result<_, _>>()?,
+        None => sceneinfo::MAPS.to_vec(),
+    };
+    let options = SceneinfoOptions {
+        inputs: dirs,
+        config: required("--config")?,
+        bounds: required("--bounds")?,
+        out_dir,
+        maps,
+    };
+    for map in decode_sceneinfo(&options).map_err(|e| e.to_string())? {
+        println!(
+            "map{}: {} table(s), {} placements -> {} instances of {} prefabs, tiers {:?}, {} solid, {} walkable, {} loss record(s)",
+            map.map_id,
+            map.tables,
+            map.placements,
+            map.instances,
+            map.prefabs,
+            map.tiers,
+            map.solid_walls,
+            map.walkable_decks,
+            map.losses.len()
+        );
     }
     Ok(())
 }

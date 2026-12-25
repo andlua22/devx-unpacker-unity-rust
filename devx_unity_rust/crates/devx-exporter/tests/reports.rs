@@ -597,3 +597,25 @@ fn verify_waits_for_a_review_and_goes_stale_with_the_module() {
         ["clippy", "screenshot"]
     );
 }
+
+#[test]
+fn decode_sceneinfo_names_the_tables_it_lacks() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("sceneinfo")).unwrap();
+    let args = [
+        "decode-sceneinfo",
+        "sceneinfo",
+        "out",
+        "--config",
+        ".",
+        "--bounds",
+        "prefab_bounds.json",
+        "--maps",
+        "6",
+    ];
+    let result = cli(dir.path(), &args, 1);
+    let message = String::from_utf8_lossy(&result.stderr);
+    assert!(message.contains("map 6: z-01.oc"), "{message}");
+    assert!(!dir.path().join("out").exists());
+    cli(dir.path(), &["decode-sceneinfo", "sceneinfo"], 1);
+}

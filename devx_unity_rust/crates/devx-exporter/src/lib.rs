@@ -13,6 +13,7 @@ pub mod pipeline;
 pub mod port;
 pub mod prefab;
 pub mod repack;
+pub mod sceneinfo;
 pub mod ui_canvas;
 pub mod ui_routes;
 pub mod unity_project;
