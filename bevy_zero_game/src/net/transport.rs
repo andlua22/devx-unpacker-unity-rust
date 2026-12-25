@@ -3381,6 +3381,7 @@ mod tests {
             let piece = &world.structures[0];
             assert_eq!((piece.tier, piece.hp, piece.max_hp), (2, hp[0], hp[0]), "{kind:?}");
             assert_eq!(materials(&world), (180, 100));
+            assert_eq!(world.pending_sounds.last().unwrap().sound_id, 487);
 
             set_items(&mut world, pid, IRON_ITEM_ID, 14);
             upgrade(&mut world);
@@ -3391,11 +3392,13 @@ mod tests {
             let piece = &world.structures[0];
             assert_eq!((piece.tier, piece.hp, piece.max_hp), (3, hp[1], hp[1]), "{kind:?}");
             assert_eq!(materials(&world), (140, 85));
+            assert_eq!(world.pending_sounds.last().unwrap().sound_id, 488);
 
             upgrade(&mut world);
             let piece = &world.structures[0];
             assert_eq!((piece.tier, piece.hp, piece.max_hp), (4, hp[2], hp[2]), "{kind:?}");
             assert_eq!(materials(&world), (80, 55));
+            assert_eq!(world.pending_sounds.last().unwrap().sound_id, 489);
 
             upgrade(&mut world);
             assert_eq!((world.structures[0].tier, materials(&world)), (4, (80, 55)));
@@ -3420,6 +3423,37 @@ mod tests {
                 assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + refund, "{kind:?} op {op} owner {owner_id}");
                 assert_eq!(world.structures.len(), usize::from(refund == 0));
             }
+        }
+    }
+
+    #[test]
+    fn demolishing_another_players_piece_needs_both_raiding_and_pvp() {
+        use crate::net::protocol::OP_DEMOLISH_BUILD;
+        let (mut world, address, pid) = world_with_player();
+        let near = world.players[&pid].pos + Vec3::X * 3.0;
+        for (raid, pvp) in [(false, true), (true, false), (false, false)] {
+            (world.battle_rules.raid_enabled, world.battle_rules.pvp_enabled) = (raid, pvp);
+            for (owner_id, left) in [(999, 1), (pid, 0)] {
+                world.structures = vec![structure(1, owner_id, BuildPieceKind::Wall, 1, near)];
+                world.apply_world_op(&address, OP_DEMOLISH_BUILD, 1, 0, 0, [0.0; 3]);
+                assert_eq!(world.structures.len(), left, "raid {raid} pvp {pvp} owner {owner_id}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_electric_turret_needs_a_running_generator_within_28_metres() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        lone_enemy(&mut world, EnemyKind::ZombieRunner, at + Vec3::X * 10.0, 1000);
+        for (metres, enemy_hp) in [(28.5, 1000), (27.5, 1000 - 34)] {
+            world.structures = vec![
+                structure(1, pid, BuildPieceKind::ElectricTurret, 1, at),
+                structure(2, pid, BuildPieceKind::Generator, 1, at + Vec3::Z * metres),
+            ];
+            world.structures[1].is_open = true; // running
+            world.step_turrets(0.1);
+            assert_eq!(world.enemies[0].hp, enemy_hp, "generator {metres} m away");
         }
     }
 
