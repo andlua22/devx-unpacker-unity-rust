@@ -1492,4 +1492,46 @@ fn shader_rules_decide_what_is_terrain() {
     let written = terrain(rules).unwrap();
     assert_eq!(written["shader"], "Game/Ground/2");
     assert_eq!(written["layers"].as_array().unwrap().len(), 2);
+
+    // The shader is in a file that is not loaded, so the name is the assumed one, filled with
+    // the number of bound splat maps, and only the family of that name makes it terrain. The
+    // family reads four layers, so `_Splat3` is one of them; the empty slots are not.
+    let ground = json!({
+        "m_Name": "Ground",
+        "m_Shader": {"m_FileID": 1, "m_PathID": 70},
+        "m_SavedProperties": {"m_TexEnvs": [
+            slot("_Control", 200), slot("_Splat0", 201), slot("_Splat1", 0),
+            slot("_Splat2", 0), slot("_Splat3", 202),
+        ]},
+    });
+    let mut objects = renderer(1, 100, &[50]);
+    objects.push((ClassId::Mesh, 100, triangle()));
+    objects.push((ClassId::Material, 50, ground));
+    for id in 200..=202 {
+        objects.push((ClassId::Texture2D, id, texture(&format!("Map{id}"))));
+    }
+    let externals = ["archive:/CAB-shaders/CAB-shaders"];
+    let bytes = assets_file_with_externals(&externals, objects);
+    let workspace = self::workspace(vec![("sample/b.assets", bytes)]);
+    let options = GltfSceneOptions {
+        shader_rules: ShaderRules {
+            terrain: Some(TerrainRules {
+                family: "Game/Ground".to_owned(),
+                assumed: "Game/Ground/{layers} Textures".to_owned(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (materials, _) = glb_materials(&workspace, &[2], &options);
+    let extras = &materials["Ground"]["extras"];
+    assert_eq!(extras["devx_material"]["shader"]["name"], Value::Null);
+    assert_eq!(extras["devx_terrain"]["shader"], "Game/Ground/2 Textures");
+    let layers = extras["devx_terrain"]["layers"].as_array().unwrap();
+    let read: Vec<_> = layers
+        .iter()
+        .map(|layer| &layer["source_property"])
+        .collect();
+    assert_eq!(read, ["_Splat0", "_Splat3"]);
 }
