@@ -174,6 +174,54 @@ fn pptr_ids(val: &UnityValue) -> Option<(i32, i64)> {
     (pid != 0).then_some((fid, pid))
 }
 
+/// One material on its own, for what draws with it outside a glTF model.
+#[derive(Debug, Clone)]
+pub struct MaterialDocument {
+    pub name: String,
+    /// The `devx_material` object of the glTF materials.
+    pub extra: serde_json::Value,
+    /// The textures that its properties hold and that are loaded.
+    pub textures: Vec<AssetRef>,
+}
+
+/// Reads the `Material` at `material`. A shader or texture that is not loaded gets a loss record.
+///
+/// # Errors
+///
+/// When there is no readable `Material` there.
+pub fn material_document(
+    workspace: &UnityWorkspaceData,
+    material: AssetRef,
+    opts: &GltfSceneOptions,
+) -> CodecResult<MaterialDocument> {
+    let missing = |what: &str| CodecError::MalformedData(what.to_owned());
+    let mut ctx = GltfBuildCtx::new(workspace, opts, GltfEmitMode::EmbeddedGlb, "");
+    let mat_ref = (material.file_index, material.path_id);
+    let object = ctx
+        .try_read_object(mat_ref)
+        .filter(|object| object.class_id() == 21)
+        .ok_or_else(|| missing("the material is missing or unreadable"))?;
+    let decoded = decode_material(&object)?;
+    let shader = ctx.material_shader(mat_ref, &decoded);
+    let textures = decoded
+        .textures
+        .iter()
+        .filter_map(|slot| {
+            ctx.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
+        })
+        .map(|(file_index, path_id)| AssetRef {
+            file_index,
+            path_id,
+        })
+        .collect();
+    let (extra, _) = ctx.material_extras(mat_ref, &object, &decoded, shader.as_ref());
+    Ok(MaterialDocument {
+        name: decoded.name,
+        extra,
+        textures,
+    })
+}
+
 /// Exports one or more Unity hierarchy roots (Prefabs, Transforms, GameObjects,
 /// Renderers, AssetBundles, or standalone Meshes) plus optional extra animation clips
 /// into a single right-handed `.glb` byte stream.
@@ -980,7 +1028,7 @@ impl<'a> GltfBuildCtx<'a> {
                         let reason = if comp_obj.class_id() == 64 {
                             "filter: a MeshCollider mesh is not drawn"
                         } else {
-                            "filter: particle meshes are not exported"
+                            "filter: a particle renderer's mesh is not drawn"
                         };
                         self.mesh_hint(m_ref, losses::HINT_USE, reason);
                     }

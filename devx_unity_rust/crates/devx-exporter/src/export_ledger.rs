@@ -14,13 +14,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 /// Mesh, `Texture2D`, `Cubemap`, `Texture3D`, `Texture2DArray`, `CubemapArray`,
-/// `AnimationClip`, `Sprite`, `AudioClip` and `Font`. Each object of these classes ends up in
-/// an output file or in a loss record.
-const SWEPT: [i32; 10] = [43, 28, 89, 117, 187, 188, 74, 213, 83, 128];
+/// `AnimationClip`, `Sprite`, `AudioClip`, `Font`, `ParticleSystem` and `ParticleSystemRenderer`.
+/// Each object of these classes ends up in an output file or in a loss record.
+const SWEPT: [i32; 12] = [43, 28, 89, 117, 187, 188, 74, 213, 83, 128, 198, 199];
 
 /// Stages of records about something that was written, but not completely.
-const PARTIAL_STAGES: [&str; 7] = [
+const PARTIAL_STAGES: [&str; 8] = [
     "texture",
+    "particle",
     "mesh",
     "collision",
     "skin",
@@ -152,6 +153,7 @@ fn fallback_reason(class_id: i32) -> &'static str {
         74 => "filter: no exported model, scene or panel plays it",
         213 => "filter: neither exported as a UI sprite nor used by an exported panel",
         89 | 117 | 187 | 188 => "filter: this texture class is not exported",
+        198 | 199 => "filter: no exported hierarchy or panel document holds it",
         _ => "filter: not exported by this run",
     }
 }
@@ -185,11 +187,14 @@ impl Inventory {
 /// Records every swept object that was neither written nor already recorded.
 fn sweep(inventory: &Inventory, record: &mut Record, written: &ObjectSet) {
     let mut recorded = ObjectSet::new();
-    // A record about a part of a clip does not say why the clip itself is missing.
-    let of_objects = record
-        .losses
-        .iter()
-        .filter(|l| l.stage != crate::clip_sidecar::STAGE);
+    // A record about a part of a clip does not say why the clip itself is missing. Nor does one
+    // about a particle system or renderer that no document holds: it is made whenever the
+    // component is read, which the ranking of UI panels does too.
+    let of_objects = record.losses.iter().filter(|l| {
+        let particle = l.stage == "particle"
+            && matches!(l.class.as_str(), "ParticleSystem" | "ParticleSystemRenderer");
+        l.stage != crate::clip_sidecar::STAGE && (!particle || contains(&record.held, key(l)))
+    });
     for loss in of_objects {
         add(&mut recorded, &loss.source_file, loss.path_id);
     }
@@ -400,6 +405,8 @@ pub(crate) fn settle(
                 // than the collision geometry.
                 let rewritten = match (loss.stage.as_str(), loss.class.as_str()) {
                     ("collision", _) => &in_documents,
+                    // Panel documents hold particle systems too.
+                    ("particle", _) => &written,
                     (_, "Mesh") => &elsewhere,
                     _ => &written,
                 };

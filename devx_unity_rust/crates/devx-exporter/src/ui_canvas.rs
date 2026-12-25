@@ -108,7 +108,9 @@ pub fn extract_ui_canvas_cached(
         || stats.graphic_count > 0
         || stats.interactive_count > 0
         || (stats.rect_transform_count > 0
-            && (stats.canvas_renderer_count > 0 || stats.node_count > 1));
+            && (stats.canvas_renderer_count > 0
+                || stats.node_count > 1
+                || root.has_particle_system()));
     if !has_ui {
         return None;
     }

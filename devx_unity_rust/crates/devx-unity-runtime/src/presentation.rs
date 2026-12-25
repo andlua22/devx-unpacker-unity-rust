@@ -226,9 +226,10 @@ fn particles(
             continue;
         };
         let inverse = global.affine().inverse();
+        let scale = p.child_scale(&global);
         let (mesh, material) = assets.get_or_insert_with(|| {
             (
-                meshes.add(Sphere::new(0.025)),
+                meshes.add(Sphere::new(0.5)),
                 materials.add(StandardMaterial {
                     unlit: true,
                     ..default()
@@ -247,9 +248,10 @@ fn particles(
             )
         }
         for (i, &e) in pool.0.iter().enumerate() {
-            if let Some((pos, _)) = p.particles.get(i) {
+            if let Some(particle) = p.particles.get(i) {
                 commands.entity(e).insert((
-                    Transform::from_translation(inverse.transform_point3(*pos)),
+                    Transform::from_translation(inverse.transform_point3(particle.position))
+                        .with_scale(scale * particle.size.max(0.0)),
                     Visibility::Inherited,
                 ));
             } else {

@@ -55,6 +55,10 @@ pub struct DecodedMeshFull {
     pub dropped_attributes: Vec<&'static str>,
     pub skin: Option<DecodedMeshSkin>,
     pub blend_shapes: Vec<DecodedBlendShape>,
+    /// `base.normals` are computed from the triangles: the mesh stores none that could be read.
+    pub normals_computed: bool,
+    /// The mesh stores normals, but they could not be read.
+    pub normals_unreadable: bool,
 }
 
 /// Decodes a Unity `Mesh` (`class_id == 43`) into normalized triangles, positions, normals, and UVs.
@@ -186,7 +190,16 @@ pub fn decode_mesh_full(
                 .collect();
             let (indices, submeshes) =
                 decode_submeshes_and_indices(&parsed, &index_bytes, is_u32, comp.positions.len());
+            let normals_computed = comp.normals.len() != comp.positions.len();
+            let declared = props
+                .get("m_CompressedMesh")
+                .and_then(UnityValue::as_object)
+                .and_then(|cm| cm.get("m_Normals")?.as_object()?.get("m_NumItems"))
+                .and_then(extract_i64_field)
+                .is_some_and(|items| items > 0);
             return Ok(DecodedMeshFull {
+                normals_computed,
+                normals_unreadable: normals_computed && declared,
                 base: finalize_decoded_mesh(
                     parsed.name,
                     comp.positions,
@@ -255,7 +268,14 @@ pub fn decode_mesh_full(
 
     let blend_shapes = extract_mesh_blend_shapes(props, positions.len());
 
+    let normals_computed = normals.len() != positions.len();
+    let declared = norm_slot
+        .and_then(|slot| parsed.vertex_data.channels.get(slot))
+        .is_some_and(|channel| channel.dimension & 0x0F > 0);
+
     Ok(DecodedMeshFull {
+        normals_computed,
+        normals_unreadable: normals_computed && declared,
         base: finalize_decoded_mesh(
             parsed.name,
             positions,

@@ -477,6 +477,17 @@ impl<R, V: From<[f32; 2]>> UiCanvasDocument<R, V> {
         s.has_canvas_component
             || s.graphic_count > 0
             || s.interactive_count > 0
-            || (s.rect_transform_count > 0 && (s.canvas_renderer_count > 0 || s.node_count > 1))
+            || (s.rect_transform_count > 0
+                && (s.canvas_renderer_count > 0
+                    || s.node_count > 1
+                    || self.root.has_particle_system()))
+    }
+}
+
+impl<R, V> UiCanvasNode<R, V> {
+    /// Whether this node or one below it has a `ParticleSystem`.
+    pub fn has_particle_system(&self) -> bool {
+        self.components.iter().any(|c| c.kind == "ParticleSystem")
+            || self.children.iter().any(Self::has_particle_system)
     }
 }

@@ -10,6 +10,7 @@ use devx_unity_schema::{AssetRef, ObjectId, SCHEMA_VERSION, scene::*};
 use std::collections::BTreeSet;
 
 mod colliders;
+pub(crate) mod particles;
 
 fn identity(ws: &UnityWorkspaceData, r: AssetRef) -> ObjectId {
     ObjectId::new(&ws.files[r.file_index].virtual_path, r.path_id)
@@ -89,7 +90,7 @@ pub(crate) fn component(ws: &UnityWorkspaceData, r: AssetRef, obj: &UnityObject)
     if (subsystem(&kind).is_none() || obj.info.type_id == 114) && !obj.raw_data().is_empty() {
         extensions.insert("raw_bytes".into(), serde_json::json!(obj.raw_data()));
     }
-    ComponentData {
+    let mut component = ComponentData {
         id: identity(ws, r),
         enabled: flag(obj, "m_Enabled"),
         controller: if kind == "Animator" {
@@ -100,7 +101,9 @@ pub(crate) fn component(ws: &UnityWorkspaceData, r: AssetRef, obj: &UnityObject)
         kind,
         fields: fields.into(),
         extensions,
-    }
+    };
+    particles::complete(ws, r, obj, &mut component);
+    component
 }
 
 /// The hierarchy below `roots`, and the objects whose `collision` records it replaces.
@@ -119,6 +122,7 @@ pub(crate) fn extract(
         objects: vec![],
         nav_mesh: None,
         collision_meshes: vec![],
+        particle_assets: None,
         warnings: vec![],
         extensions: Default::default(),
     };

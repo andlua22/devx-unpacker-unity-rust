@@ -1,5 +1,8 @@
 use super::*;
+use devx_unity_schema::particle::ParticleSystemData;
+use serde::Deserialize;
 pub use crate::navigation::NavMeshAgent;
+pub use crate::particles::{Particle, ParticleSystem, ParticleSystemError};
 pub fn distance_attenuation(dist: f32, radius: f32) -> f32 {
     let r = radius.max(8.0);
     if dist >= r {
@@ -64,13 +67,6 @@ pub struct AudioSource {
     pub radius: f32,
     pub playing: bool,
     pub gain: f32,
-}
-#[derive(Component, Debug, Default)]
-pub struct ParticleSystem {
-    pub rate: f32,
-    pub lifetime: f32,
-    pub particles: Vec<(Vec3, f32)>,
-    fraction: f32,
 }
 pub struct EnvironmentPlugin;
 impl Plugin for EnvironmentPlugin {
@@ -140,11 +136,21 @@ fn bind(mut commands: Commands, added: Query<(Entity, &UnityComponent), Added<Un
                 });
             }
             "ParticleSystem" => {
-                e.insert(ParticleSystem {
-                    rate: n("rate", 10.),
-                    lifetime: n("lifetime", 1.),
-                    ..default()
-                });
+                // The typed form of an export; older ones only have the serialized fields.
+                let data = match c.data.extensions.get("particle_system") {
+                    Some(typed) => {
+                        ParticleSystemData::deserialize(typed).map_err(|e| e.to_string())
+                    }
+                    None => ParticleSystemData::read(f, &mut |_, _| None).map(|read| read.0),
+                };
+                match data {
+                    Ok(data) => {
+                        e.insert(ParticleSystem::new(data, c.data.id.path_id as u64));
+                    }
+                    Err(why) => {
+                        e.insert(ParticleSystemError(why));
+                    }
+                }
             }
             "NavMeshAgent" => {
                 e.insert(NavMeshAgent {
@@ -167,6 +173,7 @@ fn simulate(
     clock: Res<UnityTime>,
     viewer: Res<Viewer>,
     objects: Query<&GameObject>,
+    locals: Query<&Transform>,
     transforms: bevy::transform::helper::TransformHelper,
     mut effects: Query<EffectComponents>,
 ) {
@@ -204,17 +211,8 @@ fn simulate(
         if let Some(mut p) = particles
             && active
         {
-            for (position, age) in &mut p.particles {
-                position.y += clock.delta;
-                *age += clock.delta;
-            }
-            let lifetime = p.lifetime;
-            p.particles.retain(|(_, age)| *age < lifetime);
-            p.fraction += clock.delta * p.rate;
-            let count = (p.fraction as usize).min(65536usize.saturating_sub(p.particles.len()));
-            p.fraction = p.fraction.fract();
-            p.particles
-                .extend(std::iter::repeat_n((tr.translation(), 0.), count));
+            p.local_scale = locals.get(c.owner).map_or(Vec3::ONE, |local| local.scale);
+            p.step(clock.delta, &tr);
         }
     }
 }

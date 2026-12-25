@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 pub mod animator;
 pub mod coordinates;
+pub mod particle;
 pub mod scene;
 pub mod ui;
 

@@ -1,7 +1,7 @@
 //! Hierarchies remain in Unity local space until instantiated.
 use crate::{
     DecodedAnimationClip, ObjectId, animator::DecodedAnimatorController, legacy_version,
-    read_version,
+    particle::ParticleAssets, read_version,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -133,6 +133,9 @@ pub struct Scene<F = Value> {
     /// Each mesh once, however many colliders use it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub collision_meshes: Vec<CollisionMesh>,
+    /// The materials, textures and meshes that the particle systems of the scene use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub particle_assets: Option<ParticleAssets>,
     #[serde(default)]
     pub warnings: Vec<String>,
     #[serde(default, flatten)]

@@ -11,6 +11,7 @@ use crate::hierarchy::{
     write_hierarchy_glb,
 };
 use crate::names::{Commit, Legacy, Names, Owner, Resolution, Unowned, recover, write_atomic};
+use crate::runtime_scene::particles::ParticleExport;
 use crate::{ExportError, ExportResult};
 use devx_codecs::audio::decode_audio_clip;
 use devx_codecs::animation::decode_animation_clip;
@@ -601,6 +602,7 @@ pub(crate) fn extract_assets(
     };
 
     let mut book = ClipBook::default();
+    let mut particles = ParticleExport::default();
     for (group_index, group) in groups.into_iter().enumerate() {
         if let Some(reason) = group_skip_reason(workspace, &group, has_non_internal_groups, opts) {
             lose_group(workspace, &group, reason);
@@ -672,6 +674,14 @@ pub(crate) fn extract_assets(
                 );
                 let components = scene.objects.iter_mut().flat_map(|o| &mut o.components);
                 book.resolve_controllers(workspace, components);
+                let mut used = particles.collect(
+                    workspace,
+                    names,
+                    opts.max_texture_dim,
+                    scene.objects.iter().flat_map(|o| &o.components),
+                );
+                scene.particle_assets =
+                    Some(std::mem::take(&mut used.assets)).filter(|assets| !assets.is_empty());
                 let clips_file = names.companion(&token, "clips.json");
                 let has_clips = book.write_model(workspace, &rep.summary.clips, &clips_file)?;
                 book.keep_model(&rep.summary.clips);
@@ -686,6 +696,7 @@ pub(crate) fn extract_assets(
                     for &object in &collision_objects {
                         mark_written(workspace, &path, object);
                     }
+                    used.mark(workspace, &path);
                     Some(path)
                 };
                 if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
@@ -770,6 +781,14 @@ pub(crate) fn extract_assets(
             lose_group(workspace, &group, "decode: no GameObject resolved, so nothing was written");
             continue;
         }
+        let mut used = particles.collect(
+            workspace,
+            names,
+            opts.max_texture_dim,
+            scene.objects.iter().flat_map(|o| &o.components),
+        );
+        scene.particle_assets =
+            Some(std::mem::take(&mut used.assets)).filter(|assets| !assets.is_empty());
         let path = token.path.clone();
         std::fs::write(&token.file, serde_json::to_vec(&scene)
             .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
@@ -780,6 +799,7 @@ pub(crate) fn extract_assets(
         for &object in &collision_objects {
             mark_written(workspace, &path, object);
         }
+        used.mark(workspace, &path);
         for &root in &group.roots {
             mark_written(workspace, &path, root);
         }
@@ -813,6 +833,7 @@ pub(crate) fn extract_assets(
         &mut manifest,
         &mut warnings,
         &mut book,
+        &mut particles,
     );
 
     // 7. Clips that no model holds, and what of each clip is in no file.
@@ -2410,6 +2431,7 @@ fn export_ui_sprite_assets(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn export_ui_panel_assets(
     workspace: &UnityWorkspaceData,
     names: &mut Names,
@@ -2418,6 +2440,7 @@ fn export_ui_panel_assets(
     manifest: &mut BevyExportManifest,
     warnings: &mut Vec<String>,
     book: &mut ClipBook,
+    particles: &mut ParticleExport,
 ) {
     use crate::ui_canvas::{UiExtractionCache, extract_ui_canvas_cached};
 
@@ -2503,7 +2526,8 @@ fn export_ui_panel_assets(
     struct Candidate {
         root: AssetRef,
         id: ObjectId,
-        order: (usize, usize, usize),
+        /// Whether it has graphics or buttons, then how much it draws.
+        order: (bool, usize, usize, usize),
     }
     let max_nodes = opts.max_ui_nodes.unwrap_or(usize::MAX);
     let mut panels: Vec<Candidate> = Vec::new();
@@ -2515,7 +2539,8 @@ fn export_ui_panel_assets(
                 losses::record(&loaded.virtual_path, cand_ref.path_id, &class, "ui_panel", reason);
             }
         };
-        if panels.len() >= extract_cap {
+        // A panel of particle systems alone does not use up the cap: it sorts after the others.
+        if panels.iter().filter(|panel| panel.order.0).count() >= extract_cap {
             let cap = cap_reason("max_ui_panels", opts.max_ui_panels);
             lose(format!("{cap}, so this candidate was not examined"));
             continue;
@@ -2527,9 +2552,9 @@ fn export_ui_panel_assets(
         };
         ui_cache.trim(TEXTURE_CACHE_BYTES);
         let document = &extracted.document;
-        if !document.has_ui_content()
-            || (document.stats.graphic_count == 0 && document.stats.interactive_count == 0)
-        {
+        let drawn = document.stats.graphic_count > 0 || document.stats.interactive_count > 0;
+        // A particle system draws without being a graphic.
+        if !document.has_ui_content() || !(drawn || document.root.has_particle_system()) {
             let reason = if document.stats.truncated {
                 "cap: the panel node limit was reached"
             } else {
@@ -2552,7 +2577,12 @@ fn export_ui_panel_assets(
         panels.push(Candidate {
             root: cand_ref,
             id: ObjectId::new(&document.source_bundle, document.root_ref.path_id),
-            order: (stats.resolved_texture_count, stats.active_graphic_count, stats.graphic_count),
+            order: (
+                drawn,
+                stats.resolved_texture_count,
+                stats.active_graphic_count,
+                stats.graphic_count,
+            ),
         });
     }
 
@@ -2626,6 +2656,22 @@ fn export_ui_panel_assets(
             nodes.extend(&mut node.children);
         }
 
+        let mut components = Vec::new();
+        let mut nodes = vec![&doc.root];
+        while let Some(node) = nodes.pop() {
+            components.extend(&node.components);
+            nodes.extend(&node.children);
+        }
+        let used = particles.collect(
+            workspace,
+            names,
+            opts.max_texture_dim,
+            components.into_iter(),
+        );
+        if let Some(value) = used.value() {
+            doc.extensions.insert("particle_assets".to_owned(), value);
+        }
+
         let panel_stem = sanitize_stem(&doc.name);
         let owner = names.owner(&panel_id.source_file, panel_id.path_id, &doc.name);
         let written = serde_json::to_vec_pretty(doc)
@@ -2649,6 +2695,7 @@ fn export_ui_panel_assets(
             let reason = "cap: the panel node limit was reached";
             losses::record(&panel_id.source_file, panel_id.path_id, "GameObject", "ui_nodes", reason);
         }
+        used.mark(workspace, &panel_rel);
         // The clips are written into the panel document, and its nodes are exported with it.
         for &clip in &extracted.clips {
             mark_written(workspace, &panel_rel, clip);
@@ -2795,7 +2842,7 @@ pub(crate) fn write_bevy_project_files(out_dir: &Path, manifest: &BevyExportMani
 
     // Bundle the exact wire format with the standalone project, even off the workspace.
     let schema_dir = out_dir.join("devx-unity-schema");
-    std::fs::create_dir_all(schema_dir.join("src"))?;
+    std::fs::create_dir_all(schema_dir.join("src/particle"))?;
     std::fs::write(schema_dir.join("Cargo.toml"), r#"[package]
 name = "devx-unity-schema"
 version = "0.1.0"
@@ -2809,6 +2856,10 @@ serde_json = "1"
         ("ui.rs", include_str!("../../devx-unity-schema/src/ui.rs")),
         ("scene.rs", include_str!("../../devx-unity-schema/src/scene.rs")),
         ("animator.rs", include_str!("../../devx-unity-schema/src/animator.rs")),
+        ("particle.rs", include_str!("../../devx-unity-schema/src/particle.rs")),
+        ("particle/read.rs", include_str!("../../devx-unity-schema/src/particle/read.rs")),
+        // `particle.rs` declares it, so the crate's tests need it.
+        ("particle/tests.rs", include_str!("../../devx-unity-schema/src/particle/tests.rs")),
         ("coordinates.rs", include_str!("../../devx-unity-schema/src/coordinates.rs")),
     ] {
         std::fs::write(schema_dir.join("src").join(file), source)?;

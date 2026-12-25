@@ -4,7 +4,7 @@ use devx_codecs::gltf_scene::{GltfSceneOptions, export_hierarchy_to_glb};
 use devx_codecs::material_extras::{ShaderRules, TerrainRules};
 use crate::runtime_scene::tests::{
     assets_file, assets_file_with_externals, binary_canvas, canvas_with, canvas_with_buttons,
-    renderer, triangle,
+    renderer, triangle, ui_particle_prefab,
 };
 use crate::hierarchy::{
     collect_loaded_animation_clips, discover_hierarchy_groups, export_all_hierarchies,
@@ -1841,4 +1841,111 @@ fn shader_rules_decide_what_is_terrain() {
         .map(|layer| &layer["source_property"])
         .collect();
     assert_eq!(read, ["_Splat0", "_Splat3"]);
+}
+
+/// A canvas with `ParticleSystem` 60 and its renderer on the canvas's GameObject, and `buttons`
+/// buttons below it.
+fn canvas_with_particles(buttons: i64) -> Vec<u8> {
+    let system = json!({"m_GameObject": to(1), "CollisionModule": {"enabled": true}});
+    let renderer = json!({"m_GameObject": to(1), "m_Materials": [to(70)]});
+    let extra = vec![
+        (ClassId::ParticleSystem, 60, system),
+        (ClassId::ParticleSystemRenderer, 61, renderer),
+        (ClassId::Material, 70, material(to(71))),
+        (ClassId::Texture2D, 71, texture("Spark")),
+    ];
+    canvas_with(buttons, &[60, 61], extra)
+}
+
+fn load(files: &[(&str, Vec<u8>)]) -> (tempfile::TempDir, UnityWorkspaceData) {
+    let tmp = tempfile::tempdir().unwrap();
+    let input = tmp.path().join("input");
+    fs::create_dir(&input).unwrap();
+    for (name, bytes) in files {
+        fs::write(input.join(name), bytes).unwrap();
+    }
+    let workspace = load_path(input).unwrap();
+    (tmp, workspace)
+}
+
+/// The panels are ranked by reading each, and only those under the cap are written.
+#[test]
+fn a_particle_system_of_a_panel_that_is_not_written_says_why() {
+    let files = ["A.assets", "B.assets"].map(|name| (name, canvas_with_particles(1)));
+    let (tmp, mut workspace) = load(&files);
+    let options = BevyExportOptions {
+        assets_only: true,
+        max_ui_panels: Some(1),
+        ..Default::default()
+    };
+    let out = tmp.path().join("export");
+    let report = export(&mut workspace, &out, &options);
+    assert_eq!(report.manifest.ui_panels.len(), 1);
+    let written = &report.manifest.ui_panels[0].source_bundle;
+    let stages = |id: i64, here: bool| {
+        saved(&out)
+            .into_iter()
+            .filter(|l| l.path_id == id && (&l.source_file == written) == here)
+            .map(|l| l.stage)
+            .collect::<Vec<_>>()
+    };
+    // What the written document lacks of the system, and nothing of its renderer.
+    assert_eq!(stages(60, true), ["particle"]);
+    assert_eq!(stages(61, true), [""; 0]);
+    assert_eq!(stages(60, false), ["particle", "sweep"]);
+    assert_eq!(stages(61, false), ["sweep"]);
+    assert_eq!(count(&report, "ParticleSystem"), (2, 1, 1));
+    assert_eq!(count(&report, "ParticleSystemRenderer"), (2, 1, 1));
+}
+
+#[test]
+fn a_panel_of_particle_systems_alone_is_written() {
+    let (tmp, mut workspace) = load(&[("fx.assets", canvas_with_particles(0))]);
+    let out = tmp.path().join("export");
+    let report = export(&mut workspace, &out, &all());
+    assert_eq!(report.manifest.ui_panels.len(), 1);
+    assert_eq!(count(&report, "ParticleSystem"), (1, 1, 0));
+    assert_eq!(count(&report, "ParticleSystemRenderer"), (1, 1, 0));
+    assert_eq!(count(&report, "Texture2D"), (1, 1, 0));
+    let path = out.join("assets").join(&report.manifest.ui_panels[0].asset_path);
+    let doc: UiPanelDoc = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let system = doc.root.components.iter().find(|c| c.id.path_id == 60);
+    assert!(system.unwrap().extensions.contains_key("particle_system"));
+    let used = &doc.extensions["particle_assets"];
+    assert_eq!(used["materials"][0]["name"], "Paint");
+    assert_eq!(used["textures"][0]["name"], "Spark");
+
+    // One object, without a canvas, a graphic or a child.
+    let (tmp, mut workspace) = load(&[("spark.assets", ui_particle_prefab())]);
+    let paths = &mut workspace.files[0].bundle_container_paths;
+    paths.insert(1, "assets/fx/spark.prefab".to_owned());
+    let out = tmp.path().join("export");
+    let report = export(&mut workspace, &out, &all());
+    assert_eq!(report.manifest.ui_panels.len(), 1);
+    assert_eq!(count(&report, "ParticleSystem"), (1, 1, 0));
+}
+
+/// Under a cap, panels with graphics or buttons come first and are still all examined.
+#[test]
+fn panels_of_particle_systems_do_not_take_the_places_of_others() {
+    let names: Vec<_> = (0..33).map(|n| format!("p{n:02}.assets")).collect();
+    let mut files: Vec<_> = names
+        .iter()
+        .map(|name| (name.as_str(), canvas_with_particles(0)))
+        .collect();
+    files.push(("z.assets", canvas_with_particles(1)));
+    let (tmp, mut workspace) = load(&files);
+    let options = BevyExportOptions {
+        assets_only: true,
+        max_ui_panels: Some(1),
+        ..Default::default()
+    };
+    let report = export(&mut workspace, &tmp.path().join("export"), &options);
+    let written: Vec<_> = report
+        .manifest
+        .ui_panels
+        .iter()
+        .map(|p| p.source_bundle.ends_with("z.assets"))
+        .collect();
+    assert_eq!(written, [true]);
 }

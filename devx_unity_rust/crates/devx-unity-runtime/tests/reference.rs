@@ -25,6 +25,18 @@ fn lookup(app: &App, instance: u64, file: &str, path_id: i64) -> Entity {
     app.world().resource::<SceneManager>().loaded[&instance].entities[&ObjectId::new(file, path_id)]
 }
 mod common;
+/// The serialized fields of a `ParticleSystem`, as a sidecar holds them, cut to what the runtime
+/// needs to emit and to age particles.
+fn particle_fields(play_on_awake: bool, rate: u32) -> serde_json::Value {
+    let constant = |value: f32| json!({"minMaxState": 0, "scalar": value, "minScalar": value});
+    json!({
+        "lengthInSec": 5, "looping": true, "playOnAwake": play_on_awake, "simulationSpeed": 1,
+        "moveWithTransform": 0,
+        "InitialModule": {"startLifetime": constant(0.25), "maxNumParticles": 1000},
+        "EmissionModule": {"enabled": rate > 0, "rateOverTime": constant(rate as f32),
+            "rateOverDistance": constant(0.0), "m_Bursts": []},
+    })
+}
 fn compare(name: &str, write: impl FnOnce(&std::path::Path)) -> Result<(), String> {
     common::compare("reference-actual", name, write)
 }
@@ -299,6 +311,52 @@ fn component(id: i64, kind: &str, fields: serde_json::Value) -> schema::scene::C
 }
 
 #[test]
+fn particle_systems_take_the_typed_form_and_the_local_scale() {
+    use devx_unity_runtime::environment::ParticleSystem;
+    use devx_unity_schema::particle::*;
+    let constant = |value| MinMaxCurve::Constant { value };
+    // It differs from the serialized fields in each value that is checked.
+    let typed = ParticleSystemData {
+        duration: 1.0,
+        play_on_awake: true,
+        simulation_speed: 1.0,
+        scaling_mode: 1,
+        max_particles: 100,
+        start_lifetime: constant(3.0),
+        emission: Some(Emission {
+            bursts: vec![Burst {
+                time: 0.0,
+                count: constant(5.0),
+                cycles: 1,
+                interval: 0.0,
+                probability: 1.0,
+            }],
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let system: devx_unity_schema::scene::ComponentData = serde_json::from_value(json!({
+        "id": {"source_file": "World", "path_id": 1}, "kind": "ParticleSystem",
+        "fields": particle_fields(true, 8), "particle_system": typed,
+    }))
+    .unwrap();
+    let mut app = app(0.25);
+    let mut data = scene();
+    data.objects.truncate(1);
+    data.objects[0].transform = Default::default();
+    data.objects[0].transform.scale = [2.0; 3];
+    data.objects[0].components = vec![system];
+    let id = instantiate(app.world_mut(), &data, LoadMode::Single).unwrap();
+    app.update();
+    let owner = lookup(&app, id, "World", 1);
+    let found = app.world().get::<ParticleSystem>(owner).unwrap();
+    assert_eq!(found.data, typed);
+    assert_eq!(found.particles.len(), 5);
+    assert_eq!(found.particles[0].lifetime, 3.0);
+    assert_eq!(found.local_scale, Vec3::splat(2.0));
+}
+
+#[test]
 fn environment_properties_and_particle_lifetime() {
     use devx_unity_runtime::environment::{
         AudioSource, Light, LodGroup, Material, ParticleSystem, Terrain,
@@ -322,17 +380,17 @@ fn environment_properties_and_particle_lifetime() {
             json!({"m_LODs":[{"screenRelativeHeight":0.5},{"screenRelativeHeight":0.125}]}),
         ),
         component(5, "AudioSource", json!({"m_Volume":0.75,"MaxDistance":30})),
-        component(6, "ParticleSystem", json!({"rate":8,"lifetime":0.25})),
+        component(6, "ParticleSystem", particle_fields(false, 0)),
     ];
     let id = instantiate(app.world_mut(), &data, LoadMode::Single).unwrap();
     app.update();
     let [terrain, material, light, lod, audio, burst] =
         [1, 2, 3, 4, 5, 6].map(|i| lookup(&app, id, "World", i));
-    // Stop emission after the first two particles, then sample before and after expiry.
+    // As the capture does: two particles at once, then a sample before and after they expire.
     app.world_mut()
         .get_mut::<ParticleSystem>(burst)
         .unwrap()
-        .rate = 0.;
+        .emit(2, &GlobalTransform::IDENTITY);
     let count = |app: &App| {
         app.world()
             .get::<ParticleSystem>(burst)
@@ -390,7 +448,7 @@ fn imported_physics_environment_effects_and_navigation() {
             json!({"m_Size":2,"m_LODs":[{"screenRelativeHeight":0.5}]}),
         ),
         component(5, "AudioSource", json!({"m_Volume":0.75})),
-        component(6, "ParticleSystem", json!({"rate":8,"lifetime":0.25})),
+        component(6, "ParticleSystem", particle_fields(true, 8)),
         component(7, "Material", json!({"_Glossiness":0.75})),
         component(8, "NavMeshAgent", json!({"m_Speed":1})),
     ];

@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 pub mod animation;
 pub mod environment;
 pub mod navigation;
+pub mod particles;
 pub mod physics;
 #[cfg(feature = "presentation")]
 pub mod presentation;

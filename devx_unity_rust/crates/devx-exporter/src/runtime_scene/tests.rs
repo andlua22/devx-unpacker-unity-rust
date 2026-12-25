@@ -55,6 +55,36 @@ fn transform(
     bytes
 }
 
+fn rect_transform(owner: i64, parent: i64, children: &[i64], w: f32, h: f32) -> Vec<u8> {
+    let mut bytes = transform(owner, parent, children, [0.; 3], [1.; 3]);
+    // Centered anchors, anchored position, size delta and pivot.
+    for value in [0.5_f32, 0.5, 0.5, 0.5, 0., 0., w, h, 0.5, 0.5] {
+        bytes.extend(value.to_le_bytes());
+    }
+    bytes
+}
+
+/// GameObject 1 with a `RectTransform` and `ParticleSystem` 60, and nothing else: no canvas
+/// and no graphic.
+pub(crate) fn ui_particle_prefab() -> Vec<u8> {
+    let version = "2021.3.23f1".parse().unwrap();
+    let tpk = TpkTypeTreeBlob::embedded();
+    let offsets = Default::default();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+    let spark = object("Spark", true, &[10, 60]);
+    add(&mut file, ClassId::GameObject, vec![(1, spark)]);
+    let rect = rect_transform(1, 0, &[], 100., 100.);
+    add(&mut file, ClassId::RectTransform, vec![(10, rect)]);
+    let tree = tpk
+        .get_typetree_node(ClassId::ParticleSystem, &version)
+        .unwrap();
+    let mut system = Vec::new();
+    let fields = serde_json::json!({"m_GameObject": {"m_PathID": 1}});
+    encode(&tree, &fields, &mut system);
+    add(&mut file, ClassId::ParticleSystem, vec![(60, system)]);
+    file.write_vec().unwrap()
+}
+
 fn add(
     file: &mut SerializedFileBuilder<TpkTypeTreeBlob>,
     class: ClassId,
@@ -345,14 +375,7 @@ pub(crate) fn canvas_with(
         (n, object("Button", true, &components))
     }));
     add(&mut file, ClassId::GameObject, objects);
-    let rect = |go, parent, children: &[i64], w, h| {
-        let mut bytes = transform(go, parent, children, [0.; 3], [1.; 3]);
-        // Centered anchors, anchored position, size delta and pivot.
-        for value in [0.5_f32, 0.5, 0.5, 0.5, 0., 0., w, h, 0.5, 0.5] {
-            bytes.extend(value.to_le_bytes());
-        }
-        bytes
-    };
+    let rect = rect_transform;
     let children: Vec<_> = buttons.clone().map(|n| n * 10).collect();
     let mut rects = vec![(10, rect(1, 0, &children, 1920., 1080.))];
     rects.extend(buttons.clone().map(|n| (n * 10, rect(n, 10, &[], 480., 120.))));
@@ -414,6 +437,35 @@ fn exports_binary_canvas_with_the_reference_button_layout() {
     assert_eq!(bytes, fs::read(&path).unwrap());
 }
 
+/// Every module that a source file under `dir` declares has its file, also those of its tests,
+/// without which the copied crate can be neither tested nor formatted.
+fn assert_modules_are_there(dir: &std::path::Path) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            assert_modules_are_there(&path);
+            continue;
+        }
+        let stem = path.file_stem().unwrap().to_str().unwrap();
+        let below = match stem {
+            "lib" | "mod" => dir.to_owned(),
+            _ => dir.join(stem),
+        };
+        for line in fs::read_to_string(&path).unwrap().lines() {
+            let line = line.trim().trim_start_matches("pub ");
+            let Some(name) = line.strip_prefix("mod ").and_then(|l| l.strip_suffix(';')) else {
+                continue;
+            };
+            assert!(
+                below.join(format!("{name}.rs")).is_file()
+                    || below.join(name).join("mod.rs").is_file(),
+                "{} declares `{name}`",
+                path.display()
+            );
+        }
+    }
+}
+
 #[test]
 fn standalone_schema_and_assets_only_merge_are_reproducible() {
     let out = std::env::var_os("DEVX_REGRESSION_DIR")
@@ -431,6 +483,7 @@ fn standalone_schema_and_assets_only_merge_are_reproducible() {
     export_bevy_project(&mut ws, &out, &opts).unwrap();
     let assets = out.join("assets");
     assert!(out.join("devx-unity-schema/src/lib.rs").is_file());
+    assert_modules_are_there(&out.join("devx-unity-schema/src"));
     assert!(assets.join("validation.json").is_file());
     let manifest_path = assets.join("manifest.json");
     let mut document: serde_json::Value =
@@ -495,6 +548,8 @@ fn encode(node: &TypeTreeNode, value: &serde_json::Value, out: &mut Vec<u8>) {
         "SInt64" | "long long" | "UInt64" | "unsigned long long" | "FileSize" => {
             out.extend(int.to_le_bytes())
         }
+        // JSON has no infinity, so it is spelled out.
+        "float" if value.as_str() == Some("inf") => out.extend(f32::INFINITY.to_le_bytes()),
         "float" => out.extend((value.as_f64().unwrap_or(0.) as f32).to_le_bytes()),
         "double" => out.extend(value.as_f64().unwrap_or(0.).to_le_bytes()),
         "string" => {
@@ -1229,4 +1284,285 @@ fn a_model_and_a_sidecar_each_replace_only_their_own_records_of_a_shared_mesh() 
         // Repaired, the file that the run writes lacks nothing; the other one is as it was.
         assert_eq!(run(&["shared.assets", second], false), [other], "{second}");
     }
+}
+
+#[test]
+fn particle_systems_are_typed_and_bring_what_they_use() {
+    use devx_unity_schema::particle::{MinMaxCurve, ParticleRendererData, ParticleSystemData};
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    let one = json!({"x": 1.0, "y": 1.0, "z": 1.0});
+    let key = |time: f32, value: f32| {
+        json!({"time": time, "value": value, "inSlope": "inf", "outSlope": "inf"})
+    };
+    let components: Vec<_> = [2, 3, 4].map(|id| json!({"component": to(id)})).into();
+    let other: Vec<_> = [11, 12].map(|id| json!({"component": to(id)})).into();
+    let system = json!({
+        "m_GameObject": to(1), "lengthInSec": 2.0, "looping": true,
+        "InitialModule": {"startLifetime": {
+            "minMaxState": 1, "scalar": 2.0,
+            "maxCurve": {"m_Curve": [key(0.0, 1.0), key(0.5, 3.0)]},
+        }},
+        "EmissionModule": {"enabled": true, "m_Bursts": [
+            {"time": 0.5, "countCurve": {"scalar": 7.0}, "cycleCount": 1, "probability": 1.0},
+        ]},
+        "ShapeModule": {"enabled": true, "type": 6, "m_Mesh": to(20)},
+    });
+    let file = assets_file(vec![
+        (
+            ClassId::GameObject,
+            1,
+            json!({"m_Component": components, "m_Name": "Fx", "m_IsActive": true}),
+        ),
+        (
+            ClassId::Transform,
+            2,
+            json!({"m_GameObject": to(1), "m_Children": [to(11)],
+                "m_LocalRotation": {"w": 1.0}, "m_LocalScale": one}),
+        ),
+        (ClassId::ParticleSystem, 3, system),
+        (
+            ClassId::ParticleSystemRenderer,
+            4,
+            json!({"m_GameObject": to(1), "m_RenderMode": 4, "m_Mesh": to(20),
+                "m_Materials": [to(30), to(999)], "m_SortingOrder": 3}),
+        ),
+        (
+            ClassId::GameObject,
+            10,
+            json!({"m_Component": other, "m_Name": "Odd", "m_IsActive": true}),
+        ),
+        (
+            ClassId::Transform,
+            11,
+            json!({"m_GameObject": to(10), "m_Father": to(2),
+                "m_LocalRotation": {"w": 1.0}, "m_LocalScale": one}),
+        ),
+        (
+            ClassId::ParticleSystemRenderer,
+            12,
+            json!({"m_GameObject": to(10), "m_RenderMode": 9}),
+        ),
+        // No GameObject lists it.
+        (ClassId::ParticleSystem, 50, json!({})),
+        (ClassId::Mesh, 20, triangle()),
+        (
+            ClassId::Material,
+            30,
+            json!({"m_Name": "Glow", "m_SavedProperties": {"m_TexEnvs": [
+                {"first": "_MainTex", "second": {"m_Texture": to(40),
+                    "m_Scale": {"x": 1.0, "y": 1.0}}},
+            ]}}),
+        ),
+        (
+            ClassId::Texture2D,
+            40,
+            json!({"m_Name": "Spark", "m_Width": 2, "m_Height": 2, "m_TextureFormat": 4,
+                "m_MipCount": 1, "m_ImageCount": 1, "m_CompleteImageSize": 16,
+                "image data": vec![200; 16]}),
+        ),
+    ]);
+    let source = "sample/fx.assets";
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    ingest_bytes(source, file, ContainerKind::SerializedFile, &mut workspace).unwrap();
+    workspace.finalize_indices();
+    let tmp = tempfile::tempdir().unwrap();
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let report = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let assets = tmp.path().join("assets");
+    let path = &report.manifest.runtime_scenes[0].asset_path;
+    let bytes = fs::read(assets.join(path)).unwrap();
+    let scene: Scene = serde_json::from_slice(&bytes).unwrap();
+    let components: BTreeMap<_, _> = scene
+        .objects
+        .iter()
+        .flat_map(|o| &o.components)
+        .map(|c| (c.id.path_id, c))
+        .collect();
+    let id = |path_id| ObjectId::new(source, path_id);
+
+    let data: ParticleSystemData =
+        serde_json::from_value(components[&3].extensions["particle_system"].clone()).unwrap();
+    assert_eq!(data.duration, 2.0);
+    let MinMaxCurve::Curve { multiplier, max } = &data.start_lifetime else {
+        panic!("{:?}", data.start_lifetime);
+    };
+    assert_eq!((*multiplier, max.keys.len()), (2.0, 2));
+    assert!(max.keys[0].out_slope.is_infinite());
+    // The curve steps at its second key.
+    assert_eq!(data.start_lifetime.evaluate(0.49, 0.0), 2.0);
+    assert_eq!(data.start_lifetime.evaluate(0.5, 0.0), 6.0);
+    let burst = &data.emission.unwrap().bursts[0];
+    assert_eq!(burst.count, MinMaxCurve::Constant { value: 7.0 });
+    assert_eq!(data.shape.unwrap().mesh, Some(id(20)));
+
+    let renderer: ParticleRendererData =
+        serde_json::from_value(components[&4].extensions["particle_renderer"].clone()).unwrap();
+    assert_eq!(renderer.materials, [Some(id(30)), None]);
+    assert_eq!(renderer.meshes, [id(20)]);
+    assert_eq!(renderer.sorting_order, 3);
+    assert!(!components[&12].extensions.contains_key("particle_renderer"));
+
+    let used = scene.particle_assets.unwrap();
+    assert_eq!(used.materials[0].id, id(30));
+    assert_eq!(used.materials[0].name, "Glow");
+    let slot = &used.materials[0].devx_material["textures"]["_MainTex"];
+    assert_eq!(slot["texture"], json!(id(40)));
+    assert_eq!(used.textures[0].id, id(40));
+    assert!(assets.join(&used.textures[0].asset_path).is_file());
+    assert_eq!(used.meshes[0].positions.len(), 3);
+    assert_eq!(used.meshes[0].indices.len(), 3);
+    // The mesh stores none, and none are made up for it.
+    assert!(used.meshes[0].normals.is_empty());
+
+    let found: Vec<_> = report
+        .losses
+        .iter()
+        .filter(|l| l.class.starts_with("Particle"))
+        .map(|l| (l.path_id, l.stage.as_str()))
+        .collect();
+    // The missing material, the unknown render mode and the system without a GameObject.
+    assert_eq!(found, [(4, "particle"), (12, "particle"), (50, "sweep")]);
+    let count = |class: &str| {
+        let count = &report.object_counts[class];
+        (count.discovered, count.written, count.lost)
+    };
+    assert_eq!(count("ParticleSystem"), (2, 1, 1));
+    assert_eq!(count("ParticleSystemRenderer"), (2, 1, 1));
+    assert_eq!(count("Mesh"), (1, 1, 0));
+    assert_eq!(count("Texture2D"), (1, 1, 0));
+
+    // A second run records the same, and writes the same sidecar.
+    let again = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    assert_eq!(again.losses, report.losses);
+    assert_eq!(bytes, fs::read(assets.join(path)).unwrap());
+}
+
+/// A system whose shape emits from a `MeshRenderer` and whose sheet is a list of sprites.
+#[test]
+fn particle_systems_bring_sprites_and_the_meshes_of_renderers() {
+    use devx_unity_schema::particle::ParticleSystemData;
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    let one = json!({"x": 1.0, "y": 1.0, "z": 1.0});
+    let rect = json!({"x": 0.0, "y": 0.0, "width": 2.0, "height": 2.0});
+    // A triangle with normals in the given vertex format, after the position of each vertex.
+    let with_normals = |format: u8| {
+        let data: Vec<u8> = [[0_f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]]
+            .into_iter()
+            .flat_map(|[x, y, z]| [x, y, z, 0., 0., -1.])
+            .flat_map(f32::to_le_bytes)
+            .collect();
+        let mut mesh = triangle();
+        mesh["m_VertexData"] = json!({"m_VertexCount": 3, "m_DataSize": data, "m_Channels": [
+            {"dimension": 3}, {"offset": 12, "format": format, "dimension": 3},
+        ]});
+        mesh
+    };
+    let components: Vec<_> = [2, 3, 4].map(|id| json!({"component": to(id)})).into();
+    let mut objects = vec![
+        (
+            ClassId::GameObject,
+            1,
+            json!({"m_Component": components, "m_Name": "Fx", "m_IsActive": true}),
+        ),
+        (
+            ClassId::Transform,
+            2,
+            json!({"m_GameObject": to(1), "m_LocalRotation": {"w": 1.0}, "m_LocalScale": one}),
+        ),
+        (
+            ClassId::ParticleSystem,
+            3,
+            json!({
+                "m_GameObject": to(1),
+                "ShapeModule": {"enabled": true, "type": 13, "m_MeshRenderer": to(63)},
+                "UVModule": {"enabled": true, "mode": 1, "sprites": [{"sprite": to(80)}]},
+            }),
+        ),
+        (
+            ClassId::ParticleSystemRenderer,
+            4,
+            json!({"m_GameObject": to(1), "m_RenderMode": 4, "m_Mesh": to(22)}),
+        ),
+        (ClassId::Mesh, 21, with_normals(0)),
+        // No such vertex format.
+        (ClassId::Mesh, 22, with_normals(200)),
+        (
+            ClassId::Texture2D,
+            40,
+            json!({"m_Name": "Sheet", "m_Width": 2, "m_Height": 2, "m_TextureFormat": 4,
+                "m_MipCount": 1, "m_ImageCount": 1, "m_CompleteImageSize": 16,
+                "image data": vec![200; 16]}),
+        ),
+        (
+            ClassId::Sprite,
+            80,
+            json!({"m_Name": "Flake", "m_Rect": rect.clone(), "m_PixelsToUnits": 100.0,
+                "m_RD": {"texture": to(40), "textureRect": rect}}),
+        ),
+    ];
+    objects.extend(renderer(60, 21, &[]));
+    let source = "sample/fx.assets";
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    let kind = ContainerKind::SerializedFile;
+    ingest_bytes(source, assets_file(objects), kind, &mut workspace).unwrap();
+    workspace.finalize_indices();
+    let tmp = tempfile::tempdir().unwrap();
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let report = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let assets = tmp.path().join("assets");
+    // The model of the mesh renderer holds the particle system, in its sidecar.
+    let manifest = &report.manifest;
+    let models = manifest
+        .scenes
+        .iter()
+        .chain(&manifest.characters)
+        .chain(&manifest.props)
+        .filter_map(|entry| entry.hierarchy.as_ref());
+    let runtime = manifest.runtime_scenes.iter().map(|entry| &entry.asset_path);
+    let scene: Scene = models
+        .chain(runtime)
+        .map(|path| fs::read(assets.join(path)).unwrap())
+        .map(|bytes| serde_json::from_slice::<Scene>(&bytes).unwrap())
+        .find(|scene| scene.particle_assets.is_some())
+        .unwrap();
+    let system = scene
+        .objects
+        .iter()
+        .flat_map(|o| &o.components)
+        .find(|c| c.id.path_id == 3)
+        .unwrap();
+    let data: ParticleSystemData =
+        serde_json::from_value(system.extensions["particle_system"].clone()).unwrap();
+    let id = |path_id| ObjectId::new(source, path_id);
+    assert_eq!(data.shape.unwrap().mesh, Some(id(21)));
+    assert_eq!(data.texture_sheet.unwrap().sprites, [id(80)]);
+
+    let used = scene.particle_assets.unwrap();
+    let sprite = &used.textures[0];
+    assert_eq!((&sprite.id, sprite.width, sprite.height), (&id(80), 2, 2));
+    assert!(assets.join(&sprite.asset_path).is_file());
+    let meshes: Vec<_> = used
+        .meshes
+        .iter()
+        .map(|m| (m.id.path_id, m.normals.clone()))
+        .collect();
+    assert_eq!(meshes, [(21, vec![[0., 0., -1.]; 3]), (22, vec![])]);
+    let lost: Vec<_> = report
+        .losses
+        .iter()
+        .filter(|l| l.path_id == 22)
+        .map(|l| l.reason.as_str())
+        .collect();
+    assert_eq!(
+        lost,
+        ["decode: the mesh is written without the normals that it stores"]
+    );
 }

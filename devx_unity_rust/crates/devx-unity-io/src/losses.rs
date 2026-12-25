@@ -34,6 +34,8 @@ pub struct Record {
     pub written: BTreeMap<String, ObjectSet>,
     /// Objects that were parsed.
     pub read: ObjectSet,
+    /// Objects whose serialized fields are in an output file, whether or not all of them is.
+    pub held: ObjectSet,
     /// Why an object may have been left out: the reason of the lowest rank seen.
     pub hints: BTreeMap<String, BTreeMap<i64, (u8, String)>>,
 }
@@ -124,6 +126,12 @@ pub fn written(output: &str, source_file: &str, path_id: i64) {
         let set = record.written.entry(output.to_owned()).or_default();
         insert(set, source_file, path_id);
     });
+}
+
+/// The serialized fields of the object are in an output file, so that what is recorded about it
+/// says what that file lacks.
+pub fn held(source_file: &str, path_id: i64) {
+    with_record(|record| insert(&mut record.held, source_file, path_id));
 }
 
 /// The object was parsed, so what this run says about it replaces what an earlier run said.
