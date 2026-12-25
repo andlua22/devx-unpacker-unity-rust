@@ -5,6 +5,7 @@ mod building;
 mod combat;
 mod electricity;
 mod gathering;
+pub(crate) mod ids;
 mod loot;
 mod monsters;
 mod step;

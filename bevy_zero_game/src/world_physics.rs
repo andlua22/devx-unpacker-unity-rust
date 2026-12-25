@@ -2045,16 +2045,7 @@ impl VehicleKind {
     }
 
     pub fn vehicle_cfg_id(self) -> i32 {
-        match self {
-            Self::OffroadJeep => 86001,
-            Self::CargoTruck => 86027,
-            Self::ArmoredTank => 86009,
-            Self::CustomShopTank => 86013,
-            Self::GunshipHeli => 86214,
-            Self::Speedboat => 86101,
-            Self::WoodenBoat => 86100,
-            Self::HuracanSportsCar => 86045,
-        }
+        crate::sim::ids::vehicle_cfg_id(self)
     }
 
     pub fn car_cfg_id(self) -> Option<i32> {
@@ -2063,7 +2054,7 @@ impl VehicleKind {
             Self::CargoTruck => Some(86027),
             Self::ArmoredTank => Some(86009),
             Self::CustomShopTank => Some(86013),
-            Self::HuracanSportsCar => Some(86045),
+            Self::HuracanSportsCar => Some(86049),
             _ => None,
         }
     }
