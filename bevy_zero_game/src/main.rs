@@ -31,6 +31,7 @@ mod res_mgr;
 mod role_mgr;
 mod scene_objects;
 mod settings;
+mod sim;
 mod states;
 mod store_mgr;
 mod survival;

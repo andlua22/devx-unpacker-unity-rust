@@ -22,6 +22,15 @@ use crate::world_physics::{
     step_player_kinematics,
 };
 
+use crate::sim::{
+    BANDAGE_ITEM_ID, CLOTH_ITEM_ID, EXPLOSIVE_PLAYER_RADIUS_M, IRON_ITEM_ID, MAX_DISCARDED_STACKS,
+    MAX_GENERATED_DROPS, PLAYER_HIT_RADIUS_M, PLAYER_MOVE_SPEED, PLAYER_SPRINT_SPEED,
+    RIFLE_AMMO_ITEM_ID, SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, WOOD_ITEM_ID, initial_inventory,
+    load_battle_level_thresholds, spawn_ring_pos,
+};
+#[cfg(test)]
+use crate::sim::STARTER_HIDE_HELMET_ID;
+
 use super::gs::BattleModeRules;
 use super::interest::{InterestGrid, SpatialPeer};
 use super::protocol::{
@@ -40,67 +49,6 @@ use super::protocol::{
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, PLAYER_ANIM_WALK, PacketEnvelope,
     PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet,
 };
-
-const PLAYER_MOVE_SPEED: f32 = 5.5;
-const PLAYER_SPRINT_SPEED: f32 = 8.4;
-
-const WOOD_ITEM_ID: i32 = 50001;
-const CLOTH_ITEM_ID: i32 = 50003;
-const STONE_ITEM_ID: i32 = 50006;
-const IRON_ITEM_ID: i32 = 50008;
-const RIFLE_AMMO_ITEM_ID: i32 = 53202;
-const BANDAGE_ITEM_ID: i32 = 55101;
-const MAX_GENERATED_DROPS: usize = 32;
-const MAX_DISCARDED_STACKS: usize = 32;
-const STARTER_RED_DOT_BLUEPRINT_ID: i32 = 57008;
-const STARTER_HELMET_BLUEPRINT_ID: i32 = 57048;
-const STARTER_RED_DOT_OPTIC_ID: i32 = 53601;
-const STARTER_HIDE_HELMET_ID: i32 = 54003;
-
-/// Maximum delay between `OP_SPEND_AMMO` and its delayed projectile hit packet.
-const SHOT_HIT_WINDOW_TICKS: u32 = (3.5 * TICK_HZ) as u32;
-const PLAYER_HIT_RADIUS_M: f32 = 3.0;
-const EXPLOSIVE_PLAYER_RADIUS_M: f32 = 8.5;
-
-fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
-    // Retain existing local-host starter quantities + starter blueprint & gear items for Bag/Learn flows.
-    ItemInventory::from_counts(
-        catalog,
-        [
-            (WOOD_ITEM_ID, 120),
-            (STONE_ITEM_ID, 60),
-            (IRON_ITEM_ID, 25),
-            (CLOTH_ITEM_ID, 30),
-            (RIFLE_AMMO_ITEM_ID, 60),
-            (BANDAGE_ITEM_ID, 2),
-            (STARTER_RED_DOT_BLUEPRINT_ID, 1),
-            (STARTER_HELMET_BLUEPRINT_ID, 1),
-            (STARTER_RED_DOT_OPTIC_ID, 1),
-            (STARTER_HIDE_HELMET_ID, 1),
-        ].into_iter().chain(crate::bag_mgr::STARTER_HAND_ITEMS.map(|id| (id, 1))),
-    )
-    .expect("starter inventory uses installed native ItemCfg IDs")
-}
-
-fn load_battle_level_thresholds() -> Vec<(u8, u32)> {
-    let path = crate::config::resolve_assets_root().join("config/cfg.BattleLevelCfg.json");
-    if let Ok(raw) = std::fs::read_to_string(path)
-        && let Ok(parsed) = serde_json::from_str::<
-            crate::config::DecodedOcFile<crate::config::BattleLevelCfgEntry>,
-        >(&raw)
-    {
-        let mut out: Vec<(u8, u32)> = parsed
-            .records
-            .into_iter()
-            .filter_map(|r| (r.id > 0 && r.exp >= 0).then_some((r.id as u8, r.exp as u32)))
-            .collect();
-        if !out.is_empty() {
-            out.sort_by_key(|(lv, _)| *lv);
-            return out;
-        }
-    }
-    vec![(1, 8400), (2, 10500), (3, 12600), (4, 14700), (5, 16800)]
-}
 
 /// Server-owned authoritative state for one connected player or virtual stress-test peer.
 #[derive(Debug, Clone)]
@@ -166,46 +114,6 @@ pub struct ServerShot {
 }
 
 impl ServerPlayer {
-    pub(crate) fn wood(&self) -> u32 {
-        self.inventory.amount(WOOD_ITEM_ID) as u32
-    }
-    fn stone(&self) -> u32 {
-        self.inventory.amount(STONE_ITEM_ID) as u32
-    }
-    fn iron(&self) -> u32 {
-        self.inventory.amount(IRON_ITEM_ID) as u32
-    }
-    fn fiber(&self) -> u32 {
-        self.inventory.amount(CLOTH_ITEM_ID) as u32
-    }
-    fn ammo(&self) -> u16 {
-        self.inventory
-            .amount(RIFLE_AMMO_ITEM_ID)
-            .min(i32::from(u16::MAX)) as u16
-    }
-    fn bandages(&self) -> u16 {
-        self.inventory
-            .amount(BANDAGE_ITEM_ID)
-            .min(i32::from(u16::MAX)) as u16
-    }
-
-    fn grant(&mut self, catalog: &CraftCatalog, items: &[(i32, i32)]) {
-        let amounts: Vec<_> = items
-            .iter()
-            .map(|&(item_id, num)| ItemAmount { item_id, num })
-            .collect();
-        let _ = self.inventory.add_atomic(catalog, &amounts);
-    }
-
-    fn spend(&mut self, items: &[(i32, i32)]) -> bool {
-        let amounts: Vec<_> = items
-            .iter()
-            .filter(|(_, num)| *num > 0)
-            .map(|&(item_id, num)| ItemAmount { item_id, num })
-            .collect();
-        self.inventory.consume_atomic(&amounts).is_ok()
-    }
-
     fn movement_animation(&self, depth: f32) -> u8 {
         let moving = self.velocity.xz().length_squared() > 0.04;
         if self.hp == 0 {
@@ -265,7 +173,7 @@ pub struct ServerWorld {
     pub server_name: String,
     pub tick: u32,
     next_player_id: u16,
-    pub(super) players: HashMap<u16, ServerPlayer>,
+    pub(crate) players: HashMap<u16, ServerPlayer>,
     pub craft_catalog: CraftCatalog,
     pub storage_server_id: u32,
     battle_craft_mode: CraftMode,
@@ -721,12 +629,7 @@ impl ServerWorld {
         }
 
         let player_id = self.allocate_player_id().ok_or("server_full_100")?;
-        let hub = self.terrain.spawn_xz;
-        let ring_angle = (f32::from(player_id) * 0.618_034) * std::f32::consts::TAU;
-        let spawn_r = 3.0 + (f32::from(player_id % 8)) * 0.45;
-        let sx = hub.x + ring_angle.cos() * spawn_r;
-        let sz = hub.y + ring_angle.sin() * spawn_r;
-        let sy = self.terrain.ground_y(sx, sz);
+        let spawn = spawn_ring_pos(&self.terrain, player_id);
 
         let (inventory, craft_queue) =
             self.saved_production
@@ -748,7 +651,7 @@ impl ServerWorld {
             ServerPlayer {
                 player_id,
                 account_name: account_name.clone(),
-                pos: Vec3::new(sx, sy, sz),
+                pos: spawn,
                 wish_xz: Vec2::ZERO,
                 yaw: 0.0,
                 velocity: Vec3::ZERO,
@@ -849,13 +752,8 @@ impl ServerWorld {
             self.generator_active.clear();
             self.structure_skins.clear();
             self.base_power_pct = 0;
-            let hub = self.terrain.spawn_xz;
             for p in self.players.values_mut() {
-                let ring_angle = (f32::from(p.player_id) * 0.618_034) * std::f32::consts::TAU;
-                let spawn_r = 3.0 + (f32::from(p.player_id % 8)) * 0.45;
-                let sx = hub.x + ring_angle.cos() * spawn_r;
-                let sz = hub.y + ring_angle.sin() * spawn_r;
-                p.pos = Vec3::new(sx, self.terrain.ground_y(sx, sz), sz);
+                p.pos = spawn_ring_pos(&self.terrain, p.player_id);
                 p.velocity = Vec3::ZERO;
                 p.grounded = true;
             }
@@ -1174,19 +1072,6 @@ impl ServerWorld {
                 },
             );
             idx += 1;
-        }
-    }
-
-    /// Grants authoritative Battle XP and advances `battle_level` using `cfg.BattleLevelCfg.json`.
-    pub fn grant_battle_exp(&mut self, pid: u16, amount: u32) {
-        let Some(p) = self.players.get_mut(&pid) else {
-            return;
-        };
-        p.battle_exp = p.battle_exp.saturating_add(amount);
-        for &(lv, req) in &self.battle_level_thresholds {
-            if p.battle_exp >= req && p.battle_level < lv {
-                p.battle_level = lv;
-            }
         }
     }
 
@@ -1582,13 +1467,8 @@ impl ServerWorld {
                                 v.driver_id = 0;
                             }
                         }
-                        victim.hp = victim.max_hp;
-                        victim.velocity = Vec3::ZERO;
-                        let hub = self.terrain.spawn_xz;
-                        let angle = (f32::from(victim_id) * 1.1) % std::f32::consts::TAU;
-                        let rx = hub.x + angle.cos() * 28.0;
-                        let rz = hub.y + angle.sin() * 28.0;
-                        victim.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+                        let max_hp = victim.max_hp;
+                        self.respawn(victim_id, 28.0, max_hp, true);
                         if let Some(attacker) = self.players.get_mut(&pid) {
                             attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
                             attacker.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 15)]);
@@ -1635,12 +1515,8 @@ impl ServerWorld {
                 {
                     driver.hp = driver.hp.saturating_sub(65);
                     if driver.hp == 0 {
-                        driver.hp = driver.max_hp;
-                        let hub = self.terrain.spawn_xz;
-                        let angle = (f32::from(driver_id) * 1.1) % std::f32::consts::TAU;
-                        let rx = hub.x + angle.cos() * 28.0;
-                        let rz = hub.y + angle.sin() * 28.0;
-                        driver.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+                        let max_hp = driver.max_hp;
+                        self.respawn(driver_id, 28.0, max_hp, false);
                     } else {
                         driver.pos = v_pos + Vec3::new(2.4, 0.6, 0.0);
                     }
@@ -2565,7 +2441,6 @@ impl ServerWorld {
             }
         }
 
-        let hub = self.terrain.spawn_xz;
         for (pid, dmg) in player_damage {
             if let Some(p) = self.players.get_mut(&pid) {
                 p.hp = p.hp.saturating_sub(dmg);
@@ -2575,11 +2450,7 @@ impl ServerWorld {
                             v.driver_id = 0;
                         }
                     }
-                    p.hp = 100;
-                    let ang = f32::from(pid) * 1.1;
-                    let rx = hub.x + ang.cos() * 14.0;
-                    let rz = hub.y + ang.sin() * 14.0;
-                    p.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+                    self.respawn(pid, 14.0, 100, false);
                 }
                 self.world_rev = self.world_rev.wrapping_add(1);
             }

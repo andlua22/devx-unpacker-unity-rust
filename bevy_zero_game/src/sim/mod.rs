@@ -1,0 +1,154 @@
+//! Server game rules: `impl ServerWorld` blocks split by domain. The struct itself stays in
+//! [`crate::net::transport`].
+
+use bevy::prelude::*;
+
+use crate::crafting::{CraftCatalog, ItemAmount, ItemInventory};
+use crate::net::protocol::TICK_HZ;
+use crate::net::transport::{ServerPlayer, ServerWorld};
+use crate::world_physics::TerrainColliderGrid;
+
+pub(crate) const PLAYER_MOVE_SPEED: f32 = 5.5;
+pub(crate) const PLAYER_SPRINT_SPEED: f32 = 8.4;
+
+pub(crate) const WOOD_ITEM_ID: i32 = 50001;
+pub(crate) const CLOTH_ITEM_ID: i32 = 50003;
+pub(crate) const STONE_ITEM_ID: i32 = 50006;
+pub(crate) const IRON_ITEM_ID: i32 = 50008;
+pub(crate) const RIFLE_AMMO_ITEM_ID: i32 = 53202;
+pub(crate) const BANDAGE_ITEM_ID: i32 = 55101;
+pub(crate) const MAX_GENERATED_DROPS: usize = 32;
+pub(crate) const MAX_DISCARDED_STACKS: usize = 32;
+pub(crate) const STARTER_RED_DOT_BLUEPRINT_ID: i32 = 57008;
+pub(crate) const STARTER_HELMET_BLUEPRINT_ID: i32 = 57048;
+pub(crate) const STARTER_RED_DOT_OPTIC_ID: i32 = 53601;
+pub(crate) const STARTER_HIDE_HELMET_ID: i32 = 54003;
+
+/// Maximum delay between `OP_SPEND_AMMO` and its delayed projectile hit packet.
+pub(crate) const SHOT_HIT_WINDOW_TICKS: u32 = (3.5 * TICK_HZ) as u32;
+pub(crate) const PLAYER_HIT_RADIUS_M: f32 = 3.0;
+pub(crate) const EXPLOSIVE_PLAYER_RADIUS_M: f32 = 8.5;
+
+pub(crate) fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
+    // Retain existing local-host starter quantities + starter blueprint & gear items for Bag/Learn flows.
+    ItemInventory::from_counts(
+        catalog,
+        [
+            (WOOD_ITEM_ID, 120),
+            (STONE_ITEM_ID, 60),
+            (IRON_ITEM_ID, 25),
+            (CLOTH_ITEM_ID, 30),
+            (RIFLE_AMMO_ITEM_ID, 60),
+            (BANDAGE_ITEM_ID, 2),
+            (STARTER_RED_DOT_BLUEPRINT_ID, 1),
+            (STARTER_HELMET_BLUEPRINT_ID, 1),
+            (STARTER_RED_DOT_OPTIC_ID, 1),
+            (STARTER_HIDE_HELMET_ID, 1),
+        ].into_iter().chain(crate::bag_mgr::STARTER_HAND_ITEMS.map(|id| (id, 1))),
+    )
+    .expect("starter inventory uses installed native ItemCfg IDs")
+}
+
+pub(crate) fn load_battle_level_thresholds() -> Vec<(u8, u32)> {
+    let path = crate::config::resolve_assets_root().join("config/cfg.BattleLevelCfg.json");
+    if let Ok(raw) = std::fs::read_to_string(path)
+        && let Ok(parsed) = serde_json::from_str::<
+            crate::config::DecodedOcFile<crate::config::BattleLevelCfgEntry>,
+        >(&raw)
+    {
+        let mut out: Vec<(u8, u32)> = parsed
+            .records
+            .into_iter()
+            .filter_map(|r| (r.id > 0 && r.exp >= 0).then_some((r.id as u8, r.exp as u32)))
+            .collect();
+        if !out.is_empty() {
+            out.sort_by_key(|(lv, _)| *lv);
+            return out;
+        }
+    }
+    vec![(1, 8400), (2, 10500), (3, 12600), (4, 14700), (5, 16800)]
+}
+
+/// The join and map-switch spawn point of `player_id`, on a ring around the map hub.
+pub(crate) fn spawn_ring_pos(terrain: &TerrainColliderGrid, player_id: u16) -> Vec3 {
+    let hub = terrain.spawn_xz;
+    let ring_angle = (f32::from(player_id) * 0.618_034) * std::f32::consts::TAU;
+    let spawn_r = 3.0 + (f32::from(player_id % 8)) * 0.45;
+    let sx = hub.x + ring_angle.cos() * spawn_r;
+    let sz = hub.y + ring_angle.sin() * spawn_r;
+    let sy = terrain.ground_y(sx, sz);
+    Vec3::new(sx, sy, sz)
+}
+
+impl ServerPlayer {
+    pub(crate) fn wood(&self) -> u32 {
+        self.inventory.amount(WOOD_ITEM_ID) as u32
+    }
+    pub(crate) fn stone(&self) -> u32 {
+        self.inventory.amount(STONE_ITEM_ID) as u32
+    }
+    pub(crate) fn iron(&self) -> u32 {
+        self.inventory.amount(IRON_ITEM_ID) as u32
+    }
+    pub(crate) fn fiber(&self) -> u32 {
+        self.inventory.amount(CLOTH_ITEM_ID) as u32
+    }
+    pub(crate) fn ammo(&self) -> u16 {
+        self.inventory
+            .amount(RIFLE_AMMO_ITEM_ID)
+            .min(i32::from(u16::MAX)) as u16
+    }
+    pub(crate) fn bandages(&self) -> u16 {
+        self.inventory
+            .amount(BANDAGE_ITEM_ID)
+            .min(i32::from(u16::MAX)) as u16
+    }
+
+    pub(crate) fn grant(&mut self, catalog: &CraftCatalog, items: &[(i32, i32)]) {
+        let amounts: Vec<_> = items
+            .iter()
+            .map(|&(item_id, num)| ItemAmount { item_id, num })
+            .collect();
+        let _ = self.inventory.add_atomic(catalog, &amounts);
+    }
+
+    pub(crate) fn spend(&mut self, items: &[(i32, i32)]) -> bool {
+        let amounts: Vec<_> = items
+            .iter()
+            .filter(|(_, num)| *num > 0)
+            .map(|&(item_id, num)| ItemAmount { item_id, num })
+            .collect();
+        self.inventory.consume_atomic(&amounts).is_ok()
+    }
+}
+
+impl ServerWorld {
+    /// Puts a killed player back `radius` metres from the map hub with `hp` health.
+    pub(crate) fn respawn(&mut self, pid: u16, radius: f32, hp: u16, reset_velocity: bool) {
+        let Some(player) = self.players.get_mut(&pid) else {
+            return;
+        };
+        player.hp = hp;
+        if reset_velocity {
+            player.velocity = Vec3::ZERO;
+        }
+        let hub = self.terrain.spawn_xz;
+        let angle = (f32::from(pid) * 1.1) % std::f32::consts::TAU;
+        let rx = hub.x + angle.cos() * radius;
+        let rz = hub.y + angle.sin() * radius;
+        player.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+    }
+
+    /// Grants authoritative Battle XP and advances `battle_level` using `cfg.BattleLevelCfg.json`.
+    pub fn grant_battle_exp(&mut self, pid: u16, amount: u32) {
+        let Some(p) = self.players.get_mut(&pid) else {
+            return;
+        };
+        p.battle_exp = p.battle_exp.saturating_add(amount);
+        for &(lv, req) in &self.battle_level_thresholds {
+            if p.battle_exp >= req && p.battle_level < lv {
+                p.battle_level = lv;
+            }
+        }
+    }
+}
