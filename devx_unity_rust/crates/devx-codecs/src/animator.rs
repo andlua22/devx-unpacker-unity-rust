@@ -4,7 +4,7 @@
 use crate::CodecResult;
 use devx_plugin_api::AssetRef;
 use devx_unity_io::{
-    UnityObject, UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field,
+    UnityObject, UnityValue, UnityWorkspaceData, extract_i32_field, extract_i64_field, losses,
 };
 use std::collections::HashMap;
 
@@ -198,7 +198,20 @@ pub fn decode_animator_controller(
                         .and_then(UnityValue::as_bool)
                         .unwrap_or(false);
 
-                    let (leaf_clip_indices, blend_tree) = parse_state_blend_tree(sd, &tos);
+                    let (leaf_clip_indices, blend_tree) =
+                        parse_state_blend_tree(sd, &tos, |reason| {
+                            if let Some(file) = workspace.files.get(file_index) {
+                                let path_id = obj.info.path_id;
+                                let class = "AnimatorController";
+                                losses::record(
+                                    &file.virtual_path,
+                                    path_id,
+                                    class,
+                                    "decode",
+                                    reason,
+                                );
+                            }
+                        });
 
                     let transitions = sd
                         .get("m_TransitionConstantArray")
@@ -344,6 +357,7 @@ fn extract_f32_vec(v: Option<&UnityValue>) -> Vec<f32> {
 fn parse_state_blend_tree(
     sd: &indexmap::IndexMap<String, UnityValue>,
     tos: &HashMap<u32, String>,
+    mut lose: impl FnMut(String),
 ) -> (Vec<usize>, Vec<BlendTreeNodeDef>) {
     let mut leaf_clip_indices = Vec::new();
     let mut blend_tree = Vec::new();
@@ -378,14 +392,11 @@ fn parse_state_blend_tree(
                 });
 
             if blend_tree.len() < nodes.len() {
-                let kind = BlendTreeKind::from_raw(
-                    nd.get("m_BlendType").and_then(extract_i32_field).unwrap_or(0),
-                );
                 let resolve_param = |key: &str| -> Option<String> {
                     let hash = nd.get(key).and_then(extract_i64_field)? as u32;
                     (hash != u32::MAX).then(|| tos.get(&hash).cloned()).flatten()
                 };
-                let child_indices = nd
+                let child_indices: Vec<usize> = nd
                     .get("m_ChildIndices")
                     .and_then(|v| v.as_array())
                     .map(|arr| {
@@ -396,6 +407,19 @@ fn parse_state_blend_tree(
                             .collect()
                     })
                     .unwrap_or_default();
+                // Unity stores type 0 (1D) on a leaf as well, which only plays its clip.
+                let kind = if child_indices.is_empty() {
+                    BlendTreeKind::SimpleClip
+                } else {
+                    let raw = nd.get("m_BlendType").and_then(extract_i32_field);
+                    raw.and_then(BlendTreeKind::from_raw).unwrap_or_else(|| {
+                        let raw = raw.map_or_else(|| "missing".to_owned(), |r| r.to_string());
+                        lose(format!(
+                            "guess: a blend tree node has m_BlendType {raw}, which is unknown; it plays one clip"
+                        ));
+                        BlendTreeKind::SimpleClip
+                    })
+                };
                 let thresholds_1d = nd
                     .get("m_Blend1dData")
                     .and_then(unwrap_data)
@@ -413,6 +437,25 @@ fn parse_state_blend_tree(
                                 let x = po.get("x").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
                                 let y = po.get("y").and_then(UnityValue::as_f64).unwrap_or(0.0) as f32;
                                 Some([x, y])
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                // Only the Freeform Directional evaluation reads the neighbour lists.
+                let neighbors_2d = nd
+                    .get("m_Blend2dData")
+                    .filter(|_| kind == BlendTreeKind::Blend2DFreeformDirectional)
+                    .and_then(unwrap_data)
+                    .and_then(|d| d.get("m_ChildNeighborListArray"))
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(|list| {
+                                let list = unwrap_data(list);
+                                extract_i32_vec(list.and_then(|l| l.get("m_NeighborArray")))
+                                    .into_iter()
+                                    .filter_map(|i| usize::try_from(i).ok())
+                                    .collect()
                             })
                             .collect()
                     })
@@ -443,6 +486,7 @@ fn parse_state_blend_tree(
                     child_indices,
                     thresholds_1d,
                     positions_2d,
+                    neighbors_2d,
                     direct_params,
                     normalized_direct,
                 });
@@ -645,5 +689,224 @@ mod tests {
         let sum: f32 = w2d.iter().map(|x| x.1).sum();
         assert!((sum - 1.0).abs() < 1e-4);
         assert!(w2d.iter().any(|&(cid, wt)| (cid == 1 || cid == 2) && wt > 0.3));
+    }
+
+    fn object(fields: Vec<(&str, UnityValue)>) -> UnityValue {
+        UnityValue::Object(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+    }
+
+    fn ints(values: &[i64]) -> UnityValue {
+        UnityValue::Array(values.iter().map(|&v| UnityValue::Integer(v)).collect())
+    }
+
+    /// A state with one parent node of `blend_type` over two clips, as `m_StateConstantArray` has it.
+    fn two_clip_state(blend_type: i64) -> UnityValue {
+        let leaf = |clip| {
+            object(vec![
+                ("m_BlendType", UnityValue::Integer(0)),
+                ("m_ClipID", UnityValue::Integer(clip)),
+                ("m_ChildIndices", ints(&[])),
+            ])
+        };
+        let thresholds = UnityValue::Array(vec![UnityValue::Float(0.0), UnityValue::Float(1.0)]);
+        let parent = object(vec![
+            ("m_BlendType", UnityValue::Integer(blend_type)),
+            ("m_BlendEventID", UnityValue::Integer(7)),
+            ("m_ClipID", UnityValue::Integer(i64::from(u32::MAX))),
+            ("m_ChildIndices", ints(&[1, 2])),
+            (
+                "m_Blend1dData",
+                object(vec![("m_ChildThresholdArray", thresholds)]),
+            ),
+        ]);
+        let nodes = UnityValue::Array(vec![parent, leaf(0), leaf(1)]);
+        let tree = object(vec![("m_NodeArray", nodes)]);
+        object(vec![(
+            "m_BlendTreeConstantArray",
+            UnityValue::Array(vec![tree]),
+        )])
+    }
+
+    fn parse(state: &UnityValue) -> (Vec<BlendTreeNodeDef>, Vec<String>) {
+        let tos = HashMap::from([(7, "Speed"), (8, "x"), (9, "y")].map(|(h, n)| (h, n.to_owned())));
+        let mut lost = Vec::new();
+        let state = state.as_object().expect("state");
+        let (_, tree) = parse_state_blend_tree(state, &tos, |reason| lost.push(reason));
+        (tree, lost)
+    }
+
+    fn weights(tree: Vec<BlendTreeNodeDef>, params: &[(&str, f32)]) -> Vec<f32> {
+        let clips = tree
+            .iter()
+            .filter_map(|n| n.clip_id)
+            .max()
+            .map_or(0, |c| c + 1);
+        let state = AnimatorStateDef {
+            index: 0,
+            name: String::new(),
+            tag: String::new(),
+            speed: 1.0,
+            is_loop: true,
+            is_default: true,
+            leaf_clip_indices: (0..clips).collect(),
+            blend_tree: tree,
+            transitions: Vec::new(),
+        };
+        let params = params
+            .iter()
+            .map(|&(name, value)| (name.to_owned(), SimParamValue::Float(value)))
+            .collect();
+        let mut out = vec![0.0; clips];
+        for (clip, weight) in state.evaluate_clip_weights(&params) {
+            out[clip] = weight;
+        }
+        out
+    }
+
+    fn assert_weights(got: &[f32], want: &[f32]) {
+        let close =
+            got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-4);
+        assert!(close, "got {got:?}, want {want:?}");
+    }
+
+    #[test]
+    fn blend_type_zero_with_children_decodes_as_1d() {
+        let (tree, lost) = parse(&two_clip_state(0));
+        assert!(lost.is_empty(), "{lost:?}");
+        assert_eq!(tree[0].kind, BlendTreeKind::Blend1D);
+        // The leaves store type 0 too, and stay single clips.
+        assert_eq!(tree[1].kind, BlendTreeKind::SimpleClip);
+        assert_eq!(tree[2].kind, BlendTreeKind::SimpleClip);
+        assert_weights(&weights(tree, &[("Speed", 0.5)]), &[0.5, 0.5]);
+    }
+
+    #[test]
+    fn blend_types_follow_unity_blend_tree_type() {
+        use BlendTreeKind::*;
+        let kinds = [
+            Blend1D,
+            Blend2DSimpleDirectional,
+            Blend2DFreeformDirectional,
+            Blend2DFreeformCartesian,
+            Direct,
+        ];
+        for (raw, kind) in (0..).zip(kinds) {
+            assert_eq!(
+                parse(&two_clip_state(raw)).0[0].kind,
+                kind,
+                "m_BlendType {raw}"
+            );
+        }
+        let (tree, lost) = parse(&two_clip_state(5));
+        assert_eq!(tree[0].kind, BlendTreeKind::SimpleClip);
+        assert_eq!(lost.len(), 1);
+        assert!(
+            lost[0].starts_with("guess:") && lost[0].contains('5'),
+            "{lost:?}"
+        );
+    }
+
+    /// The lists are read from `m_Blend2dData`, laid out as a bundle built by Unity 2021.3.23f1
+    /// stores it.
+    #[test]
+    fn freeform_directional_neighbor_lists_are_decoded() {
+        let node = |fields| object(vec![("data", object(fields))]);
+        let leaf = |clip| {
+            node(vec![
+                ("m_ClipID", UnityValue::Integer(clip)),
+                ("m_ChildIndices", ints(&[])),
+            ])
+        };
+        let positions = [0.0, 1.0, 2.0].map(|y| {
+            object(vec![
+                ("x", UnityValue::Float(0.0)),
+                ("y", UnityValue::Float(y)),
+            ])
+        });
+        let neighbors =
+            [&[1][..], &[0, 2], &[1]].map(|list| object(vec![("m_NeighborArray", ints(list))]));
+        let blend_2d = node(vec![
+            (
+                "m_ChildPositionArray",
+                UnityValue::Array(positions.to_vec()),
+            ),
+            (
+                "m_ChildNeighborListArray",
+                UnityValue::Array(neighbors.to_vec()),
+            ),
+        ]);
+        let parent = node(vec![
+            ("m_BlendType", UnityValue::Integer(2)),
+            ("m_BlendEventID", UnityValue::Integer(8)),
+            ("m_BlendEventYID", UnityValue::Integer(9)),
+            ("m_ChildIndices", ints(&[1, 2, 3])),
+            ("m_Blend2dData", blend_2d),
+        ]);
+        let nodes = UnityValue::Array(vec![parent, leaf(0), leaf(1), leaf(2)]);
+        let trees = UnityValue::Array(vec![node(vec![("m_NodeArray", nodes)])]);
+
+        let (tree, lost) = parse(&object(vec![("m_BlendTreeConstantArray", trees)]));
+        assert!(lost.is_empty(), "{lost:?}");
+        assert_eq!(tree[0].neighbors_2d, [vec![1], vec![0, 2], vec![1]]);
+        // With every child bounding every other, the farther clip would change these.
+        assert_weights(
+            &weights(tree, &[("x", 1.5), ("y", 0.0)]),
+            &[0.067399, 0.466300, 0.466300],
+        );
+    }
+
+    /// A 2D node over clips `0..positions.len()` with the given neighbour lists.
+    fn tree_2d(
+        kind: BlendTreeKind,
+        positions: &[[f32; 2]],
+        neighbors: &[&[usize]],
+    ) -> Vec<BlendTreeNodeDef> {
+        let mut tree = vec![BlendTreeNodeDef {
+            kind,
+            param_x: Some("x".into()),
+            param_y: Some("y".into()),
+            child_indices: (1..=positions.len()).collect(),
+            positions_2d: positions.to_vec(),
+            neighbors_2d: neighbors.iter().map(|list| list.to_vec()).collect(),
+            ..Default::default()
+        }];
+        tree.extend((0..positions.len()).map(|clip| BlendTreeNodeDef {
+            clip_id: Some(clip),
+            ..Default::default()
+        }));
+        tree
+    }
+
+    /// Expected weights are what `Animator.GetCurrentAnimatorClipInfo` returned in Unity
+    /// 2021.3.23f1 for blend trees with these positions.
+    #[test]
+    fn freeform_directional_weights_match_unity() {
+        use BlendTreeKind::{Blend2DFreeformCartesian, Blend2DFreeformDirectional};
+        let at = |tree, x, y| weights(tree, &[("x", x), ("y", y)]);
+        let cross = [[0.0, 0.0], [0.0, 1.0], [-1.0, 0.0], [1.0, 0.0], [0.0, -1.0]];
+        let polar = || tree_2d(Blend2DFreeformDirectional, &cross, &[]);
+        assert_weights(
+            &at(polar(), -0.75, 0.75),
+            &[0.074976, 0.462512, 0.462512, 0.0, 0.0],
+        );
+        assert_weights(
+            &at(polar(), 1.5, 0.75),
+            &[0.0, 0.295167, 0.0, 0.704833, 0.0],
+        );
+        let cartesian = tree_2d(Blend2DFreeformCartesian, &cross, &[]);
+        assert_weights(&at(cartesian, -0.75, 0.75), &[0.2, 0.4, 0.4, 0.0, 0.0]);
+
+        let one = tree_2d(Blend2DFreeformDirectional, &[[0.0, 0.0], [0.0, 1.0]], &[]);
+        assert_weights(&at(one, 0.75, 0.0), &[0.536085, 0.463915]);
+
+        // Opposite both children, none reaches the sample and Unity shares the weight.
+        let ahead = tree_2d(Blend2DFreeformDirectional, &[[0.0, 2.0], [0.0, 3.0]], &[]);
+        assert_weights(&at(ahead, 0.0, -2.25), &[0.5, 0.5]);
+
+        // The idle does not neighbour the farther clip, so it does not bound it.
+        let line = [[0.0, 0.0], [0.0, 1.0], [0.0, 2.0]];
+        let neighbors: [&[usize]; 3] = [&[1], &[0, 2], &[1]];
+        let line = tree_2d(Blend2DFreeformDirectional, &line, &neighbors);
+        assert_weights(&at(line, 1.5, 0.0), &[0.067399, 0.466300, 0.466300]);
     }
 }

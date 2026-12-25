@@ -1009,7 +1009,7 @@ fn build_blend_tree_class(
 
     let min_t = node.thresholds_1d.iter().copied().fold(f32::INFINITY, f32::min);
     let max_t = node.thresholds_1d.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    // Editor YAML BlendTree uses 0..=4 (1D..Direct), 1 lower than runtime BlendTreeConstant (1..=5).
+    // `BlendTreeType`: the editor YAML and the runtime `BlendTreeConstant` use the same 0..=4.
     let yaml_blend_type = match node.kind {
         BlendTreeKind::Blend1D | BlendTreeKind::SimpleClip => 0,
         BlendTreeKind::Blend2DSimpleDirectional => 1,
@@ -1629,6 +1629,7 @@ mod tests {
                                 child_indices: vec![1, 2],
                                 thresholds_1d: vec![0.0, 1.0],
                                 positions_2d: Vec::new(),
+                                neighbors_2d: Vec::new(),
                                 direct_params: Vec::new(),
                                 normalized_direct: false,
                             },
@@ -1640,6 +1641,7 @@ mod tests {
                                 child_indices: Vec::new(),
                                 thresholds_1d: Vec::new(),
                                 positions_2d: Vec::new(),
+                                neighbors_2d: Vec::new(),
                                 direct_params: Vec::new(),
                                 normalized_direct: false,
                             },
@@ -1651,6 +1653,7 @@ mod tests {
                                 child_indices: Vec::new(),
                                 thresholds_1d: Vec::new(),
                                 positions_2d: Vec::new(),
+                                neighbors_2d: Vec::new(),
                                 direct_params: Vec::new(),
                                 normalized_direct: false,
                             },

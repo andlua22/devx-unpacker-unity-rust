@@ -1,6 +1,7 @@
 //! Engine-independent controller model and transition and blend-tree evaluator.
 use super::AssetRef;
 use std::collections::HashMap;
+use std::f32::consts::PI;
 
 /// Animator controller parameter definition and initial value.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
@@ -43,15 +44,19 @@ pub enum BlendTreeKind {
 }
 
 impl BlendTreeKind {
-    /// Decodes Unity's `m_BlendType` integer constant.
-    pub fn from_raw(raw: i32) -> Self {
+    /// Decodes Unity's `m_BlendType` integer constant, or `None` for a value Unity does not have.
+    ///
+    /// The runtime `BlendTreeConstant` stores the editor's `BlendTreeType` number (observed in
+    /// a bundle built by Unity 2021.3.23f1). A leaf stores 0 too, so only a node with children
+    /// has a blend type; a leaf is [`Self::SimpleClip`].
+    pub fn from_raw(raw: i32) -> Option<Self> {
         match raw {
-            1 => Self::Blend1D,
-            2 => Self::Blend2DSimpleDirectional,
-            3 => Self::Blend2DFreeformDirectional,
-            4 => Self::Blend2DFreeformCartesian,
-            5 => Self::Direct,
-            _ => Self::SimpleClip,
+            0 => Some(Self::Blend1D),
+            1 => Some(Self::Blend2DSimpleDirectional),
+            2 => Some(Self::Blend2DFreeformDirectional),
+            3 => Some(Self::Blend2DFreeformCartesian),
+            4 => Some(Self::Direct),
+            _ => None,
         }
     }
 
@@ -78,6 +83,10 @@ pub struct BlendTreeNodeDef {
     pub child_indices: Vec<usize>,
     pub thresholds_1d: Vec<f32>,
     pub positions_2d: Vec<[f32; 2]>,
+    /// Unity's `m_ChildNeighborListArray` of a Freeform Directional node: for each child, the
+    /// children that bound its weight. Empty means that every other child does.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub neighbors_2d: Vec<Vec<usize>>,
     pub direct_params: Vec<Option<String>>,
     pub normalized_direct: bool,
 }
@@ -486,7 +495,9 @@ fn eval_blend_node(
                 .as_deref()
                 .and_then(|k| params.get(k))
                 .map_or(0.0, |v| v.as_f32());
-            eval_2d_gradient_band_weights([px, py], &node.positions_2d, &mut local_w);
+            let polar = (node.kind == BlendTreeKind::Blend2DFreeformDirectional)
+                .then_some(node.neighbors_2d.as_slice());
+            eval_2d_gradient_band_weights([px, py], &node.positions_2d, polar, &mut local_w);
         }
         BlendTreeKind::Direct => {
             let mut sum = 0.0f32;
@@ -555,7 +566,18 @@ fn eval_1d_weights(p: f32, thresholds: &[f32], out: &mut [f32]) {
     out[order[0].0] = 1.0;
 }
 
-fn eval_2d_gradient_band_weights(p: [f32; 2], positions: &[[f32; 2]], out: &mut [f32]) {
+/// Gradient band weights of a 2D blend tree.
+///
+/// Without `polar` the bands are Cartesian. With it, they are the polar ones of Freeform
+/// Directional, and it holds the node's neighbour lists. Both forms reproduce the weights that
+/// Unity 2021.3.23f1 reports for its own blend trees of that type. Simple Directional also takes
+/// the Cartesian path here, which is not what Unity does for it.
+fn eval_2d_gradient_band_weights(
+    p: [f32; 2],
+    positions: &[[f32; 2]],
+    polar: Option<&[Vec<usize>]>,
+    out: &mut [f32],
+) {
     let n = out.len();
     if n == 0 {
         return;
@@ -572,36 +594,29 @@ fn eval_2d_gradient_band_weights(p: [f32; 2], positions: &[[f32; 2]], out: &mut 
             return;
         }
     }
+    let positions = &positions[..n];
     let mut sum = 0.0f32;
-    for i in 0..n {
-        let pi = positions[i];
-        let dpx = p[0] - pi[0];
-        let dpy = p[1] - pi[1];
-        let mut w_i = 1.0f32;
-        for (j, &pj) in positions.iter().take(n).enumerate() {
-            if i == j {
-                continue;
+    for (i, w) in out.iter_mut().enumerate() {
+        *w = match polar {
+            Some(neighbors) => {
+                let own = (neighbors.len() == n).then(|| neighbors[i].as_slice());
+                polar_band(p, positions, i, own)
             }
-            let ex = pj[0] - pi[0];
-            let ey = pj[1] - pi[1];
-            let len2 = ex * ex + ey * ey;
-            if len2 < 1e-8 {
-                continue;
-            }
-            let h = 1.0 - (dpx * ex + dpy * ey) / len2;
-            w_i = w_i.min(h.clamp(0.0, 1.0));
-        }
-        out[i] = w_i.max(0.0);
-        sum += out[i];
+            None => cartesian_band(p, positions, i),
+        };
+        sum += *w;
     }
     if sum > 1e-6 {
         for w in out.iter_mut() {
             *w /= sum;
         }
+    } else if polar.is_some() {
+        // Unity shares the weight equally when no child reaches the sample.
+        out.fill(1.0 / n as f32);
     } else {
         let mut best_i = 0;
         let mut best_d2 = f32::INFINITY;
-        for (i, &pos) in positions.iter().take(n).enumerate() {
+        for (i, &pos) in positions.iter().enumerate() {
             let d2 = (p[0] - pos[0]).powi(2) + (p[1] - pos[1]).powi(2);
             if d2 < best_d2 {
                 best_d2 = d2;
@@ -610,6 +625,79 @@ fn eval_2d_gradient_band_weights(p: [f32; 2], positions: &[[f32; 2]], out: &mut 
         }
         out[best_i] = 1.0;
     }
+}
+
+fn cartesian_band(p: [f32; 2], positions: &[[f32; 2]], i: usize) -> f32 {
+    let pi = positions[i];
+    let dpx = p[0] - pi[0];
+    let dpy = p[1] - pi[1];
+    let mut w_i = 1.0f32;
+    for (j, &pj) in positions.iter().enumerate() {
+        if i == j {
+            continue;
+        }
+        let ex = pj[0] - pi[0];
+        let ey = pj[1] - pi[1];
+        let len2 = ex * ex + ey * ey;
+        if len2 < 1e-8 {
+            continue;
+        }
+        let h = 1.0 - (dpx * ex + dpy * ey) / len2;
+        w_i = w_i.min(h.clamp(0.0, 1.0));
+    }
+    w_i.max(0.0)
+}
+
+/// The band of child `i` in (angle, length) space: the angle in radians, and the length
+/// difference over the mean length of the two children. A child at the origin has no direction.
+fn polar_band(p: [f32; 2], positions: &[[f32; 2]], i: usize, neighbors: Option<&[usize]>) -> f32 {
+    const ORIGIN: f32 = 1e-5;
+    let angle = |from: [f32; 2], to: [f32; 2]| {
+        let cross = from[0] * to[1] - from[1] * to[0];
+        cross.atan2(from[0] * to[0] + from[1] * to[1])
+    };
+    let pi = positions[i];
+    let mag_i = pi[0].hypot(pi[1]);
+    let mag_p = p[0].hypot(p[1]);
+    let at_origin = mag_i < ORIGIN;
+    let sample_angle = if at_origin || mag_p < ORIGIN {
+        0.0
+    } else {
+        angle(pi, p)
+    };
+    // A child also fades with the sample's angle from it, to nothing in the opposite direction.
+    let mut band = 1.0 - sample_angle.abs() / PI;
+    let mut bound_by = |j: usize| {
+        let Some(&pj) = positions.get(j).filter(|_| i != j) else {
+            return;
+        };
+        let mag_j = pj[0].hypot(pj[1]);
+        let mean = (mag_i + mag_j) * 0.5;
+        if mean < ORIGIN {
+            return;
+        }
+        let pair_angle = if at_origin {
+            if mag_p < ORIGIN { 0.0 } else { angle(pj, p) }
+        } else if mag_j < ORIGIN {
+            sample_angle
+        } else {
+            let a = angle(pi, pj);
+            // Opposite children count as +180 degrees from both sides.
+            if a.abs() > PI - 1e-6 { PI } else { a }
+        };
+        let pair_length = (mag_j - mag_i) / mean;
+        let len2 = pair_angle * pair_angle + pair_length * pair_length;
+        if len2 < 1e-10 {
+            return;
+        }
+        let dot = sample_angle * pair_angle + (mag_p - mag_i) / mean * pair_length;
+        band = band.min(1.0 - dot / len2);
+    };
+    match neighbors {
+        Some(list) => list.iter().copied().for_each(&mut bound_by),
+        None => (0..positions.len()).for_each(&mut bound_by),
+    }
+    band.clamp(0.0, 1.0)
 }
 
 fn transition_matches(
