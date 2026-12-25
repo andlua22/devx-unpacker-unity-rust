@@ -219,17 +219,13 @@ mod tests {
         // Place Foundation -> wait for WorldStateSync -> Upgrade Lv.2 -> Place Door -> Toggle Door!
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
-            client.send_world_op(
-                protocol::OP_PLACE_BUILD,
-                0,
-                crate::world_physics::BuildPieceKind::Foundation as u8,
+            client.send_place_build(
+                crate::world_physics::BuildPieceKind::Foundation,
                 1,
                 Vec3::new(4.2, 18.0, 4.2),
             );
-            client.send_world_op(
-                protocol::OP_PLACE_BUILD,
-                0,
-                crate::world_physics::BuildPieceKind::Door as u8,
+            client.send_place_build(
+                crate::world_physics::BuildPieceKind::Door,
                 0,
                 Vec3::new(4.2, 18.55, 6.3),
             );
@@ -293,10 +289,8 @@ mod tests {
                     Vec3::ZERO,
                 );
             }
-            client.send_world_op(
-                protocol::OP_PLACE_BUILD,
-                0,
-                crate::world_physics::BuildPieceKind::Turret as u8,
+            client.send_place_build(
+                crate::world_physics::BuildPieceKind::Turret,
                 0,
                 Vec3::new(0.0, 18.0, 4.2),
             );
@@ -359,17 +353,13 @@ mod tests {
         };
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
-            client.send_world_op(
-                protocol::OP_PLACE_BUILD,
-                0,
-                crate::world_physics::BuildPieceKind::Generator as u8,
+            client.send_place_build(
+                crate::world_physics::BuildPieceKind::Generator,
                 0,
                 Vec3::new(0.0, 18.0, 0.0),
             );
-            client.send_world_op(
-                protocol::OP_PLACE_BUILD,
-                0,
-                crate::world_physics::BuildPieceKind::ElectricTurret as u8,
+            client.send_place_build(
+                crate::world_physics::BuildPieceKind::ElectricTurret,
                 0,
                 Vec3::new(3.0, 18.0, 0.0),
             );
@@ -544,10 +534,8 @@ mod tests {
         // Phase 1 & 2: Building + rotate + upgrade + repair + harvest + Bosses/Vehicles over UDP.
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
-            client.send_world_op(
-                protocol::OP_PLACE_BUILD,
-                0,
-                crate::world_physics::BuildPieceKind::Foundation as u8,
+            client.send_place_build(
+                crate::world_physics::BuildPieceKind::Foundation,
                 0,
                 Vec3::new(0.0, 18.0, -4.0),
             );
@@ -637,6 +625,41 @@ mod tests {
             "GS last_lobby_response unexpected: {:?}",
             client_gs.last_lobby_response
         );
+    }
+
+    #[test]
+    fn both_servers_answer_a_version_8_datagram_with_a_version_8_reject() {
+        let mut bs = NetServerHandle::bind("127.0.0.1:0", "BS version").expect("bs bind");
+        let mut gs = gs::GlobalServerHandle::bind(
+            "127.0.0.1:0",
+            167,
+            "Version test".to_owned(),
+            &GameConfigs::default(),
+            bs.local_addr().port(),
+        )
+        .expect("gs bind");
+        let mut hello = protocol::encode_packet(&protocol::PacketEnvelope {
+            seq: 1,
+            kind: protocol::PacketKind::Hello {
+                client_version: "3.14.0.0".to_owned(),
+                account_name: "Old".to_owned(),
+                desired_lang: 0,
+            },
+        });
+        hello[4..6].copy_from_slice(&8_u16.to_le_bytes());
+        for server in [bs.local_addr(), gs.local_addr] {
+            let old = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+            old.set_read_timeout(Some(std::time::Duration::from_secs(1))).unwrap();
+            old.send_to(&hello, server).unwrap();
+            bs.poll_and_step(1.0 / 30.0);
+            gs.poll_and_step();
+            let mut reply = [0_u8; 512];
+            let (length, _) = old.recv_from(&mut reply).expect("a reply");
+            assert_eq!(reply[4..6], 8_u16.to_le_bytes());
+            assert_eq!(reply[10], 3, "Reject");
+            assert!(String::from_utf8_lossy(&reply[..length]).contains("protocol_version_mismatch"));
+        }
+        assert_eq!(bs.world.active_count(), 0);
     }
 
     #[test]

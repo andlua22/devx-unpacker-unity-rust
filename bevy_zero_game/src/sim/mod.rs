@@ -8,7 +8,7 @@ mod gathering;
 pub(crate) mod ids;
 mod loot;
 mod monsters;
-mod step;
+pub(crate) mod step;
 mod survival;
 pub(crate) mod tables;
 mod vehicles;

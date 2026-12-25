@@ -286,13 +286,6 @@ impl BuildPieceKind {
         Self::Furnace,
     ];
 
-    pub fn from_u8(v: u8) -> Self {
-        Self::ALL
-            .get(usize::from(v))
-            .copied()
-            .unwrap_or(Self::Foundation)
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Self::Foundation => "Foundation",
@@ -557,16 +550,6 @@ pub enum EnemyKind {
 }
 
 impl EnemyKind {
-    pub fn from_u8(v: u8) -> Self {
-        match v {
-            0 => Self::ZombieRunner,
-            1 => Self::PortBrute,
-            2 => Self::PortBossMech,
-            3 => Self::BossHelicopter,
-            _ => Self::BossTank,
-        }
-    }
-
     pub fn label(self) -> &'static str {
         match self {
             Self::ZombieRunner => "Infected Stalker",

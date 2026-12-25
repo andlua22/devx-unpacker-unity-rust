@@ -27,6 +27,9 @@ pub const MAX_SYNC_DROPS: usize = 8;
 /// Maximum replicated vehicles inside one `WorldStateSync` packet (under 1100 bytes).
 pub const MAX_SYNC_VEHICLES: usize = 8;
 
+/// Maximum passenger seat entries inside one `BattleEvents` packet. Reserved: no seats exist yet.
+pub const MAX_SYNC_SEATS: usize = 32;
+
 /// Local datagram bound for exact inventory pages (1045 bytes at capacity).
 pub const MAX_INVENTORY_ITEMS_PER_PAGE: usize = 128;
 
@@ -36,9 +39,12 @@ pub const MAX_CRAFT_QUEUE_ENTRIES: usize = 32;
 /// Protocol magic header `"BZNP"` (`Bevy Zero Network Protocol`).
 pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 
-/// Local framing version with replicated vehicle attitude, scaled boss HP and
-/// independent machine-gun/bazooka boss fire flags.
-pub const PROTOCOL_VERSION: u16 = 8;
+/// Local framing version. 9 names buildings, vehicles and monsters by their cfg ids, carries
+/// entity HP in 32 bits and sends structures in their own `StructureSync` message.
+pub const PROTOCOL_VERSION: u16 = 9;
+
+/// The wire tag of `Reject`.
+const REJECT_TAG: u8 = 3;
 
 /// Fixed authoritative server simulation rate in Hz.
 pub const TICK_HZ: f64 = 30.0;
@@ -129,18 +135,18 @@ pub const PLAYER_ANIM_RELOAD: u8 = 13;
 pub const PLAYER_ANIM_MELEE_ATTACK: u8 = 14;
 pub const PLAYER_ANIM_DEAD: u8 = 15;
 
-/// Wire DTO describing one placed building piece replicated over UDP.
+/// Wire DTO describing one placed building piece replicated over UDP. `part_id` is the
+/// `cfg.BuildPart` row, which names both the shape and the level.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetStructureDto {
     pub id: u32,
     pub owner_id: u16,
-    pub kind: u8,
-    pub tier: u8,
-    pub pos: [f32; 3],
-    pub rot_steps: u8,
-    pub hp: u16,
-    pub max_hp: u16,
+    pub part_id: i32,
+    pub yaw_deg: u16,
     pub is_open: bool,
+    pub pos: [f32; 3],
+    pub hp: u32,
+    pub max_hp: u32,
 }
 
 /// Wire DTO synchronizing remaining HP of a harvestable island node.
@@ -150,31 +156,21 @@ pub struct NetNodeHpDto {
     pub hp: u16,
 }
 
-/// Wire DTO synchronizing one Phase 4 AI monster or Port Boss.
+/// Wire DTO synchronizing one Phase 4 AI monster or Port Boss. `cfg_id` is a row of the monster
+/// table `table`; the table values are those of `sim::ids::MonsterRef`.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetEnemyDto {
     pub id: u16,
-    pub kind: u8,
+    pub table: u8,
+    pub cfg_id: i32,
     pub flags: u8,
     pub pos: [f32; 3],
     pub yaw: f32,
-    pub hp: u16,
-    pub max_hp: u16,
+    pub hp: u32,
+    pub max_hp: u32,
 }
 
 impl NetEnemyDto {
-    /// Boss HP reaches 110000, which does not fit `u16`. The wire keeps 2 bytes
-    /// per HP field and scales by two; all configured boss values are even.
-    pub const HP_WIRE_SCALE: u32 = 2;
-
-    pub fn encode_hp(hp: u32) -> u16 {
-        (hp / Self::HP_WIRE_SCALE).min(u32::from(u16::MAX)) as u16
-    }
-
-    pub fn decode_hp(hp: u16) -> u32 {
-        u32::from(hp) * Self::HP_WIRE_SCALE
-    }
-
     pub const FLAG_MOVING: u8 = 1 << 0;
     pub const FLAG_ATTACKING: u8 = 1 << 1;
     pub const FLAG_SMOKE: u8 = 1 << 2;
@@ -198,14 +194,16 @@ pub struct NetLootDropDto {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct NetVehicleDto {
     pub id: u16,
-    pub kind: u8,
+    /// The `cfg.VehicleCfg` row.
+    pub cfg_id: i32,
     pub fuel_pct: u8,
     pub driver_id: u16,
     pub pos: [f32; 3],
     pub heading: u16,
     pub velocity_half_mps: [i8; 3],
     pub attitude: [i8; 3],
-    pub hp: u16,
+    pub hp: u32,
+    pub max_hp: u32,
 }
 
 impl NetVehicleDto {
@@ -319,6 +317,14 @@ pub struct NetBattleStatusSync {
 
 impl Default for NetBattleStatusSync {
     fn default() -> Self { Self { radiation: 0, battle_level: 0, battle_exp: 0, hunger: 94, thirst: 92 } }
+}
+
+/// One occupied passenger seat. Reserved for passengers: the server sends none yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetSeatDto {
+    pub vehicle_id: u16,
+    pub seat: u8,
+    pub player_id: u16,
 }
 
 /// Replicated character sex flag (`true` = Male, `false` = Female) for remote animation/rig parity.
@@ -443,11 +449,16 @@ pub enum PacketKind {
         peers: Vec<NetPlayerState>,
     },
     Disconnect,
+    /// The meaning of the parameters depends on `op`:
+    /// - `OP_PLACE_BUILD`: `arg` is the lv1 part id, `target_id` the yaw in degrees.
+    /// - `OP_CHANGE_BUILDING_SKIN`: `arg` is the skin id.
+    /// - `OP_ENTER_EXIT_VEHICLE`: `param_a` is the seat index, reserved (0 = driver).
     WorldOp {
         op: u8,
         target_id: u32,
         param_a: u8,
         param_b: u8,
+        arg: i32,
         pos: [f32; 3],
     },
     WorldStateSync {
@@ -460,7 +471,6 @@ pub enum PacketKind {
         ammo: u16,
         bandages: u16,
         base_power_pct: u8,
-        structures: Vec<NetStructureDto>,
         nodes: Vec<NetNodeHpDto>,
         enemies: Vec<NetEnemyDto>,
         drops: Vec<NetLootDropDto>,
@@ -546,6 +556,12 @@ pub enum PacketKind {
         sounds: Vec<NetSoundBroadcast>,
         peer_sexes: Vec<NetPeerSexDto>,
         structure_skins: Vec<(u32, i32)>,
+        seats: Vec<NetSeatDto>,
+    },
+    /// The structures near one viewer, sent with every `WorldStateSync`, also when empty.
+    StructureSync {
+        world_rev: u32,
+        structures: Vec<NetStructureDto>,
     },
 }
 
@@ -575,7 +591,8 @@ impl PacketKind {
             | Self::CraftStateSync { .. }
             | Self::CraftResult { .. }
             | Self::BsSessionLogin(_)
-            | Self::BattleEvents { .. } => ServerRealm::Bs,
+            | Self::BattleEvents { .. }
+            | Self::StructureSync { .. } => ServerRealm::Bs,
         }
     }
 }
@@ -616,7 +633,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             write_str(&mut out, server_name);
         }
         PacketKind::Reject { reason } => {
-            out.push(3);
+            out.push(REJECT_TAG);
             write_str(&mut out, reason);
         }
         PacketKind::Ping { client_time_ms } => {
@@ -677,6 +694,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             target_id,
             param_a,
             param_b,
+            arg,
             pos,
         } => {
             out.push(9);
@@ -684,6 +702,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.extend_from_slice(&target_id.to_le_bytes());
             out.push(*param_a);
             out.push(*param_b);
+            out.extend_from_slice(&arg.to_le_bytes());
             out.extend_from_slice(&pos[0].to_le_bytes());
             out.extend_from_slice(&pos[1].to_le_bytes());
             out.extend_from_slice(&pos[2].to_le_bytes());
@@ -698,7 +717,6 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             ammo,
             bandages,
             base_power_pct,
-            structures,
             nodes,
             enemies,
             drops,
@@ -714,19 +732,6 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.extend_from_slice(&ammo.to_le_bytes());
             out.extend_from_slice(&bandages.to_le_bytes());
             out.push(*base_power_pct);
-            let sc = structures.len().min(MAX_SYNC_STRUCTURES);
-            out.push(sc as u8);
-            for s in &structures[..sc] {
-                out.extend_from_slice(&s.id.to_le_bytes());
-                out.extend_from_slice(&s.owner_id.to_le_bytes());
-                out.push(s.kind);
-                out.push((s.tier & 31) | ((s.rot_steps & 3) << 5) | (u8::from(s.is_open) << 7));
-                out.extend_from_slice(&s.pos[0].to_le_bytes());
-                out.extend_from_slice(&s.pos[1].to_le_bytes());
-                out.extend_from_slice(&s.pos[2].to_le_bytes());
-                out.extend_from_slice(&s.hp.to_le_bytes());
-                out.extend_from_slice(&s.max_hp.to_le_bytes());
-            }
             let nc = nodes.len().min(MAX_SYNC_NODES);
             out.push(nc as u8);
             for n in &nodes[..nc] {
@@ -737,7 +742,8 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.push(ec as u8);
             for e in &enemies[..ec] {
                 out.extend_from_slice(&e.id.to_le_bytes());
-                out.push(e.kind);
+                out.push(e.table);
+                out.extend_from_slice(&e.cfg_id.to_le_bytes());
                 out.push(e.flags);
                 out.extend_from_slice(&e.pos[0].to_le_bytes());
                 out.extend_from_slice(&e.pos[1].to_le_bytes());
@@ -759,7 +765,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.push(vc as u8);
             for v in &vehicles[..vc] {
                 out.extend_from_slice(&v.id.to_le_bytes());
-                out.push(v.kind);
+                out.extend_from_slice(&v.cfg_id.to_le_bytes());
                 out.push(v.fuel_pct);
                 out.extend_from_slice(&v.driver_id.to_le_bytes());
                 out.extend_from_slice(&v.pos[0].to_le_bytes());
@@ -769,6 +775,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend(v.velocity_half_mps.map(|component| component as u8));
                 out.extend(v.attitude.map(|component| component as u8));
                 out.extend_from_slice(&v.hp.to_le_bytes());
+                out.extend_from_slice(&v.max_hp.to_le_bytes());
             }
         }
         PacketKind::CraftRequest {
@@ -975,6 +982,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             sounds,
             peer_sexes,
             structure_skins,
+            seats,
         } => {
             out.push(23);
             out.extend_from_slice(&server_tick.to_le_bytes());
@@ -1014,9 +1022,58 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&sid.to_le_bytes());
                 out.extend_from_slice(&skin_id.to_le_bytes());
             }
+            let seat_count = seats.len().min(MAX_SYNC_SEATS);
+            out.push(seat_count as u8);
+            for s in &seats[..seat_count] {
+                out.extend_from_slice(&s.vehicle_id.to_le_bytes());
+                out.push(s.seat);
+                out.extend_from_slice(&s.player_id.to_le_bytes());
+            }
+        }
+        PacketKind::StructureSync {
+            world_rev,
+            structures,
+        } => {
+            out.push(24);
+            out.extend_from_slice(&world_rev.to_le_bytes());
+            let count = structures.len().min(MAX_SYNC_STRUCTURES);
+            out.push(count as u8);
+            for s in &structures[..count] {
+                out.extend_from_slice(&s.id.to_le_bytes());
+                out.extend_from_slice(&s.owner_id.to_le_bytes());
+                out.extend_from_slice(&s.part_id.to_le_bytes());
+                out.extend_from_slice(&s.yaw_deg.to_le_bytes());
+                out.push(u8::from(s.is_open));
+                out.extend_from_slice(&s.pos[0].to_le_bytes());
+                out.extend_from_slice(&s.pos[1].to_le_bytes());
+                out.extend_from_slice(&s.pos[2].to_le_bytes());
+                out.extend_from_slice(&s.hp.to_le_bytes());
+                out.extend_from_slice(&s.max_hp.to_le_bytes());
+            }
         }
     }
     out
+}
+
+/// The answer to a datagram of another protocol version: a `Reject` whose header carries the
+/// sender's version, so that the sender can read it. `None` for a datagram of this version, for
+/// one without the magic and for a `Reject`, which is never answered. [designed]
+pub fn version_reject(datagram: &[u8]) -> Option<Vec<u8>> {
+    if datagram.len() < 11 || datagram[..4] != PROTOCOL_MAGIC || datagram[10] == REJECT_TAG {
+        return None;
+    }
+    let version = u16::from_le_bytes([datagram[4], datagram[5]]);
+    if version == PROTOCOL_VERSION {
+        return None;
+    }
+    let mut reply = encode_packet(&PacketEnvelope {
+        seq: 0,
+        kind: PacketKind::Reject {
+            reason: format!("protocol_version_mismatch: server v{PROTOCOL_VERSION}, client v{version}"),
+        },
+    });
+    reply[4..6].copy_from_slice(&datagram[4..6]);
+    Some(reply)
 }
 
 fn write_handoff(out: &mut Vec<u8>, dto: &GsToBsHandoffDto) {
@@ -1067,7 +1124,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             active_players: read_u8(&mut cur)?,
             server_name: read_str(&mut cur)?,
         },
-        3 => PacketKind::Reject {
+        REJECT_TAG => PacketKind::Reject {
             reason: read_str(&mut cur)?,
         },
         4 => PacketKind::Ping {
@@ -1121,6 +1178,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             target_id: read_u32(&mut cur)?,
             param_a: read_u8(&mut cur)?,
             param_b: read_u8(&mut cur)?,
+            arg: read_i32(&mut cur)?,
             pos: [
                 read_f32(&mut cur)?,
                 read_f32(&mut cur)?,
@@ -1137,32 +1195,6 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             let ammo = read_u16(&mut cur)?;
             let bandages = read_u16(&mut cur)?;
             let base_power_pct = read_u8(&mut cur)?;
-            let sc = usize::from(read_u8(&mut cur)?);
-            if sc > MAX_SYNC_STRUCTURES {
-                return Err(format!(
-                    "sync structure count {sc} exceeds {MAX_SYNC_STRUCTURES}"
-                ));
-            }
-            let mut structures = Vec::with_capacity(sc);
-            for _ in 0..sc {
-                let id = read_u32(&mut cur)?;
-                let owner_id = read_u16(&mut cur)?;
-                let kind = read_u8(&mut cur)?;
-                let placement = read_u8(&mut cur)?;
-                structures.push(NetStructureDto {
-                    id, owner_id, kind,
-                    tier: placement & 31,
-                    pos: [
-                        read_f32(&mut cur)?,
-                        read_f32(&mut cur)?,
-                        read_f32(&mut cur)?,
-                    ],
-                    rot_steps: (placement >> 5) & 3,
-                    hp: read_u16(&mut cur)?,
-                    max_hp: read_u16(&mut cur)?,
-                    is_open: placement & 128 != 0,
-                });
-            }
             let nc = usize::from(read_u8(&mut cur)?);
             if nc > MAX_SYNC_NODES {
                 return Err(format!("sync node count {nc} exceeds {MAX_SYNC_NODES}"));
@@ -1182,7 +1214,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             for _ in 0..ec {
                 enemies.push(NetEnemyDto {
                     id: read_u16(&mut cur)?,
-                    kind: read_u8(&mut cur)?,
+                    table: read_u8(&mut cur)?,
+                    cfg_id: read_i32(&mut cur)?,
                     flags: read_u8(&mut cur)?,
                     pos: [
                         read_f32(&mut cur)?,
@@ -1190,8 +1223,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                         read_f32(&mut cur)?,
                     ],
                     yaw: read_f32(&mut cur)?,
-                    hp: read_u16(&mut cur)?,
-                    max_hp: read_u16(&mut cur)?,
+                    hp: read_u32(&mut cur)?,
+                    max_hp: read_u32(&mut cur)?,
                 });
             }
             let dc = usize::from(read_u8(&mut cur)?);
@@ -1220,7 +1253,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             for _ in 0..vc {
                 vehicles.push(NetVehicleDto {
                     id: read_u16(&mut cur)?,
-                    kind: read_u8(&mut cur)?,
+                    cfg_id: read_i32(&mut cur)?,
                     fuel_pct: read_u8(&mut cur)?,
                     driver_id: read_u16(&mut cur)?,
                     pos: [
@@ -1235,7 +1268,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                         read_u8(&mut cur)? as i8,
                     ],
                     attitude: [read_u8(&mut cur)? as i8, read_u8(&mut cur)? as i8, read_u8(&mut cur)? as i8],
-                    hp: read_u16(&mut cur)?,
+                    hp: read_u32(&mut cur)?,
+                    max_hp: read_u32(&mut cur)?,
                 });
             }
             PacketKind::WorldStateSync {
@@ -1248,7 +1282,6 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                 ammo,
                 bandages,
                 base_power_pct,
-                structures,
                 nodes,
                 enemies,
                 drops,
@@ -1476,6 +1509,18 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             for _ in 0..skc {
                 structure_skins.push((read_u32(&mut cur)?, read_i32(&mut cur)?));
             }
+            let seat_count = usize::from(read_u8(&mut cur)?);
+            if seat_count > MAX_SYNC_SEATS {
+                return Err(format!("seat count {seat_count} exceeds {MAX_SYNC_SEATS}"));
+            }
+            let mut seats = Vec::with_capacity(seat_count);
+            for _ in 0..seat_count {
+                seats.push(NetSeatDto {
+                    vehicle_id: read_u16(&mut cur)?,
+                    seat: read_u8(&mut cur)?,
+                    player_id: read_u16(&mut cur)?,
+                });
+            }
             PacketKind::BattleEvents {
                 server_tick,
                 status: NetBattleStatusSync {
@@ -1489,6 +1534,42 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                 sounds,
                 peer_sexes,
                 structure_skins,
+                seats,
+            }
+        }
+        24 => {
+            let world_rev = read_u32(&mut cur)?;
+            let count = usize::from(read_u8(&mut cur)?);
+            if count > MAX_SYNC_STRUCTURES {
+                return Err(format!(
+                    "sync structure count {count} exceeds {MAX_SYNC_STRUCTURES}"
+                ));
+            }
+            let mut structures = Vec::with_capacity(count);
+            for _ in 0..count {
+                let id = read_u32(&mut cur)?;
+                let owner_id = read_u16(&mut cur)?;
+                let part_id = read_i32(&mut cur)?;
+                let yaw_deg = read_u16(&mut cur)?;
+                let flags = read_u8(&mut cur)?;
+                structures.push(NetStructureDto {
+                    id,
+                    owner_id,
+                    part_id,
+                    yaw_deg,
+                    is_open: flags & 1 != 0,
+                    pos: [
+                        read_f32(&mut cur)?,
+                        read_f32(&mut cur)?,
+                        read_f32(&mut cur)?,
+                    ],
+                    hp: read_u32(&mut cur)?,
+                    max_hp: read_u32(&mut cur)?,
+                });
+            }
+            PacketKind::StructureSync {
+                world_rev,
+                structures,
             }
         }
         other => return Err(format!("unknown packet tag {other}")),
@@ -1961,6 +2042,17 @@ mod tests {
                 diamond: 180,
                 message: "Purchased".to_owned(),
             },
+            PacketKind::WorldOp {
+                op: OP_PLACE_BUILD,
+                target_id: 90,
+                param_a: 0,
+                param_b: 0,
+                arg: 505_117,
+                pos: [1.0, 2.0, 3.0],
+            },
+            world_state_sync_at_capacity(),
+            structure_sync_at_capacity(),
+            battle_events(),
         ];
         for kind in messages {
             let valid = encode_packet(&PacketEnvelope { seq: 1, kind });
@@ -2026,46 +2118,60 @@ mod tests {
     }
 
     #[test]
-    fn roundtrips_phase3_world_op_and_mtu_bounded_world_sync() {
-        assert_eq!(NetEnemyDto::encode_hp(110_000), 55_000);
-        assert_eq!(NetEnemyDto::decode_hp(55_000), 110_000);
-        let op = PacketEnvelope {
-            seq: 11,
-            kind: PacketKind::WorldOp {
-                op: OP_PLACE_BUILD,
-                target_id: 42,
-                param_a: 0,
-                param_b: 2,
-                pos: [12.6, 18.2, -8.4],
-            },
-        };
-        assert_eq!(decode_packet(&encode_packet(&op)).unwrap(), op);
+    fn roundtrips_world_ops_with_the_largest_cfg_ids() {
+        // A part id, a skin id (BuildSkinCfg goes to 798540060) and a reserved seat index.
+        for (op, target_id, param_a, arg) in [
+            (OP_PLACE_BUILD, 270, 0, 505_117),
+            (OP_CHANGE_BUILDING_SKIN, u32::MAX, 0, 798_540_060),
+            (OP_ENTER_EXIT_VEHICLE, 8, u8::MAX, 0),
+        ] {
+            let packet = PacketEnvelope {
+                seq: 11,
+                kind: PacketKind::WorldOp {
+                    op,
+                    target_id,
+                    param_a,
+                    param_b: 2,
+                    arg,
+                    pos: [12.6, 18.2, -8.4],
+                },
+            };
+            assert_eq!(decode_packet(&encode_packet(&packet)).unwrap(), packet);
+        }
+    }
 
-        let structures: Vec<NetStructureDto> = (0..MAX_SYNC_STRUCTURES as u32)
-            .map(|id| NetStructureDto {
-                id: id + 1,
-                owner_id: 1,
-                kind: (id % 7) as u8,
-                tier: ((id % 4) + 1) as u8,
-                pos: [id as f32 * 4.2, 16.0, -4.2],
-                rot_steps: (id % 4) as u8,
-                hp: 250,
-                max_hp: 250,
-                is_open: id % 2 == 0,
-            })
-            .collect();
+    fn structure_sync_at_capacity() -> PacketKind {
+        PacketKind::StructureSync {
+            world_rev: u32::MAX,
+            structures: (0..MAX_SYNC_STRUCTURES as u32)
+                .map(|id| NetStructureDto {
+                    id: u32::MAX - id,
+                    owner_id: u16::MAX,
+                    part_id: 505_117,
+                    yaw_deg: 270,
+                    is_open: id % 2 == 0,
+                    pos: [id as f32 * 4.2, 16.0, -4.2],
+                    hp: 200_000,
+                    max_hp: u32::MAX,
+                })
+                .collect(),
+        }
+    }
+
+    fn world_state_sync_at_capacity() -> PacketKind {
         let nodes: Vec<NetNodeHpDto> = (0..MAX_SYNC_NODES as u16)
             .map(|id| NetNodeHpDto { id: id + 1, hp: 75 })
             .collect();
         let enemies: Vec<NetEnemyDto> = (0..MAX_SYNC_ENEMIES as u16)
             .map(|id| NetEnemyDto {
                 id: id + 1,
-                kind: (id % 3) as u8,
+                table: 3,
+                cfg_id: 60_033,
                 flags: NetEnemyDto::FLAG_MOVING,
                 pos: [id as f32 * 5.0, 18.0, 12.0],
                 yaw: 0.7,
-                hp: 120,
-                max_hp: 120,
+                hp: 110_000,
+                max_hp: u32::MAX,
             })
             .collect();
         let drops: Vec<NetLootDropDto> = (0..MAX_SYNC_DROPS as u16)
@@ -2078,43 +2184,82 @@ mod tests {
         let vehicles: Vec<NetVehicleDto> = (0..MAX_SYNC_VEHICLES as u16)
             .map(|id| NetVehicleDto {
                 id: id + 1,
-                kind: (id % 3) as u8,
+                cfg_id: 87_778,
                 fuel_pct: 87,
                 driver_id: 0,
                 pos: [id as f32 * 12.0, 18.0, 4.0],
                 heading: NetVehicleDto::encode_heading(-0.45),
                 velocity_half_mps: [-38, -27, 13],
                 attitude: [11, -112, 5],
-                hp: 450,
+                hp: 200_000,
+                max_hp: u32::MAX,
             })
             .collect();
-        let sync = PacketEnvelope {
-            seq: 12,
-            kind: PacketKind::WorldStateSync {
-                world_rev: 5,
-                hp: 95,
-                wood: 240,
-                stone: 110,
-                iron: 45,
-                fiber: 30,
-                ammo: 90,
-                bandages: 3,
-                base_power_pct: 92,
-                structures,
-                nodes,
-                enemies,
-                drops,
-                vehicles,
-            },
-        };
-        let encoded = encode_packet(&sync);
-        assert!(
-            encoded.len() < 1100,
-            "WorldStateSync exceeded MTU: {}B",
-            encoded.len()
-        );
-        assert_eq!(decode_packet(&encoded).unwrap(), sync);
+        PacketKind::WorldStateSync {
+            world_rev: 5,
+            hp: 95,
+            wood: 240,
+            stone: 110,
+            iron: 45,
+            fiber: 30,
+            ammo: 90,
+            bandages: 3,
+            base_power_pct: 92,
+            nodes,
+            enemies,
+            drops,
+            vehicles,
+        }
+    }
 
+    #[test]
+    fn both_sync_packets_at_capacity_stay_under_the_mtu() {
+        for (kind, bytes) in [(world_state_sync_at_capacity(), 786), (structure_sync_at_capacity(), 610)] {
+            let packet = PacketEnvelope { seq: 12, kind };
+            let encoded = encode_packet(&packet);
+            assert_eq!(encoded.len(), bytes);
+            assert!(encoded.len() < 1100);
+            assert_eq!(decode_packet(&encoded).unwrap(), packet);
+        }
+        // The last structure of a base is gone: the message still says so.
+        let empty = PacketEnvelope {
+            seq: 13,
+            kind: PacketKind::StructureSync { world_rev: 6, structures: Vec::new() },
+        };
+        assert_eq!(decode_packet(&encode_packet(&empty)).unwrap(), empty);
+        let mut oversized = encode_packet(&empty);
+        oversized[15] = MAX_SYNC_STRUCTURES as u8 + 1;
+        assert!(decode_packet(&oversized).unwrap_err().contains("sync structure count"));
+    }
+
+    #[test]
+    fn a_datagram_of_the_previous_version_is_refused_and_answered_in_that_version() {
+        let mut old = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Disconnect });
+        assert!(version_reject(&old).is_none(), "this version is not rejected");
+        old[4..6].copy_from_slice(&8_u16.to_le_bytes());
+        assert_eq!(decode_packet(&old).unwrap_err(), "unsupported protocol version 8");
+
+        let mut reply = version_reject(&old).expect("an old peer gets an answer");
+        assert_eq!(reply[..4], PROTOCOL_MAGIC);
+        assert_eq!(reply[4..6], 8_u16.to_le_bytes());
+        // Tag and string are those of v8, so only the header has to change to read them here.
+        reply[4..6].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+        let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
+            panic!("a Reject");
+        };
+        assert_eq!(reason, "protocol_version_mismatch: server v9, client v8");
+
+        // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
+        let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });
+        reject[4..6].copy_from_slice(&8_u16.to_le_bytes());
+        assert!(version_reject(&reject).is_none());
+        assert!(version_reject(&old[..10]).is_none());
+        old[0] = b'X';
+        assert!(version_reject(&old).is_none());
+    }
+
+    #[test]
+    fn roundtrips_chat_and_lobby_messages() {
         let chat = PacketEnvelope {
             seq: 13,
             kind: PacketKind::ChatMessage {
@@ -2273,9 +2418,17 @@ mod tests {
         assert_eq!(OP_CHANGE_CAMERA_STATE, 22);
         assert_eq!(OP_SYNC_PLAYER_SEX, 23);
 
-        let evt = PacketEnvelope {
-            seq: 42,
-            kind: PacketKind::BattleEvents {
+        let evt = PacketEnvelope { seq: 42, kind: battle_events() };
+        let bytes = encode_packet(&evt);
+        assert!(bytes.len() < 600, "BattleEvents packet too large: {}B", bytes.len());
+        assert_eq!(decode_packet(&bytes).unwrap(), evt);
+        assert!(ServerRealm::Bs.accepts(evt.kind.realm()));
+        assert!(!ServerRealm::Gs.accepts(evt.kind.realm()));
+        assert_eq!(structure_sync_at_capacity().realm(), ServerRealm::Bs);
+    }
+
+    fn battle_events() -> PacketKind {
+        PacketKind::BattleEvents {
                 server_tick: 880,
                 status: NetBattleStatusSync {
                     radiation: 35,
@@ -2302,13 +2455,8 @@ mod tests {
                         sex_male: id % 2 == 1,
                     })
                     .collect(),
-                structure_skins: vec![(11, 600620010), (12, 600630010)],
-            },
-        };
-        let bytes = encode_packet(&evt);
-        assert!(bytes.len() < 600, "BattleEvents packet too large: {}B", bytes.len());
-        assert_eq!(decode_packet(&bytes).unwrap(), evt);
-        assert!(ServerRealm::Bs.accepts(evt.kind.realm()));
-        assert!(!ServerRealm::Gs.accepts(evt.kind.realm()));
+                structure_skins: vec![(11, 600620010), (12, 798_540_060)],
+                seats: vec![NetSeatDto { vehicle_id: u16::MAX, seat: 3, player_id: 7 }],
+        }
     }
 }

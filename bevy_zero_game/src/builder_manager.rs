@@ -595,9 +595,7 @@ pub fn perform_builder_operation(
             audio.play_at_pos(482, pos, Some(configs));
         }
         BuilderOpKind::CycleSkin(skin_id) => {
-            let hi = ((skin_id >> 8) & 0xff) as u8;
-            let lo = (skin_id & 0xff) as u8;
-            client.send_change_building_skin(target_id, hi, lo);
+            client.send_change_building_skin(target_id, skin_id);
             audio.play_at_pos(486, pos, Some(configs));
         }
         BuilderOpKind::PickUp => {

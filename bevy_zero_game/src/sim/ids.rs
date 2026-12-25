@@ -1,10 +1,7 @@
 //! The mapping between the engine enums (geometry, physics and behaviour classes) and the cfg
 //! ids of the rows they stand for. Source of the ids: cfg.BuildPart, cfg.VehicleCfg and the
-//! monster tables.
-#![cfg_attr(
-    not(test),
-    expect(dead_code, reason = "only the vehicle ids have a user before protocol v9")
-)]
+//! monster tables. The wire and the saves carry these ids, so this module also converts the
+//! other values whose wire and save width differs from the one in memory.
 
 use crate::world_physics::{BuildPieceKind, EnemyKind, VehicleKind};
 
@@ -32,6 +29,26 @@ const PART_CHAINS: [&[i32]; 21] = [
     &[26006],                             // TerritoryCabinet
     &[26508],                             // Furnace
 ];
+
+/// Quarter turns as the degrees the wire and the saves carry.
+pub(crate) fn yaw_deg(rot_steps: u8) -> u16 {
+    u16::from(rot_steps & 3) * 90
+}
+
+/// The quarter turns of a wire or save yaw.
+pub(crate) fn rot_steps(yaw_deg: u16) -> u8 {
+    (yaw_deg / 90 % 4) as u8
+}
+
+/// Structure and vehicle HP are `u16` in memory and `u32` on the wire and in saves.
+pub(crate) fn hp_from_u32(hp: u32) -> u16 {
+    u16::try_from(hp).unwrap_or(u16::MAX)
+}
+
+/// The number of levels the chain of a shape has.
+pub(crate) fn part_levels(kind: BuildPieceKind) -> u8 {
+    PART_CHAINS[kind as usize].len() as u8
+}
 
 /// The part id of a shape at a tier. Tiers count from 1. A tier past the end of the chain gives
 /// the last id.
@@ -154,8 +171,13 @@ mod tests {
     #[test]
     fn every_monster_ref_exists_in_its_table() {
         let tables = GameTables::shared();
-        for index in 0..5 {
-            let kind = EnemyKind::from_u8(index);
+        for kind in [
+            EnemyKind::ZombieRunner,
+            EnemyKind::PortBrute,
+            EnemyKind::PortBossMech,
+            EnemyKind::BossHelicopter,
+            EnemyKind::BossTank,
+        ] {
             let MonsterRef { table, id } = monster_ref(kind);
             let found = match table {
                 MONSTER_TABLE => tables.monsters.iter().any(|row| row.id == id),

@@ -224,7 +224,11 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_enter_exit_vehicle(&mut self, pid: u16, target_id: u32) {
+    pub(crate) fn op_enter_exit_vehicle(&mut self, pid: u16, target_id: u32, seat: u8) {
+        // Seat 0 is the driver. Passenger seats are reserved in the protocol but not ported.
+        if seat != 0 {
+            return;
+        }
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };

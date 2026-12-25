@@ -23,7 +23,7 @@ use super::protocol::{
     BsServerInfoDto, GsToBsHandoffDto, LOBBY_OP_CLAIM_ACHIEVEMENT,
     LOBBY_OP_CREATE_OR_JOIN_LEGION, LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD,
     LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT, MAX_BS_PAGE_ITEMS, PacketEnvelope, PacketKind,
-    ServerRealm, decode_packet, encode_packet,
+    ServerRealm, decode_packet, encode_packet, version_reject,
 };
 
 pub const DEFAULT_BS_PORT: u16 = 7777;
@@ -592,6 +592,10 @@ impl GlobalServerHandle {
     pub fn poll_and_step(&mut self) {
         let mut buf = [0u8; 2048];
         while let Ok((len, src)) = self.socket.recv_from(&mut buf) {
+            if let Some(reply) = version_reject(&buf[..len]) {
+                let _ = self.socket.send_to(&reply, src);
+                continue;
+            }
             let Ok(env) = decode_packet(&buf[..len]) else {
                 continue;
             };
@@ -1411,6 +1415,7 @@ mod tests {
                 target_id: 2,
                 param_a: 0,
                 param_b: 0,
+                arg: 0,
                 pos: [0.0; 3],
             },
             PacketKind::BsSessionLogin(GsToBsHandoffDto {

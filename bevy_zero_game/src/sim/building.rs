@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::crafting::{CraftQueue, ItemInventory};
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::ServerWorld;
+use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
 use crate::world_physics::{
     BuildPieceKind, PERSONAL_ISLAND_MAP_ID, ReplicatedStructure, WATER_SWIM_DEPTH,
@@ -84,12 +85,18 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
-    pub(crate) fn op_place_build(&mut self, pid: u16, param_a: u8, param_b: u8, pos: [f32; 3]) {
+    /// `part` is the lv1 id of the shape to build, `yaw` its heading in degrees.
+    pub(crate) fn op_place_build(&mut self, pid: u16, part: i32, yaw: u32, pos: [f32; 3]) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
         if p.hp == 0 || p.prone || !p.grounded || self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid) { return; }
-        let kind = BuildPieceKind::from_u8(param_a);
+        let Some((kind, 1)) = part_from_id(part) else {
+            return;
+        };
+        if !yaw.is_multiple_of(90) {
+            return;
+        }
         let cost = kind.wood_cost();
         if p.wood() < cost {
             return;
@@ -121,7 +128,7 @@ impl ServerWorld {
             kind,
             tier: 1,
             pos: p_pos,
-            rot_steps: param_b & 3,
+            rot_steps: rot_steps((yaw % 360) as u16),
             hp: max_hp,
             max_hp,
             is_open,
@@ -152,7 +159,9 @@ impl ServerWorld {
         let Some(st) = self.structures.iter_mut().find(|s| s.id == target_id) else {
             return;
         };
-        if st.tier >= 4 {
+        // cfg has no level past the end of the chain, so no part id could name it. The cap of 4
+        // is the one of the costs and HP below.
+        if st.tier >= part_levels(st.kind).min(4) {
             return;
         }
         let stone_cost = u32::from(st.tier) * 20;
@@ -284,7 +293,7 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_change_building_skin(&mut self, pid: u16, target_id: u32, param_a: u8, param_b: u8) {
+    pub(crate) fn op_change_building_skin(&mut self, pid: u16, target_id: u32, skin_id: i32) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
@@ -292,7 +301,6 @@ impl ServerWorld {
         if let Some(st) = self.structures.iter().find(|s| {
             s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
         }) {
-            let skin_id = (i32::from(param_a) << 8) | i32::from(param_b);
             let st_pos = st.pos;
             self.structure_skins.insert(target_id, skin_id);
             self.pending_sounds.push(NetSoundBroadcast {
@@ -352,14 +360,13 @@ impl ServerWorld {
             .iter()
             .filter(|s| s.hp > 0 && s.owner_id == owner_id)
             .map(|s| crate::config::SavedStructureEntry {
-                kind: s.kind as u8,
-                tier: s.tier,
+                part_id: part_id(s.kind, s.tier),
                 x: s.pos.x,
                 y: s.pos.y,
                 z: s.pos.z,
-                yaw_steps: s.rot_steps,
-                hp: s.hp,
-                max_hp: s.max_hp,
+                yaw_deg: yaw_deg(s.rot_steps),
+                hp: u32::from(s.hp),
+                max_hp: u32::from(s.max_hp),
                 is_open: s.is_open,
                 fuel: self
                     .generator_fuels
@@ -370,7 +377,7 @@ impl ServerWorld {
             })
             .collect();
         crate::config::BaseSaveData {
-            version: 2,
+            version: crate::config::BASE_SAVE_VERSION,
             wood: p.map_or(180, |x| x.wood()),
             stone: p.map_or(90, |x| x.stone()),
             iron: p.map_or(45, |x| x.iron()),
@@ -399,7 +406,7 @@ impl ServerWorld {
 
     /// Restores persisted base structures and generator fuels into authoritative `ServerWorld`.
     pub fn import_saved_base(&mut self, save: &crate::config::BaseSaveData) -> Result<(), String> {
-        if !(1..=2).contains(&save.version) {
+        if save.version != crate::config::BASE_SAVE_VERSION {
             return Err("Unsupported base save version".to_owned());
         }
         if let Some(inventory) = &save.inventory {
@@ -465,20 +472,22 @@ impl ServerWorld {
             self.detached_building_owners.remove(&id);
         }
         for entry in &save.structures {
-            let kind = BuildPieceKind::from_u8(entry.kind);
+            let Some((kind, tier)) = part_from_id(entry.part_id) else {
+                warn!("Base save: skipped a structure with the unknown part id {}", entry.part_id);
+                continue;
+            };
             let id = self.next_build_id;
             self.next_build_id = self.next_build_id.wrapping_add(1);
             self.structures.push(ReplicatedStructure {
                 id,
                 owner_id,
                 kind,
-                tier: entry.tier.clamp(1, 4),
+                tier,
                 pos: Vec3::new(entry.x, entry.y, entry.z),
-                rot_steps: entry.yaw_steps & 3,
-                hp: entry.hp.max(1),
-                max_hp: entry
-                    .max_hp
-                    .max(kind.max_hp_for_tier(entry.tier.clamp(1, 4))),
+                rot_steps: rot_steps(entry.yaw_deg),
+                hp: hp_from_u32(entry.hp.max(1)),
+                // Levels past 4 have no HP of their own until the values come from cfg.
+                max_hp: hp_from_u32(entry.max_hp).max(kind.max_hp_for_tier(tier.clamp(1, 4))),
                 is_open: entry.is_open,
             });
             if owner_id == 0

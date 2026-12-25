@@ -33,7 +33,7 @@ use crate::config::{AssetManifest, BaseSaveData, GameConfigs, KeybindProfile, Pl
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
-    BagAction, OP_HIT_VEHICLE, OP_LOOT_DROP, OP_PLACE_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
+    BagAction, OP_HIT_VEHICLE, OP_LOOT_DROP, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
@@ -1595,8 +1595,7 @@ fn handle_ingame_hotkeys_and_actions(
                 && !modal_open
                 && !any_ui_hovered
             {
-                ctx.client
-                    .send_world_op(OP_PLACE_BUILD, 0, kind as u8, snap_rot, snap_pos);
+                ctx.client.send_place_build(kind, snap_rot, snap_pos);
                 ctx.audio.play_at_pos(486, snap_pos, Some(&ctx.configs));
                 ctx.fx
                     .play_effect_at_world_pos(35, snap_pos, 0.0, Some(&ctx.configs));

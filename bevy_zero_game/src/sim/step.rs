@@ -14,8 +14,19 @@ use crate::net::transport::ServerWorld;
 use crate::sim::{PLAYER_MOVE_SPEED, PLAYER_SPRINT_SPEED};
 use crate::world_physics::{WATER_SWIM_DEPTH, step_player_kinematics};
 
+/// The fields of one `PacketKind::WorldOp`.
+#[derive(Debug, Clone, Copy)]
+pub struct WorldOpRequest {
+    pub op: u8,
+    pub target_id: u32,
+    pub param_a: u8,
+    pub param_b: u8,
+    pub arg: i32,
+    pub pos: [f32; 3],
+}
+
 impl ServerWorld {
-    /// Processes an authoritative building, harvest, combat, or crafting request from a client.
+    /// [`Self::apply_world_request`] for the operations that carry no `arg`.
     pub fn apply_world_op(
         &mut self,
         addr: &SocketAddr,
@@ -25,6 +36,13 @@ impl ServerWorld {
         param_b: u8,
         pos: [f32; 3],
     ) {
+        let request = WorldOpRequest { op, target_id, param_a, param_b, arg: 0, pos };
+        self.apply_world_request(addr, request);
+    }
+
+    /// Processes an authoritative building, harvest, combat, or crafting request from a client.
+    pub fn apply_world_request(&mut self, addr: &SocketAddr, request: WorldOpRequest) {
+        let WorldOpRequest { op, target_id, param_a, param_b, arg, pos } = request;
         let Some(&pid) = self.addr_to_id.get(addr) else {
             return;
         };
@@ -49,7 +67,7 @@ impl ServerWorld {
             protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, param_a, pos),
             protocol::OP_HIT_VEHICLE => self.op_hit_vehicle(pid, target_id, param_b, vehicle_damage),
             protocol::OP_RESET_VEHICLE => self.op_reset_vehicle(pid, target_id),
-            protocol::OP_PLACE_BUILD => self.op_place_build(pid, param_a, param_b, pos),
+            protocol::OP_PLACE_BUILD => self.op_place_build(pid, arg, target_id, pos),
             protocol::OP_UPGRADE_BUILD => self.op_upgrade_build(pid, target_id),
             protocol::OP_TOGGLE_DOOR => self.op_toggle_door(target_id),
             // Native production uses the signed 32-bit CraftRequest message.
@@ -58,14 +76,14 @@ impl ServerWorld {
             protocol::OP_SPEND_AMMO => self.op_spend_ammo(pid, target_id),
             protocol::OP_HIT_ENEMY => self.op_hit_enemy(pid, target_id, param_b, vehicle_damage),
             protocol::OP_LOOT_DROP => self.op_loot_drop(pid, target_id),
-            protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id),
+            protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id, param_a),
             protocol::OP_REFUEL_OR_TOGGLE_POWER => self.op_refuel_or_toggle_power(pid, target_id),
             protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid, target_id),
             protocol::OP_DEMOLISH_BUILD => self.op_demolish_build(pid, target_id),
             protocol::OP_ROTATE_BUILD => self.op_rotate_build(pid, target_id),
             protocol::OP_REPAIR_BUILD => self.op_repair_build(pid, target_id),
             protocol::OP_RELOAD_WEAPON => self.op_reload_weapon(pid),
-            OP_CHANGE_BUILDING_SKIN => self.op_change_building_skin(pid, target_id, param_a, param_b),
+            OP_CHANGE_BUILDING_SKIN => self.op_change_building_skin(pid, target_id, arg),
             OP_PICKUP_BUILDING => self.op_pickup_building(pid, target_id),
             OP_SYNC_EFFECT => self.op_sync_effect(pid, target_id, param_a, pos),
             OP_SYNC_SOUND => self.op_sync_sound(pid, target_id, param_b, pos),

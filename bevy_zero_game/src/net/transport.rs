@@ -17,6 +17,11 @@ use crate::crafting::{
 #[cfg(test)]
 use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
+use crate::sim::ids::{
+    MonsterRef, enemy_from_ref, hp_from_u32, monster_ref, part_from_id, part_id, rot_steps,
+    vehicle_cfg_id, vehicle_from_cfg_id, yaw_deg,
+};
+use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
@@ -42,13 +47,13 @@ use super::protocol::{
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
     NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState,
     NetSoundBroadcast, BagAction, OP_BAG_ACTION, OP_CHANGE_BUILDING_SKIN,
-    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_SYNC_EFFECT,
+    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
     PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
     PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
     PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, PLAYER_ANIM_WALK, PacketEnvelope,
-    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet,
+    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet, version_reject,
 };
 
 /// Server-owned authoritative state for one connected player or virtual stress-test peer.
@@ -1147,13 +1152,12 @@ impl ServerWorld {
                     .map(|(_, s)| super::protocol::NetStructureDto {
                         id: s.id,
                         owner_id: s.owner_id,
-                        kind: s.kind as u8,
-                        tier: s.tier,
-                        pos: [s.pos.x, s.pos.y, s.pos.z],
-                        rot_steps: s.rot_steps,
-                        hp: s.hp,
-                        max_hp: s.max_hp,
+                        part_id: part_id(s.kind, s.tier),
+                        yaw_deg: yaw_deg(s.rot_steps),
                         is_open: s.is_open,
+                        pos: [s.pos.x, s.pos.y, s.pos.z],
+                        hp: u32::from(s.hp),
+                        max_hp: u32::from(s.max_hp),
                     })
                     .collect();
 
@@ -1206,14 +1210,16 @@ impl ServerWorld {
                         if e.machine_gun_salvo {
                             flags |= NetEnemyDto::FLAG_MACHINE_GUN;
                         }
+                        let MonsterRef { table, id: cfg_id } = monster_ref(e.kind);
                         NetEnemyDto {
                             id: e.id,
-                            kind: e.kind as u8,
+                            table,
+                            cfg_id,
                             flags,
                             pos: [e.pos.x, e.pos.y, e.pos.z],
                             yaw: e.yaw,
-                            hp: NetEnemyDto::encode_hp(e.hp),
-                            max_hp: NetEnemyDto::encode_hp(e.max_hp),
+                            hp: e.hp,
+                            max_hp: e.max_hp,
                         }
                     })
                     .collect();
@@ -1245,14 +1251,15 @@ impl ServerWorld {
                     .take(super::protocol::MAX_SYNC_VEHICLES)
                     .map(|(_, v)| super::protocol::NetVehicleDto {
                         id: v.id,
-                        kind: v.kind as u8,
+                        cfg_id: vehicle_cfg_id(v.kind),
                         fuel_pct: v.fuel_pct(),
                         driver_id: v.driver_id,
                         pos: [v.pos.x, v.pos.y, v.pos.z],
                         heading: super::protocol::NetVehicleDto::encode_heading(v.yaw),
                         attitude: v.attitude.pack(),
                         velocity_half_mps: v.velocity.to_array().map(|component| (component * 2.0).round() as i8),
-                        hp: v.hp,
+                        hp: u32::from(v.hp),
+                        max_hp: u32::from(v.max_hp),
                     })
                     .collect();
 
@@ -1268,12 +1275,15 @@ impl ServerWorld {
                         ammo: viewer.ammo(),
                         bandages: viewer.bandages(),
                         base_power_pct: self.base_power_pct,
-                        structures,
                         nodes,
                         enemies,
                         drops,
                         vehicles,
                     },
+                ));
+                out.push((
+                    addr,
+                    PacketKind::StructureSync { world_rev: self.world_rev, structures },
                 ));
                 let items: Vec<_> = viewer
                     .inventory
@@ -1331,6 +1341,7 @@ impl ServerWorld {
                         sounds: shared_sounds.clone(),
                         peer_sexes: shared_sexes.clone(),
                         structure_skins: shared_skins.clone(),
+                        seats: Vec::new(),
                     },
                 ));
             }
@@ -1389,6 +1400,10 @@ impl NetServerHandle {
     pub fn poll_and_step(&mut self, dt: f32) {
         let mut buf = [0_u8; 2048];
         while let Ok((len, src)) = self.socket.recv_from(&mut buf) {
+            if let Some(reply) = version_reject(&buf[..len]) {
+                let _ = self.socket.send_to(&reply, src);
+                continue;
+            }
             let Ok(env) = decode_packet(&buf[..len]) else {
                 continue;
             };
@@ -1447,10 +1462,11 @@ impl NetServerHandle {
                     target_id,
                     param_a,
                     param_b,
+                    arg,
                     pos,
                 } => {
-                    self.world
-                        .apply_world_op(&src, op, target_id, param_a, param_b, pos);
+                    let request = WorldOpRequest { op, target_id, param_a, param_b, arg, pos };
+                    self.world.apply_world_request(&src, request);
                 }
                 PacketKind::CraftRequest {
                     request_id,
@@ -1506,6 +1522,9 @@ pub enum ClientLinkPhase {
     Failed(String),
 }
 
+/// How long a client waits for the first reply of a server.
+const CONNECT_TIMEOUT_MS: u64 = 10_000;
+
 pub(crate) fn accept_sequence(previous: &mut Option<u32>, next: u32) -> bool {
     if previous.is_some_and(|last| !super::inventory::revision_is_newer(next, last)) { return false; }
     *previous = Some(next);
@@ -1550,6 +1569,8 @@ pub struct NetClientState {
     pub loot_drops: HashMap<u16, ReplicatedLootDrop>,
     pub vehicles: HashMap<u16, crate::world_physics::ReplicatedVehicle>,
     pub world_sync_seq: Option<u32>,
+    /// The sequence of the last applied `StructureSync`.
+    structure_sync_seq: Option<u32>,
     pub base_power_pct: u8,
     pub chat_messages: Vec<(u8, u16, String, String)>,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
@@ -1562,6 +1583,8 @@ pub struct NetClientState {
     seq: u32,
     start_instant: Instant,
     last_hello_ms: u64,
+    /// When the server was last heard, or when the connection was started.
+    last_reply_ms: u64,
     last_ping_ms: u64,
 }
 
@@ -1603,6 +1626,7 @@ impl Default for NetClientState {
             loot_drops: HashMap::new(),
             vehicles: HashMap::new(),
             world_sync_seq: None,
+            structure_sync_seq: None,
             base_power_pct: 0,
             chat_messages: Vec::new(),
             last_lobby_response: None,
@@ -1615,6 +1639,7 @@ impl Default for NetClientState {
             seq: 0,
             start_instant: Instant::now(),
             last_hello_ms: 0,
+            last_reply_ms: 0,
             last_ping_ms: 0,
         }
     }
@@ -1649,6 +1674,7 @@ impl NetClientState {
         self.loot_drops.clear();
         self.vehicles.clear();
         self.world_sync_seq = None;
+        self.structure_sync_seq = None;
         self.base_power_pct = 0;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
@@ -1673,6 +1699,7 @@ impl NetClientState {
         self.craft_request_seq = 0;
         self.last_status = format!("Connecting UDP -> {addr}");
         self.last_hello_ms = self.elapsed_ms();
+        self.last_reply_ms = self.last_hello_ms;
         self.send_kind(PacketKind::Hello {
             client_version: client_version.to_owned(),
             account_name: account_name.to_owned(),
@@ -1697,6 +1724,7 @@ impl NetClientState {
         self.loot_drops.clear();
         self.vehicles.clear();
         self.world_sync_seq = None;
+        self.structure_sync_seq = None;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
         self.incoming_effects.clear();
@@ -1705,6 +1733,10 @@ impl NetClientState {
     }
 
     pub fn send_world_op(&mut self, op: u8, target_id: u32, param_a: u8, param_b: u8, pos: Vec3) {
+        self.send_world_op_arg(op, target_id, param_a, param_b, 0, pos);
+    }
+
+    pub fn send_world_op_arg(&mut self, op: u8, target_id: u32, param_a: u8, param_b: u8, arg: i32, pos: Vec3) {
         if self.phase != ClientLinkPhase::Connected {
             return;
         }
@@ -1713,8 +1745,14 @@ impl NetClientState {
             target_id,
             param_a,
             param_b,
+            arg,
             pos: [pos.x, pos.y, pos.z],
         });
+    }
+
+    /// Asks for a lv1 piece of the shape, turned by `rot_steps` quarter turns.
+    pub fn send_place_build(&mut self, kind: crate::world_physics::BuildPieceKind, rot_steps: u8, pos: Vec3) {
+        self.send_world_op_arg(OP_PLACE_BUILD, u32::from(yaw_deg(rot_steps)), 0, 0, part_id(kind, 1), pos);
     }
 
     #[allow(dead_code)]
@@ -1737,8 +1775,8 @@ impl NetClientState {
         self.send_world_op(OP_CHANGE_CAMERA_STATE, 0, state_code, 0, Vec3::ZERO);
     }
 
-    pub fn send_change_building_skin(&mut self, target_id: u32, hi: u8, lo: u8) {
-        self.send_world_op(OP_CHANGE_BUILDING_SKIN, target_id, hi, lo, Vec3::ZERO);
+    pub fn send_change_building_skin(&mut self, target_id: u32, skin_id: i32) {
+        self.send_world_op_arg(OP_CHANGE_BUILDING_SKIN, target_id, 0, 0, skin_id, Vec3::ZERO);
     }
 
     pub fn send_pickup_building(&mut self, target_id: u32, pos: Vec3) {
@@ -1974,6 +2012,9 @@ impl NetClientState {
             }
         }
 
+        if !received.is_empty() {
+            self.last_reply_ms = now_ms;
+        }
         for env in received {
             match env.kind {
                 PacketKind::Welcome {
@@ -2035,7 +2076,6 @@ impl NetClientState {
                     ammo,
                     bandages,
                     base_power_pct,
-                    structures,
                     nodes,
                     enemies,
                     drops,
@@ -2067,30 +2107,16 @@ impl NetClientState {
                         self.apply_inventory_projection();
                     }
                     self.base_power_pct = base_power_pct;
-                    self.structures.clear();
-                    for dto in structures {
-                        self.structures.insert(
-                            dto.id,
-                            ReplicatedStructure {
-                                id: dto.id,
-                                owner_id: dto.owner_id,
-                                kind: BuildPieceKind::from_u8(dto.kind),
-                                tier: dto.tier,
-                                pos: Vec3::from_array(dto.pos),
-                                rot_steps: dto.rot_steps,
-                                hp: dto.hp,
-                                max_hp: dto.max_hp,
-                                is_open: dto.is_open,
-                            },
-                        );
-                    }
                     self.damaged_node_hps.clear();
                     for n in nodes {
                         self.damaged_node_hps.insert(n.id, n.hp);
                     }
                     self.enemies.clear();
                     for dto in enemies {
-                        let kind = EnemyKind::from_u8(dto.kind);
+                        let monster = MonsterRef { table: dto.table, id: dto.cfg_id };
+                        let Some(kind) = enemy_from_ref(monster) else {
+                            continue;
+                        };
                         let pos = Vec3::from_array(dto.pos);
                         self.enemies.insert(
                             dto.id,
@@ -2107,8 +2133,8 @@ impl NetClientState {
                                 crashed: (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0,
                                 rocket_salvo: (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0,
                                 machine_gun_salvo: (dto.flags & NetEnemyDto::FLAG_MACHINE_GUN) != 0,
-                                hp: NetEnemyDto::decode_hp(dto.hp),
-                                max_hp: NetEnemyDto::decode_hp(dto.max_hp),
+                                hp: dto.hp,
+                                max_hp: dto.max_hp,
                                 attack_cooldown: 0.0,
                                 bazooka_cooldown: 0.0,
                                 attack_flash: 0.0,
@@ -2138,7 +2164,9 @@ impl NetClientState {
                     self.vehicles.clear();
                     self.world_sync_seq = Some(env.seq);
                     for dto in vehicles {
-                        let kind = crate::world_physics::VehicleKind::from_u8(dto.kind);
+                        let Some(kind) = vehicle_from_cfg_id(dto.cfg_id) else {
+                            continue;
+                        };
                         let max_fuel = kind.max_fuel();
                         self.vehicles.insert(
                             dto.id,
@@ -2149,12 +2177,44 @@ impl NetClientState {
                                 yaw: dto.yaw(),
                                 attitude: crate::world_physics::VehicleAttitude::unpack(dto.attitude),
                                 velocity: Vec3::from_array(dto.velocity_half_mps.map(|component| f32::from(component) * 0.5)),
-                                hp: dto.hp,
-                                max_hp: kind.max_hp(),
+                                hp: hp_from_u32(dto.hp),
+                                max_hp: hp_from_u32(dto.max_hp),
                                 fuel: f32::from(dto.fuel_pct) * max_fuel / 100.0,
                                 max_fuel,
                                 driver_id: dto.driver_id,
                                 weapon_cooldown: 0.0,
+                            },
+                        );
+                    }
+                }
+                PacketKind::StructureSync { world_rev, structures } => {
+                    if self.structure_sync_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
+                        continue;
+                    }
+                    // `world_rev` belongs to `WorldStateSync`, which also carries the inventory totals.
+                    if world_rev != self.world_rev
+                        && !super::inventory::revision_is_newer(world_rev, self.world_rev)
+                    {
+                        continue;
+                    }
+                    self.structure_sync_seq = Some(env.seq);
+                    self.structures.clear();
+                    for dto in structures {
+                        let Some((kind, tier)) = part_from_id(dto.part_id) else {
+                            continue;
+                        };
+                        self.structures.insert(
+                            dto.id,
+                            ReplicatedStructure {
+                                id: dto.id,
+                                owner_id: dto.owner_id,
+                                kind,
+                                tier,
+                                pos: Vec3::from_array(dto.pos),
+                                rot_steps: rot_steps(dto.yaw_deg),
+                                hp: hp_from_u32(dto.hp),
+                                max_hp: hp_from_u32(dto.max_hp),
+                                is_open: dto.is_open,
                             },
                         );
                     }
@@ -2247,6 +2307,15 @@ impl NetClientState {
             .collect();
         for packet in retries {
             self.send_kind(packet);
+        }
+
+        // A server of another protocol version may stay silent. [designed]
+        if self.phase == ClientLinkPhase::Connecting
+            && now_ms.saturating_sub(self.last_reply_ms) >= CONNECT_TIMEOUT_MS
+        {
+            let reason = "no reply from the server".to_owned();
+            self.last_status = format!("Connection failed: {reason}");
+            self.phase = ClientLinkPhase::Failed(reason);
         }
 
         if self.phase == ClientLinkPhase::Connecting
@@ -3075,13 +3144,16 @@ mod tests {
         let before_count = world.structures.len();
         let hub = world.terrain.spawn_xz;
         let gy = world.terrain.ground_y(hub.x - 8.4, hub.y - 8.4);
-        world.apply_world_op(
+        world.apply_world_request(
             &address,
-            crate::net::protocol::OP_PLACE_BUILD,
-            0,
-            BuildPieceKind::Foundation as u8,
-            0,
-            [hub.x - 8.4, gy - 1.25, hub.y - 8.4],
+            WorldOpRequest {
+                op: OP_PLACE_BUILD,
+                target_id: 0,
+                param_a: 0,
+                param_b: 0,
+                arg: part_id(BuildPieceKind::Foundation, 1),
+                pos: [hub.x - 8.4, gy - 1.25, hub.y - 8.4],
+            },
         );
         assert_eq!(world.structures.len(), before_count + 1);
         let placed = world.structures.last().unwrap();
@@ -3372,16 +3444,17 @@ mod tests {
     }
 
     #[test]
-    fn upgrades_cost_stone_and_iron_by_tier_and_stop_at_tier_4() {
+    fn upgrades_cost_stone_and_iron_by_tier_and_stop_at_the_cfg_chain_or_tier_4() {
         use crate::net::protocol::OP_UPGRADE_BUILD;
         let (mut world, address, pid) = world_with_player();
-        for (kind, hp) in [(BuildPieceKind::Workbench, [320, 480, 640]), (BuildPieceKind::Wall, [400, 600, 800])] {
+        let materials = |world: &ServerWorld| (held(world, pid, STONE_ITEM_ID), held(world, pid, IRON_ITEM_ID));
+        let upgrade = |world: &mut ServerWorld| {
+            world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
+        };
+        // cfg has three workbench levels and five wall levels.
+        for (kind, hp, top) in [(BuildPieceKind::Workbench, [320, 480, 640], 3), (BuildPieceKind::Wall, [400, 600, 800], 4)] {
             // Somebody else's piece, far away: neither is checked.
             world.structures = vec![structure(1, 999, kind, 1, Vec3::splat(900.0))];
-            let upgrade = |world: &mut ServerWorld| {
-                world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
-            };
-            let materials = |world: &ServerWorld| (held(world, pid, STONE_ITEM_ID), held(world, pid, IRON_ITEM_ID));
             set_items(&mut world, pid, STONE_ITEM_ID, 19);
             set_items(&mut world, pid, IRON_ITEM_ID, 100);
             upgrade(&mut world);
@@ -3407,13 +3480,31 @@ mod tests {
             assert_eq!(world.pending_sounds.last().unwrap().sound_id, 488);
 
             upgrade(&mut world);
-            let piece = &world.structures[0];
-            assert_eq!((piece.tier, piece.hp, piece.max_hp), (4, hp[2], hp[2]), "{kind:?}");
-            assert_eq!(materials(&world), (80, 55));
-            assert_eq!(world.pending_sounds.last().unwrap().sound_id, 489);
+            if top == 4 {
+                let piece = &world.structures[0];
+                assert_eq!((piece.tier, piece.hp, piece.max_hp), (4, hp[2], hp[2]), "{kind:?}");
+                assert_eq!(materials(&world), (80, 55));
+                assert_eq!(world.pending_sounds.last().unwrap().sound_id, 489);
+                upgrade(&mut world);
+            }
+            let spent = if top == 4 { (80, 55) } else { (140, 85) };
+            assert_eq!((world.structures[0].tier, materials(&world)), (top, spent), "{kind:?}");
+        }
 
+        // The parts with one cfg level cannot be upgraded at all.
+        set_items(&mut world, pid, STONE_ITEM_ID, 200);
+        set_items(&mut world, pid, IRON_ITEM_ID, 100);
+        for kind in [
+            BuildPieceKind::Turret,
+            BuildPieceKind::Generator,
+            BuildPieceKind::Battery,
+            BuildPieceKind::ElectricTurret,
+            BuildPieceKind::TerritoryCabinet,
+            BuildPieceKind::Furnace,
+        ] {
+            world.structures = vec![structure(1, pid, kind, 1, Vec3::splat(900.0))];
             upgrade(&mut world);
-            assert_eq!((world.structures[0].tier, materials(&world)), (4, (80, 55)));
+            assert_eq!((world.structures[0].tier, materials(&world)), (1, (200, 100)), "{kind:?}");
         }
     }
 
@@ -3595,5 +3686,159 @@ mod tests {
         world.generator_fuels.insert(1, 0.0);
         let (restored, _) = restore(&world);
         assert_eq!(restored.generator_fuels[&restored.structures[0].id], 200.0);
+    }
+
+    #[test]
+    fn a_save_names_parts_by_cfg_id_and_keeps_levels_the_port_cannot_reach_yet() {
+        let (mut world, address, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        let mut door = structure(3, pid, BuildPieceKind::Door, 2, at);
+        (door.rot_steps, door.is_open) = (1, true);
+        world.structures = vec![
+            structure(1, pid, BuildPieceKind::Generator, 1, at),
+            structure(2, pid, BuildPieceKind::Wall, 3, at),
+            door,
+        ];
+        (world.structures[0].rot_steps, world.structures[1].rot_steps) = (3, 2);
+        let mut saved = world.export_saved_base(pid);
+        assert_eq!(saved.version, 3);
+        assert_eq!(
+            saved.structures.iter().map(|s| (s.part_id, s.yaw_deg)).collect::<Vec<_>>(),
+            [(26040, 270), (24014, 180), (24057, 90)]
+        );
+
+        // A lv5 wall, a BuildPart without a shape in the port and HP past `u16`.
+        saved.structures.truncate(2);
+        (saved.structures[0].part_id, saved.structures[0].max_hp) = (24107, 200_000);
+        saved.structures[1].part_id = 28000;
+        let mut restored = ServerWorld::new("Base ids");
+        restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        restored.import_saved_base(&saved).unwrap();
+        assert_eq!(
+            restored.structures.iter().map(|s| (s.kind, s.tier, s.max_hp)).collect::<Vec<_>>(),
+            [(BuildPieceKind::Wall, 5, u16::MAX)]
+        );
+
+        saved.version = 2;
+        assert!(restored.import_saved_base(&saved).is_err());
+    }
+
+    #[test]
+    fn a_piece_is_placed_by_its_lv1_part_id_and_a_right_angle_yaw() {
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, WOOD_ITEM_ID, 500);
+        let pos = world.players[&pid].pos.to_array();
+        let place = |world: &mut ServerWorld, part: i32, yaw: u32| {
+            let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: yaw, param_a: 0, param_b: 0, arg: part, pos };
+            world.apply_world_request(&address, request);
+        };
+        // A lv2 id, a part without a shape, no id at all and yaws that are not right angles.
+        for (part, yaw) in [(24013, 0), (28000, 0), (0, 0), (24012, 45), (24012, u32::MAX)] {
+            place(&mut world, part, yaw);
+            assert!(world.structures.is_empty(), "part {part} yaw {yaw}");
+            assert_eq!(held(&world, pid, WOOD_ITEM_ID), 500);
+        }
+        place(&mut world, 24012, 270);
+        let piece = &world.structures[0];
+        assert_eq!((piece.kind, piece.tier, piece.rot_steps), (BuildPieceKind::Wall, 1, 3));
+        assert!(held(&world, pid, WOOD_ITEM_ID) < 500);
+    }
+
+    #[test]
+    fn a_skin_id_is_kept_whole_and_only_the_driver_seat_can_be_taken() {
+        use crate::net::protocol::{OP_CHANGE_BUILDING_SKIN, OP_ENTER_EXIT_VEHICLE};
+        let (mut world, address, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at)];
+        let request = WorldOpRequest {
+            op: OP_CHANGE_BUILDING_SKIN, target_id: 1, param_a: 0, param_b: 0, arg: 798_540_060, pos: [0.0; 3],
+        };
+        world.apply_world_request(&address, request);
+        assert_eq!(world.structure_skins[&1], 798_540_060);
+
+        world.vehicles.truncate(1);
+        world.vehicles[0].pos = at;
+        let id = u32::from(world.vehicles[0].id);
+        for (seat, driver) in [(1, 0), (0, pid), (1, pid), (0, 0)] {
+            world.apply_world_op(&address, OP_ENTER_EXIT_VEHICLE, id, seat, 0, [0.0; 3]);
+            assert_eq!(world.vehicles[0].driver_id, driver, "seat {seat}");
+        }
+    }
+
+    #[test]
+    fn a_client_skips_unknown_ids_and_keeps_the_newest_structures() {
+        use super::super::protocol::{NetStructureDto, NetVehicleDto};
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr().unwrap(), "3.14.0.0", "Account_A", 0).unwrap();
+        let (_, from) = server.recv_from(&mut [0_u8; 2048]).unwrap();
+        let send = |client: &mut NetClientState, seq: u32, kind: PacketKind| {
+            server.send_to(&encode_packet(&PacketEnvelope { seq, kind }), from).unwrap();
+            client.poll_receive("Account_A", "3.14.0.0", 0);
+        };
+        let structures = |world_rev: u32, parts: &[i32]| PacketKind::StructureSync {
+            world_rev,
+            structures: (1..).zip(parts).map(|(id, &part_id)| NetStructureDto {
+                id, owner_id: 1, part_id, yaw_deg: 270, is_open: false, pos: [0.0; 3], hp: 200_000, max_hp: 200_000,
+            }).collect(),
+        };
+        let pieces = |client: &NetClientState| client.structures.values()
+            .map(|s| (s.id, s.kind, s.tier, s.rot_steps, s.hp)).collect::<Vec<_>>();
+        let wall = [(1, BuildPieceKind::Wall, 3, 3, u16::MAX)];
+
+        send(&mut client, 10, structures(5, &[24014, 28000]));
+        assert_eq!(pieces(&client), wall);
+        assert_eq!(client.world_rev, 0, "only WorldStateSync sets the revision");
+
+        let enemy = |id: u16, table: u8, cfg_id: i32| NetEnemyDto {
+            id, table, cfg_id, flags: 0, pos: [0.0; 3], yaw: 0.0, hp: 70_000, max_hp: 100_000,
+        };
+        let vehicle = |id: u16, cfg_id: i32| NetVehicleDto {
+            id, cfg_id, fuel_pct: 50, driver_id: 0, pos: [0.0; 3], heading: 0,
+            velocity_half_mps: [0; 3], attitude: [0; 3], hp: 700, max_hp: 900,
+        };
+        send(&mut client, 11, PacketKind::WorldStateSync {
+            world_rev: 7, hp: 100, wood: 0, stone: 0, iron: 0, fiber: 0, ammo: 0, bandages: 0,
+            base_power_pct: 0, nodes: Vec::new(), drops: Vec::new(),
+            enemies: vec![enemy(1, 0, 1004), enemy(2, 4, 1004)],
+            vehicles: vec![vehicle(1, 86049), vehicle(2, 86045)],
+        });
+        let enemies: Vec<_> = client.enemies.values().map(|e| (e.id, e.kind, e.hp, e.max_hp)).collect();
+        assert_eq!(enemies, [(1, EnemyKind::PortBrute, 70_000, 100_000)]);
+        let vehicles: Vec<_> = client.vehicles.values().map(|v| (v.id, v.kind, v.hp, v.max_hp)).collect();
+        assert_eq!(vehicles, [(1, crate::world_physics::VehicleKind::HuracanSportsCar, 700, 900)]);
+        assert_eq!(pieces(&client), wall, "WorldStateSync leaves the structures alone");
+
+        // An older world revision, then an older sequence number.
+        send(&mut client, 12, structures(6, &[]));
+        send(&mut client, 9, structures(7, &[]));
+        assert_eq!(pieces(&client), wall);
+        // The last piece is gone.
+        send(&mut client, 13, structures(7, &[]));
+        assert!(client.structures.is_empty());
+    }
+
+    #[test]
+    fn a_connecting_client_gives_up_after_ten_seconds_without_a_reply() {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr().unwrap(), "3.14.0.0", "Account_A", 0).unwrap();
+        let (_, from) = server.recv_from(&mut [0_u8; 2048]).unwrap();
+        let later = |client: &mut NetClientState, seconds| {
+            client.start_instant -= Duration::from_secs(seconds);
+            client.poll_receive("Account_A", "3.14.0.0", 0);
+        };
+        later(&mut client, 9);
+        assert_eq!(client.phase, ClientLinkPhase::Connecting);
+        // Anything the server says starts the wait again.
+        let pong = PacketKind::Pong { client_time_ms: 0, server_tick: 1, online_count: 0 };
+        server.send_to(&encode_packet(&PacketEnvelope { seq: 1, kind: pong }), from).unwrap();
+        later(&mut client, 9);
+        later(&mut client, 9);
+        assert_eq!(client.phase, ClientLinkPhase::Connecting);
+        later(&mut client, 2);
+        assert!(matches!(client.phase, ClientLinkPhase::Failed(_)), "{:?}", client.phase);
     }
 }

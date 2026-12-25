@@ -1556,25 +1556,19 @@ fn smoke_capture_driver(
             if let Some(terrain) = ctx.terrain_opt.as_deref() {
                 let hub = terrain.spawn_xz;
                 let gy = terrain.ground_y(hub.x, hub.y - 4.2);
-                ctx.client.send_world_op(
-                    crate::net::protocol::OP_PLACE_BUILD,
-                    0,
-                    crate::world_physics::BuildPieceKind::Foundation as u8,
+                ctx.client.send_place_build(
+                    crate::world_physics::BuildPieceKind::Foundation,
                     0,
                     Vec3::new(hub.x, gy - 1.25, hub.y - 4.2),
                 );
                 let gx = terrain.ground_y(hub.x - 4.2, hub.y - 5.5);
-                ctx.client.send_world_op(
-                    crate::net::protocol::OP_PLACE_BUILD,
-                    0,
-                    crate::world_physics::BuildPieceKind::Generator as u8,
+                ctx.client.send_place_build(
+                    crate::world_physics::BuildPieceKind::Generator,
                     0,
                     Vec3::new(hub.x - 4.2, gx, hub.y - 5.5),
                 );
-                ctx.client.send_world_op(
-                    crate::net::protocol::OP_PLACE_BUILD,
-                    0,
-                    crate::world_physics::BuildPieceKind::ElectricTurret as u8,
+                ctx.client.send_place_build(
+                    crate::world_physics::BuildPieceKind::ElectricTurret,
                     0,
                     Vec3::new(hub.x, gy + 0.75, hub.y - 4.2),
                 );

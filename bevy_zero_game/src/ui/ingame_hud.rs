@@ -1515,9 +1515,7 @@ fn dispatch_builder_op(op_kind: BuilderOpKind, sid: u32, ctx: &mut HudActionCtx)
             ctx.client.send_world_op(OP_DEMOLISH_BUILD, sid, 0, 0, pos);
         }
         BuilderOpKind::CycleSkin(skin_id) => {
-            let hi = ((skin_id >> 8) & 0xff) as u8;
-            let lo = (skin_id & 0xff) as u8;
-            ctx.client.send_change_building_skin(sid, hi, lo);
+            ctx.client.send_change_building_skin(sid, skin_id);
         }
         BuilderOpKind::PickUp => {
             ctx.client.send_pickup_building(sid, pos);

@@ -1210,7 +1210,6 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
 
         let base = BaseSaveData {
-            version: 1,
             wood: 420,
             stone: 210,
             iron: 88,
@@ -1219,14 +1218,13 @@ mod tests {
             bandages: 4,
             generator_fuel: 750,
             structures: vec![SavedStructureEntry {
-                kind: 8,
-                tier: 1,
+                part_id: 505_117,
                 x: 4.2,
                 y: 12.0,
                 z: -8.4,
-                yaw_steps: 2,
-                hp: 300,
-                max_hp: 300,
+                yaw_deg: 270,
+                hp: 200_000,
+                max_hp: 200_000,
                 is_open: true,
                 fuel: 750,
             }],
@@ -1248,7 +1246,7 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
-    /// A version 2 base save as the game writes it today: a generator and a tier 3 wall.
+    /// A version 2 base save as the game wrote it before version 3: a generator and a tier 3 wall.
     const BASE_SAVE_V2: &str = r#"{
         "version": 2,
         "wood": 90, "stone": 12, "iron": 7, "fiber": 30, "ammo": 60, "bandages": 2,
@@ -1264,40 +1262,55 @@ mod tests {
         "craft_queue": {"entries": []}
     }"#;
 
-    #[test]
-    fn a_version_2_base_save_loads_from_disk() {
-        let tmp = std::env::temp_dir().join(format!("bevy_zero_game_base_v2_{}.json", std::process::id()));
-        std::fs::write(&tmp, BASE_SAVE_V2).expect("write v2 fixture");
-        let loaded = BaseSaveData::load_from_disk(&tmp);
-        let _ = std::fs::remove_file(&tmp);
-        let loaded = loaded.expect("version 2 must load");
+    fn temp_base(name: &str, body: &str) -> std::path::PathBuf {
+        let tmp = std::env::temp_dir().join(format!("bevy_zero_game_{name}_{}.json", std::process::id()));
+        std::fs::write(&tmp, body).expect("write base fixture");
+        tmp
+    }
 
-        assert_eq!(loaded.version, 2);
-        assert_eq!(
-            (loaded.wood, loaded.stone, loaded.iron, loaded.fiber, loaded.ammo, loaded.bandages),
-            (90, 12, 7, 30, 60, 2)
-        );
-        assert_eq!(loaded.generator_fuel, 512);
-        assert_eq!(
-            loaded.structures,
-            [
-                SavedStructureEntry {
-                    kind: 8, tier: 1, x: 4.2, y: 12.0, z: -8.4, yaw_steps: 2,
-                    hp: 180, max_hp: 240, is_open: true, fuel: 512,
-                },
-                SavedStructureEntry {
-                    kind: 1, tier: 3, x: 8.4, y: 12.5, z: -8.4, yaw_steps: 1,
-                    hp: 450, max_hp: 600, is_open: false, fuel: 0,
-                },
-            ]
-        );
-        assert_eq!(
-            loaded.owner_key,
-            Some(LocalRoleKey { account_name: "Account_A".to_owned(), server_id: 0 })
-        );
-        let inventory = loaded.inventory.expect("inventory snapshot");
-        assert_eq!([50001, 50006, 50008].map(|id| inventory.amount(id)), [90, 12, 7]);
-        assert!(loaded.craft_queue.entries.is_empty());
+    #[test]
+    fn a_version_2_base_save_gives_no_base_and_the_next_save_replaces_it() {
+        let tmp = temp_base("base_v2", BASE_SAVE_V2);
+        assert_eq!(BaseSaveData::load_from_disk(&tmp), None);
+        assert!(matches!(decode_base_save(BASE_SAVE_V2), Ok(DecodedBaseSave::OldFormat(2))));
+        // A file without a version is version 1.
+        assert!(matches!(decode_base_save("{\"wood\": 5}"), Ok(DecodedBaseSave::OldFormat(1))));
+
+        // It belongs to Account_A, but an old file is replaced whoever writes.
+        BaseSaveData::default().save_atomic(&tmp).expect("replace the old file");
+        let loaded = BaseSaveData::load_from_disk(&tmp).expect("version 3 loads");
+        let _ = std::fs::remove_file(&tmp);
+        assert_eq!((loaded.version, loaded.structures.len()), (3, 0));
+    }
+
+    #[test]
+    fn a_base_save_is_not_replaced_when_newer_damaged_or_of_another_owner() {
+        let owner = |name: &str| Some(LocalRoleKey { account_name: name.to_owned(), server_id: 0 });
+        let mine = BaseSaveData { owner_key: owner("Account_A"), ..Default::default() };
+        for (body, refused) in [
+            ("{\"version\": 4}", "unsupported base save version 4"),
+            ("{\"version\": 0}", "unsupported base save version 0"),
+            ("{\"version\": \"3\"}", "not a number"),
+            ("[]", "not a JSON object"),
+            ("{\"version\": 3, \"structures\": [{\"part_id\": 24000}]}", "missing field"),
+            ("{\"version\": 3, ", "EOF"),
+            (
+                "{\"version\": 3, \"owner_key\": {\"account_name\": \"Account_B\", \"server_id\": 0}}",
+                "another owner",
+            ),
+        ] {
+            let tmp = temp_base("base_refused", body);
+            let error = mine.save_atomic(&tmp).expect_err(body);
+            assert!(error.contains(refused), "{body}: {error}");
+            assert_eq!(std::fs::read_to_string(&tmp).expect("kept"), body);
+            let _ = std::fs::remove_file(&tmp);
+        }
+        let tmp = temp_base("base_own", "{\"version\": 3}");
+        let theirs = BaseSaveData { owner_key: owner("Account_B"), ..Default::default() };
+        std::fs::write(&tmp, serde_json::to_string(&theirs).expect("serialize")).expect("write");
+        assert!(mine.save_atomic(&tmp).is_err());
+        theirs.save_atomic(&tmp).expect("the owner replaces the file");
+        let _ = std::fs::remove_file(&tmp);
     }
 
     #[test]
