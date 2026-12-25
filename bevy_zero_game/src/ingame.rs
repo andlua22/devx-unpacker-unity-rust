@@ -2180,7 +2180,7 @@ fn sync_replicated_enemies_system(
         let scene_h: Handle<WorldAsset> = asset_server.load(format!("{asset_path}#Scene0"));
         let gltf_h: Handle<Gltf> = asset_server.load(asset_path);
         let scale = match rep.kind {
-            EnemyKind::PortBrute => 1.15,
+            EnemyKind::ArmoredInfected => 1.15,
             EnemyKind::BossTank => 0.82,
             _ => 1.0,
         };

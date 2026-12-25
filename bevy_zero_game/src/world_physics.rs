@@ -13,8 +13,9 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::config::{AssetManifest, resolve_assets_root};
+use crate::monster_controller::monster_hp;
 use crate::scene_objects::MapSceneObjectsDb;
-use crate::sim::ids::vehicle_chassis;
+use crate::sim::ids::{MonsterRef, enemy_from_ref, monster_ref, vehicle_chassis};
 use crate::sim::tables::GameTables;
 use crate::vehicle_combat::VehicleCombatSpec;
 pub mod scene_collision;
@@ -496,12 +497,13 @@ impl ResourceNodeKind {
     }
 }
 
-/// Phase 4 AI creature/boss category (`cfg.MonsterCfg.json` & `cfg.PortBossMonsterCfg.json`).
+/// Body class of a monster: its geometry, model and behaviour. The row of the monster tables that
+/// gives its HP, speed and damage is `ReplicatedEnemy::cfg`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum EnemyKind {
-    ZombieRunner = 0,
-    PortBrute = 1,
+    Infected = 0,
+    ArmoredInfected = 1,
     PortBossMech = 2,
     BossHelicopter = 3,
     BossTank = 4,
@@ -510,8 +512,8 @@ pub enum EnemyKind {
 impl EnemyKind {
     pub fn label(self) -> &'static str {
         match self {
-            Self::ZombieRunner => "Infected Stalker",
-            Self::PortBrute => "Riot Enforcer",
+            Self::Infected => "Infected Stalker",
+            Self::ArmoredInfected => "Riot Enforcer",
             Self::PortBossMech => "Port War-Mech X",
             Self::BossHelicopter => "Armed Helicopter Boss",
             Self::BossTank => "Armed Tank Boss",
@@ -520,8 +522,8 @@ impl EnemyKind {
 
     pub fn glb_stem(self) -> &'static str {
         match self {
-            Self::ZombieRunner => "monster_xlt_01",
-            Self::PortBrute => "boss_gangkoushouling_01_b",
+            Self::Infected => "monster_xlt_01",
+            Self::ArmoredInfected => "boss_gangkoushouling_01_b",
             Self::PortBossMech => "boss_gangkoushouling_01",
             Self::BossHelicopter => "npc_wuzhuangzhishengji_1",
             Self::BossTank => "npc_boss_1",
@@ -547,60 +549,10 @@ impl EnemyKind {
         matches!(self, Self::BossHelicopter)
     }
 
-    pub fn max_hp(self) -> u16 {
-        match self {
-            Self::ZombieRunner => 120,
-            Self::PortBrute => 280,
-            Self::PortBossMech => 1200,
-            Self::BossHelicopter => 1800,
-            Self::BossTank => 2400,
-        }
-    }
-
-    pub fn move_speed(self) -> f32 {
-        match self {
-            Self::ZombieRunner => 4.2,
-            Self::PortBrute => 3.5,
-            Self::PortBossMech => 3.0,
-            Self::BossHelicopter => 14.5,
-            Self::BossTank => 6.2,
-        }
-    }
-
-    pub fn aggro_radius(self) -> f32 {
-        match self {
-            Self::ZombieRunner => 24.0,
-            Self::PortBrute => 28.0,
-            Self::PortBossMech => 36.0,
-            Self::BossHelicopter => 68.0,
-            Self::BossTank => 54.0,
-        }
-    }
-
-    pub fn attack_range(self) -> f32 {
-        match self {
-            Self::ZombieRunner => 2.1,
-            Self::PortBrute => 14.0,
-            Self::PortBossMech => 22.0,
-            Self::BossHelicopter => 48.0,
-            Self::BossTank => 42.0,
-        }
-    }
-
-    pub fn attack_damage(self) -> u16 {
-        match self {
-            Self::ZombieRunner => 10,
-            Self::PortBrute => 12,
-            Self::PortBossMech => 18,
-            Self::BossHelicopter => 16,
-            Self::BossTank => 22,
-        }
-    }
-
     pub fn collider_radius(self) -> f32 {
         match self {
-            Self::ZombieRunner => 0.50,
-            Self::PortBrute => 0.72,
+            Self::Infected => 0.50,
+            Self::ArmoredInfected => 0.72,
             Self::PortBossMech => 1.35,
             Self::BossHelicopter => 2.60,
             Self::BossTank => 2.50,
@@ -609,8 +561,8 @@ impl EnemyKind {
 
     pub fn collider_height(self) -> f32 {
         match self {
-            Self::ZombieRunner => 1.85,
-            Self::PortBrute => 2.25,
+            Self::Infected => 1.85,
+            Self::ArmoredInfected => 2.25,
             Self::PortBossMech => 3.60,
             Self::BossHelicopter => 3.80,
             Self::BossTank => 3.50,
@@ -622,6 +574,8 @@ impl EnemyKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedEnemy {
     pub id: u16,
+    /// The row of the monster tables.
+    pub(crate) cfg: MonsterRef,
     pub kind: EnemyKind,
     pub pos: Vec3,
     pub home_pos: Vec3,
@@ -647,6 +601,37 @@ pub struct ReplicatedEnemy {
     /// Independent bazooka/laser "just fired" window.
     pub bazooka_flash: f32,
     pub respawn_secs: f32,
+}
+
+impl ReplicatedEnemy {
+    /// A whole, standing monster of one row of the four monster tables; `None` without a row.
+    /// Every monster is built here.
+    pub(crate) fn spawn(tables: &GameTables, id: u16, cfg: MonsterRef, pos: Vec3, yaw: f32) -> Option<Self> {
+        let kind = enemy_from_ref(cfg)?;
+        let hp = monster_hp(cfg, tables)?;
+        Some(Self {
+            id,
+            cfg,
+            kind,
+            pos,
+            home_pos: pos,
+            yaw,
+            is_moving: false,
+            is_attacking: false,
+            smoke: false,
+            burning: false,
+            crashed: false,
+            rocket_salvo: false,
+            machine_gun_salvo: false,
+            hp,
+            max_hp: hp,
+            attack_cooldown: 0.0,
+            bazooka_cooldown: 0.0,
+            attack_flash: 0.0,
+            bazooka_flash: 0.0,
+            respawn_secs: 0.0,
+        })
+    }
 }
 
 /// Phase 4 loot bag / air-drop crate archetype (`cfg.AirDropBoxCfg.json` & `cfg.DropItemCfg.json`).
@@ -1717,6 +1702,7 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
 
 /// Deterministic Phase 4 patrol monster & Port War-Mech boss spawns around walkable island terrain.
 pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<ReplicatedEnemy> {
+    let tables = GameTables::shared();
     let mut enemies = Vec::new();
     let mut next_id = 1_u16;
     let hub = terrain.spawn_xz;
@@ -1726,10 +1712,10 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
     // free of raiding bosses and place only 4 distant training targets on the far northern rocky ridge.
     if terrain.map_id == PERSONAL_ISLAND_MAP_ID {
         for (i, &(x, z, kind)) in [
-            (3290.0_f32, 1135.0_f32, EnemyKind::ZombieRunner),
-            (3340.0, 1145.0, EnemyKind::ZombieRunner),
-            (3395.0, 1140.0, EnemyKind::PortBrute),
-            (3445.0, 1125.0, EnemyKind::ZombieRunner),
+            (3290.0_f32, 1135.0_f32, EnemyKind::Infected),
+            (3340.0, 1145.0, EnemyKind::Infected),
+            (3395.0, 1140.0, EnemyKind::ArmoredInfected),
+            (3445.0, 1125.0, EnemyKind::Infected),
         ]
         .iter()
         .enumerate()
@@ -1739,36 +1725,22 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
                 continue;
             }
             let pos = Vec3::new(x, y, z);
-            enemies.push(ReplicatedEnemy {
-                id: (i + 1) as u16,
-                kind,
+            enemies.extend(ReplicatedEnemy::spawn(
+                &tables,
+                (i + 1) as u16,
+                monster_ref(kind),
                 pos,
-                home_pos: pos,
-                yaw: std::f32::consts::PI,
-                is_moving: false,
-                is_attacking: false,
-                smoke: false,
-                burning: false,
-                crashed: false,
-                rocket_salvo: false,
-                machine_gun_salvo: false,
-                hp: u32::from(kind.max_hp()),
-                max_hp: u32::from(kind.max_hp()),
-                attack_cooldown: 0.0,
-                bazooka_cooldown: 0.0,
-                attack_flash: 0.0,
-                bazooka_flash: 0.0,
-                respawn_secs: 0.0,
-            });
+                std::f32::consts::PI,
+            ));
         }
         return enemies;
     }
 
     // 14 zombie runners & brute guards circling outer camp + road ridges (beyond initial spawn buffer).
     let rings: &[(f32, usize, EnemyKind)] = &[
-        (36.0, 8, EnemyKind::ZombieRunner),
-        (72.0, 8, EnemyKind::ZombieRunner),
-        (54.0, 4, EnemyKind::PortBrute),
+        (36.0, 8, EnemyKind::Infected),
+        (72.0, 8, EnemyKind::Infected),
+        (54.0, 4, EnemyKind::ArmoredInfected),
     ];
     for &(radius, count, kind) in rings {
         for i in 0..count {
@@ -1780,27 +1752,13 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
                 continue;
             }
             let pos = Vec3::new(x, y, z);
-            enemies.push(ReplicatedEnemy {
-                id: next_id,
-                kind,
+            enemies.extend(ReplicatedEnemy::spawn(
+                &tables,
+                next_id,
+                monster_ref(kind),
                 pos,
-                home_pos: pos,
-                yaw: theta + std::f32::consts::PI,
-                is_moving: false,
-                is_attacking: false,
-                smoke: false,
-                burning: false,
-                crashed: false,
-                rocket_salvo: false,
-                machine_gun_salvo: false,
-                hp: u32::from(kind.max_hp()),
-                max_hp: u32::from(kind.max_hp()),
-                attack_cooldown: 0.0,
-                bazooka_cooldown: 0.0,
-                attack_flash: 0.0,
-                bazooka_flash: 0.0,
-                respawn_secs: 0.0,
-            });
+                theta + std::f32::consts::PI,
+            ));
             next_id = next_id.saturating_add(1);
         }
     }
@@ -1809,84 +1767,25 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
     let boss_x = hub.x + 34.0;
     let boss_z = hub.y - 36.0;
     let boss_y = terrain.ground_y(boss_x, boss_z).max(sea_y + 0.35);
-    let boss_pos = Vec3::new(boss_x, boss_y, boss_z);
-    enemies.push(ReplicatedEnemy {
-        id: next_id,
-        kind: EnemyKind::PortBossMech,
-        pos: boss_pos,
-        home_pos: boss_pos,
-        yaw: -0.75,
-        is_moving: false,
-        is_attacking: false,
-        smoke: false,
-        burning: false,
-        crashed: false,
-        rocket_salvo: false,
-        machine_gun_salvo: false,
-        hp: u32::from(EnemyKind::PortBossMech.max_hp()),
-        max_hp: u32::from(EnemyKind::PortBossMech.max_hp()),
-        attack_cooldown: 0.0,
-        bazooka_cooldown: 0.0,
-        attack_flash: 0.0,
-        bazooka_flash: 0.0,
-        respawn_secs: 0.0,
-    });
-    next_id = next_id.saturating_add(1);
-
     // Airborne Armed Helicopter World Boss (`SystemHelicopterMgr` / `npc_wuzhuangzhishengji_1`).
     let heli_x = hub.x + 68.0;
     let heli_z = hub.y - 58.0;
     let heli_y = terrain.ground_y(heli_x, heli_z).max(sea_y) + 26.0;
-    let heli_pos = Vec3::new(heli_x, heli_y, heli_z);
-    enemies.push(ReplicatedEnemy {
-        id: next_id,
-        kind: EnemyKind::BossHelicopter,
-        pos: heli_pos,
-        home_pos: heli_pos,
-        yaw: 0.45,
-        is_moving: true,
-        is_attacking: false,
-        smoke: false,
-        burning: false,
-        crashed: false,
-        rocket_salvo: false,
-        machine_gun_salvo: false,
-        hp: u32::from(EnemyKind::BossHelicopter.max_hp()),
-        max_hp: u32::from(EnemyKind::BossHelicopter.max_hp()),
-        attack_cooldown: 0.0,
-        bazooka_cooldown: 0.0,
-        attack_flash: 0.0,
-        bazooka_flash: 0.0,
-        respawn_secs: 0.0,
-    });
-    next_id = next_id.saturating_add(1);
-
     // Patrol Armed Tank World Boss (`SystemTankMgr` / `npc_boss_1`).
     let tank_x = hub.x - 56.0;
     let tank_z = hub.y + 38.0;
     let tank_y = terrain.ground_y(tank_x, tank_z).max(sea_y + 0.35);
-    let tank_pos = Vec3::new(tank_x, tank_y, tank_z);
-    enemies.push(ReplicatedEnemy {
-        id: next_id,
-        kind: EnemyKind::BossTank,
-        pos: tank_pos,
-        home_pos: tank_pos,
-        yaw: 1.1,
-        is_moving: true,
-        is_attacking: false,
-        smoke: false,
-        burning: false,
-        crashed: false,
-        rocket_salvo: false,
-        machine_gun_salvo: false,
-        hp: u32::from(EnemyKind::BossTank.max_hp()),
-        max_hp: u32::from(EnemyKind::BossTank.max_hp()),
-        attack_cooldown: 0.0,
-        bazooka_cooldown: 0.0,
-        attack_flash: 0.0,
-        bazooka_flash: 0.0,
-        respawn_secs: 0.0,
-    });
+    for (kind, pos, yaw, is_moving) in [
+        (EnemyKind::PortBossMech, Vec3::new(boss_x, boss_y, boss_z), -0.75, false),
+        (EnemyKind::BossHelicopter, Vec3::new(heli_x, heli_y, heli_z), 0.45, true),
+        (EnemyKind::BossTank, Vec3::new(tank_x, tank_y, tank_z), 1.1, true),
+    ] {
+        if let Some(mut boss) = ReplicatedEnemy::spawn(&tables, next_id, monster_ref(kind), pos, yaw) {
+            boss.is_moving = is_moving;
+            enemies.push(boss);
+        }
+        next_id = next_id.saturating_add(1);
+    }
     enemies
 }
 

@@ -114,11 +114,11 @@ pub(crate) struct MonsterRef {
 }
 
 /// MonsterCfg 1000 and 1004 for the two infected bodies (chosen by the user on 2026-12-25).
-/// The boss rows are the ones `VehicleCombatTable` reads.
+/// These are the rows of the default spawns and of the GM panel.
 pub(crate) fn monster_ref(kind: EnemyKind) -> MonsterRef {
     let (table, id) = match kind {
-        EnemyKind::ZombieRunner => (MONSTER_TABLE, 1000),
-        EnemyKind::PortBrute => (MONSTER_TABLE, 1004),
+        EnemyKind::Infected => (MONSTER_TABLE, 1000),
+        EnemyKind::ArmoredInfected => (MONSTER_TABLE, 1004),
         EnemyKind::PortBossMech => (PORT_BOSS_MONSTER_TABLE, 2),
         EnemyKind::BossHelicopter => (HELICOPTER_MONSTER_TABLE, 1),
         EnemyKind::BossTank => (TANK_MONSTER_TABLE, 1),
@@ -129,8 +129,8 @@ pub(crate) fn monster_ref(kind: EnemyKind) -> MonsterRef {
 /// The body that stands for a row. Every MonsterCfg row but 1004 is drawn as the plain infected.
 pub(crate) fn enemy_from_ref(monster: MonsterRef) -> Option<EnemyKind> {
     match monster.table {
-        MONSTER_TABLE if monster.id == 1004 => Some(EnemyKind::PortBrute),
-        MONSTER_TABLE => Some(EnemyKind::ZombieRunner),
+        MONSTER_TABLE if monster.id == 1004 => Some(EnemyKind::ArmoredInfected),
+        MONSTER_TABLE => Some(EnemyKind::Infected),
         HELICOPTER_MONSTER_TABLE => Some(EnemyKind::BossHelicopter),
         TANK_MONSTER_TABLE => Some(EnemyKind::BossTank),
         PORT_BOSS_MONSTER_TABLE => Some(EnemyKind::PortBossMech),
@@ -208,8 +208,8 @@ mod tests {
     fn every_monster_ref_exists_in_its_table() {
         let tables = GameTables::shared();
         for kind in [
-            EnemyKind::ZombieRunner,
-            EnemyKind::PortBrute,
+            EnemyKind::Infected,
+            EnemyKind::ArmoredInfected,
             EnemyKind::PortBossMech,
             EnemyKind::BossHelicopter,
             EnemyKind::BossTank,

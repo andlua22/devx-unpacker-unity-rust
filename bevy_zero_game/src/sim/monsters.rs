@@ -103,8 +103,10 @@ impl ServerWorld {
                 }
             }
 
-            let spec = self.monster_specs.spec(enemy.kind);
-            let boss_spec = combat_catalog.boss(enemy.kind);
+            let Some(spec) = self.monster_specs.spec(enemy.cfg) else {
+                continue;
+            };
+            let boss_spec = combat_catalog.boss(enemy.cfg);
             let aggro_r = spec.defence_range;
             let nearest = human_targets
                 .iter()
@@ -188,7 +190,7 @@ impl ServerWorld {
                         enemy.is_attacking = true;
                         enemy.attack_flash = 0.30;
                         enemy.attack_cooldown = spec.attack_cooldown_secs;
-                        player_damage.push((pid, enemy.kind.attack_damage()));
+                        player_damage.push((pid, spec.damage));
                     }
                 }
             } else if matches!(ai_state, MonsterAiState::Escape | MonsterAiState::ReturnHome)
@@ -227,10 +229,10 @@ impl ServerWorld {
                     enemy.is_moving = true;
                 }
             } else {
-                let (orbit_r, rate, spd_mult) = match enemy.kind {
-                    EnemyKind::BossHelicopter => (76.0, 0.24, 0.95),
-                    EnemyKind::BossTank => (18.0, 0.22, 0.65),
-                    _ => (spec.free_move_range.min(6.0), 0.45, 0.42),
+                let (orbit_r, rate) = match enemy.kind {
+                    EnemyKind::BossHelicopter => (76.0, 0.24),
+                    EnemyKind::BossTank => (18.0, 0.22),
+                    _ => (spec.free_move_range.min(6.0), 0.45),
                 };
                 let phase = t * rate + f32::from(enemy.id) * 1.3;
                 let target_x = enemy.home_pos.x + phase.cos() * orbit_r;
@@ -239,7 +241,7 @@ impl ServerWorld {
                 let dist_t = to_t.length();
                 if dist_t > 0.25 && spec.can_move {
                     let dir = to_t / dist_t;
-                    let spd = spec.walk_speed.max(enemy.kind.move_speed() * spd_mult);
+                    let spd = spec.patrol_speed;
                     enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
                         .clamp(min_b.x, max_b.x);
                     enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)

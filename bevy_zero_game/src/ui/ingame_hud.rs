@@ -2315,7 +2315,7 @@ fn update_ingame_survival_widgets(
                         }
                         _ => "ui/head_k_sangshi.png".to_owned(),
                     },
-                    |cfgs| crate::monster_controller::MonsterSpec::head_icon_asset(boss.kind, cfgs),
+                    |cfgs| crate::monster_controller::head_icon_asset(boss.cfg, cfgs),
                 );
                 img.image = hud.asset_server.load(icon_path);
                 img.color = Color::WHITE;

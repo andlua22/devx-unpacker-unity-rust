@@ -22,6 +22,7 @@ use crate::ui::reward_panel::{
 };
 use crate::ui::widgets::{UiTextInput, UiTextInputChanged, attach_text_input_observers};
 use crate::weapons::ActiveGunController;
+use crate::sim::ids::monster_ref;
 use crate::world_physics::{EnemyKind, VehicleKind};
 
 /// World mutations triggered from `GMPanel` that take effect inside `InGame` server/client worlds.
@@ -153,8 +154,8 @@ fn parse_enemy_kind(arg: &str) -> EnemyKind {
     match arg.trim().to_ascii_lowercase().as_str() {
         "tank" | "boss_tank" | "9002" => EnemyKind::BossTank,
         "heli" | "helicopter" | "9003" => EnemyKind::BossHelicopter,
-        "brute" | "9004" => EnemyKind::PortBrute,
-        "runner" | "zombie" | "9005" => EnemyKind::ZombieRunner,
+        "brute" | "9004" => EnemyKind::ArmoredInfected,
+        "runner" | "zombie" | "9005" => EnemyKind::Infected,
         _ => EnemyKind::PortBossMech,
     }
 }
@@ -565,7 +566,7 @@ fn apply_gm_world_commands_system(
             }
             GmWorldCmd::SpawnMonster { kind } => {
                 if let Some(ref mut srv) = server_opt {
-                    srv.world.gm_spawn_monster(kind);
+                    srv.world.gm_spawn_monster(monster_ref(kind));
                 }
             }
         }

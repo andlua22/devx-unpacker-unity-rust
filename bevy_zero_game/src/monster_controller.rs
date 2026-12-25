@@ -1,10 +1,15 @@
-//! `MonsterController` + `cfg.MonsterCfg` (421 records) & `cfg.ChangeIconCfg` integration:
-//! config-driven patrol/warn/chase/attack/escape/return-home AI states and boss HUD icon lookup.
+//! `MonsterController` + the four monster cfg tables and `cfg.ChangeIconCfg`: the values of each
+//! monster row, patrol/warn/chase/attack/escape/return-home AI states and boss HUD icon lookup.
 
 use std::collections::HashMap;
 
-use crate::config::{GameConfigs, resolve_ui_icon_path};
-use crate::world_physics::EnemyKind;
+use crate::config::{GameConfigs, MonsterCfgEntry, resolve_ui_icon_path};
+use crate::gun_stats::{projectile_damage_from_cfg, scaled_damage};
+use crate::sim::ids::{
+    HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, MonsterRef, PORT_BOSS_MONSTER_TABLE,
+    TANK_MONSTER_TABLE,
+};
+use crate::sim::tables::GameTables;
 
 /// Full `MonsterController` AI finite state machine aligned with Unity C# controller.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,146 +25,209 @@ pub enum MonsterAiState {
     Dead,
 }
 
-/// Config parameters normalized from `cfg.MonsterCfg.json` + `cfg.ChangeIconCfg.json`.
+/// [designed] Values for a MonsterCfg row that has 0 or less in the field.
+const FALLBACK_WALK_SPEED: f32 = 0.8;
+const FALLBACK_RUN_SPEED: f32 = 2.0;
+const FALLBACK_ROTATE_SPEED: f32 = 15.0;
+const FALLBACK_DEFENCE_RANGE: f32 = 24.0;
+const FALLBACK_FOLLOW_RANGE: f32 = 55.0;
+const FALLBACK_FREE_MOVE_RANGE: f32 = 10.0;
+const FALLBACK_ATTACK_RANGE: f32 = 2.5;
+const FALLBACK_COOLDOWN_SECS: f32 = 1.45;
+
+/// [designed] Damage of a MonsterCfg row without weapon ids, among them 1000 and 1004.
+const INFECTED_DAMAGE: u16 = 10;
+const ARMORED_INFECTED_DAMAGE: u16 = 12;
+
+/// [designed] What the three boss tables lack.
+///
+/// Their `alertRadius` (10) is not the distance at which a boss notices a player: in the original it
+/// is the square of the HUD warning (`HelicopterMine.NeedShowAlert`, `TankMine.NeedShowAlert`, dump
+/// un01c). No reader of `fireRadius` (6.5) was found there. So neither is used here.
+struct BossDesign {
+    walk_speed: f32,
+    run_speed: f32,
+    patrol_speed: f32,
+    defence_range: f32,
+    follow_range: f32,
+    free_move_range: f32,
+    attack_range: f32,
+    attack_cooldown_secs: f32,
+    /// Damage of one hit if the boss has no weapon.
+    damage: u16,
+}
+
+const HELICOPTER_DESIGN: BossDesign = BossDesign {
+    walk_speed: 6.525,
+    run_speed: 14.5,
+    patrol_speed: 13.775,
+    defence_range: 68.0,
+    follow_range: 112.2,
+    free_move_range: 30.0,
+    attack_range: 48.0,
+    attack_cooldown_secs: 1.35,
+    damage: 16,
+};
+
+const TANK_DESIGN: BossDesign = BossDesign {
+    walk_speed: 2.79,
+    run_speed: 6.2,
+    patrol_speed: 4.03,
+    defence_range: 54.0,
+    follow_range: 89.1,
+    free_move_range: 30.0,
+    attack_range: 42.0,
+    attack_cooldown_secs: 1.35,
+    damage: 22,
+};
+
+/// The two ranges are replaced by `PortBossMonsterCfg.attackRange` when the row has one.
+const PORT_BOSS_DESIGN: BossDesign = BossDesign {
+    walk_speed: 1.8,
+    run_speed: 6.3,
+    patrol_speed: 1.8,
+    defence_range: 36.0,
+    follow_range: 50.0,
+    free_move_range: 10.0,
+    attack_range: 22.0,
+    attack_cooldown_secs: 2.1,
+    damage: 18,
+};
+
+/// The server values of one row of one of the four monster tables.
 #[allow(dead_code)]
 #[derive(Clone, Debug)]
 pub struct MonsterSpec {
-    pub cfg_id: i32,
     pub name: String,
     pub walk_speed: f32,
     pub run_speed: f32,
+    /// Speed on the idle circle round home.
+    pub patrol_speed: f32,
     pub rotate_speed: f32,
     pub defence_range: f32,
     pub follow_range: f32,
     pub free_move_range: f32,
     pub attack_range: f32,
     pub attack_cooldown_secs: f32,
+    /// Damage of one hit when no boss weapon fires.
+    pub damage: u16,
     pub escape_below_hp_frac: f32,
     pub can_move: bool,
     pub can_attack_player_building: bool,
-    pub head_icon_asset: Option<String>,
+}
+
+/// HP of the row; `None` without a row.
+pub(crate) fn monster_hp(monster: MonsterRef, tables: &GameTables) -> Option<u32> {
+    let id = monster.id;
+    let hp = match monster.table {
+        MONSTER_TABLE => tables.monsters.iter().find(|row| row.id == id)?.hp,
+        HELICOPTER_MONSTER_TABLE => tables.helicopter_monsters.iter().find(|row| row.id == id)?.hp,
+        TANK_MONSTER_TABLE => tables.tank_monsters.iter().find(|row| row.id == id)?.hp,
+        PORT_BOSS_MONSTER_TABLE => tables.port_boss_monsters.iter().find(|row| row.id == id)?.hp,
+        _ => return None,
+    };
+    Some(hp.max(1) as u32)
+}
+
+/// The cfg value, or the fallback where cfg has 0 or less.
+fn or_fallback(value: f32, fallback: f32) -> f32 {
+    if value > 0.0 { value } else { fallback }
+}
+
+/// Damage of one hit of a MonsterCfg row. The server formula is unknown; both links are inferred:
+/// `nearWeaponId` to `CloseWeaponCfg.baseDamage`, else `weaponId` to the gun's damage times the
+/// `roleDamageFactor` of `bulletId`.
+fn cfg_damage(row: &MonsterCfgEntry, tables: &GameTables) -> u16 {
+    if let Some(weapon) = tables.close_weapons.iter().find(|weapon| weapon.id == row.near_weapon_id)
+        && weapon.base_damage > 0
+    {
+        return weapon.base_damage.min(i32::from(u16::MAX)) as u16;
+    }
+    if let Some(gun) = tables.guns.iter().find(|gun| gun.id == row.weapon_id) {
+        let role = tables
+            .bullets
+            .iter()
+            .find(|bullet| bullet.id == row.bullet_id)
+            .map_or(1.0, |bullet| bullet.role_damage_factor);
+        return scaled_damage(projectile_damage_from_cfg(gun, &tables.throws), role, 1.0);
+    }
+    if row.id == 1004 {
+        ARMORED_INFECTED_DAMAGE
+    } else {
+        INFECTED_DAMAGE
+    }
 }
 
 impl MonsterSpec {
-    /// Normalizes `attackSpaceTime` (stored in milliseconds in `cfg.MonsterCfg` e.g. `1800.0`) to seconds.
-    pub fn normalize_cooldown_secs(raw: f32) -> f32 {
-        if raw > 20.0 {
-            (raw / 1000.0).clamp(0.45, 8.0)
-        } else if raw > 0.0 {
-            raw.clamp(0.45, 8.0)
-        } else {
-            1.45
-        }
-    }
-
-    pub fn from_cfg_id(cfg_id: i32, configs: &GameConfigs) -> Option<Self> {
-        let entry = configs.monster_cfgs.iter().find(|m| m.id == cfg_id)?;
-        let raw_icon = configs
-            .changed_monster_head_icon(cfg_id)
-            .unwrap_or(entry.head_icon.as_str());
-        Some(Self {
-            cfg_id,
-            name: entry.name.clone(),
-            walk_speed: entry.walk_speed.max(0.8),
-            run_speed: entry.run_speed.max(entry.walk_speed).max(2.0),
-            rotate_speed: entry.rotate_speed.max(15.0),
-            defence_range: if entry.defence_range > 0.0 {
-                entry.defence_range
-            } else {
-                24.0
-            },
-            follow_range: if entry.follow_range > 0.0 {
-                entry.follow_range
-            } else {
-                55.0
-            },
-            free_move_range: entry.free_move_range.max(10.0),
-            attack_range: if entry.attack_range > 0.0 {
-                entry.attack_range
-            } else {
-                2.5
-            },
-            attack_cooldown_secs: Self::normalize_cooldown_secs(entry.attack_space_time),
-            escape_below_hp_frac: (entry.escape_below_hp_percent / 100.0).clamp(0.0, 0.8),
-            can_move: entry.can_move,
-            can_attack_player_building: entry.can_attack_player_building,
-            head_icon_asset: resolve_ui_icon_path(raw_icon),
-        })
-    }
-
-    /// Maps a networked `EnemyKind` archetype to its authoritative `MonsterCfg` spec.
-    pub fn for_enemy_kind(kind: EnemyKind, configs: &GameConfigs) -> Self {
-        let cfg_id = match kind {
-            EnemyKind::ZombieRunner => 2,
-            EnemyKind::PortBrute => 3,
-            EnemyKind::PortBossMech => 41008,
-            EnemyKind::BossHelicopter => 10,
-            EnemyKind::BossTank => 41008,
-        };
-        let base = Self::from_cfg_id(cfg_id, configs);
-        match kind {
-            EnemyKind::ZombieRunner => {
-                let mut s = base.unwrap_or_else(|| Self::fallback_for(kind));
-                s.run_speed = s.run_speed.clamp(4.4, 5.2);
-                s.defence_range = s.defence_range.max(kind.aggro_radius());
-                s.attack_range = kind.attack_range();
-                s
-            }
-            EnemyKind::PortBrute => {
-                let mut s = base.unwrap_or_else(|| Self::fallback_for(kind));
-                s.run_speed = s.run_speed.clamp(4.2, 5.0);
-                s.defence_range = s.defence_range.max(kind.aggro_radius());
-                s.attack_range = kind.attack_range();
-                s
-            }
-            EnemyKind::PortBossMech => {
-                let mut s = base.unwrap_or_else(|| Self::fallback_for(kind));
-                if let Some(cfg) = configs
-                    .port_boss_cfgs
-                    .iter()
-                    .find(|cfg| cfg.id == 2)
-                    .or_else(|| configs.port_boss_cfgs.first())
-                {
-                    s.name = cfg.name.clone();
-                    s.attack_range = cfg.attack_range.max(kind.attack_range());
-                    s.defence_range = s.defence_range.max(cfg.attack_range);
-                    s.rotate_speed = (cfg.rotation_speed.max(1) as f32).max(15.0);
+    /// The spec of a row; `None` without a row.
+    pub(crate) fn from_tables(monster: MonsterRef, tables: &GameTables) -> Option<Self> {
+        let id = monster.id;
+        match monster.table {
+            MONSTER_TABLE => tables
+                .monsters
+                .iter()
+                .find(|row| row.id == id)
+                .map(|row| Self::from_monster_row(row, tables)),
+            HELICOPTER_MONSTER_TABLE => tables
+                .helicopter_monsters
+                .iter()
+                .find(|row| row.id == id)
+                .map(|row| Self::from_boss_design(&row.name, &HELICOPTER_DESIGN)),
+            TANK_MONSTER_TABLE => tables
+                .tank_monsters
+                .iter()
+                .find(|row| row.id == id)
+                .map(|row| Self::from_boss_design(&row.name, &TANK_DESIGN)),
+            PORT_BOSS_MONSTER_TABLE => tables.port_boss_monsters.iter().find(|row| row.id == id).map(|row| {
+                let mut spec = Self::from_boss_design(&row.name, &PORT_BOSS_DESIGN);
+                if row.attack_range > 0.0 {
+                    spec.attack_range = row.attack_range;
+                    spec.defence_range = row.attack_range;
                 }
-                s.run_speed = s.run_speed.clamp(4.0, 6.8);
-                s.defence_range = s.defence_range.max(kind.aggro_radius());
-                s
-            }
-            EnemyKind::BossHelicopter | EnemyKind::BossTank => Self::fallback_for(kind),
+                spec.rotate_speed = or_fallback(row.rotation_speed as f32, spec.rotate_speed);
+                spec
+            }),
+            _ => None,
         }
     }
 
-    fn fallback_for(kind: EnemyKind) -> Self {
+    fn from_monster_row(row: &MonsterCfgEntry, tables: &GameTables) -> Self {
+        let walk_speed = or_fallback(row.walk_speed, FALLBACK_WALK_SPEED);
         Self {
-            cfg_id: match kind {
-                EnemyKind::ZombieRunner => 2,
-                EnemyKind::PortBrute => 3,
-                EnemyKind::PortBossMech => 41008,
-                EnemyKind::BossHelicopter => 10,
-                EnemyKind::BossTank => 41008,
-            },
-            name: kind.label().to_owned(),
-            walk_speed: kind.move_speed() * 0.45,
-            run_speed: kind.move_speed(),
+            name: row.name.clone(),
+            walk_speed,
+            run_speed: or_fallback(row.run_speed, FALLBACK_RUN_SPEED),
+            patrol_speed: walk_speed,
+            rotate_speed: or_fallback(row.rotate_speed, FALLBACK_ROTATE_SPEED),
+            defence_range: or_fallback(row.defence_range, FALLBACK_DEFENCE_RANGE),
+            follow_range: or_fallback(row.follow_range, FALLBACK_FOLLOW_RANGE),
+            free_move_range: or_fallback(row.free_move_range, FALLBACK_FREE_MOVE_RANGE),
+            attack_range: or_fallback(row.attack_range, FALLBACK_ATTACK_RANGE),
+            // `attackSpaceTime` is in milliseconds.
+            attack_cooldown_secs: or_fallback(row.attack_space_time / 1000.0, FALLBACK_COOLDOWN_SECS),
+            damage: cfg_damage(row, tables),
+            escape_below_hp_frac: (row.escape_below_hp_percent / 100.0).clamp(0.0, 0.8),
+            can_move: row.can_move,
+            can_attack_player_building: row.can_attack_player_building,
+        }
+    }
+
+    fn from_boss_design(name: &str, design: &BossDesign) -> Self {
+        Self {
+            name: name.to_owned(),
+            walk_speed: design.walk_speed,
+            run_speed: design.run_speed,
+            patrol_speed: design.patrol_speed,
             rotate_speed: 30.0,
-            defence_range: kind.aggro_radius(),
-            follow_range: (kind.aggro_radius() * 1.65).max(80.0),
-            free_move_range: 30.0,
-            attack_range: kind.attack_range(),
-            attack_cooldown_secs: if kind.is_world_boss() { 1.35 } else { 1.45 },
+            defence_range: design.defence_range,
+            follow_range: design.follow_range,
+            free_move_range: design.free_move_range,
+            attack_range: design.attack_range,
+            attack_cooldown_secs: design.attack_cooldown_secs,
+            damage: design.damage,
             escape_below_hp_frac: 0.0,
             can_move: true,
-            can_attack_player_building: kind.is_world_boss(),
-            head_icon_asset: match kind {
-                EnemyKind::BossHelicopter | EnemyKind::BossTank => {
-                    Some("ui/BattleMapPanel_icon_monster.png".to_owned())
-                }
-                _ => Some("ui/head_k_sangshi.png".to_owned()),
-            },
+            can_attack_player_building: true,
         }
     }
 
@@ -202,60 +270,53 @@ impl MonsterSpec {
             MonsterAiState::Idle
         }
     }
-
-    /// Resolves boss/monster HUD head icon path (`ChangeIconCfg` -> `MonsterCfg` -> fallback).
-    pub fn head_icon_asset(kind: EnemyKind, configs: &GameConfigs) -> String {
-        let spec = Self::for_enemy_kind(kind, configs);
-        if let Some(path) = spec.head_icon_asset {
-            return path;
-        }
-        match kind {
-            EnemyKind::BossHelicopter | EnemyKind::BossTank => {
-                "ui/BattleMapPanel_icon_monster.png".to_owned()
-            }
-            _ => "ui/head_k_sangshi.png".to_owned(),
-        }
-    }
 }
 
-/// Precomputed specs keyed by `EnemyKind as u8` for `ServerWorld::step_enemies`.
+/// HUD head icon of a monster (`ChangeIconCfg` -> `MonsterCfg.headIcon`).
+pub(crate) fn head_icon_asset(monster: MonsterRef, configs: &GameConfigs) -> String {
+    let row_id = match monster.table {
+        MONSTER_TABLE => monster.id,
+        // [designed] The boss tables have no icon; the port boss borrows the zombie chief's.
+        PORT_BOSS_MONSTER_TABLE => 41008,
+        _ => return "ui/BattleMapPanel_icon_monster.png".to_owned(),
+    };
+    configs
+        .changed_monster_head_icon(row_id)
+        .or_else(|| {
+            configs.monster_cfgs.iter().find(|row| row.id == row_id).map(|row| row.head_icon.as_str())
+        })
+        .and_then(resolve_ui_icon_path)
+        .unwrap_or_else(|| "ui/head_k_sangshi.png".to_owned())
+}
+
+/// The specs of every row, for `ServerWorld::step_enemies`.
 #[derive(Clone, Debug)]
 pub struct MonsterSpecTable {
-    by_kind: HashMap<u8, MonsterSpec>,
-}
-
-impl Default for MonsterSpecTable {
-    fn default() -> Self {
-        Self::from_configs(&GameConfigs::default())
-    }
+    by_ref: HashMap<MonsterRef, MonsterSpec>,
 }
 
 impl MonsterSpecTable {
-    pub fn from_configs(configs: &GameConfigs) -> Self {
-        let mut by_kind = HashMap::new();
-        for kind in [
-            EnemyKind::ZombieRunner,
-            EnemyKind::PortBrute,
-            EnemyKind::PortBossMech,
-            EnemyKind::BossHelicopter,
-            EnemyKind::BossTank,
-        ] {
-            by_kind.insert(kind as u8, MonsterSpec::for_enemy_kind(kind, configs));
-        }
-        Self { by_kind }
+    pub(crate) fn from_tables(tables: &GameTables) -> Self {
+        let rows = |table: u8, ids: Vec<i32>| ids.into_iter().map(move |id| MonsterRef { table, id });
+        let by_ref = rows(MONSTER_TABLE, tables.monsters.iter().map(|row| row.id).collect())
+            .chain(rows(HELICOPTER_MONSTER_TABLE, tables.helicopter_monsters.iter().map(|row| row.id).collect()))
+            .chain(rows(TANK_MONSTER_TABLE, tables.tank_monsters.iter().map(|row| row.id).collect()))
+            .chain(rows(PORT_BOSS_MONSTER_TABLE, tables.port_boss_monsters.iter().map(|row| row.id).collect()))
+            .filter_map(|monster| Some((monster, MonsterSpec::from_tables(monster, tables)?)))
+            .collect();
+        Self { by_ref }
     }
 
-    pub fn spec(&self, kind: EnemyKind) -> MonsterSpec {
-        self.by_kind
-            .get(&(kind as u8))
-            .cloned()
-            .unwrap_or_else(|| MonsterSpec::fallback_for(kind))
+    pub(crate) fn spec(&self, monster: MonsterRef) -> Option<&MonsterSpec> {
+        self.by_ref.get(&monster)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sim::ids::monster_ref;
+    use crate::world_physics::EnemyKind;
 
     #[test]
     fn monster_cfg_and_change_icon_cfg_resolve_accurately() {
@@ -263,7 +324,8 @@ mod tests {
         assert!(configs.monster_cfgs.len() >= 400);
         assert_eq!(configs.changed_monster_head_icon(1), Some("head/head_guai_8"));
 
-        let mut wolf = MonsterSpec::from_cfg_id(2, &configs).expect("Monster #2 must decode");
+        let wolf = MonsterRef { table: MONSTER_TABLE, id: 2 };
+        let mut wolf = MonsterSpec::from_tables(wolf, &GameTables::shared()).expect("Monster #2 must decode");
         assert!((wolf.attack_cooldown_secs - 1.8).abs() < 0.05);
         wolf.escape_below_hp_frac = 0.2;
 
@@ -285,7 +347,7 @@ mod tests {
             MonsterAiState::ReturnHome
         );
 
-        let boss_icon = MonsterSpec::head_icon_asset(EnemyKind::PortBossMech, &configs);
+        let boss_icon = head_icon_asset(monster_ref(EnemyKind::PortBossMech), &configs);
         assert!(!boss_icon.is_empty());
     }
 }

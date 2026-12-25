@@ -18,19 +18,19 @@ use crate::crafting::{
 use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
 use crate::sim::ids::{
-    MonsterRef, enemy_from_ref, hp_from_u32, monster_ref, part_from_id, part_id, rot_steps,
+    MonsterRef, hp_from_u32, part_from_id, part_id, rot_steps,
     yaw_deg,
 };
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
-    BuildPieceKind, EnemyKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
+    BuildPieceKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
     generate_default_resource_nodes, is_installed_playable_map, map_world_spec,
 };
 #[cfg(test)]
-use crate::world_physics::ResourceNodeKind;
+use crate::world_physics::{EnemyKind, ResourceNodeKind};
 
 use crate::sim::{
     BANDAGE_ITEM_ID, CLOTH_ITEM_ID, IRON_ITEM_ID, RIFLE_AMMO_ITEM_ID, STONE_ITEM_ID,
@@ -231,7 +231,7 @@ impl ServerWorld {
         );
         let terrain = TerrainColliderGrid::load_for_map(map_id);
         let nodes = generate_default_resource_nodes(&terrain);
-        let mut enemies = generate_default_enemies(&terrain);
+        let enemies = generate_default_enemies(&terrain);
         let loot_drops = generate_default_loot_drops(&terrain);
         let vehicles = crate::world_physics::generate_default_vehicles(&terrain);
         let battle_level_thresholds = load_battle_level_thresholds();
@@ -264,12 +264,6 @@ impl ServerWorld {
                 crate::vehicle_combat::VehicleCombatTable::default()
             }
         };
-        for enemy in &mut enemies {
-            if let Some(boss) = vehicle_combat.boss(enemy.kind) {
-                enemy.hp = boss.max_hp;
-                enemy.max_hp = boss.max_hp;
-            }
-        }
         Self {
             server_name: server_name.into(),
             tick: 0,
@@ -277,6 +271,7 @@ impl ServerWorld {
             players: HashMap::with_capacity(MAX_PLAYERS),
             craft_catalog,
             hand_tools: crate::weapons::HandAttackController::from_close_weapons(&tables.close_weapons),
+            monster_specs: crate::monster_controller::MonsterSpecTable::from_tables(&tables),
             tables,
             gun_stats,
             vehicle_combat,
@@ -311,12 +306,7 @@ impl ServerWorld {
             world_rev: 1,
             last_broadcast_rev: 0,
             chat_log: Vec::new(),
-            monster_specs: crate::monster_controller::MonsterSpecTable::default(),
         }
-    }
-
-    pub fn set_monster_specs(&mut self, configs: &GameConfigs) {
-        self.monster_specs = crate::monster_controller::MonsterSpecTable::from_configs(configs);
     }
 
     pub fn record_chat_message(
@@ -437,7 +427,8 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
-    pub fn gm_spawn_monster(&mut self, kind: crate::world_physics::EnemyKind) {
+    /// Puts one monster of any row of the monster tables ahead of the player.
+    pub(crate) fn gm_spawn_monster(&mut self, monster: MonsterRef) {
         let fallback = Vec3::new(
             self.terrain.spawn_xz.x,
             self.terrain.ground_y(self.terrain.spawn_xz.x, self.terrain.spawn_xz.y),
@@ -455,11 +446,6 @@ impl ServerWorld {
             .terrain
             .ground_y(pos_xz.x, pos_xz.z)
             .max(self.terrain.sea_level_y + 0.35);
-        let y = if kind == EnemyKind::BossHelicopter {
-            ground_y + 18.0
-        } else {
-            ground_y
-        };
         let next_id = self
             .enemies
             .iter()
@@ -467,38 +453,17 @@ impl ServerWorld {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let max_hp = self.vehicle_combat.boss(kind).map_or_else(
-            || match kind {
-                EnemyKind::BossTank => 1600_u32,
-                EnemyKind::BossHelicopter => 1400_u32,
-                EnemyKind::PortBossMech => 1100_u32,
-                EnemyKind::PortBrute => 260_u32,
-                EnemyKind::ZombieRunner => 120_u32,
-            },
-            |boss| boss.max_hp,
-        );
-        let spawn_pos = Vec3::new(pos_xz.x, y, pos_xz.z);
-        self.enemies.push(ReplicatedEnemy {
-            id: next_id,
-            kind,
-            pos: spawn_pos,
-            home_pos: spawn_pos,
-            yaw: base.1 + std::f32::consts::PI,
-            is_moving: false,
-            is_attacking: false,
-            smoke: false,
-            burning: false,
-            crashed: false,
-            rocket_salvo: false,
-            machine_gun_salvo: false,
-            hp: max_hp,
-            max_hp,
-            attack_cooldown: 0.5,
-            bazooka_cooldown: 0.0,
-            attack_flash: 0.0,
-            bazooka_flash: 0.0,
-            respawn_secs: 0.0,
-        });
+        let spawn_pos = Vec3::new(pos_xz.x, ground_y, pos_xz.z);
+        let yaw = base.1 + std::f32::consts::PI;
+        let Some(mut enemy) = ReplicatedEnemy::spawn(&self.tables, next_id, monster, spawn_pos, yaw) else {
+            return;
+        };
+        if enemy.kind.is_airborne() {
+            enemy.pos.y += 18.0;
+            enemy.home_pos = enemy.pos;
+        }
+        enemy.attack_cooldown = 0.5;
+        self.enemies.push(enemy);
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
@@ -1197,7 +1162,7 @@ impl ServerWorld {
                         if e.machine_gun_salvo {
                             flags |= NetEnemyDto::FLAG_MACHINE_GUN;
                         }
-                        let MonsterRef { table, id: cfg_id } = monster_ref(e.kind);
+                        let MonsterRef { table, id: cfg_id } = e.cfg;
                         NetEnemyDto {
                             id: e.id,
                             table,
@@ -1888,7 +1853,6 @@ impl NetClientState {
             server
                 .world
                 .configure_battle_session(i32::from(handoff.map_id), rules);
-            server.world.set_monster_specs(configs);
             let addr = server.local_addr();
             commands.insert_resource(server);
             addr
@@ -2098,37 +2062,25 @@ impl NetClientState {
                     for n in nodes {
                         self.damaged_node_hps.insert(n.id, n.hp);
                     }
+                    let tables = GameTables::shared();
                     self.enemies.clear();
                     for dto in enemies {
                         let monster = MonsterRef { table: dto.table, id: dto.cfg_id };
-                        let Some(kind) = enemy_from_ref(monster) else {
+                        let pos = Vec3::from_array(dto.pos);
+                        let Some(mut enemy) = ReplicatedEnemy::spawn(&tables, dto.id, monster, pos, dto.yaw)
+                        else {
                             continue;
                         };
-                        let pos = Vec3::from_array(dto.pos);
-                        self.enemies.insert(
-                            dto.id,
-                            ReplicatedEnemy {
-                                id: dto.id,
-                                kind,
-                                pos,
-                                home_pos: pos,
-                                yaw: dto.yaw,
-                                is_moving: (dto.flags & NetEnemyDto::FLAG_MOVING) != 0,
-                                is_attacking: (dto.flags & NetEnemyDto::FLAG_ATTACKING) != 0,
-                                smoke: (dto.flags & NetEnemyDto::FLAG_SMOKE) != 0,
-                                burning: (dto.flags & NetEnemyDto::FLAG_BURNING) != 0,
-                                crashed: (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0,
-                                rocket_salvo: (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0,
-                                machine_gun_salvo: (dto.flags & NetEnemyDto::FLAG_MACHINE_GUN) != 0,
-                                hp: dto.hp,
-                                max_hp: dto.max_hp,
-                                attack_cooldown: 0.0,
-                                bazooka_cooldown: 0.0,
-                                attack_flash: 0.0,
-                                bazooka_flash: 0.0,
-                                respawn_secs: 0.0,
-                            },
-                        );
+                        enemy.is_moving = (dto.flags & NetEnemyDto::FLAG_MOVING) != 0;
+                        enemy.is_attacking = (dto.flags & NetEnemyDto::FLAG_ATTACKING) != 0;
+                        enemy.smoke = (dto.flags & NetEnemyDto::FLAG_SMOKE) != 0;
+                        enemy.burning = (dto.flags & NetEnemyDto::FLAG_BURNING) != 0;
+                        enemy.crashed = (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0;
+                        enemy.rocket_salvo = (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0;
+                        enemy.machine_gun_salvo = (dto.flags & NetEnemyDto::FLAG_MACHINE_GUN) != 0;
+                        enemy.hp = dto.hp;
+                        enemy.max_hp = dto.max_hp;
+                        self.enemies.insert(dto.id, enemy);
                     }
                     self.loot_drops.clear();
                     for dto in drops {
@@ -2150,7 +2102,6 @@ impl NetClientState {
                     }
                     self.vehicles.clear();
                     self.world_sync_seq = Some(env.seq);
-                    let tables = GameTables::shared();
                     for dto in vehicles {
                         let pos = Vec3::from_array(dto.pos);
                         let Some(spawned) = crate::world_physics::ReplicatedVehicle::spawn(
@@ -2404,7 +2355,6 @@ pub fn run_headless_bs_for_map(
         }
     };
     server.world.configure_battle_session(spec.map_id, rules);
-    server.world.set_monster_specs(configs);
 
     App::new()
         .add_plugins(
@@ -2475,7 +2425,11 @@ fn clamp_utf8(s: &str, max_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::monster_controller::monster_hp;
     use crate::sim::building::part_hp;
+    use crate::sim::ids::{
+        HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, PORT_BOSS_MONSTER_TABLE, TANK_MONSTER_TABLE,
+    };
 
     fn accepted(kind: PacketKind) -> bool {
         let PacketKind::CraftResult { accepted, .. } = kind else {
@@ -2727,6 +2681,8 @@ mod tests {
     #[test]
     fn leaving_an_airborne_vehicle_preserves_height_and_velocity() {
         let (mut world, address, player_id) = world_with_player();
+        // The port boss notices a player at the spawn and would shoot him during the step.
+        world.enemies.clear();
         let car = &mut world.vehicles[0];
         car.driver_id = player_id;
         car.pos.y += 30.0;
@@ -3163,6 +3119,118 @@ mod tests {
         id
     }
 
+    #[test]
+    fn monster_spawn_matches_cfg() {
+        let tables = GameTables::shared();
+        assert_eq!(tables.monsters.len(), 421);
+        let (mut world, _, _) = world_with_player();
+        let or = |value: f32, fallback: f32| if value > 0.0 { value } else { fallback };
+        for row in &tables.monsters {
+            let id = row.id;
+            let monster = MonsterRef { table: MONSTER_TABLE, id };
+            world.enemies.clear();
+            world.gm_spawn_monster(monster);
+            let enemy = &world.enemies[0];
+            let body = if id == 1004 { EnemyKind::ArmoredInfected } else { EnemyKind::Infected };
+            assert_eq!((enemy.cfg, enemy.kind), (monster, body), "{id}");
+            assert_eq!((enemy.hp, enemy.max_hp), (row.hp as u32, row.hp as u32), "{id}");
+
+            let spec = world.monster_specs.spec(monster).unwrap();
+            let walk = or(row.walk_speed, 0.8);
+            assert_eq!((spec.walk_speed, spec.run_speed, spec.patrol_speed), (walk, or(row.run_speed, 2.0), walk), "{id}");
+            assert_eq!(
+                (spec.defence_range, spec.follow_range, spec.free_move_range, spec.attack_range),
+                (or(row.defence_range, 24.0), or(row.follow_range, 55.0), or(row.free_move_range, 10.0), or(row.attack_range, 2.5)),
+                "{id}"
+            );
+            assert_eq!(spec.attack_cooldown_secs, or(row.attack_space_time / 1000.0, 1.45), "{id}");
+            let damage = if let Some(weapon) = tables.close_weapons.iter().find(|w| w.id == row.near_weapon_id) {
+                weapon.base_damage as u16
+            } else if let Some(gun) = tables.guns.iter().find(|gun| gun.id == row.weapon_id) {
+                let direct = gun.factors[33];
+                let base = if direct > 1.0 {
+                    direct
+                } else {
+                    tables.throws.iter().find(|t| t.id == row.bullet_id).unwrap().damage as f32
+                };
+                let bullet = tables.bullets.iter().find(|b| b.id == row.bullet_id).unwrap();
+                (base * bullet.role_damage_factor).round() as u16
+            } else if id == 1004 {
+                12
+            } else {
+                10
+            };
+            assert_eq!(spec.damage, damage, "{id}");
+        }
+
+        // Literal pins: HP, run, walk, attack range, cooldown, damage.
+        for (id, pin) in [
+            (1000, (240, 5.9, 1.1, 2.0, 1.8, 10)),
+            (1004, (240, 5.9, 1.1, 2.0, 1.5, 12)),
+        ] {
+            let monster = MonsterRef { table: MONSTER_TABLE, id };
+            let spec = world.monster_specs.spec(monster).unwrap();
+            let hp = monster_hp(monster, &tables).unwrap();
+            assert_eq!((hp, spec.run_speed, spec.walk_speed, spec.attack_range, spec.attack_cooldown_secs, spec.damage), pin, "{id}");
+        }
+        // One row for each weapon link: two close weapons, a gun, and a rocket whose damage is in ThrowCfg.
+        for (id, damage) in [(142, 100), (10002, 10), (143, 53), (147, 1500)] {
+            let monster = MonsterRef { table: MONSTER_TABLE, id };
+            assert_eq!(world.monster_specs.spec(monster).unwrap().damage, damage, "{id}");
+        }
+        // The boss tables share ids.
+        for (table, id, hp) in [
+            (HELICOPTER_MONSTER_TABLE, 1, 71_500),
+            (TANK_MONSTER_TABLE, 1, 110_000),
+            (TANK_MONSTER_TABLE, 1001, 71_500),
+            (PORT_BOSS_MONSTER_TABLE, 2, 100_000),
+            (PORT_BOSS_MONSTER_TABLE, 3, 33_000),
+        ] {
+            world.enemies.clear();
+            world.gm_spawn_monster(MonsterRef { table, id });
+            assert_eq!((world.enemies[0].hp, world.enemies[0].max_hp), (hp, hp), "table {table} id {id}");
+        }
+        world.enemies.clear();
+        world.gm_spawn_monster(MonsterRef { table: MONSTER_TABLE, id: 999_999 });
+        assert!(world.enemies.is_empty(), "no row, no monster");
+    }
+
+    #[test]
+    fn a_monster_runs_and_hits_by_its_cfg_row() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        // 1000 runs 5.9 m/s; it stands 10 m from the player.
+        lone_enemy(&mut world, EnemyKind::Infected, at + Vec3::X * 10.0, 240);
+        world.step_enemies(0.1, 0.0);
+        let moved = world.enemies[0].home_pos.xz().distance(world.enemies[0].pos.xz());
+        assert!((moved - 0.59).abs() < 1e-3, "moved {moved}");
+
+        // 1004 takes 12 HP every 1.5 s; 2.05 m is beyond its reach of 2.
+        for (metres, hp, cooldown) in [(2.05, 100, 0.0), (1.0, 88, 1.5)] {
+            world.enemies = generate_default_enemies(&world.terrain);
+            lone_enemy(&mut world, EnemyKind::ArmoredInfected, at + Vec3::X * metres, 240);
+            world.players.get_mut(&pid).unwrap().hp = 100;
+            world.step_enemies(0.0, 0.0);
+            assert_eq!(world.players[&pid].hp, hp, "{metres} m");
+            assert_eq!(world.enemies[0].attack_cooldown, cooldown, "{metres} m");
+        }
+    }
+
+    #[test]
+    fn a_map_switch_keeps_the_boss_hp() {
+        let mut world = ServerWorld::new("Boss HP");
+        let bosses = |world: &ServerWorld| {
+            let mut hp: Vec<_> = world.enemies.iter().filter(|e| e.kind.is_world_boss()).map(|e| (e.hp, e.max_hp)).collect();
+            hp.sort_unstable();
+            hp
+        };
+        let expected = [(71_500, 71_500), (100_000, 100_000), (110_000, 110_000)];
+        assert_eq!(bosses(&world), expected);
+        world.configure_battle_session(3, BattleModeRules::default());
+        assert_eq!(world.terrain.map_id, 3);
+        assert_eq!(bosses(&world), expected);
+    }
+
     fn held(world: &ServerWorld, pid: u16, item_id: i32) -> i32 {
         world.players[&pid].inventory.amount(item_id)
     }
@@ -3299,7 +3367,7 @@ mod tests {
             .accept_or_reject_client("127.0.0.1:31043".parse().unwrap(), "Account_B".to_owned())
             .unwrap();
         let player_pos = world.players[&pid].pos;
-        lone_enemy(&mut world, EnemyKind::ZombieRunner, player_pos + Vec3::X, 120);
+        lone_enemy(&mut world, EnemyKind::Infected, player_pos + Vec3::X, 120);
         world.vehicles[0].driver_id = pid;
         let player = world.players.get_mut(&pid).unwrap();
         player.max_hp = 130;
@@ -3848,7 +3916,7 @@ mod tests {
     fn an_electric_turret_needs_a_running_generator_within_28_metres() {
         let (mut world, _, pid) = world_with_player();
         let at = world.players[&pid].pos;
-        lone_enemy(&mut world, EnemyKind::ZombieRunner, at + Vec3::X * 10.0, 1000);
+        lone_enemy(&mut world, EnemyKind::Infected, at + Vec3::X * 10.0, 1000);
         for (metres, enemy_hp) in [(28.5, 1000), (27.5, 1000 - 34)] {
             world.structures = vec![
                 structure(1, pid, BuildPieceKind::ElectricTurret, 1, at),
@@ -3864,7 +3932,7 @@ mod tests {
     fn a_generator_drains_its_fuel_and_a_powered_turret_damages_an_enemy() {
         let (mut world, _, pid) = world_with_player();
         let at = world.players[&pid].pos;
-        lone_enemy(&mut world, EnemyKind::ZombieRunner, at + Vec3::X * 10.0, 1000);
+        lone_enemy(&mut world, EnemyKind::Infected, at + Vec3::X * 10.0, 1000);
         world.structures = vec![structure(1, pid, BuildPieceKind::ElectricTurret, 1, at)];
         world.step_turrets(0.1);
         assert_eq!(world.enemies[0].hp, 1000, "no power, no shot");
@@ -3908,7 +3976,7 @@ mod tests {
     fn a_hit_enemy_kill_pays_wood_and_iron_four_times_as_much_for_a_boss() {
         use crate::net::protocol::OP_HIT_ENEMY;
         for (kind, mult, exp, drop, effect, respawn) in [
-            (EnemyKind::ZombieRunner, 1, 150, LootDropKind::DropSack, 4, 35.0),
+            (EnemyKind::Infected, 1, 150, LootDropKind::DropSack, 4, 35.0),
             (EnemyKind::PortBossMech, 4, 500, LootDropKind::SeniorCrate, 39, 90.0),
         ] {
             let (mut world, address, pid) = world_with_player();
@@ -4114,11 +4182,11 @@ mod tests {
         send(&mut client, 11, PacketKind::WorldStateSync {
             world_rev: 7, hp: 100, wood: 0, stone: 0, iron: 0, fiber: 0, ammo: 0, bandages: 0,
             base_power_pct: 0, nodes: Vec::new(), drops: Vec::new(),
-            enemies: vec![enemy(1, 0, 1004), enemy(2, 4, 1004)],
+            enemies: vec![enemy(1, 0, 1004), enemy(2, 4, 1004), enemy(3, 0, 999_999)],
             vehicles: vec![vehicle(1, 86049), vehicle(2, 86099)],
         });
         let enemies: Vec<_> = client.enemies.values().map(|e| (e.id, e.kind, e.hp, e.max_hp)).collect();
-        assert_eq!(enemies, [(1, EnemyKind::PortBrute, 70_000, 100_000)]);
+        assert_eq!(enemies, [(1, EnemyKind::ArmoredInfected, 70_000, 100_000)]);
         let vehicles: Vec<_> = client.vehicles.values().map(|v| (v.id, v.kind, v.hp, v.max_hp)).collect();
         assert_eq!(vehicles, [(1, crate::world_physics::VehicleKind::HuracanSportsCar, 700, 900)]);
         assert_eq!(pieces(&client), wall, "WorldStateSync leaves the structures alone");

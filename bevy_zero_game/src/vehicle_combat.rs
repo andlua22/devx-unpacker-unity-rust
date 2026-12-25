@@ -16,7 +16,9 @@ use crate::config::{
 };
 use crate::gun_stats::{GunStats, GunStatsTable, projectile_damage_from_cfg};
 use crate::sim::tables::GameTables;
-use crate::world_physics::EnemyKind;
+use crate::sim::ids::{
+    HELICOPTER_MONSTER_TABLE, MonsterRef, PORT_BOSS_MONSTER_TABLE, TANK_MONSTER_TABLE,
+};
 
 /// One mounted gun resolved from the native config tables.
 #[derive(Debug, Clone, Default)]
@@ -149,7 +151,8 @@ impl BossCombatSpec {
 pub struct VehicleCombatTable {
     /// Keyed by `cfg.VehicleCfg` id.
     vehicles: HashMap<i32, VehicleCombatSpec>,
-    bosses: HashMap<u8, BossCombatSpec>,
+    /// Keyed by the monster row: the ids of the three boss tables overlap.
+    bosses: HashMap<MonsterRef, BossCombatSpec>,
 }
 
 impl VehicleCombatTable {
@@ -197,9 +200,9 @@ impl VehicleCombatTable {
         }
 
         let mut bosses = HashMap::new();
-        if let Some(cfg) = helicopters.iter().find(|cfg| cfg.id == 1) {
+        for cfg in helicopters {
             bosses.insert(
-                EnemyKind::BossHelicopter as u8,
+                MonsterRef { table: HELICOPTER_MONSTER_TABLE, id: cfg.id },
                 boss_spec(
                     cfg.id,
                     cfg.hp,
@@ -215,9 +218,9 @@ impl VehicleCombatTable {
                 ),
             );
         }
-        if let Some(cfg) = tanks_boss.iter().find(|cfg| cfg.id == 1) {
+        for cfg in tanks_boss {
             bosses.insert(
-                EnemyKind::BossTank as u8,
+                MonsterRef { table: TANK_MONSTER_TABLE, id: cfg.id },
                 boss_spec(
                     cfg.id,
                     cfg.hp,
@@ -235,7 +238,7 @@ impl VehicleCombatTable {
         }
         // The harbor mech has no `GunCfg` row for its laser (only `BulletCfg`/
         // `ThrowCfg`), so resolve that mount straight from the throw row.
-        if let Some(cfg) = port_bosses.iter().find(|cfg| cfg.id == 2).or_else(|| port_bosses.first()) {
+        for cfg in port_bosses {
             let mut spec = BossCombatSpec {
                 cfg_id: cfg.id,
                 max_hp: cfg.hp.max(1) as u32,
@@ -255,7 +258,7 @@ impl VehicleCombatTable {
             if let Some(weapon) = spec.machine_gun.as_mut() {
                 weapon.stats.range_m = weapon.stats.range_m.max(cfg.attack_range);
             }
-            bosses.insert(EnemyKind::PortBossMech as u8, spec);
+            bosses.insert(MonsterRef { table: PORT_BOSS_MONSTER_TABLE, id: cfg.id }, spec);
         }
 
         Ok(Self {
@@ -268,8 +271,8 @@ impl VehicleCombatTable {
         self.vehicles.get(&cfg_id)
     }
 
-    pub fn boss(&self, kind: EnemyKind) -> Option<&BossCombatSpec> {
-        self.bosses.get(&(kind as u8))
+    pub(crate) fn boss(&self, monster: MonsterRef) -> Option<&BossCombatSpec> {
+        self.bosses.get(&monster)
     }
 }
 
@@ -396,7 +399,8 @@ pub fn approach_angle(current: f32, target: f32, max_step: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_physics::{ReplicatedVehicle, VehicleKind};
+    use crate::sim::ids::monster_ref;
+    use crate::world_physics::{EnemyKind, ReplicatedVehicle, VehicleKind};
 
     fn cfg_dir() -> std::path::PathBuf {
         crate::config::resolve_assets_root().join("config")
@@ -422,17 +426,25 @@ mod tests {
         assert!((heli.primary().unwrap().cooldown_secs() - 3.5).abs() < 1e-4);
         assert!((heli.secondary().unwrap().cooldown_secs() - 0.08).abs() < 1e-4);
 
-        let boss_heli = table.boss(EnemyKind::BossHelicopter).unwrap();
+        let boss_heli = table.boss(monster_ref(EnemyKind::BossHelicopter)).unwrap();
         assert_eq!(boss_heli.machine_gun_damage(), 50);
         assert_eq!(boss_heli.bazooka_damage(), 400);
         assert_eq!(boss_heli.max_hp, 71500);
 
-        let boss_tank = table.boss(EnemyKind::BossTank).unwrap();
+        let boss_tank = table.boss(monster_ref(EnemyKind::BossTank)).unwrap();
         assert_eq!(boss_tank.machine_gun_damage(), 40);
         assert_eq!(boss_tank.bazooka_damage(), 400);
         assert_eq!(boss_tank.max_hp, 110000);
 
-        let port_boss = table.boss(EnemyKind::PortBossMech).unwrap();
+        // Rows that share an id keep their own values.
+        for (table_no, id, hp) in [
+            (HELICOPTER_MONSTER_TABLE, 1001, 71_500),
+            (TANK_MONSTER_TABLE, 1001, 71_500),
+            (PORT_BOSS_MONSTER_TABLE, 3, 33_000),
+        ] {
+            assert_eq!(table.boss(MonsterRef { table: table_no, id }).unwrap().max_hp, hp);
+        }
+        let port_boss = table.boss(monster_ref(EnemyKind::PortBossMech)).unwrap();
         assert_eq!(port_boss.max_hp, 100000);
         assert_eq!(port_boss.machine_gun.as_ref().unwrap().gun_id, 52505);
         assert_eq!(port_boss.bazooka.as_ref().unwrap().gun_id, 52504);

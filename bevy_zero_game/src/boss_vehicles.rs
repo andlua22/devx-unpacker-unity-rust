@@ -1066,7 +1066,7 @@ fn drive_boss_and_tank_controllers_system(
         let boss_cfg = ctx
             .combat_opt
             .as_deref()
-            .and_then(|table| table.boss(enemy.kind));
+            .and_then(|table| table.boss(rep.cfg));
         let Some(mut state) = state_opt else {
             let intact_child = children_opt.and_then(|ch| {
                 ch.iter()
