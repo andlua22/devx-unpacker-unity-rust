@@ -254,6 +254,8 @@ pub const OP_DEMOLISH_BUILD: u8 = 13;
 pub const OP_ROTATE_BUILD: u8 = 14;
 pub const OP_REPAIR_BUILD: u8 = 15;
 pub const OP_RELOAD_WEAPON: u8 = 16;
+/// Reserved: no client sends it and the server ignores it.
+#[cfg_attr(not(test), allow(dead_code))]
 pub const OP_BUILD_CHILD_PART: u8 = 17;
 pub const OP_CHANGE_BUILDING_SKIN: u8 = 18;
 pub const OP_PICKUP_BUILDING: u8 = 19;
@@ -388,7 +390,7 @@ pub struct GsToBsHandoffDto {
 
 /// Sub-codes for [`PacketKind::LobbySyncRequest`] and [`PacketKind::LobbySyncResponse`].
 pub const LOBBY_OP_SHOP_BUY: u8 = 1;
-pub const LOBBY_OP_CLAIM_MAIL: u8 = 2;
+// Lobby op code 2 is reserved.
 pub const LOBBY_OP_CLAIM_ACHIEVEMENT: u8 = 3;
 pub const LOBBY_OP_UPGRADE_TALENT: u8 = 4;
 pub const LOBBY_OP_CREATE_OR_JOIN_LEGION: u8 = 5;

@@ -36,12 +36,10 @@ use super::gs::BattleModeRules;
 use super::interest::{InterestGrid, SpatialPeer};
 use super::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
-    BTN_SPRINT, GsToBsHandoffDto, LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CLAIM_MAIL,
-    LOBBY_OP_CREATE_OR_JOIN_LEGION, LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD,
-    LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
+    BTN_SPRINT, GsToBsHandoffDto, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
     NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState,
-    NetSoundBroadcast, BagAction, OP_BAG_ACTION, OP_BUILD_CHILD_PART, OP_CHANGE_BUILDING_SKIN,
+    NetSoundBroadcast, BagAction, OP_BAG_ACTION, OP_CHANGE_BUILDING_SKIN,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
     PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
@@ -206,8 +204,6 @@ pub struct ServerWorld {
     pub world_rev: u32,
     last_broadcast_rev: u32,
     pub chat_log: Vec<(u8, u16, String, String)>,
-    pub server_legions: Vec<(u32, String, u32)>,
-    pub player_wallets: HashMap<String, (u32, u32, u32)>,
     pub monster_specs: crate::monster_controller::MonsterSpecTable,
     pub(crate) hand_tools: crate::weapons::HandAttackController,
     pub(crate) gun_stats: GunStatsTable,
@@ -307,11 +303,6 @@ impl ServerWorld {
             world_rev: 1,
             last_broadcast_rev: 0,
             chat_log: Vec::new(),
-            server_legions: vec![
-                (1, "Rust Vanguard".to_owned(), 48),
-                (2, "Harbor Raiders".to_owned(), 32),
-            ],
-            player_wallets: HashMap::new(),
             monster_specs: crate::monster_controller::MonsterSpecTable::default(),
         }
     }
@@ -513,79 +504,6 @@ impl ServerWorld {
             respawn_secs: 0.0,
         });
         self.world_rev = self.world_rev.wrapping_add(1);
-    }
-
-    pub fn apply_lobby_sync(
-        &mut self,
-        src: &SocketAddr,
-        op: u8,
-        target_id: i32,
-        param: i32,
-        text: &str,
-    ) -> PacketKind {
-        let account = self
-            .addr_to_id
-            .get(src)
-            .and_then(|id| self.players.get(id))
-            .map(|p| p.account_name.clone())
-            .unwrap_or_else(|| "Survivor".to_owned());
-        let wallet = self
-            .player_wallets
-            .entry(account.clone())
-            .or_insert((2_500, 50, 180));
-        let mut accepted = true;
-        let msg = match op {
-            LOBBY_OP_SHOP_BUY => {
-                let cost = u32::try_from(param.max(0)).unwrap_or(0);
-                if wallet.0 >= cost {
-                    wallet.0 -= cost;
-                    format!("Purchased shop #{target_id}")
-                } else {
-                    accepted = false;
-                    "Insufficient gold".to_owned()
-                }
-            }
-            LOBBY_OP_CLAIM_MAIL => {
-                wallet.0 = wallet.0.saturating_add(500);
-                wallet.2 = wallet.2.saturating_add(20);
-                format!("Claimed mail #{target_id}")
-            }
-            LOBBY_OP_CLAIM_ACHIEVEMENT => {
-                wallet.0 = wallet.0.saturating_add(250);
-                wallet.1 = wallet.1.saturating_add(15);
-                format!("Claimed achievement #{target_id}")
-            }
-            LOBBY_OP_UPGRADE_TALENT => format!("Talent #{target_id} Lv.{}", param.max(1)),
-            LOBBY_OP_CREATE_OR_JOIN_LEGION => {
-                let clean = clamp_utf8(text.trim(), 48);
-                if !clean.is_empty() && !self.server_legions.iter().any(|(_, n, _)| n == &clean) {
-                    let next_id = self.server_legions.len() as u32 + 1;
-                    self.server_legions.push((next_id, clean.clone(), 1));
-                    format!("Created legion {clean}")
-                } else {
-                    format!("Joined legion #{target_id}")
-                }
-            }
-            LOBBY_OP_FRIEND_ACTION => format!("Friend roster updated ({account})"),
-            LOBBY_OP_QUERY_LEADERBOARD => {
-                let online = self.players.len();
-                format!("Leaderboard: #1 {account} ({online}/{MAX_PLAYERS} online)")
-            }
-            _ => {
-                accepted = false;
-                format!("Unsupported lobby op {op}")
-            }
-        };
-        let (gold, coupons, diamond) = *wallet;
-        PacketKind::LobbySyncResponse {
-            op,
-            target_id,
-            accepted,
-            gold,
-            coupons,
-            diamond,
-            message: clamp_utf8(&msg, 240),
-        }
     }
 
     pub fn active_count(&self) -> usize {
@@ -1551,17 +1469,6 @@ impl NetServerHandle {
                         self.send_to(dst, pkt);
                     }
                 }
-                PacketKind::LobbySyncRequest {
-                    op,
-                    target_id,
-                    param,
-                    text,
-                } => {
-                    let reply = self
-                        .world
-                        .apply_lobby_sync(&src, op, target_id, param, &text);
-                    self.send_to(src, reply);
-                }
                 PacketKind::Disconnect => {
                     self.world.remove_addr(&src);
                 }
@@ -1824,11 +1731,6 @@ impl NetClientState {
         }
         self.last_camera_state_sent = state_code;
         self.send_world_op(OP_CHANGE_CAMERA_STATE, 0, state_code, 0, Vec3::ZERO);
-    }
-
-    #[allow(dead_code)]
-    pub fn send_build_child_part(&mut self, parent_id: u32, kind: u8, rot_steps: u8, pos: Vec3) {
-        self.send_world_op(OP_BUILD_CHILD_PART, parent_id, kind, rot_steps, pos);
     }
 
     pub fn send_change_building_skin(&mut self, target_id: u32, hi: u8, lo: u8) {

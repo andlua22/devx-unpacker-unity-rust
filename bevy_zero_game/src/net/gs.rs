@@ -20,7 +20,7 @@ use crate::crafting::CraftMode;
 use crate::states::AppState;
 
 use super::protocol::{
-    BsServerInfoDto, GsToBsHandoffDto, LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CLAIM_MAIL,
+    BsServerInfoDto, GsToBsHandoffDto, LOBBY_OP_CLAIM_ACHIEVEMENT,
     LOBBY_OP_CREATE_OR_JOIN_LEGION, LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD,
     LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT, MAX_BS_PAGE_ITEMS, PacketEnvelope, PacketKind,
     ServerRealm, decode_packet, encode_packet,
@@ -761,11 +761,6 @@ impl GlobalServerHandle {
                                 accepted = false;
                                 "Insufficient gold".to_owned()
                             }
-                        }
-                        LOBBY_OP_CLAIM_MAIL => {
-                            wallet.0 = wallet.0.saturating_add(500);
-                            wallet.2 = wallet.2.saturating_add(20);
-                            format!("GS claimed mail #{target_id}")
                         }
                         LOBBY_OP_CLAIM_ACHIEVEMENT => {
                             wallet.0 = wallet.0.saturating_add(250);

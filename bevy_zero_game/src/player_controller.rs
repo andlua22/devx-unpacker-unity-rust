@@ -11,7 +11,6 @@ use crate::actor_rig::{
     AnimState, CharacterAnimDriver, UsesBakedGltfAnim, find_hand_socket_entity,
     spawn_modular_character,
 };
-use crate::combat_consts::{CombatConsts, HitZone};
 use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs, GunCfgEntry};
 use crate::ingame::{ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
@@ -109,27 +108,6 @@ impl WeaponStance {
     }
 }
 
-/// Body-part hit zone matching `BasePlayerController.InitBodyColliderRadius` damage scaling.
-#[cfg_attr(not(test), allow(dead_code))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BodyPart {
-    Head,
-    Torso,
-    Limb,
-}
-
-impl BodyPart {
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn damage_multiplier(self) -> f32 {
-        let consts = CombatConsts::default();
-        consts.zone_damage_factor(match self {
-            Self::Head => HitZone::Head,
-            Self::Torso => HitZone::Torso,
-            Self::Limb => HitZone::Leg,
-        })
-    }
-}
-
 /// Shared base state component attached to both the local [`PlayerController`] and every
 /// replicated [`OtherPlayerController`] entity.
 #[allow(dead_code)]
@@ -203,22 +181,6 @@ impl BasePlayerController {
             stance: WeaponStance::Rifle,
             ..default()
         }
-    }
-
-    /// Evaluates the native `ConstsBs` hit-zone multiplier from hit height relative to target
-    /// base `pos.y` and standing collider height.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub fn body_part_damage_multiplier(hit_y_rel: f32, target_height: f32) -> (BodyPart, f32) {
-        let h = target_height.max(1.0);
-        let frac = hit_y_rel / h;
-        let part = if frac >= 0.74 {
-            BodyPart::Head
-        } else if frac >= 0.36 {
-            BodyPart::Torso
-        } else {
-            BodyPart::Limb
-        };
-        (part, part.damage_multiplier())
     }
 
     /// Encodes the canonical wire animation byte matching `PLAYER_ANIM_*`.
@@ -1710,20 +1672,6 @@ mod tests {
         let (ast, aclip, _) = remote.resolve_preferred_clip(None, None);
         assert_eq!(ast, AnimState::Aim);
         assert_eq!(aclip.as_deref(), Some("jujiqiang_pa_miaozhun_stand01"));
-
-        // Body-part multipliers come from the native `ConstsBs` defaults.
-        assert_eq!(
-            BasePlayerController::body_part_damage_multiplier(1.65, 1.8),
-            (BodyPart::Head, 1.5)
-        );
-        assert_eq!(
-            BasePlayerController::body_part_damage_multiplier(1.0, 1.8),
-            (BodyPart::Torso, 1.0)
-        );
-        assert_eq!(
-            BasePlayerController::body_part_damage_multiplier(0.25, 1.8),
-            (BodyPart::Limb, 0.7)
-        );
     }
 
     #[test]

@@ -284,57 +284,6 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_build_child_part(&mut self, pid: u16, param_a: u8, param_b: u8, pos: [f32; 3]) {
-        let Some(p) = self.players.get_mut(&pid) else {
-            return;
-        };
-        let kind = BuildPieceKind::from_u8(param_a);
-        let cost = kind.wood_cost();
-        if p.wood() >= cost {
-            let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
-            let p_pos = Vec3::new(
-                pos[0].clamp(min_b.x, max_b.x),
-                pos[1],
-                pos[2].clamp(min_b.y, max_b.y),
-            );
-            if !self
-                .structures
-                .iter()
-                .any(|s| s.kind == kind && s.pos.distance_squared(p_pos) < 0.25)
-                && p.spend(&[(WOOD_ITEM_ID, cost as i32)])
-            {
-                let id = self.next_build_id;
-                self.next_build_id = self.next_build_id.wrapping_add(1);
-                let max_hp = kind.max_hp_for_tier(1);
-                self.structures.push(ReplicatedStructure {
-                    id,
-                    owner_id: pid,
-                    kind,
-                    tier: 1,
-                    pos: p_pos,
-                    rot_steps: param_b & 3,
-                    hp: max_hp,
-                    max_hp,
-                    is_open: false,
-                });
-                self.pending_effects.push(NetEffectBroadcast {
-                    effect_id: 35,
-                    pos: [p_pos.x, p_pos.y, p_pos.z],
-                    yaw: 0.0,
-                    target_player_id: pid,
-                });
-                self.pending_sounds.push(NetSoundBroadcast {
-                    sound_id: 486,
-                    pos: [p_pos.x, p_pos.y, p_pos.z],
-                    target_player_id: pid,
-                    stop: false,
-                });
-                self.grant_battle_exp(pid, 120);
-                self.world_rev = self.world_rev.wrapping_add(1);
-            }
-        }
-    }
-
     pub(crate) fn op_change_building_skin(&mut self, pid: u16, target_id: u32, param_a: u8, param_b: u8) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;

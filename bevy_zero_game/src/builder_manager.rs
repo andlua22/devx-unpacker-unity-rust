@@ -686,29 +686,7 @@ fn match_entry_for_kind(
     kind: BuildPieceKind,
     entries: &[BuildPartEntry],
 ) -> Option<&BuildPartEntry> {
-    let preferred_id = match kind {
-        BuildPieceKind::Foundation => 24000,
-        BuildPieceKind::Wall => 24012,
-        BuildPieceKind::Roof => 24036,
-        BuildPieceKind::DoorFrame => 24076,
-        BuildPieceKind::Door => 24056,
-        BuildPieceKind::Ramp => 24008,
-        BuildPieceKind::Workbench => 28000,
-        BuildPieceKind::Turret => 504101,
-        BuildPieceKind::Generator => 24080,
-        BuildPieceKind::Battery => 24084,
-        BuildPieceKind::ElectricTurret => 504111,
-        BuildPieceKind::TriangleFoundation => 24004,
-        BuildPieceKind::HalfWall => 24016,
-        BuildPieceKind::WindowWall => 24044,
-        BuildPieceKind::TriangleRoof => 24040,
-        BuildPieceKind::SlopedRoof => 24024,
-        BuildPieceKind::LStairs => 24028,
-        BuildPieceKind::DoubleDoor => 24060,
-        BuildPieceKind::Fence => 24020,
-        BuildPieceKind::TerritoryCabinet => 26006,
-        BuildPieceKind::Furnace => 26508,
-    };
+    let preferred_id = BuildManager::base_part_id(kind, 1);
     if let Some(exact) = entries.iter().find(|e| e.id == preferred_id) {
         return Some(exact);
     }
