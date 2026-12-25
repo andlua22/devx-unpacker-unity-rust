@@ -5958,6 +5958,58 @@ mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
+    /// A version 2 base save as the game writes it today: a generator and a tier 3 wall.
+    const BASE_SAVE_V2: &str = r#"{
+        "version": 2,
+        "wood": 90, "stone": 12, "iron": 7, "fiber": 30, "ammo": 60, "bandages": 2,
+        "generator_fuel": 512,
+        "structures": [
+            {"kind": 8, "tier": 1, "x": 4.2, "y": 12.0, "z": -8.4, "yaw_steps": 2,
+             "hp": 180, "max_hp": 240, "is_open": true, "fuel": 512},
+            {"kind": 1, "tier": 3, "x": 8.4, "y": 12.5, "z": -8.4, "yaw_steps": 1,
+             "hp": 450, "max_hp": 600, "is_open": false, "fuel": 0}
+        ],
+        "owner_key": {"account_name": "Account_A", "server_id": 0},
+        "inventory": {"50001": 90, "50006": 12, "50008": 7},
+        "craft_queue": {"entries": []}
+    }"#;
+
+    #[test]
+    fn a_version_2_base_save_loads_from_disk() {
+        let tmp = std::env::temp_dir().join(format!("bevy_zero_game_base_v2_{}.json", std::process::id()));
+        std::fs::write(&tmp, BASE_SAVE_V2).expect("write v2 fixture");
+        let loaded = BaseSaveData::load_from_disk(&tmp);
+        let _ = std::fs::remove_file(&tmp);
+        let loaded = loaded.expect("version 2 must load");
+
+        assert_eq!(loaded.version, 2);
+        assert_eq!(
+            (loaded.wood, loaded.stone, loaded.iron, loaded.fiber, loaded.ammo, loaded.bandages),
+            (90, 12, 7, 30, 60, 2)
+        );
+        assert_eq!(loaded.generator_fuel, 512);
+        assert_eq!(
+            loaded.structures,
+            [
+                SavedStructureEntry {
+                    kind: 8, tier: 1, x: 4.2, y: 12.0, z: -8.4, yaw_steps: 2,
+                    hp: 180, max_hp: 240, is_open: true, fuel: 512,
+                },
+                SavedStructureEntry {
+                    kind: 1, tier: 3, x: 8.4, y: 12.5, z: -8.4, yaw_steps: 1,
+                    hp: 450, max_hp: 600, is_open: false, fuel: 0,
+                },
+            ]
+        );
+        assert_eq!(
+            loaded.owner_key,
+            Some(LocalRoleKey { account_name: "Account_A".to_owned(), server_id: 0 })
+        );
+        let inventory = loaded.inventory.expect("inventory snapshot");
+        assert_eq!([50001, 50006, 50008].map(|id| inventory.amount(id)), [90, 12, 7]);
+        assert!(loaded.craft_queue.entries.is_empty());
+    }
+
     #[test]
     fn loads_real_effect_audio_build_detect_skin_and_battle_level_configs() {
         let cfg_dir = resolve_assets_root().join("config");

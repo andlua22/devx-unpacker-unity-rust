@@ -5225,4 +5225,466 @@ mod tests {
         assert!((placed.pos.x - (hub.x - 8.4)).abs() < 0.5);
         assert!((placed.pos.z - (hub.y - 8.4)).abs() < 0.5);
     }
+
+    fn structure(id: u32, owner_id: u16, kind: BuildPieceKind, tier: u8, pos: Vec3) -> ReplicatedStructure {
+        let max_hp = kind.max_hp_for_tier(tier);
+        ReplicatedStructure { id, owner_id, kind, tier, pos, rot_steps: 0, hp: max_hp, max_hp, is_open: false }
+    }
+
+    /// Keeps one of the default enemies of \`kind\`, moved to \`pos\`, and removes the others.
+    fn lone_enemy(world: &mut ServerWorld, kind: EnemyKind, pos: Vec3, hp: u32) -> u16 {
+        let mut enemy = world.enemies.iter().find(|enemy| enemy.kind == kind).unwrap().clone();
+        enemy.pos = pos;
+        enemy.home_pos = pos;
+        enemy.hp = hp;
+        let id = enemy.id;
+        world.enemies = vec![enemy];
+        id
+    }
+
+    fn held(world: &ServerWorld, pid: u16, item_id: i32) -> i32 {
+        world.players[&pid].inventory.amount(item_id)
+    }
+
+    fn set_items(world: &mut ServerWorld, pid: u16, item_id: i32, num: i32) {
+        let player = world.players.get_mut(&pid).unwrap();
+        let have = player.inventory.amount(item_id);
+        if have > num {
+            assert!(player.spend(&[(item_id, have - num)]));
+        } else if num > have {
+            player.grant(&world.craft_catalog, &[(item_id, num - have)]);
+        }
+        assert_eq!(player.inventory.amount(item_id), num);
+    }
+
+    fn assert_on_respawn_ring(world: &ServerWorld, pid: u16, radius: f32) {
+        let angle = (f32::from(pid) * 1.1) % std::f32::consts::TAU;
+        let x = world.terrain.spawn_xz.x + angle.cos() * radius;
+        let z = world.terrain.spawn_xz.y + angle.sin() * radius;
+        let expected = Vec3::new(x, world.terrain.ground_y(x, z), z);
+        let pos = world.players[&pid].pos;
+        assert!(pos.distance(expected) < 0.01, "respawn at {pos:?}, expected {expected:?}");
+    }
+
+    #[test]
+    fn harvest_pays_on_every_hit_times_the_gather_multiplier_and_nodes_respawn_after_30_seconds() {
+        use crate::net::protocol::OP_HARVEST_NODE;
+        let (mut world, address, pid) = world_with_player();
+        world.enemies.clear();
+        world.vehicles.clear();
+        world.loot_drops.clear();
+        let node = |id, kind: ResourceNodeKind| ReplicatedResourceNode {
+            id, kind, pos: Vec3::ZERO, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
+        };
+        world.nodes = vec![
+            node(1, ResourceNodeKind::OreBoulder),
+            node(2, ResourceNodeKind::SupplyCrate),
+            node(3, ResourceNodeKind::PineTree),
+        ];
+        let items = [STONE_ITEM_ID, IRON_ITEM_ID, RIFLE_AMMO_ITEM_ID, BANDAGE_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID];
+        let gained = |world: &mut ServerWorld, node_id: u32, tool: u8| {
+            let before = items.map(|id| held(world, pid, id));
+            world.apply_world_op(&address, OP_HARVEST_NODE, node_id, tool, 0, [0.0; 3]);
+            std::array::from_fn::<i32, 6, _>(|i| held(world, pid, items[i]) - before[i])
+        };
+        for multiplier in [1, 3] {
+            world.battle_rules.gather_multiplier = multiplier;
+            let m = i32::from(multiplier);
+            // [stone, iron, ammo, bandage, wood, cloth]: every hit pays, not only the last one.
+            assert_eq!(gained(&mut world, 1, 0), [14 * m, 6 * m, 0, 0, 0, 0]);
+            // The bandage of a crate is not multiplied.
+            assert_eq!(gained(&mut world, 2, 0), [0, 0, 12 * m, 1, 8 * m, 0]);
+            assert_eq!(gained(&mut world, 3, 0), [0, 0, 0, 0, 16 * m, 6 * m]);
+        }
+        // Two hits of 22 each so far; the hatchet (1) takes 42 and the knife (2) takes 30.
+        assert_eq!(world.nodes[0].hp, 150 - 2 * 22);
+        gained(&mut world, 1, 1);
+        assert_eq!(world.nodes[0].hp, 150 - 2 * 22 - 42);
+        gained(&mut world, 1, 2);
+        assert_eq!(world.nodes[0].hp, 150 - 2 * 22 - 42 - 30);
+        assert!(world.loot_drops.is_empty());
+        gained(&mut world, 1, 1);
+        gained(&mut world, 2, 1);
+        assert_eq!((world.nodes[0].hp, world.nodes[0].respawn_secs), (0, 30.0));
+        assert_eq!((world.nodes[1].hp, world.nodes[1].respawn_secs), (0, 30.0));
+        // Only the crate leaves a sack behind.
+        assert_eq!(world.loot_drops.len(), 1);
+        assert_eq!((world.loot_drops[0].kind, world.loot_drops[0].item), (LootDropKind::DropSack, None));
+        assert_eq!(gained(&mut world, 1, 0), [0; 6]);
+
+        for _ in 0..29 {
+            world.step_and_build_snapshots(1.0);
+        }
+        assert_eq!((world.nodes[0].hp, world.nodes[1].hp), (0, 0));
+        world.step_and_build_snapshots(1.0);
+        assert_eq!((world.nodes[0].hp, world.nodes[1].hp), (150, 80));
+    }
+
+    #[test]
+    fn a_player_kill_respawns_the_victim_28_metres_out_and_pays_the_attacker() {
+        let (mut world, address, pid) = world_with_player();
+        let victim_address = "127.0.0.1:31043".parse().unwrap();
+        let victim_id = world
+            .accept_or_reject_client(victim_address, "Account_B".to_owned())
+            .unwrap();
+        let attacker_pos = Vec3::new(world.terrain.spawn_xz.x, 60.0, world.terrain.spawn_xz.y);
+        let victim_pos = attacker_pos + Vec3::Z * 5.0;
+        {
+            let attacker = world.players.get_mut(&pid).unwrap();
+            attacker.pos = attacker_pos;
+            attacker.has_gun = true;
+            attacker.held_item_id = 52211;
+            let victim = world.players.get_mut(&victim_id).unwrap();
+            victim.pos = victim_pos;
+            victim.velocity = Vec3::new(1.0, 2.0, 3.0);
+            victim.max_hp = 130;
+            victim.hp = 1;
+        }
+        let car = world.vehicles.iter_mut().find(|v| v.kind.exposes_driver_visual()).unwrap();
+        car.driver_id = victim_id;
+        let car_id = car.id;
+        let items = [WOOD_ITEM_ID, STONE_ITEM_ID, RIFLE_AMMO_ITEM_ID];
+        let before = items.map(|id| held(&world, pid, id));
+
+        world.apply_world_op(
+            &address,
+            crate::net::protocol::OP_HIT_PLAYER,
+            u32::from(victim_id),
+            crate::combat_consts::HitZone::Torso.wire(),
+            0,
+            (victim_pos + Vec3::Y).to_array(),
+        );
+
+        let victim = &world.players[&victim_id];
+        assert_eq!((victim.hp, victim.velocity), (130, Vec3::ZERO));
+        assert_on_respawn_ring(&world, victim_id, 28.0);
+        assert_eq!(world.vehicles.iter().find(|v| v.id == car_id).unwrap().driver_id, 0);
+        // The round that killed him is already paid for.
+        assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 25);
+        assert_eq!(held(&world, pid, STONE_ITEM_ID), before[1] + 15);
+        assert_eq!(held(&world, pid, RIFLE_AMMO_ITEM_ID), before[2] - 1 + 10);
+    }
+
+    #[test]
+    fn a_monster_kill_respawns_the_player_14_metres_out_with_100_hp() {
+        let (mut world, _, pid) = world_with_player();
+        let player_pos = world.players[&pid].pos;
+        lone_enemy(&mut world, EnemyKind::ZombieRunner, player_pos + Vec3::X, 120);
+        world.vehicles[0].driver_id = pid;
+        let player = world.players.get_mut(&pid).unwrap();
+        player.max_hp = 130;
+        player.hp = 10;
+        player.velocity = Vec3::new(1.0, 2.0, 3.0);
+
+        world.step_enemies(1.0 / 30.0, 0.0);
+
+        let player = &world.players[&pid];
+        // Unlike the other deaths: a fixed 100 HP whatever max_hp is, and the velocity stays.
+        assert_eq!((player.hp, player.velocity), (100, Vec3::new(1.0, 2.0, 3.0)));
+        assert_on_respawn_ring(&world, pid, 14.0);
+        assert_eq!(world.vehicles[0].driver_id, 0);
+    }
+
+    #[test]
+    fn a_destroyed_vehicle_takes_65_hp_from_its_driver() {
+        use crate::net::protocol::OP_HIT_VEHICLE;
+        let (mut world, address, pid) = world_with_player();
+        let driver_address = "127.0.0.1:31043".parse().unwrap();
+        let driver_id = world
+            .accept_or_reject_client(driver_address, "Account_B".to_owned())
+            .unwrap();
+        let (car_id, car_pos) = (world.vehicles[0].id, world.vehicles[0].pos);
+        let hit = |world: &mut ServerWorld, damage: u8| {
+            world.apply_world_op(&address, OP_HIT_VEHICLE, u32::from(car_id), 0, damage, [0.0; 3]);
+        };
+        world.vehicles[0].driver_id = driver_id;
+        world.vehicles[0].hp = 200;
+        world.vehicles[0].velocity = Vec3::X;
+        // The client's damage byte counts, held to 4..=180.
+        hit(&mut world, 0);
+        assert_eq!(world.vehicles[0].hp, 196);
+        hit(&mut world, 255);
+        assert_eq!(world.vehicles[0].hp, 16);
+        assert_eq!(world.players[&driver_id].hp, 100);
+        hit(&mut world, 16);
+        assert_eq!((world.vehicles[0].hp, world.vehicles[0].driver_id), (0, 0));
+        assert_eq!(world.vehicles[0].velocity, Vec3::ZERO);
+        assert_eq!(world.players[&driver_id].hp, 35);
+        assert_eq!(world.players[&driver_id].pos, car_pos + Vec3::new(2.4, 0.6, 0.0));
+        assert_eq!(world.players[&pid].hp, 100);
+        let effect = world.pending_effects.last().unwrap();
+        assert_eq!((effect.effect_id, effect.target_player_id), (39, pid));
+        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 274);
+
+        // A driver with 65 HP or less dies of it: full HP, 28 m out, velocity untouched.
+        world.vehicles[0].driver_id = driver_id;
+        world.vehicles[0].hp = 4;
+        let driver = world.players.get_mut(&driver_id).unwrap();
+        driver.max_hp = 130;
+        driver.hp = 65;
+        driver.velocity = Vec3::new(1.0, 2.0, 3.0);
+        hit(&mut world, 4);
+        let driver = &world.players[&driver_id];
+        assert_eq!((driver.hp, driver.velocity), (130, Vec3::new(1.0, 2.0, 3.0)));
+        assert_on_respawn_ring(&world, driver_id, 28.0);
+    }
+
+    #[test]
+    fn repairing_a_vehicle_costs_15_wood_and_10_iron() {
+        use crate::net::protocol::OP_REPAIR_VEHICLE;
+        use crate::world_physics::VehicleKind;
+        let (mut world, address, pid) = world_with_player();
+        let car = world.vehicles.iter().position(|v| v.kind == VehicleKind::OffroadJeep).unwrap();
+        let other = world.vehicles.iter().position(|v| v.kind == VehicleKind::ArmoredTank).unwrap();
+        let car_id = u32::from(world.vehicles[car].id);
+        let other_id = u32::from(world.vehicles[other].id);
+        world.players.get_mut(&pid).unwrap().pos = world.vehicles[car].pos;
+        let (max_hp, max_fuel) = (world.vehicles[car].max_hp, world.vehicles[car].max_fuel);
+        let repair = |world: &mut ServerWorld, id: u32| {
+            world.apply_world_op(&address, OP_REPAIR_VEHICLE, id, 0, 0, [0.0; 3]);
+        };
+        let materials = |world: &ServerWorld| (held(world, pid, WOOD_ITEM_ID), held(world, pid, IRON_ITEM_ID));
+        set_items(&mut world, pid, WOOD_ITEM_ID, 100);
+        set_items(&mut world, pid, IRON_ITEM_ID, 45);
+
+        world.vehicles[car].hp = 100;
+        world.vehicles[car].fuel = 200.0;
+        repair(&mut world, car_id);
+        assert_eq!((world.vehicles[car].hp, world.vehicles[car].fuel), (280, 350.0));
+        assert_eq!(materials(&world), (85, 35));
+
+        world.vehicles[car].hp = max_hp - 10;
+        world.vehicles[car].fuel = max_fuel - 10.0;
+        repair(&mut world, car_id);
+        assert_eq!((world.vehicles[car].hp, world.vehicles[car].fuel), (max_hp, max_fuel));
+        assert_eq!(materials(&world), (70, 25));
+
+        // A whole vehicle is still charged for.
+        repair(&mut world, car_id);
+        assert_eq!(materials(&world), (55, 15));
+
+        // The named vehicle is only a candidate: the nearest one is repaired. A wreck comes back.
+        world.vehicles[car].hp = 0;
+        world.vehicles[other].hp = 100;
+        repair(&mut world, other_id);
+        assert_eq!((world.vehicles[car].hp, world.vehicles[other].hp), (180, 100));
+        assert_eq!(materials(&world), (40, 5));
+
+        repair(&mut world, car_id);
+        assert_eq!(world.vehicles[car].hp, 180);
+        assert_eq!(materials(&world), (40, 5));
+    }
+
+    #[test]
+    fn a_door_toggles_for_anybody_from_anywhere_and_other_pieces_do_not() {
+        use crate::net::protocol::OP_TOGGLE_DOOR;
+        let (mut world, address, _) = world_with_player();
+        let far = Vec3::splat(900.0);
+        world.structures = vec![
+            structure(1, 999, BuildPieceKind::Door, 1, far),
+            structure(2, 999, BuildPieceKind::DoubleDoor, 1, far),
+            structure(3, 999, BuildPieceKind::Wall, 1, far),
+        ];
+        let open = |world: &ServerWorld| world.structures.iter().map(|s| s.is_open).collect::<Vec<_>>();
+        for id in [1, 2, 3] {
+            world.apply_world_op(&address, OP_TOGGLE_DOOR, id, 0, 0, [0.0; 3]);
+        }
+        assert_eq!(open(&world), [true, true, false]);
+        for id in [1, 2, 3] {
+            world.apply_world_op(&address, OP_TOGGLE_DOOR, id, 0, 0, [0.0; 3]);
+        }
+        assert_eq!(open(&world), [false, false, false]);
+    }
+
+    #[test]
+    fn upgrades_cost_stone_and_iron_by_tier_and_stop_at_tier_4() {
+        use crate::net::protocol::OP_UPGRADE_BUILD;
+        let (mut world, address, pid) = world_with_player();
+        for (kind, hp) in [(BuildPieceKind::Workbench, [320, 480, 640]), (BuildPieceKind::Wall, [400, 600, 800])] {
+            // Somebody else's piece, far away: neither is checked.
+            world.structures = vec![structure(1, 999, kind, 1, Vec3::splat(900.0))];
+            let upgrade = |world: &mut ServerWorld| {
+                world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
+            };
+            let materials = |world: &ServerWorld| (held(world, pid, STONE_ITEM_ID), held(world, pid, IRON_ITEM_ID));
+            set_items(&mut world, pid, STONE_ITEM_ID, 19);
+            set_items(&mut world, pid, IRON_ITEM_ID, 100);
+            upgrade(&mut world);
+            assert_eq!((world.structures[0].tier, materials(&world)), (1, (19, 100)));
+
+            set_items(&mut world, pid, STONE_ITEM_ID, 200);
+            world.structures[0].hp = 1;
+            upgrade(&mut world);
+            let piece = &world.structures[0];
+            assert_eq!((piece.tier, piece.hp, piece.max_hp), (2, hp[0], hp[0]), "{kind:?}");
+            assert_eq!(materials(&world), (180, 100));
+
+            set_items(&mut world, pid, IRON_ITEM_ID, 14);
+            upgrade(&mut world);
+            assert_eq!((world.structures[0].tier, materials(&world)), (2, (180, 14)));
+
+            set_items(&mut world, pid, IRON_ITEM_ID, 100);
+            upgrade(&mut world);
+            let piece = &world.structures[0];
+            assert_eq!((piece.tier, piece.hp, piece.max_hp), (3, hp[1], hp[1]), "{kind:?}");
+            assert_eq!(materials(&world), (140, 85));
+
+            upgrade(&mut world);
+            let piece = &world.structures[0];
+            assert_eq!((piece.tier, piece.hp, piece.max_hp), (4, hp[2], hp[2]), "{kind:?}");
+            assert_eq!(materials(&world), (80, 55));
+
+            upgrade(&mut world);
+            assert_eq!((world.structures[0].tier, materials(&world)), (4, (80, 55)));
+        }
+    }
+
+    #[test]
+    fn demolish_refunds_half_the_wood_and_pickup_all_of_it_at_any_tier() {
+        let (mut world, address, pid) = world_with_player();
+        let near = world.players[&pid].pos + Vec3::X * 3.0;
+        for (kind, half, full) in [(BuildPieceKind::Workbench, 15, 30), (BuildPieceKind::Wall, 7, 15)] {
+            // Demolish also takes another player's piece while raiding is on; pickup never does.
+            for (op, owner_id, refund) in [
+                (crate::net::protocol::OP_DEMOLISH_BUILD, pid, half),
+                (crate::net::protocol::OP_DEMOLISH_BUILD, 999, half),
+                (OP_PICKUP_BUILDING, pid, full),
+                (OP_PICKUP_BUILDING, 999, 0),
+            ] {
+                world.structures = vec![structure(1, owner_id, kind, 3, near)];
+                let wood = held(&world, pid, WOOD_ITEM_ID);
+                world.apply_world_op(&address, op, 1, 0, 0, [0.0; 3]);
+                assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + refund, "{kind:?} op {op} owner {owner_id}");
+                assert_eq!(world.structures.len(), usize::from(refund == 0));
+            }
+        }
+    }
+
+    #[test]
+    fn a_generator_drains_its_fuel_and_a_powered_turret_damages_an_enemy() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        lone_enemy(&mut world, EnemyKind::ZombieRunner, at + Vec3::X * 10.0, 1000);
+        world.structures = vec![structure(1, pid, BuildPieceKind::ElectricTurret, 1, at)];
+        world.step_turrets(0.1);
+        assert_eq!(world.enemies[0].hp, 1000, "no power, no shot");
+
+        world.structures.push(structure(2, pid, BuildPieceKind::Generator, 1, at + Vec3::Z * 20.0));
+        world.generator_fuels.insert(2, 600.0);
+        world.step_power_grid(10.0);
+        assert!((world.generator_fuels[&2] - 593.5).abs() < 1e-3, "0.65 fuel per second");
+        assert!(world.structures[1].is_open);
+        assert_eq!(world.base_power_pct, 59);
+
+        world.step_turrets(0.1);
+        assert_eq!(world.enemies[0].hp, 1000 - 34);
+        world.step_turrets(0.1);
+        assert_eq!(world.enemies[0].hp, 1000 - 34, "the turret cools down between shots");
+
+        // The plain turret needs no power and hits for less.
+        world.structures = vec![structure(3, pid, BuildPieceKind::Turret, 1, at)];
+        world.step_turrets(0.1);
+        assert_eq!(world.enemies[0].hp, 1000 - 34 - 22);
+
+        // Its kill pays the owner 10 wood and leaves a sack.
+        world.enemies[0].hp = 1;
+        world.loot_drops.clear();
+        let wood = held(&world, pid, WOOD_ITEM_ID);
+        world.step_turrets(1.0);
+        assert_eq!(world.enemies[0].hp, 0);
+        assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + 10);
+        assert_eq!(world.loot_drops.iter().map(|d| d.kind).collect::<Vec<_>>(), [LootDropKind::DropSack]);
+
+        // An empty generator stops.
+        world.generator_fuels.insert(2, 0.0);
+        world.structures = vec![structure(2, pid, BuildPieceKind::Generator, 1, at)];
+        world.structures[0].is_open = true;
+        world.step_power_grid(1.0);
+        assert!(!world.structures[0].is_open);
+        assert_eq!(world.base_power_pct, 0);
+    }
+
+    #[test]
+    fn a_hit_enemy_kill_pays_wood_and_iron_four_times_as_much_for_a_boss() {
+        use crate::net::protocol::OP_HIT_ENEMY;
+        for (kind, mult, exp, drop, effect, respawn) in [
+            (EnemyKind::ZombieRunner, 1, 150, LootDropKind::DropSack, 4, 35.0),
+            (EnemyKind::PortBossMech, 4, 500, LootDropKind::SeniorCrate, 39, 90.0),
+        ] {
+            let (mut world, address, pid) = world_with_player();
+            // No weapon, ammo or range is checked outside a vehicle.
+            let id = u32::from(lone_enemy(&mut world, kind, Vec3::splat(900.0), 100));
+            world.loot_drops.clear();
+            let hit = |world: &mut ServerWorld, damage: u8| {
+                world.apply_world_op(&address, OP_HIT_ENEMY, id, 0, damage, [0.0; 3]);
+            };
+            let items = [WOOD_ITEM_ID, IRON_ITEM_ID];
+            let before = items.map(|item| held(&world, pid, item));
+            // The client's damage byte counts, held to 5..=85.
+            hit(&mut world, 0);
+            assert_eq!(world.enemies[0].hp, 95);
+            hit(&mut world, 255);
+            assert_eq!(world.enemies[0].hp, 10);
+            assert_eq!(items.map(|item| held(&world, pid, item)), before);
+            let battle_exp = world.players[&pid].battle_exp;
+
+            hit(&mut world, 10);
+            assert_eq!((world.enemies[0].hp, world.enemies[0].respawn_secs), (0, respawn));
+            assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 15 * mult);
+            assert_eq!(held(&world, pid, IRON_ITEM_ID), before[1] + 8 * mult);
+            assert_eq!(world.players[&pid].battle_exp, battle_exp + exp);
+            assert_eq!(world.loot_drops.iter().map(|d| d.kind).collect::<Vec<_>>(), [drop]);
+            assert_eq!(world.pending_effects.last().unwrap().effect_id, effect);
+            assert_eq!(world.pending_sounds.iter().any(|s| s.sound_id == 274), kind.is_world_boss());
+        }
+    }
+
+    #[test]
+    fn an_exported_base_imports_with_kind_tier_hp_yaw_open_and_fuel() {
+        let (mut world, address, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        let mut generator = structure(1, pid, BuildPieceKind::Generator, 1, at);
+        (generator.rot_steps, generator.hp) = (3, 123);
+        let mut wall = structure(2, pid, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2);
+        (wall.rot_steps, wall.hp) = (2, 55);
+        let mut door = structure(3, pid, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2);
+        (door.rot_steps, door.is_open, door.max_hp) = (1, true, 7);
+        let mut wreck = structure(4, pid, BuildPieceKind::Roof, 1, at);
+        wreck.hp = 0;
+        world.structures = vec![generator, wall, door, wreck];
+        world.generator_fuels.insert(1, 321.7);
+        world.generator_active.insert(1, false);
+
+        let restore = |world: &ServerWorld| {
+            let mut restored = ServerWorld::new("Base round trip");
+            let owner = restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+            restored.import_saved_base(&world.export_saved_base(pid)).unwrap();
+            (restored, owner)
+        };
+        let (restored, owner) = restore(&world);
+        let pieces: Vec<_> = restored
+            .structures
+            .iter()
+            .map(|s| (s.owner_id, s.kind, s.tier, s.pos, s.rot_steps, s.hp, s.max_hp, s.is_open))
+            .collect();
+        // A piece at 0 HP is not saved; a max_hp below the tier's is raised to it.
+        assert_eq!(
+            pieces,
+            [
+                (owner, BuildPieceKind::Generator, 1, at, 3, 123, 240, false),
+                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2, 2, 55, 600, false),
+                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2, 1, 360, 360, true),
+            ]
+        );
+        let gen_id = restored.structures[0].id;
+        // Fuel is saved in whole units, and a switched-off generator comes back switched on.
+        assert_eq!(restored.generator_fuels[&gen_id], 321.0);
+        assert!(restored.generator_active[&gen_id]);
+        assert_eq!(restored.generator_fuels.len(), 1);
+
+        // An empty generator comes back with 200 fuel.
+        world.generator_fuels.insert(1, 0.0);
+        let (restored, _) = restore(&world);
+        assert_eq!(restored.generator_fuels[&restored.structures[0].id], 200.0);
+    }
 }
