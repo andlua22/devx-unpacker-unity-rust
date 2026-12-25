@@ -3,7 +3,7 @@
 
 Keeps `<repo>/test/` strictly read-only:
 1. Extracts `sceneprefab/*.ab`, `scenetexture/*.ab`, `partinfo_mesh/*.ab`, and `partinfo_material/*.ab`
-   from `test/lite4.0.apk` + `test/sceneprefab/*.ab` into a temporary workspace and exports all unique
+   from `test/lite4.0.apk` + `test/cdn-2026-12-25/lite/sceneprefab/*.ab` into a temporary workspace and exports all unique
    3D world prefabs referenced across Maps 1, 3, 5, and 6 into `assets/world_prefabs/<stem>.glb`.
 2. Post-processes every exported GLB:
    - Deduplicates multi-root scenes so only the Prefab root node remains.
@@ -39,8 +39,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "devx_unity_rust/target/release/devx_cli"
 APK_PATH = ROOT / "test/lite4.0.apk"
-TEST_SCENEPREFAB_DIR = ROOT / "test/sceneprefab"
-TEST_SCENEINFO_DIR = ROOT / "test/sceneinfo"
+TEST_SCENEPREFAB_DIR = ROOT / "test/cdn-2026-12-25/lite/sceneprefab"
+TEST_SCENEINFO_DIR = ROOT / "test/cdn-2026-12-25/lite/sceneinfo"
 SCRATCH_SCENEINFO_DIR = Path(
     "/home/andlua/.gemini/antigravity-cli/brain/ba86d988-e389-4470-a435-ed9d7cc39892/scratch/cdn_sceneinfo/sceneinfo"
 )

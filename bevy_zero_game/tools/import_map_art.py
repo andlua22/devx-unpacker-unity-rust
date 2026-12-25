@@ -13,7 +13,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-CACHE = ROOT / 'test/map_art'
+CACHE = ROOT / 'test/cdn-2026-12-25/map_art'
 CLI = ROOT / 'devx_unity_rust/target/release/devx_cli'
 TABLES = ['cfg/cfg.MapCfg.oc', 'cfg/cfg.MultiTextureCfg.oc', 'cfg/cfg.MapIconCfg.oc']
 MARKS = 'icon/mapmarks.ab'

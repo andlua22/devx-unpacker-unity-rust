@@ -45,7 +45,7 @@ steps:
     out: ui/scopes
     unpack: {class: Sprite, tex: png, pick: {sibei_720.png: sibei_720.png, babei_720.png: babei_720.png}}
   - name: gun-sight
-    input: ../../test/uiatlas
+    input: ../../test/cdn-2026-12-25/lite/uiatlas
     bundles: [gun_sight.ab]
     out: ui/scopes
     unpack: {class: Sprite, tex: png, pick: {sight_vss.png: sight_vss.png}}
@@ -62,7 +62,7 @@ steps:
         WarChoiceConfirmPanel_3.png: WarChoiceConfirmPanel_map5.png
         com_jidi_01.png: WarChoiceConfirmPanel_jidi.png
   - name: landmarks
-    input: ../../test/sceneprefab
+    input: ../../test/cdn-2026-12-25/lite/sceneprefab
     bundles:
       - building_airport_zhijitai_01.ab
       - building_gangkouqujianzhu_001.ab
@@ -84,7 +84,7 @@ steps:
 
   # import_cdn_vehicles.py. Its material and node patching is not covered.
   - name: vehicles
-    input: ../../test/model
+    input: ../../test/cdn-2026-12-25/lite/model
     bundles:
       - hanma.ab
       - car_jiaoche_1.ab
@@ -117,7 +117,7 @@ steps:
 
   # import_sceneinfo_world.py exports the prefabs that the .oc tables place, which a profile
   # cannot know, so these take every prefab of the APK. Placement, bounds and GLB
-  # post-processing are not covered, nor are the extra bundles of test/sceneprefab.
+  # post-processing are not covered, nor are the extra bundles of test/cdn-2026-12-25/lite/sceneprefab.
   - name: world-buildings
     input: ../../test/lite4.0.apk
     bundles:
@@ -145,22 +145,22 @@ steps:
   # import_map_art.py, from the two cached editions. Downloading them (download-cdn), the .oc
   # tables, the pins and the JSON it writes are not covered.
   - name: map-art-lite
-    input: ../../test/map_art/lite
+    input: ../../test/cdn-2026-12-25/map_art/lite
     bundles: [texture/map_map]
     out: map_art/lite
     unpack: {class: Texture2D, tex: png}
   - name: map-art-full
-    input: ../../test/map_art/full
+    input: ../../test/cdn-2026-12-25/map_art/full
     bundles: [texture/map_map]
     out: map_art/full
     unpack: {class: Texture2D, tex: png}
   - name: map-marks-lite
-    input: ../../test/map_art/lite
+    input: ../../test/cdn-2026-12-25/map_art/lite
     bundles: [markers/icon/mapmarks.ab]
     out: map_art/lite/markers
     unpack: {class: Sprite, tex: png}
   - name: map-marks-full
-    input: ../../test/map_art/full
+    input: ../../test/cdn-2026-12-25/map_art/full
     bundles: [markers/icon/mapmarks.ab]
     out: map_art/full/markers
     unpack: {class: Sprite, tex: png}

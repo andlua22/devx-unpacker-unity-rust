@@ -12,7 +12,7 @@ from import_map_art import import_map_art
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "devx_unity_rust/target/release/devx_cli"
 APK_PATH = ROOT / "test/lite4.0.apk"
-SCENEPREFAB_DIR = ROOT / "test/sceneprefab"
+SCENEPREFAB_DIR = ROOT / "test/cdn-2026-12-25/lite/sceneprefab"
 ASSETS_DIR = ROOT / "bevy_zero_game/assets"
 UI_DST = ASSETS_DIR / "ui"
 MODELS_DST = ASSETS_DIR / "models"

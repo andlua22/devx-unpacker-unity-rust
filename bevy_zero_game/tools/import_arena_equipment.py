@@ -48,7 +48,7 @@ def main():
         stadia = work / 'jing_zhunxing.ab'
         stadia.write_bytes(apk.read('assets/icon/jing_zhunxing.ab'))
         for bundle, names in [(stadia, ['sibei_720', 'babei_720']),
-                              (ROOT / 'test/uiatlas/gun_sight.ab', ['sight_vss'])]:
+                              (ROOT / 'test/cdn-2026-12-25/lite/uiatlas/gun_sight.ab', ['sight_vss'])]:
             output = work / bundle.stem
             subprocess.run([CLI, 'unpack', bundle, output, '--class', 'Sprite', '--tex', 'png'], check=True)
             for name in names:

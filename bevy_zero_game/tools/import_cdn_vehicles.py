@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Imports official CDN vehicle bundles (downloaded into `<repo>/test/model`) as game GLBs.
+"""Imports official CDN vehicle bundles (downloaded into `<repo>/test/cdn-2026-12-25/lite/model`) as game GLBs.
 
 Runs `devx_cli export-glb` (`--skip-secondary-lods --zero-root --max-tex 1024`), then cleans up
 Unity AssetBundle artifacts in the GLB JSON:
@@ -23,7 +23,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 CLI = ROOT / "devx_unity_rust/target/release/devx_cli"
-SRC = ROOT / "test/model"
+SRC = ROOT / "test/cdn-2026-12-25/lite/model"
 DST = ROOT / "bevy_zero_game/assets/models"
 
 DEFAULT_STEMS = [
