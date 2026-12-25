@@ -109,6 +109,7 @@ impl Plugin for ResMgrPlugin {
             .add_systems(
                 Update,
                 (
+                    crate::actor_rig::spawn_gltf_scenes,
                     sync_res_mgr_from_configs.run_if(|configs: Res<GameConfigs>, res_mgr: Res<ResMgr>| {
                         configs.loaded_small && !res_mgr.is_all_load_finished
                     }),

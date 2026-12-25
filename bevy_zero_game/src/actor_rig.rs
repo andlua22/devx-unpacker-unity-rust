@@ -834,6 +834,24 @@ pub fn select_character_part_by_equip_id<'a>(
         .find(|c| c.name.eq_ignore_ascii_case(stem))
 }
 
+/// Gets the `#Scene0` of its glTF once that has loaded. For a GLB whose clips are wanted too:
+/// asking for the GLB and for its `#Scene0` reads the file twice, the second read replaces the
+/// scene, and Bevy respawns the skeleton the animation was bound to.
+#[derive(Component)]
+pub struct SceneOfGltf(pub Handle<Gltf>);
+
+pub fn spawn_gltf_scenes(
+    mut commands: Commands,
+    gltfs: Res<Assets<Gltf>>,
+    waiting: Query<(Entity, &SceneOfGltf), Without<WorldAssetRoot>>,
+) {
+    for (entity, source) in &waiting {
+        if let Some(scene) = gltfs.get(&source.0).and_then(|gltf| gltf.scenes.first()) {
+            commands.entity(entity).try_insert(WorldAssetRoot(scene.clone()));
+        }
+    }
+}
+
 /// Loaded body source used to bind the native clips and locate the authoritative skeleton.
 #[derive(Component)]
 pub struct CharacterBodyGltf {

@@ -21,7 +21,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::ui_widgets::Button;
 
 use crate::actor_rig::{
-    AnimState, BoundActorRole, BoundAnimationSet, CharacterAnimDriver, UsesBakedGltfAnim,
+    AnimState, BoundActorRole, BoundAnimationSet, CharacterAnimDriver, SceneOfGltf, UsesBakedGltfAnim,
     animate_bip001_rigs, apply_character_skin_and_hair_tints, bind_native_character_animations,
     bind_rigid_character_hair, build_gltf_animation_set, drive_native_character_animations,
     find_hand_socket_entity, pick_clip_for_state, retarget_native_character_parts,
@@ -140,7 +140,8 @@ pub(crate) struct SpawnedEnemyVisual {
     was_dead: bool,
     was_attacking: bool,
     vfx_cd: f32,
-    gltf_handle: Handle<Gltf>,
+    /// `None` for a vehicle boss.
+    gltf_handle: Option<Handle<Gltf>>,
     anim_bound: bool,
 }
 
@@ -2177,8 +2178,10 @@ fn sync_replicated_enemies_system(
             .find(|c| c.name == stem)
             .map(|c| c.asset_path.clone())
             .unwrap_or_else(|| format!("models/{stem}.glb"));
-        let scene_h: Handle<WorldAsset> = asset_server.load(format!("{asset_path}#Scene0"));
-        let gltf_h: Handle<Gltf> = asset_server.load(asset_path);
+        // The two vehicle bosses have no clips of their own.
+        let gltf_h: Option<Handle<Gltf>> =
+            (!matches!(rep.kind, EnemyKind::BossHelicopter | EnemyKind::BossTank))
+                .then(|| asset_server.load(asset_path.clone()));
         let scale = match rep.kind {
             EnemyKind::ArmoredInfected => 1.15,
             EnemyKind::BossTank => 0.82,
@@ -2193,7 +2196,7 @@ fn sync_replicated_enemies_system(
                 was_dead: rep.hp == 0,
                 was_attacking: rep.is_attacking,
                 vfx_cd: 0.0,
-                gltf_handle: gltf_h,
+                gltf_handle: gltf_h.clone(),
                 anim_bound: false,
             },
             CharacterAnimDriver {
@@ -2213,8 +2216,13 @@ fn sync_replicated_enemies_system(
         if rep.kind == EnemyKind::PortBossMech {
             ec.insert(UsesBakedGltfAnim);
         }
-        ec.with_children(|p| {
-            p.spawn(WorldAssetRoot(scene_h));
+        ec.with_children(|p| match gltf_h {
+            Some(gltf) => {
+                p.spawn(SceneOfGltf(gltf));
+            }
+            None => {
+                p.spawn(WorldAssetRoot(asset_server.load(format!("{asset_path}#Scene0"))));
+            }
         });
     }
 }
@@ -2233,14 +2241,7 @@ fn bind_and_drive_enemy_anims_system(
     )>,
 ) {
     for (root, mut meta, driver) in &mut enemies_q {
-        if matches!(
-            meta.kind,
-            EnemyKind::BossHelicopter | EnemyKind::BossTank
-        ) {
-            meta.anim_bound = true;
-            continue;
-        }
-        let Some(gltf) = gltfs.get(&meta.gltf_handle) else {
+        let Some(gltf) = meta.gltf_handle.as_ref().and_then(|handle| gltfs.get(handle)) else {
             continue;
         };
         if gltf.animations.is_empty() {
@@ -3073,6 +3074,94 @@ fn _max_players_ref() -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Two loads of one GLB replace its scene, and Bevy then respawns what was spawned from it. A
+    // monster's animation is bound once, so it stayed on a despawned skeleton.
+    #[test]
+    fn a_monster_scene_is_loaded_only_once_and_its_animation_stays_bound() {
+        const KINDS: [EnemyKind; 5] = [
+            EnemyKind::Infected,
+            EnemyKind::ArmoredInfected,
+            EnemyKind::PortBossMech,
+            EnemyKind::BossHelicopter,
+            EnemyKind::BossTank,
+        ];
+        let tables = crate::sim::tables::GameTables::shared();
+        let mut client = NetClientState::default();
+        for (id, kind) in (1..).zip(KINDS) {
+            let monster = crate::sim::ids::monster_ref(kind);
+            let enemy = crate::world_physics::ReplicatedEnemy::spawn(&tables, id, monster, Vec3::ZERO, 0.0);
+            client.enemies.insert(id, enemy.unwrap());
+        }
+        let manifest: AssetManifest =
+            serde_json::from_str(include_str!("../assets/manifest.json")).unwrap();
+        let mut app = App::new();
+        app.add_plugins(crate::test_app::headless_plugins());
+        app.insert_resource(client)
+            .insert_resource(manifest)
+            .init_resource::<GameConfigs>()
+            .init_resource::<crate::audio_mgr::AudioManager>()
+            .init_resource::<crate::effect_mgr::EffectMgr>()
+            .add_plugins(crate::res_mgr::ResMgrPlugin)
+            .add_systems(Update, (sync_replicated_enemies_system, bind_and_drive_enemy_anims_system).chain());
+        app.finish();
+        app.cleanup();
+
+        let mut events = bevy::ecs::message::MessageCursor::<AssetEvent<WorldAsset>>::default();
+        let mut roots = app.world_mut().query::<(Entity, &SpawnedEnemyVisual)>();
+        let mut replaced = 0;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        // A second read would be over well within this time after the last scene is there.
+        let mut settle = None;
+        while settle.is_none_or(|until| std::time::Instant::now() < until) {
+            assert!(std::time::Instant::now() < deadline, "the monsters never loaded");
+            app.update();
+            std::thread::yield_now();
+            let world = app.world();
+            replaced += events
+                .read(world.resource::<Messages<AssetEvent<WorldAsset>>>())
+                .filter(|event| matches!(event, AssetEvent::Modified { .. }))
+                .count();
+            let spawned = roots
+                .iter(world)
+                .filter(|(root, _)| {
+                    under(world, *root).iter().any(|&e| {
+                        world.get::<WorldAssetRoot>(e).is_some() && world.get::<Children>(e).is_some()
+                    })
+                })
+                .count();
+            if settle.is_none() && spawned == KINDS.len() {
+                settle = Some(std::time::Instant::now() + std::time::Duration::from_secs(3));
+            }
+        }
+        assert_eq!(replaced, 0, "a monster scene was replaced after it loaded");
+
+        let world = app.world_mut();
+        let monsters: Vec<_> = roots.iter(world).map(|(root, meta)| (root, meta.kind)).collect();
+        for (root, kind) in monsters {
+            // The two vehicle bosses have no clips of their own.
+            if matches!(kind, EnemyKind::BossHelicopter | EnemyKind::BossTank) {
+                continue;
+            }
+            assert!(
+                under(world, root).iter().any(|&e| {
+                    world.get::<BoundAnimationSet>(e).is_some()
+                        && world.get::<AnimationPlayer>(e).is_some_and(|p| p.playing_animations().next().is_some())
+                }),
+                "{kind:?} has no playing animation"
+            );
+        }
+    }
+
+    fn under(world: &World, root: Entity) -> Vec<Entity> {
+        let mut found = vec![root];
+        let mut next = 0;
+        while let Some(&entity) = found.get(next) {
+            found.extend(world.get::<Children>(entity).into_iter().flat_map(|c| c.iter()));
+            next += 1;
+        }
+        found
+    }
 
     #[test]
     fn only_submerged_or_coplanar_map_water_is_covered_by_the_ocean() {
