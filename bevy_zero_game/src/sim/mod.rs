@@ -2,6 +2,7 @@
 //! [`crate::net::transport`].
 
 mod building;
+mod combat;
 mod electricity;
 mod gathering;
 mod loot;
