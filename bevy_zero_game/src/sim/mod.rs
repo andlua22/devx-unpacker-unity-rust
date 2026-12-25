@@ -9,6 +9,7 @@ mod loot;
 mod monsters;
 mod step;
 mod survival;
+pub(crate) mod tables;
 mod vehicles;
 
 use bevy::prelude::*;

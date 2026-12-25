@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 
 use super::*;
+use crate::sim::tables::GameTables;
 
 #[derive(Debug, Clone, Deserialize, Default)]
 struct SceneCellFile {
@@ -438,7 +439,8 @@ fn parse_xml_attributes(tag_body: &str) -> HashMap<String, String> {
 }
 
 pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
-    let mut warnings = Vec::new();
+    let tables = GameTables::for_dir(cfg_dir);
+    let mut warnings = tables.warnings.clone();
 
     let zhanju_cfgs: DecodedOcFile<ZhanJuCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.ZhanJuCfg.json", &mut warnings);
@@ -496,8 +498,6 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         .collect();
     let battle_loading_tips: DecodedOcFile<BattleLoadingTipEntry> =
         read_json_or_warn(cfg_dir, "cfg.BattleLoadingTipsCfg.json", &mut warnings);
-    let close_weapons: DecodedOcFile<CloseWeaponEntry> =
-        read_json_or_warn(cfg_dir, "cfg.CloseWeaponCfg.json", &mut warnings);
     let establish_roles: DecodedOcFile<EstablishRoleEntry> =
         read_json_or_warn(cfg_dir, "cfg.EstablishRole.json", &mut warnings);
     let guns: DecodedOcFile<GunCfgEntry> =
@@ -572,8 +572,6 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         .filter(|s| !s.is_empty())
         .collect(),
     ];
-    let build_parts: DecodedOcFile<BuildPartEntry> =
-        read_json_or_warn(cfg_dir, "cfg.BuildPart.json", &mut warnings);
     let tree_cfgs: DecodedOcFile<TreeCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.TreeCfg.json", &mut warnings);
     let scene_cell_file: SceneCellFile =
@@ -594,20 +592,8 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         read_json_or_warn(cfg_dir, "cfg.BattleLevelCfg.json", &mut warnings);
     let turret_cfgs: DecodedOcFile<TurretCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.TurretCfg.json", &mut warnings);
-    let monster_cfgs: DecodedOcFile<MonsterCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.MonsterCfg.json", &mut warnings);
-    let port_boss_cfgs: DecodedOcFile<PortBossMonsterEntry> =
-        read_json_or_warn(cfg_dir, "cfg.PortBossMonsterCfg.json", &mut warnings);
-    let heli_monster_cfgs: DecodedOcFile<HelicopterMonsterCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.HelicopterMonsterCfg.json", &mut warnings);
-    let tank_monster_cfgs: DecodedOcFile<TankMonsterCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.TankMonsterCfg.json", &mut warnings);
     let boss_refresh_cfgs: DecodedOcFile<BaseBossRefreshTimeCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.BaseBossRefreshTimeCfg.json", &mut warnings);
-    let vehicle_cfgs: DecodedOcFile<VehicleCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.VehicleCfg.json", &mut warnings);
-    let car_cfgs: DecodedOcFile<CarCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.CarCfg.json", &mut warnings);
     let plane_cfgs: DecodedOcFile<PlaneCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.PlaneCfg.json", &mut warnings);
     let tank_cfgs: DecodedOcFile<TankCfgEntry> =
@@ -796,7 +782,7 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         load_panels: load_panels.records,
         strings,
         battle_loading_tips: battle_loading_tips.records,
-        close_weapons: close_weapons.records,
+        close_weapons: tables.close_weapons.clone(),
         establish_roles: establish_roles.records,
         guns: guns.records,
         bullet_cfgs: bullet_cfgs.records,
@@ -809,7 +795,7 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         skin_colors: skin_colors.records,
         equip_cfgs: equip_cfgs.records,
         cn_name_pools,
-        build_parts: build_parts.records,
+        build_parts: tables.build_parts.clone(),
         tree_cfgs: tree_cfgs.records,
         scene_cells: scene_cell_file.cells,
         effect_cfgs: effect_cfgs.records,
@@ -820,13 +806,13 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         build_skin_cfgs: build_skin_cfgs.records,
         battle_level_cfgs: battle_level_cfgs.records,
         turret_cfgs: turret_cfgs.records,
-        monster_cfgs: monster_cfgs.records,
-        port_boss_cfgs: port_boss_cfgs.records,
-        heli_monster_cfgs: heli_monster_cfgs.records,
-        tank_monster_cfgs: tank_monster_cfgs.records,
+        monster_cfgs: tables.monsters.clone(),
+        port_boss_cfgs: tables.port_boss_monsters.clone(),
+        heli_monster_cfgs: tables.helicopter_monsters.clone(),
+        tank_monster_cfgs: tables.tank_monsters.clone(),
         boss_refresh_cfgs: boss_refresh_cfgs.records,
-        vehicle_cfgs: vehicle_cfgs.records,
-        car_cfgs: car_cfgs.records,
+        vehicle_cfgs: tables.vehicles.clone(),
+        car_cfgs: tables.cars.clone(),
         plane_cfgs: plane_cfgs.records,
         tank_cfgs: tank_cfgs.records,
         ship_cfgs: ship_cfgs.records,
@@ -1016,7 +1002,7 @@ pub(super) fn build_weapon_catalog_from_dir(
     (parsed.records, catalog, starter_icons)
 }
 
-fn read_json_or_warn<T: for<'de> Deserialize<'de> + Default>(
+pub(crate) fn read_json_or_warn<T: for<'de> Deserialize<'de> + Default>(
     dir: &Path,
     filename: &str,
     warnings: &mut Vec<String>,

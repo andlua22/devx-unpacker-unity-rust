@@ -1,0 +1,88 @@
+//! The cfg tables that the server rules and the client share, read once per process.
+//! `GameConfigs` and `VehicleCombatTable` take these rows from here.
+
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+
+use serde::Deserialize;
+
+use crate::config::{
+    BuildPartEntry, CarCfgEntry, CloseWeaponEntry, DecodedOcFile, HelicopterMonsterCfgEntry,
+    MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, VehicleCfgEntry,
+    read_json_or_warn, resolve_assets_root,
+};
+
+#[derive(Debug, Default)]
+pub(crate) struct GameTables {
+    /// The HP of a part is `material_info.hp`. `BuildPartEntry::hp` is 0 in every row.
+    pub build_parts: Vec<BuildPartEntry>,
+    pub vehicles: Vec<VehicleCfgEntry>,
+    pub cars: Vec<CarCfgEntry>,
+    pub monsters: Vec<MonsterCfgEntry>,
+    pub helicopter_monsters: Vec<HelicopterMonsterCfgEntry>,
+    pub tank_monsters: Vec<TankMonsterCfgEntry>,
+    pub port_boss_monsters: Vec<PortBossMonsterEntry>,
+    pub close_weapons: Vec<CloseWeaponEntry>,
+    /// One line, starting with the file name, for each table that could not be read.
+    pub warnings: Vec<String>,
+}
+
+impl GameTables {
+    /// The tables of the installed assets.
+    pub fn shared() -> Arc<Self> {
+        static TABLES: OnceLock<Arc<GameTables>> = OnceLock::new();
+        TABLES
+            .get_or_init(|| Arc::new(Self::load(&resolve_assets_root().join("config"))))
+            .clone()
+    }
+
+    /// [`Self::shared`] when `dir` is the installed config folder, else a fresh read of `dir`.
+    pub fn for_dir(dir: &Path) -> Arc<Self> {
+        let installed = resolve_assets_root().join("config");
+        match (std::fs::canonicalize(dir), std::fs::canonicalize(installed)) {
+            (Ok(a), Ok(b)) if a == b => Self::shared(),
+            _ => Arc::new(Self::load(dir)),
+        }
+    }
+
+    fn load(dir: &Path) -> Self {
+        fn rows<T: for<'de> Deserialize<'de> + Default>(
+            dir: &Path,
+            filename: &str,
+            warnings: &mut Vec<String>,
+        ) -> Vec<T> {
+            read_json_or_warn::<DecodedOcFile<T>>(dir, filename, warnings).records
+        }
+        let mut warnings = Vec::new();
+        Self {
+            build_parts: rows(dir, "cfg.BuildPart.json", &mut warnings),
+            vehicles: rows(dir, "cfg.VehicleCfg.json", &mut warnings),
+            cars: rows(dir, "cfg.CarCfg.json", &mut warnings),
+            monsters: rows(dir, "cfg.MonsterCfg.json", &mut warnings),
+            helicopter_monsters: rows(dir, "cfg.HelicopterMonsterCfg.json", &mut warnings),
+            tank_monsters: rows(dir, "cfg.TankMonsterCfg.json", &mut warnings),
+            port_boss_monsters: rows(dir, "cfg.PortBossMonsterCfg.json", &mut warnings),
+            close_weapons: rows(dir, "cfg.CloseWeaponCfg.json", &mut warnings),
+            warnings,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_tables_hold_every_row() {
+        let tables = GameTables::shared();
+        assert!(tables.warnings.is_empty(), "{:?}", tables.warnings);
+        assert_eq!(tables.build_parts.len(), 622);
+        assert_eq!(tables.vehicles.len(), 98);
+        assert_eq!(tables.monsters.len(), 421);
+        assert!(!tables.cars.is_empty());
+        assert!(!tables.helicopter_monsters.is_empty());
+        assert!(!tables.tank_monsters.is_empty());
+        assert!(!tables.port_boss_monsters.is_empty());
+        assert!(!tables.close_weapons.is_empty());
+    }
+}

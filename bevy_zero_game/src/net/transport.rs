@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bevy::app::ScheduleRunnerPlugin;
@@ -16,6 +17,7 @@ use crate::crafting::{
 #[cfg(test)]
 use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
+use crate::sim::tables::GameTables;
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
@@ -205,6 +207,8 @@ pub struct ServerWorld {
     last_broadcast_rev: u32,
     pub chat_log: Vec<(u8, u16, String, String)>,
     pub monster_specs: crate::monster_controller::MonsterSpecTable,
+    #[allow(dead_code, reason = "the cfg rules for buildings, vehicles and monsters read it")]
+    pub(crate) tables: Arc<GameTables>,
     pub(crate) hand_tools: crate::weapons::HandAttackController,
     pub(crate) gun_stats: GunStatsTable,
     pub(crate) vehicle_combat: crate::vehicle_combat::VehicleCombatTable,
@@ -227,8 +231,7 @@ impl ServerWorld {
         let loot_drops = generate_default_loot_drops(&terrain);
         let vehicles = crate::world_physics::generate_default_vehicles(&terrain);
         let battle_level_thresholds = load_battle_level_thresholds();
-        let close_weapons = std::fs::read(crate::config::resolve_assets_root().join("config/cfg.CloseWeaponCfg.json")).ok()
-            .and_then(|bytes| serde_json::from_slice::<crate::config::DecodedOcFile<crate::config::CloseWeaponEntry>>(&bytes).ok());
+        let tables = GameTables::shared();
         let cfg_dir = crate::config::resolve_assets_root().join("config");
         let gun_stats = match GunStatsTable::load_from_config_dir(&cfg_dir) {
             Ok(table) => {
@@ -269,7 +272,8 @@ impl ServerWorld {
             next_player_id: 1,
             players: HashMap::with_capacity(MAX_PLAYERS),
             craft_catalog,
-            hand_tools: crate::weapons::HandAttackController::from_close_weapons(close_weapons.as_ref().map_or(&[], |file| file.records.as_slice())),
+            hand_tools: crate::weapons::HandAttackController::from_close_weapons(&tables.close_weapons),
+            tables,
             gun_stats,
             vehicle_combat,
             combat_consts,

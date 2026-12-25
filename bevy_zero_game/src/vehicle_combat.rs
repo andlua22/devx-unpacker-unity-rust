@@ -12,10 +12,10 @@ use bevy::prelude::Resource;
 use serde::de::DeserializeOwned;
 
 use crate::config::{
-    DecodedOcFile, GunCfgEntry, HelicopterMonsterCfgEntry, TankCfgEntry, TankMonsterCfgEntry,
-    PortBossMonsterEntry, ThrowCfgEntry, VehicleCfgEntry, VehicleWeaponCfgEntry,
+    DecodedOcFile, GunCfgEntry, TankCfgEntry, ThrowCfgEntry, VehicleWeaponCfgEntry,
 };
 use crate::gun_stats::{GunStats, GunStatsTable, projectile_damage_from_cfg};
+use crate::sim::tables::GameTables;
 use crate::world_physics::{EnemyKind, VehicleKind};
 
 /// One mounted gun resolved from the native config tables.
@@ -129,13 +129,25 @@ impl VehicleCombatTable {
         let gun_stats = GunStatsTable::load_from_config_dir(dir)?;
         let guns = load_rows::<GunCfgEntry>(dir, "cfg.GunCfg.json")?;
         let throws = load_rows::<ThrowCfgEntry>(dir, "cfg.ThrowCfg.json")?;
-        let vehicles = load_rows::<VehicleCfgEntry>(dir, "cfg.VehicleCfg.json")?;
         let tanks = load_rows::<TankCfgEntry>(dir, "cfg.TankCfg.json")?;
         let vehicle_weapons =
             load_rows::<VehicleWeaponCfgEntry>(dir, "cfg.VehicleWeaponCfg.json")?;
-        let helicopters = load_rows::<HelicopterMonsterCfgEntry>(dir, "cfg.HelicopterMonsterCfg.json")?;
-        let tanks_boss = load_rows::<TankMonsterCfgEntry>(dir, "cfg.TankMonsterCfg.json")?;
-        let port_bosses = load_rows::<PortBossMonsterEntry>(dir, "cfg.PortBossMonsterCfg.json")?;
+        let tables = GameTables::for_dir(dir);
+        // A catalog without these tables is refused, as for the files read above.
+        for file in [
+            "cfg.VehicleCfg.json",
+            "cfg.HelicopterMonsterCfg.json",
+            "cfg.TankMonsterCfg.json",
+            "cfg.PortBossMonsterCfg.json",
+        ] {
+            if let Some(warning) = tables.warnings.iter().find(|w| w.starts_with(file)) {
+                return Err(warning.clone());
+            }
+        }
+        let vehicles = &tables.vehicles;
+        let helicopters = &tables.helicopter_monsters;
+        let tanks_boss = &tables.tank_monsters;
+        let port_bosses = &tables.port_boss_monsters;
 
         let vehicle_weapons_by_vehicle = group_vehicle_weapons(&vehicle_weapons);
         let mut vehicle_specs = HashMap::new();
