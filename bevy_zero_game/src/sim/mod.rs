@@ -136,7 +136,15 @@ impl ServerPlayer {
 
 impl ServerWorld {
     /// Puts a killed player back `radius` metres from the map hub with `hp` health.
-    pub(crate) fn respawn(&mut self, pid: u16, radius: f32, hp: u16, reset_velocity: bool) {
+    /// `wrap_angle` reduces the ring angle by TAU first; a monster kill does not.
+    pub(crate) fn respawn(
+        &mut self,
+        pid: u16,
+        radius: f32,
+        hp: u16,
+        reset_velocity: bool,
+        wrap_angle: bool,
+    ) {
         let Some(player) = self.players.get_mut(&pid) else {
             return;
         };
@@ -145,7 +153,10 @@ impl ServerWorld {
             player.velocity = Vec3::ZERO;
         }
         let hub = self.terrain.spawn_xz;
-        let angle = (f32::from(pid) * 1.1) % std::f32::consts::TAU;
+        let mut angle = f32::from(pid) * 1.1;
+        if wrap_angle {
+            angle %= std::f32::consts::TAU;
+        }
         let rx = hub.x + angle.cos() * radius;
         let rz = hub.y + angle.sin() * radius;
         player.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);

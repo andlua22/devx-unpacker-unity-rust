@@ -269,7 +269,7 @@ impl ServerWorld {
                             v.driver_id = 0;
                         }
                     }
-                    self.respawn(pid, 14.0, 100, false);
+                    self.respawn(pid, 14.0, 100, false, false);
                 }
                 self.world_rev = self.world_rev.wrapping_add(1);
             }

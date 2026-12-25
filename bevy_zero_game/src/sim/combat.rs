@@ -286,7 +286,7 @@ impl ServerWorld {
                     }
                 }
                 let max_hp = victim.max_hp;
-                self.respawn(victim_id, 28.0, max_hp, true);
+                self.respawn(victim_id, 28.0, max_hp, true, true);
                 if let Some(attacker) = self.players.get_mut(&pid) {
                     attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
                     attacker.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 15)]);

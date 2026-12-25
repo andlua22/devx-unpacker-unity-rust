@@ -3120,8 +3120,10 @@ mod tests {
         assert_eq!(player.inventory.amount(item_id), num);
     }
 
-    fn assert_on_respawn_ring(world: &ServerWorld, pid: u16, radius: f32) {
-        let angle = (f32::from(pid) * 1.1) % std::f32::consts::TAU;
+    /// Far enough round the ring that wrapping the angle by TAU moves the point by centimetres.
+    const HIGH_ID: u16 = 60_000;
+
+    fn assert_on_respawn_ring(world: &ServerWorld, pid: u16, radius: f32, angle: f32) {
         let x = world.terrain.spawn_xz.x + angle.cos() * radius;
         let z = world.terrain.spawn_xz.y + angle.sin() * radius;
         let expected = Vec3::new(x, world.terrain.ground_y(x, z), z);
@@ -3187,6 +3189,7 @@ mod tests {
     fn a_player_kill_respawns_the_victim_28_metres_out_and_pays_the_attacker() {
         let (mut world, address, pid) = world_with_player();
         let victim_address = "127.0.0.1:31043".parse().unwrap();
+        world.next_player_id = HIGH_ID;
         let victim_id = world
             .accept_or_reject_client(victim_address, "Account_B".to_owned())
             .unwrap();
@@ -3220,7 +3223,8 @@ mod tests {
 
         let victim = &world.players[&victim_id];
         assert_eq!((victim.hp, victim.velocity), (130, Vec3::ZERO));
-        assert_on_respawn_ring(&world, victim_id, 28.0);
+        let angle = (f32::from(victim_id) * 1.1) % std::f32::consts::TAU;
+        assert_on_respawn_ring(&world, victim_id, 28.0, angle);
         assert_eq!(world.vehicles.iter().find(|v| v.id == car_id).unwrap().driver_id, 0);
         // The round that killed him is already paid for.
         assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 25);
@@ -3230,7 +3234,12 @@ mod tests {
 
     #[test]
     fn a_monster_kill_respawns_the_player_14_metres_out_with_100_hp() {
-        let (mut world, _, pid) = world_with_player();
+        let (mut world, _, first) = world_with_player();
+        world.players.remove(&first);
+        world.next_player_id = HIGH_ID;
+        let pid = world
+            .accept_or_reject_client("127.0.0.1:31043".parse().unwrap(), "Account_B".to_owned())
+            .unwrap();
         let player_pos = world.players[&pid].pos;
         lone_enemy(&mut world, EnemyKind::ZombieRunner, player_pos + Vec3::X, 120);
         world.vehicles[0].driver_id = pid;
@@ -3244,7 +3253,8 @@ mod tests {
         let player = &world.players[&pid];
         // Unlike the other deaths: a fixed 100 HP whatever max_hp is, and the velocity stays.
         assert_eq!((player.hp, player.velocity), (100, Vec3::new(1.0, 2.0, 3.0)));
-        assert_on_respawn_ring(&world, pid, 14.0);
+        // Unlike the other deaths, the ring angle is not wrapped by TAU.
+        assert_on_respawn_ring(&world, pid, 14.0, f32::from(pid) * 1.1);
         assert_eq!(world.vehicles[0].driver_id, 0);
     }
 
@@ -3253,6 +3263,7 @@ mod tests {
         use crate::net::protocol::OP_HIT_VEHICLE;
         let (mut world, address, pid) = world_with_player();
         let driver_address = "127.0.0.1:31043".parse().unwrap();
+        world.next_player_id = HIGH_ID;
         let driver_id = world
             .accept_or_reject_client(driver_address, "Account_B".to_owned())
             .unwrap();
@@ -3289,7 +3300,8 @@ mod tests {
         hit(&mut world, 4);
         let driver = &world.players[&driver_id];
         assert_eq!((driver.hp, driver.velocity), (130, Vec3::new(1.0, 2.0, 3.0)));
-        assert_on_respawn_ring(&world, driver_id, 28.0);
+        let angle = (f32::from(driver_id) * 1.1) % std::f32::consts::TAU;
+        assert_on_respawn_ring(&world, driver_id, 28.0, angle);
     }
 
     #[test]
