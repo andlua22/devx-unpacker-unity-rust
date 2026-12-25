@@ -320,7 +320,7 @@ pub(crate) struct Extracted {
     pub discovered_groups: usize,
 }
 
-fn unity_version_of(workspace: &UnityWorkspaceData) -> String {
+pub(crate) fn unity_version_of(workspace: &UnityWorkspaceData) -> String {
     workspace
         .files
         .iter()
@@ -662,7 +662,7 @@ pub(crate) fn extract_assets(
                     runtime_groups.push(group);
                     continue;
                 }
-                let mut scene = crate::runtime_scene::extract(
+                let (mut scene, collision_objects) = crate::runtime_scene::extract(
                     workspace,
                     &group.roots,
                     &token.stem,
@@ -683,6 +683,9 @@ pub(crate) fn extract_assets(
                     std::fs::write(names.companion(&token, "unity.json"), serde_json::to_vec(&scene)
                         .map_err(|e| ExportError::Yaml(format!("scene serialize: {e}")))?)?;
                     mark_scene_clips(workspace, &path, &scene, &mut book);
+                    for &object in &collision_objects {
+                        mark_written(workspace, &path, object);
+                    }
                     Some(path)
                 };
                 if let Some(owner) = root_owner(names, workspace, &group.roots, &stem) {
@@ -757,7 +760,7 @@ pub(crate) fn extract_assets(
         }
         let stem = sanitize_stem(&group.stem);
         let token = names.stage("runtime", "unity.json");
-        let mut scene = crate::runtime_scene::extract(
+        let (mut scene, collision_objects) = crate::runtime_scene::extract(
             workspace, &group.roots, &token.stem, "", &Default::default(), &manifest.audio,
         );
         let components = scene.objects.iter_mut().flat_map(|o| &mut o.components);
@@ -774,6 +777,9 @@ pub(crate) fn extract_assets(
             names.claim(&token, &stem, owner, &[]);
         }
         mark_scene_clips(workspace, &path, &scene, &mut book);
+        for &object in &collision_objects {
+            mark_written(workspace, &path, object);
+        }
         for &root in &group.roots {
             mark_written(workspace, &path, root);
         }

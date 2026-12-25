@@ -57,10 +57,23 @@ pub struct GameObjectData<F = Value> {
     pub parent: Option<ObjectId>,
     #[serde(default = "enabled")]
     pub active_self: bool,
+    /// `m_Layer` of the object; absent in older exports, or when it could not be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<u32>,
     #[serde(default)]
     pub transform: LocalTransform,
     #[serde(default)]
     pub components: Vec<ComponentData<F>>,
+}
+/// The geometry of a `Mesh` that a `MeshCollider` uses, as Unity stores it: in the local space of
+/// the mesh, left-handed. A collider names it in its `collision_mesh.mesh`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CollisionMesh {
+    pub id: ObjectId,
+    pub name: String,
+    pub positions: Vec<[f32; 3]>,
+    /// Indices into `positions`, three for each triangle of all submeshes.
+    pub indices: Vec<u32>,
 }
 /// An optional, supplied triangulation in Unity world space. Adjacent faces share
 /// indices. Separate layers can overlap in XZ without creating a connection.
@@ -117,6 +130,9 @@ pub struct Scene<F = Value> {
     pub objects: Vec<GameObjectData<F>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nav_mesh: Option<NavMeshData>,
+    /// Each mesh once, however many colliders use it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub collision_meshes: Vec<CollisionMesh>,
     #[serde(default)]
     pub warnings: Vec<String>,
     #[serde(default, flatten)]

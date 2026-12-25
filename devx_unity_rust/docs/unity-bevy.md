@@ -131,6 +131,8 @@ The exporter has no shader names of its own. A game profile lists them under `sh
 
 `export-bevy` writes a manifest and optional `hierarchy` files beside GLBs. Standalone hierarchies without a GLB use `runtime_scenes[].asset_path` under `runtime/`. They use the remaining `--max-scenes` budget after rendered scenes and respect `--scene` filters. Use `--assets-only` to merge entries by asset path while retaining the existing application source. Use a separate output directory for a new showcase.
 
+These hierarchy files hold the colliders of a scene, in Unity coordinates. Each object has its `layer`. Shape, centre, size, radius and trigger flag are in the serialized `fields` of the component. A collider with a physic material has it in `physic_material` (`id` and `fields`). A `MeshCollider` has `collision_mesh` (`mesh`, an `ObjectId`, and `convex`), and the file lists each such mesh once under `collision_meshes` with `positions` and triangle `indices` in the local space of the mesh. A mesh or material that cannot be written is in `losses.json`. That includes Unity's built-in meshes when the input does not hold `unity default resources`. The runtime does not simulate `MeshCollider`, `SphereCollider`, `CapsuleCollider` or `WheelCollider`.
+
 [UnityRuntimePlugin](../crates/devx-unity-runtime/src/lib.rs) installs lifecycle and simulation systems. Register Bevy's `AssetPlugin` first for file loading. The game adds `presentation::PresentationPlugin` with the `presentation` feature for native output. A minimal startup system can stream an exported scene.
 
 ```rust

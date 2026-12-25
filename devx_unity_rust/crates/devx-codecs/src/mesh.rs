@@ -83,6 +83,16 @@ pub fn decode_mesh_full(
     if let Some(idx_fmt) = props.get("m_IndexFormat").and_then(|v| v.as_i64()) {
         parsed.index_format = idx_fmt as i32;
     }
+    // The parser reads neither: each index of a submesh counts from its `baseVertex` (Unity
+    // `SubMeshDescriptor.baseVertex`). A value out of range leaves no triangle of the submesh.
+    if let Some(submeshes) = props.get("m_SubMeshes").and_then(UnityValue::as_array) {
+        let declared = submeshes.iter().filter_map(UnityValue::as_object);
+        for (submesh, declared) in parsed.sub_meshes.iter_mut().zip(declared) {
+            if let Some(base) = declared.get("baseVertex").and_then(extract_i64_field) {
+                submesh.base_vertex = u32::try_from(base).unwrap_or(u32::MAX);
+            }
+        }
+    }
 
     // Unity 5 to 2017 store a packed colour as one value of format 2: four UNorm8 bytes.
     if parsed.vertex_data.channels.len() <= 8
@@ -833,7 +843,8 @@ fn read_vec3_channel(
         return Vec::new();
     }
     let csize = format_component_bytes(ch.format);
-    let mut out = Vec::with_capacity(vcount);
+    // `vcount` is what the file declares; reserve no more than its data can hold.
+    let mut out = Vec::with_capacity(vcount.min(data.len() / layout.stride + 1));
     for v in 0..vcount {
         let base = layout.byte_offset + v * layout.stride + ch.offset as usize;
         if base + dim * csize > data.len() {
@@ -959,7 +970,8 @@ fn read_vec2_channel(
         return Vec::new();
     }
     let csize = format_component_bytes(ch.format);
-    let mut out = Vec::with_capacity(vcount);
+    // `vcount` is what the file declares; reserve no more than its data can hold.
+    let mut out = Vec::with_capacity(vcount.min(data.len() / layout.stride + 1));
     for v in 0..vcount {
         let base = layout.byte_offset + v * layout.stride + ch.offset as usize;
         if base + dim * csize > data.len() {
@@ -1026,7 +1038,7 @@ fn decode_submeshes_and_indices(
         let count = sub.index_count as usize;
         let raw_indices: Vec<u32> = (0..count)
             .filter_map(|i| read_idx(base_byte + i * idx_stride))
-            .map(|i| i + sub.base_vertex)
+            .map(|i| i.saturating_add(sub.base_vertex))
             .collect();
 
         match sub.topology {
@@ -1283,18 +1295,18 @@ fn dequantize(obj: &indexmap::IndexMap<String, UnityValue>, ints: Vec<u32>) -> O
 }
 
 fn unpack_packed_float_vector(val: &UnityValue) -> Option<Vec<f32>> {
-    let obj = val.as_object()?;
-    let num_items = obj.get("m_NumItems")?.as_i64()? as usize;
-    let bit_size = obj.get("m_BitSize")?.as_i64()? as u8;
-    let data = extract_bytes_field(obj.get("m_Data")?)?;
-    dequantize(obj, unpack_bit_stream(&data, num_items, bit_size))
+    dequantize(val.as_object()?, unpack_packed_int_vector(val)?)
 }
 
+/// `None` also when `m_Data` is too short for the `m_NumItems` that the file declares.
 fn unpack_packed_int_vector(val: &UnityValue) -> Option<Vec<u32>> {
     let obj = val.as_object()?;
     let num_items = obj.get("m_NumItems")?.as_i64()? as usize;
     let bit_size = obj.get("m_BitSize")?.as_i64()? as u8;
     let data = extract_bytes_field(obj.get("m_Data")?)?;
+    if num_items.checked_mul(usize::from(bit_size))? > data.len().saturating_mul(8) {
+        return None;
+    }
     Some(unpack_bit_stream(&data, num_items, bit_size))
 }
 
@@ -2231,6 +2243,18 @@ mod tests {
                 [0.0, 0.0, -1.0],
             ],
         );
+    }
+
+    #[test]
+    fn packed_vectors_shorter_than_they_declare_are_not_read() {
+        // One more than is stored first: it fails without an allocation.
+        for declared in [5, -1, i64::from(u32::MAX)] {
+            let mut vector = packed_ints(&[1; 4], 8);
+            vector.insert("m_NumItems".into(), UnityValue::Integer(declared));
+            assert_eq!(unpack_packed_int_vector(&UnityValue::Object(vector)), None);
+        }
+        let whole = UnityValue::Object(packed_ints(&[1; 4], 8));
+        assert_eq!(unpack_packed_int_vector(&whole), Some(vec![1; 4]));
     }
 
     #[test]

@@ -1,4 +1,5 @@
 //! Emit the original object hierarchy alongside a rendered GLB, including inactive children.
+use self::colliders::Colliders;
 use crate::prefab::resolve_pptr_ref;
 use crate::ui_canvas::{
     collect_children_refs, collect_go_component_refs, read_workspace_object as read,
@@ -7,6 +8,8 @@ use crate::ui_canvas::{
 use devx_unity_io::{UnityObject, UnityValue, UnityWorkspaceData, losses, unity_value_to_json};
 use devx_unity_schema::{AssetRef, ObjectId, SCHEMA_VERSION, scene::*};
 use std::collections::BTreeSet;
+
+mod colliders;
 
 fn identity(ws: &UnityWorkspaceData, r: AssetRef) -> ObjectId {
     ObjectId::new(&ws.files[r.file_index].virtual_path, r.path_id)
@@ -100,6 +103,7 @@ pub(crate) fn component(ws: &UnityWorkspaceData, r: AssetRef, obj: &UnityObject)
     }
 }
 
+/// The hierarchy below `roots`, and the objects whose `collision` records it replaces.
 pub(crate) fn extract(
     ws: &UnityWorkspaceData,
     roots: &[AssetRef],
@@ -107,12 +111,14 @@ pub(crate) fn extract(
     glb: &str,
     summary: &devx_codecs::gltf_scene::GltfSceneSummary,
     audio: &[devx_unity_schema::BevyMediaEntry],
-) -> Scene {
+) -> (Scene, Vec<AssetRef>) {
+    let mut colliders = Colliders::default();
     let mut scene = Scene {
         schema_version: SCHEMA_VERSION,
         name: name.into(),
         objects: vec![],
         nav_mesh: None,
+        collision_meshes: vec![],
         warnings: vec![],
         extensions: Default::default(),
     };
@@ -139,6 +145,7 @@ pub(crate) fn extract(
             continue;
         };
         let mut data = GameObjectData {
+            layer: colliders.layer(ws, go, &obj),
             id: identity(ws, go),
             parent,
             name: obj.name().unwrap_or_default(),
@@ -190,6 +197,7 @@ pub(crate) fn extract(
                 );
             }
             let mut component = component(ws, r, &comp);
+            colliders.complete(ws, go, r, &comp, &mut component);
             if let Some(primitives) = summary.static_primitives.get(&r) {
                 let parts = primitives
                     .iter()
@@ -253,7 +261,8 @@ pub(crate) fn extract(
         }
         scene.objects.push(data);
     }
-    scene
+    scene.collision_meshes = colliders.meshes;
+    (scene, colliders.written)
 }
 
 #[cfg(test)]

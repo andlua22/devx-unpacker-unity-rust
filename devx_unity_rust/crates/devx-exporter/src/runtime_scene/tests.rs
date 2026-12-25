@@ -10,7 +10,7 @@ use rabex::{
     tpk::TpkTypeTreeBlob,
     typetree::TypeTreeNode,
 };
-use std::{fs, path::PathBuf};
+use std::{collections::BTreeMap, fs, path::PathBuf};
 
 fn pointer(bytes: &mut Vec<u8>, path_id: i64) {
     bytes.extend(0_i32.to_le_bytes()); // local file
@@ -539,17 +539,40 @@ pub(crate) fn assets_file_with_externals(
     externals: &[&str],
     objects: Vec<(ClassId, i64, serde_json::Value)>,
 ) -> Vec<u8> {
+    assets_file_hiding(externals, &[], objects)
+}
+
+/// [`assets_file_with_externals`], where the type tree that the file carries for a class of
+/// `hidden` calls a field otherwise, so that a reader finds none of that name.
+fn assets_file_hiding(
+    externals: &[&str],
+    hidden: &[(ClassId, &str)],
+    objects: Vec<(ClassId, i64, serde_json::Value)>,
+) -> Vec<u8> {
     let version = "2021.3.23f1".parse().unwrap();
     let tpk = TpkTypeTreeBlob::embedded();
     let offsets = Default::default();
-    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, false);
+    let type_trees = !hidden.is_empty();
+    let mut file = SerializedFileBuilder::new(&version, &tpk, &offsets, type_trees);
     for external in externals {
         file.get_or_insert_external(external);
     }
     for (class, id, value) in objects {
+        let mut tree = tpk.get_typetree_node(class, &version).unwrap();
         let mut bytes = Vec::new();
-        encode(&tpk.get_typetree_node(class, &version).unwrap(), &value, &mut bytes);
-        add(&mut file, class, vec![(id, bytes)]);
+        encode(&tree, &value, &mut bytes);
+        if type_trees {
+            for child in &mut tree.children {
+                if hidden.contains(&(class, child.m_Name.as_str())) {
+                    child.m_Name = "m_Unknown".into();
+                }
+            }
+            let index = file.add_type_uncached(SerializedType::simple(class, Some(tree)));
+            file.add_object_untyped_with(id, class, index, bytes.into())
+                .unwrap();
+        } else {
+            add(&mut file, class, vec![(id, bytes)]);
+        }
     }
     file.write_vec().unwrap()
 }
@@ -818,4 +841,392 @@ fn nothing_is_read_after_a_length_that_runs_past_the_object() {
     assert_eq!(fields, ["m_IndexBuffer"]);
     assert!(object.get("m_SubMeshes").is_some());
     assert!(object.get("m_VertexData").is_none());
+}
+
+#[test]
+fn colliders_keep_their_geometry_material_and_layer() {
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    let one = json!({"x": 1.0, "y": 1.0, "z": 1.0});
+    let go = |id: i64, name: &str, layer: u32, components: &[i64]| {
+        let components: Vec<_> = components.iter().map(|&c| json!({"component": to(c)})).collect();
+        let value = json!({
+            "m_Component": components, "m_Name": name, "m_Layer": layer, "m_IsActive": true,
+        });
+        (ClassId::GameObject, id, value)
+    };
+    let transform = |id: i64, owner: i64, father: i64, children: &[i64]| {
+        let children: Vec<_> = children.iter().map(|&c| to(c)).collect();
+        let value = json!({
+            "m_GameObject": to(owner), "m_Father": to(father), "m_Children": children,
+            "m_LocalRotation": {"w": 1.0}, "m_LocalScale": one,
+        });
+        (ClassId::Transform, id, value)
+    };
+    let mesh_collider = |id: i64, owner: i64, mesh: serde_json::Value, convex: bool| {
+        let value = json!({"m_GameObject": to(owner), "m_Mesh": mesh, "m_Convex": convex});
+        (ClassId::MeshCollider, id, value)
+    };
+    let mut half_broken = triangle();
+    half_broken["m_SubMeshes"][0]["indexCount"] = 6.into();
+    half_broken["m_IndexBuffer"] = json!([0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 9, 0]);
+    let file = assets_file_with_externals(
+        &["Library/unity default resources"],
+        vec![
+            go(1, "Shapes", 8, &[2, 3, 4, 5, 6, 7]),
+            transform(2, 1, 0, &[11]),
+            (
+                ClassId::BoxCollider,
+                3,
+                json!({
+                    "m_GameObject": to(1), "m_Material": to(30), "m_IsTrigger": true,
+                    "m_Size": {"x": 2.0, "y": 3.0, "z": 4.0}, "m_Center": {"y": 0.5},
+                }),
+            ),
+            (ClassId::SphereCollider, 4, json!({"m_GameObject": to(1), "m_Radius": 1.5})),
+            (
+                ClassId::CapsuleCollider,
+                5,
+                json!({"m_GameObject": to(1), "m_Radius": 0.5, "m_Height": 2.0, "m_Direction": 1}),
+            ),
+            (ClassId::WheelCollider, 6, json!({"m_GameObject": to(1), "m_Radius": 0.25})),
+            mesh_collider(7, 1, to(20), true),
+            go(10, "Meshes", 12, &[11, 12, 13, 14, 15, 16, 17, 18]),
+            transform(11, 10, 2, &[]),
+            mesh_collider(12, 10, to(20), false),
+            mesh_collider(13, 10, to(21), false),
+            mesh_collider(14, 10, json!({"m_FileID": 1, "m_PathID": 10210}), false),
+            mesh_collider(15, 10, to(0), false),
+            mesh_collider(16, 10, to(999), false),
+            mesh_collider(17, 10, to(22), false),
+            (ClassId::BoxCollider, 18, json!({"m_GameObject": to(10), "m_Material": to(998)})),
+            (ClassId::Mesh, 20, triangle()),
+            (ClassId::Mesh, 21, json!({"m_Name": "Broken"})),
+            (ClassId::Mesh, 22, half_broken),
+            (
+                ClassId::PhysicsMaterial,
+                30,
+                json!({"m_Name": "Ice", "dynamicFriction": 0.25, "bounciness": 0.5}),
+            ),
+        ],
+    );
+    let source = "sample/colliders.assets";
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    ingest_bytes(source, file, ContainerKind::SerializedFile, &mut workspace).unwrap();
+    workspace.finalize_indices();
+    let tmp = tempfile::tempdir().unwrap();
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let report = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let path = &report.manifest.runtime_scenes[0].asset_path;
+    let bytes = fs::read(tmp.path().join("assets").join(path)).unwrap();
+    let scene: Scene = serde_json::from_slice(&bytes).unwrap();
+    scene.check().unwrap();
+
+    let layers: Vec<_> = scene.objects.iter().map(|o| o.layer).collect();
+    assert_eq!(layers, [Some(8), Some(12)]);
+    // Two colliders share mesh 20, which is held once. Mesh 22 lost its second triangle.
+    let meshes: Vec<_> = scene.collision_meshes.iter().map(|m| m.id.path_id).collect();
+    assert_eq!(meshes, [20, 22]);
+    for mesh in &scene.collision_meshes {
+        assert_eq!(mesh.positions, [[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]]);
+        assert_eq!(mesh.indices, [0, 1, 2]);
+    }
+    let components: BTreeMap<_, _> = scene
+        .objects
+        .iter()
+        .flat_map(|o| &o.components)
+        .map(|c| (c.id.path_id, c))
+        .collect();
+    let link = |id: i64| components[&id].extensions.get("collision_mesh");
+    let mesh_20 = json!(ObjectId::new(source, 20));
+    assert_eq!(link(7), Some(&json!({"mesh": mesh_20, "convex": true})));
+    assert_eq!(link(12), Some(&json!({"mesh": mesh_20, "convex": false})));
+    assert_eq!(link(17).unwrap()["mesh"]["path_id"], 22);
+    for id in [13, 14, 15, 16] {
+        assert_eq!(link(id), None, "{id}");
+    }
+    let shape = &components[&3].fields;
+    assert_eq!(shape["m_Size"], json!({"x": 2.0, "y": 3.0, "z": 4.0}));
+    assert_eq!(shape["m_Center"]["y"], 0.5);
+    assert_eq!(shape["m_IsTrigger"], true);
+    let material = &components[&3].extensions["physic_material"];
+    assert_eq!(material["id"], json!(ObjectId::new(source, 30)));
+    assert_eq!(material["fields"]["m_Name"], "Ice");
+    assert_eq!(material["fields"]["dynamicFriction"], 0.25);
+    assert_eq!(material["fields"]["bounciness"], 0.5);
+    assert!(!components[&4].extensions.contains_key("physic_material"));
+    assert_eq!(components[&4].fields["m_Radius"], 1.5);
+    assert_eq!(components[&5].fields["m_Height"], 2.0);
+    assert_eq!(components[&5].fields["m_Direction"], 1);
+    assert_eq!(components[&6].fields["m_Radius"], 0.25);
+
+    let found: Vec<_> = report
+        .losses
+        .iter()
+        .filter(|l| matches!(l.class.as_str(), "Mesh" | "MeshCollider" | "BoxCollider"))
+        .map(|l| (l.path_id, l.stage.as_str(), l.reason.as_str()))
+        .collect();
+    assert_eq!(
+        found.iter().map(|l| (l.0, l.1)).collect::<Vec<_>>(),
+        [
+            (13, "collision"),
+            (14, "collision"),
+            (16, "collision"),
+            (18, "collision"),
+            (21, "collision"),
+            (22, "collision"),
+        ],
+        "{found:#?}"
+    );
+    assert!(found[0].2.starts_with("decode: no geometry: "), "{found:#?}");
+    assert!(found[1].2.contains("unity default resources"), "{found:#?}");
+    assert!(found[2].2.ends_with("the mesh is missing or unreadable"), "{found:#?}");
+    assert!(found[3].2.starts_with("decode: the physic material"), "{found:#?}");
+    assert!(found[5].2.starts_with("decode: 1 of 2 triangles"), "{found:#?}");
+    let meshes = &report.object_counts["Mesh"];
+    assert_eq!((meshes.discovered, meshes.written, meshes.lost), (3, 2, 1));
+
+    // A second run records the same, and writes the same sidecar.
+    let again = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    assert_eq!(again.losses, report.losses);
+    assert_eq!(bytes, fs::read(tmp.path().join("assets").join(path)).unwrap());
+    assert_eq!(devx_validation::audit(tmp.path().join("assets").as_path()).unwrap().losses, report.losses);
+}
+
+#[test]
+fn a_model_sidecar_holds_the_mesh_that_only_its_collider_uses() {
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    // A drawn object with a MeshCollider whose mesh no renderer draws.
+    let mut objects = renderer(1, 20, &[]);
+    let components: Vec<_> = (2..6).map(|id| json!({"component": to(id)})).collect();
+    objects[0].2["m_Component"] = components.into();
+    objects.push((ClassId::MeshCollider, 5, json!({"m_GameObject": to(1), "m_Mesh": to(21)})));
+    objects.push((ClassId::Mesh, 20, triangle()));
+    objects.push((ClassId::Mesh, 21, triangle()));
+    let source = "sample/a.assets";
+    let mut workspace = UnityWorkspaceData::new("sample".into());
+    let kind = ContainerKind::SerializedFile;
+    ingest_bytes(source, assets_file(objects), kind, &mut workspace).unwrap();
+    workspace.finalize_indices();
+    let tmp = tempfile::tempdir().unwrap();
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let report = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let path = report.manifest.props[0].hierarchy.as_ref().unwrap();
+    let scene: Scene =
+        serde_json::from_slice(&fs::read(tmp.path().join("assets").join(path)).unwrap()).unwrap();
+    let meshes: Vec<_> = scene.collision_meshes.iter().map(|m| &m.id).collect();
+    assert_eq!(meshes, [&ObjectId::new(source, 21)]);
+    assert!(report.losses.iter().all(|l| l.class != "Mesh"), "{:?}", report.losses);
+    assert_eq!(report.object_counts["Mesh"].written, 2);
+}
+
+#[test]
+fn what_a_sidecar_lacks_of_its_colliders_stays_recorded_until_it_is_written_again() {
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    // A vertex that is not a number, and a count that no file of this size can hold.
+    let mut not_finite = triangle();
+    let mut vertices: Vec<u8> = vec![0; 36];
+    vertices[..4].copy_from_slice(&f32::NAN.to_le_bytes());
+    not_finite["m_VertexData"]["m_DataSize"] = vertices.into();
+    let mut too_long = triangle();
+    too_long["m_VertexData"]["m_VertexCount"] = u32::MAX.into();
+    // Two triangles on their own vertices, the second through `baseVertex`, and a third whose
+    // `baseVertex` is past every vertex.
+    let mut offset = triangle();
+    let vertices: Vec<u8> = (0..18_u8).flat_map(|v| f32::from(v).to_le_bytes()).collect();
+    offset["m_VertexData"]["m_VertexCount"] = 6.into();
+    offset["m_VertexData"]["m_DataSize"] = vertices.into();
+    offset["m_SubMeshes"] = json!([
+        {"indexCount": 3}, {"indexCount": 3, "baseVertex": 3},
+        {"indexCount": 3, "baseVertex": u32::MAX},
+    ]);
+
+    let objects = || {
+        let components: Vec<_> = (2..10).map(|id| json!({"component": to(id)})).collect();
+        let collider = |id: i64, mesh: serde_json::Value| {
+            let value = json!({"m_GameObject": to(1), "m_Mesh": mesh});
+            (ClassId::MeshCollider, id, value)
+        };
+        vec![
+            (
+                ClassId::GameObject,
+                1,
+                json!({"m_Component": components, "m_Name": "Shapes", "m_Layer": 3}),
+            ),
+            (ClassId::Transform, 2, json!({"m_GameObject": to(1)})),
+            collider(3, json!({"m_FileID": 1, "m_PathID": 40})),
+            collider(4, to(21)),
+            collider(5, to(22)),
+            collider(6, to(23)),
+            (ClassId::BoxCollider, 7, json!({"m_GameObject": to(1), "m_Material": to(998)})),
+            (ClassId::SphereCollider, 8, json!({"m_GameObject": to(1), "m_Radius": 1.0})),
+            collider(9, to(24)),
+            (ClassId::Mesh, 21, json!({"m_Name": "Broken"})),
+            (ClassId::Mesh, 22, not_finite.clone()),
+            (ClassId::Mesh, 23, too_long.clone()),
+            (ClassId::Mesh, 24, offset.clone()),
+        ]
+    };
+    let externals = ["Library/unity default resources"];
+    let source = "sample/colliders.assets";
+    let load = |hidden: &[(ClassId, &str)], resources: bool| {
+        let file = assets_file_hiding(&externals, hidden, objects());
+        let mut workspace = UnityWorkspaceData::new("sample".into());
+        let kind = ContainerKind::SerializedFile;
+        ingest_bytes(source, file, kind, &mut workspace).unwrap();
+        if resources {
+            let file = assets_file(vec![(ClassId::Mesh, 40, triangle())]);
+            let path = "sample/unity default resources";
+            ingest_bytes(path, file, kind, &mut workspace).unwrap();
+        }
+        workspace.finalize_indices();
+        workspace
+    };
+    let tmp = tempfile::tempdir().unwrap();
+    let assets = tmp.path().join("assets");
+    let recorded = || {
+        let bytes = fs::read(assets.join("losses.json")).unwrap();
+        let losses: Vec<devx_unity_schema::Loss> = serde_json::from_slice(&bytes).unwrap();
+        let ours = losses.iter().filter(|l| l.stage == "collision");
+        ours.map(|l| (l.path_id, l.class.clone(), l.reason.clone()))
+            .collect::<Vec<_>>()
+    };
+    let ids = |found: &[(i64, String, String)]| found.iter().map(|l| l.0).collect::<Vec<_>>();
+    let mut options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let hidden = [
+        (ClassId::GameObject, "m_Layer"),
+        (ClassId::SphereCollider, "m_Radius"),
+    ];
+    let mut workspace = load(&hidden, false);
+    let report = export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let path = assets.join(&report.manifest.runtime_scenes[0].asset_path);
+    let bytes = fs::read(&path).unwrap();
+    let scene: Scene = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(scene.objects[0].layer, None);
+    let meshes: Vec<_> = scene.collision_meshes.iter().map(|m| m.id.path_id).collect();
+    assert_eq!(meshes, [24]);
+    assert_eq!(scene.collision_meshes[0].indices, [0, 1, 2, 3, 4, 5]);
+    let first = recorded();
+    assert_eq!(ids(&first), [1, 3, 4, 5, 6, 7, 8, 21, 22, 23, 24], "{first:#?}");
+    assert_eq!(first[0].2, "decode: the layer could not be read");
+    assert_eq!(first[6].2, "decode: the collider has no readable m_Radius");
+    assert!(first[8].2.ends_with("is not a finite number"), "{first:#?}");
+    assert!(first[9].2.contains("declares 4294967295 vertices"), "{first:#?}");
+    assert!(first[10].2.starts_with("decode: 1 of 3 triangles"), "{first:#?}");
+
+    // A run that reads the scene but writes no sidecar leaves the old one as it was.
+    options.scene_filters = vec!["unrelated".into()];
+    export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    assert_eq!(bytes, fs::read(&path).unwrap());
+    assert_eq!(recorded(), first);
+
+    // A run that writes it again, with the fields and the missing file, replaces the records.
+    options.scene_filters.clear();
+    let mut workspace = load(&[], true);
+    export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+    let scene: Scene = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(scene.objects[0].layer, Some(3));
+    let second = recorded();
+    assert_eq!(ids(&second), [4, 5, 6, 7, 21, 22, 23, 24], "{second:#?}");
+}
+
+#[test]
+fn a_model_and_a_sidecar_each_replace_only_their_own_records_of_a_shared_mesh() {
+    use serde_json::json;
+    let to = |id: i64| json!({"m_PathID": id});
+    let shared = json!({"m_FileID": 1, "m_PathID": 20});
+    // Position and colour per vertex. Broken, a colour is not a number, which only a model
+    // lacks, and the second triangle indexes a missing vertex, which the sidecar lacks too.
+    let mesh = |broken: bool| {
+        let mut mesh = triangle();
+        let mut data = Vec::new();
+        for (vertex, position) in [[0_f32, 0., 0.], [1., 0., 0.], [0., 1., 0.]].iter().enumerate() {
+            let colour = if broken && vertex == 0 { f32::NAN } else { 1. };
+            let values = position.iter().copied().chain([colour, 1., 1., 1.]);
+            data.extend(values.flat_map(f32::to_le_bytes));
+        }
+        mesh["m_VertexData"] = json!({
+            "m_VertexCount": 3,
+            // Of the fourteen channels of the version, the fourth is the colour.
+            "m_Channels": [
+                {"dimension": 3}, {}, {}, {"offset": 12, "dimension": 4},
+                {}, {}, {}, {}, {}, {}, {}, {}, {}, {},
+            ],
+            "m_DataSize": data,
+        });
+        if broken {
+            mesh["m_SubMeshes"][0]["indexCount"] = 6.into();
+            mesh["m_IndexBuffer"] = json!([0, 0, 1, 0, 2, 0, 0, 0, 1, 0, 9, 0]);
+        }
+        mesh
+    };
+    let load = |names: &[&str], broken: bool| {
+        let mut workspace = UnityWorkspaceData::new("sample".into());
+        for &name in names {
+            let bytes = match name {
+                // The GameObject keeps the mesh from being exported as a model of its own.
+                "shared.assets" => assets_file(vec![
+                    (
+                        ClassId::GameObject,
+                        1,
+                        json!({"m_Component": [{"component": to(2)}], "m_Name": "Store"}),
+                    ),
+                    (ClassId::Transform, 2, json!({"m_GameObject": to(1)})),
+                    (ClassId::Mesh, 20, mesh(broken)),
+                ]),
+                "drawn.assets" => {
+                    let mut objects = renderer(1, 20, &[]);
+                    objects[2].2["m_Mesh"] = shared.clone();
+                    assets_file_with_externals(&["shared.assets"], objects)
+                }
+                _ => {
+                    let components = [to(2), to(3)].map(|c| json!({"component": c}));
+                    let go = json!({"m_Component": components, "m_Name": "Solid"});
+                    let collider = json!({"m_GameObject": to(1), "m_Mesh": shared});
+                    let objects = vec![
+                        (ClassId::GameObject, 1, go),
+                        (ClassId::Transform, 2, json!({"m_GameObject": to(1)})),
+                        (ClassId::MeshCollider, 3, collider),
+                    ];
+                    assets_file_with_externals(&["shared.assets"], objects)
+                }
+            };
+            let path = format!("sample/{name}");
+            ingest_bytes(&path, bytes, ContainerKind::SerializedFile, &mut workspace).unwrap();
+        }
+        workspace.finalize_indices();
+        workspace
+    };
+    let options = BevyExportOptions {
+        assets_only: true,
+        ..Default::default()
+    };
+    let all = ["shared.assets", "drawn.assets", "solid.assets"];
+    // Each later run writes one of the two files that hold the mesh.
+    for (second, other) in [("solid.assets", "mesh"), ("drawn.assets", "collision")] {
+        let tmp = tempfile::tempdir().unwrap();
+        let run = |names: &[&str], broken: bool| {
+            let mut workspace = load(names, broken);
+            export_bevy_project(&mut workspace, tmp.path(), &options).unwrap();
+            let bytes = fs::read(tmp.path().join("assets/losses.json")).unwrap();
+            let losses: Vec<devx_unity_schema::Loss> = serde_json::from_slice(&bytes).unwrap();
+            let of_mesh = losses.into_iter().filter(|l| l.path_id == 20);
+            of_mesh.map(|l| l.stage).collect::<Vec<_>>()
+        };
+        assert_eq!(run(&all, true), ["collision", "mesh"]);
+        assert_eq!(run(&["shared.assets", second], true), ["collision", "mesh"], "{second}");
+        // Repaired, the file that the run writes lacks nothing; the other one is as it was.
+        assert_eq!(run(&["shared.assets", second], false), [other], "{second}");
+    }
 }

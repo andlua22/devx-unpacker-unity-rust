@@ -19,9 +19,10 @@ use std::path::Path;
 const SWEPT: [i32; 10] = [43, 28, 89, 117, 187, 188, 74, 213, 83, 128];
 
 /// Stages of records about something that was written, but not completely.
-const PARTIAL_STAGES: [&str; 6] = [
+const PARTIAL_STAGES: [&str; 7] = [
     "texture",
     "mesh",
+    "collision",
     "skin",
     "ui_nodes",
     "audio",
@@ -305,9 +306,17 @@ pub(crate) fn settle(
 ) -> ExportResult<Settled> {
     let mut outputs = BTreeMap::new();
     let mut written = ObjectSet::new();
+    // What the hierarchy documents of this run hold, and what its other files do.
+    let (mut in_documents, mut elsewhere) = (ObjectSet::new(), ObjectSet::new());
     for (output, objects) in std::mem::take(&mut record.written) {
+        let of_kind = if output.ends_with(".unity.json") {
+            &mut in_documents
+        } else {
+            &mut elsewhere
+        };
         for (file, ids) in &objects {
             written.entry(file.clone()).or_default().extend(ids);
+            of_kind.entry(file.clone()).or_default().extend(ids);
         }
         let relative = Path::new(&output)
             .strip_prefix(assets_dir)
@@ -386,7 +395,15 @@ pub(crate) fn settle(
                 // A file that loads now is reported again below if it is still broken.
                 inside(&loaded_now, &loss.source_file)
             } else {
-                contains(&written, key(loss))
+                // A write replaces what was said to be missing from the file that it rewrites.
+                // Only a hierarchy document holds colliders, and of a mesh it holds no more
+                // than the collision geometry.
+                let rewritten = match (loss.stage.as_str(), loss.class.as_str()) {
+                    ("collision", _) => &in_documents,
+                    (_, "Mesh") => &elsewhere,
+                    _ => &written,
+                };
+                contains(rewritten, key(loss))
                     || contains(&record.read, key(loss))
                         && !PARTIAL_STAGES.contains(&loss.stage.as_str())
                     || only_skipped(loss) && contains(&skipped_now, key(loss))
