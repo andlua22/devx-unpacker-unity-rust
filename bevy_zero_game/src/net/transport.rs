@@ -3820,6 +3820,29 @@ mod tests {
     }
 
     #[test]
+    fn removing_the_last_structure_empties_the_client_over_real_udp() {
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Structure UDP").unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr(), "3.14.0.0", "Producer", 8).unwrap();
+        let sync_until = |server: &mut NetServerHandle, client: &mut NetClientState, done: &dyn Fn(&NetClientState) -> bool| {
+            (0..200).any(|_| {
+                server.poll_and_step(0.0);
+                std::thread::sleep(Duration::from_millis(1));
+                client.poll_receive("Producer", "3.14.0.0", 8);
+                done(client)
+            })
+        };
+        assert!(sync_until(&mut server, &mut client, &|c| c.local_player_id.is_some()));
+        let pid = client.local_player_id.unwrap();
+        let pos = server.world.players[&pid].pos;
+        server.world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, pos)];
+        assert!(sync_until(&mut server, &mut client, &|c| c.structures.contains_key(&1)));
+        // The server must send StructureSync with a count of 0 too.
+        server.world.structures.clear();
+        assert!(sync_until(&mut server, &mut client, &|c| c.structures.is_empty()));
+    }
+
+    #[test]
     fn a_connecting_client_gives_up_after_ten_seconds_without_a_reply() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         server.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
