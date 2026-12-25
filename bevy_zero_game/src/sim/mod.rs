@@ -1,6 +1,8 @@
 //! Server game rules: `impl ServerWorld` blocks split by domain. The struct itself stays in
 //! [`crate::net::transport`].
 
+mod loot;
+
 use bevy::prelude::*;
 
 use crate::crafting::{CraftCatalog, ItemAmount, ItemInventory};
