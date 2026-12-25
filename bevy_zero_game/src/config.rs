@@ -1293,18 +1293,24 @@ mod tests {
     }
 
     #[test]
-    fn a_version_2_base_save_gives_no_base_and_the_next_save_replaces_it() {
-        let tmp = temp_base("base_v2", BASE_SAVE_V2);
-        assert_eq!(BaseSaveData::load_from_disk(&tmp), None);
-        assert!(matches!(decode_base_save(BASE_SAVE_V2), Ok(DecodedBaseSave::OldFormat(2))));
-        // A file without a version is version 1.
-        assert!(matches!(decode_base_save("{\"wood\": 5}"), Ok(DecodedBaseSave::OldFormat(1))));
-
-        // It belongs to Account_A, but an old file is replaced whoever writes.
-        BaseSaveData::default().save_atomic(&tmp).expect("replace the old file");
-        let loaded = BaseSaveData::load_from_disk(&tmp).expect("version 3 loads");
-        let _ = std::fs::remove_file(&tmp);
-        assert_eq!((loaded.version, loaded.structures.len()), (3, 0));
+    fn a_base_save_of_an_older_or_no_version_gives_no_base_and_is_preserved() {
+        // The fixture belongs to Account_A: not even its owner writes over it.
+        let mine = BaseSaveData {
+            owner_key: Some(LocalRoleKey { account_name: "Account_A".to_owned(), server_id: 0 }),
+            ..Default::default()
+        };
+        for (body, refused) in [
+            (BASE_SAVE_V2, "unsupported base save version 2"),
+            ("{\"version\": 1}", "unsupported base save version 1"),
+            ("{\"wood\": 5}", "base save has no version"),
+        ] {
+            let tmp = temp_base("base_old", body);
+            assert_eq!(BaseSaveData::load_from_disk(&tmp), None, "{body}");
+            let error = mine.save_atomic(&tmp).expect_err(body);
+            assert!(error.contains(refused), "{body}: {error}");
+            assert_eq!(std::fs::read_to_string(&tmp).expect("kept"), body);
+            let _ = std::fs::remove_file(&tmp);
+        }
     }
 
     #[test]
