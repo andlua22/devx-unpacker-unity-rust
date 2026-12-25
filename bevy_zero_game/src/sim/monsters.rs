@@ -2,8 +2,18 @@
 
 use bevy::prelude::*;
 
+use crate::monster_controller::MonsterSpec;
 use crate::net::transport::ServerWorld;
 use crate::world_physics::EnemyKind;
+
+/// Radius (m) and turn rate (rad/s) of the circle an idle monster walks round its home.
+pub(crate) fn patrol_circle(kind: EnemyKind, spec: &MonsterSpec) -> (f32, f32) {
+    match kind {
+        EnemyKind::BossHelicopter => (76.0, 0.24),
+        EnemyKind::BossTank => (18.0, 0.22),
+        _ => (spec.free_move_range.min(6.0), 0.45),
+    }
+}
 
 impl ServerWorld {
     pub(crate) fn damage_enemy(&mut self, enemy_id: u16, dmg: u16) -> Option<(EnemyKind, Vec3)> {
@@ -229,11 +239,7 @@ impl ServerWorld {
                     enemy.is_moving = true;
                 }
             } else {
-                let (orbit_r, rate) = match enemy.kind {
-                    EnemyKind::BossHelicopter => (76.0, 0.24),
-                    EnemyKind::BossTank => (18.0, 0.22),
-                    _ => (spec.free_move_range.min(6.0), 0.45),
-                };
+                let (orbit_r, rate) = patrol_circle(enemy.kind, spec);
                 let phase = t * rate + f32::from(enemy.id) * 1.3;
                 let target_x = enemy.home_pos.x + phase.cos() * orbit_r;
                 let target_z = enemy.home_pos.z + phase.sin() * orbit_r;

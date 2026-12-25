@@ -190,7 +190,7 @@ impl ServerWorld {
             driver.hp = driver.hp.saturating_sub(65);
             if driver.hp == 0 {
                 let max_hp = driver.max_hp;
-                self.respawn(driver_id, 28.0, max_hp, false, true);
+                self.respawn(driver_id, crate::sim::MAX_RESPAWN_RADIUS, max_hp, false, true);
             } else {
                 driver.pos = v_pos + Vec3::new(2.4, 0.6, 0.0);
             }

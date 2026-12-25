@@ -312,10 +312,8 @@ mod tests {
 
     #[test]
     fn replicates_phase5_power_grid_and_vehicle_driving_over_udp() {
-        let mut server = NetServerHandle::bind("127.0.0.1:0", "Phase5Loopback")
+        let server = NetServerHandle::bind("127.0.0.1:0", "Phase5Loopback")
             .expect("phase5 test server must bind");
-        // The port boss notices a player at the spawn and would shoot him before he boards.
-        server.world.enemies.clear();
         let addr = server.local_addr();
 
         let mut app = App::new();

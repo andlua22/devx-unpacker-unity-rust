@@ -7,7 +7,7 @@ mod electricity;
 mod gathering;
 pub(crate) mod ids;
 mod loot;
-mod monsters;
+pub(crate) mod monsters;
 pub(crate) mod step;
 mod survival;
 pub(crate) mod tables;
@@ -80,6 +80,9 @@ pub(crate) fn load_battle_level_thresholds() -> Vec<(u8, u32)> {
     }
     vec![(1, 8400), (2, 10500), (3, 12600), (4, 14700), (5, 16800)]
 }
+
+/// The widest ring round the map hub on which a killed player comes back.
+pub(crate) const MAX_RESPAWN_RADIUS: f32 = 28.0;
 
 /// The join and map-switch spawn point of `player_id`, on a ring around the map hub.
 pub(crate) fn spawn_ring_pos(terrain: &TerrainColliderGrid, player_id: u16) -> Vec3 {

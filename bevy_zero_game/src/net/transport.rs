@@ -2458,6 +2458,36 @@ mod tests {
     }
 
     #[test]
+    fn patrolling_bosses_leave_a_player_at_the_spawn_or_respawn_ring_alone_on_every_installed_map() {
+        use crate::world_physics::{INSTALLED_PLAYABLE_MAP_IDS, is_installed_playable_map};
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS.into_iter().filter(|id| is_installed_playable_map(*id)) {
+            // As a server that switches maps does.
+            let (mut world, _, pid) = world_with_player();
+            world.configure_battle_session(map_id, BattleModeRules::default());
+            world.enemies.retain(|enemy| enemy.kind.is_world_boss());
+            let hub = world.terrain.spawn_xz;
+            let player = world.players[&pid].clone();
+            for step in 1..16_u16 {
+                let angle = f32::from(step) * std::f32::consts::TAU / 16.0;
+                let (mut other, id) = (player.clone(), pid + step);
+                let radius = if step % 2 == 0 { 14.0 } else { crate::sim::MAX_RESPAWN_RADIUS };
+                let at = hub + Vec2::from_angle(angle) * radius;
+                other.pos = Vec3::new(at.x, world.terrain.ground_y(at.x, at.y), at.y);
+                other.player_id = id;
+                world.players.insert(id, other);
+            }
+            // Longer than the slowest patrol circle takes.
+            for tick in 0..30 * TICK_HZ as u32 {
+                world.step_enemies(1.0 / TICK_HZ as f32, tick as f32 / TICK_HZ as f32);
+                assert!(
+                    world.players.values().all(|p| p.hp == 100),
+                    "map {map_id}: hit after {tick} ticks"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn swim_capture_finds_deep_water_on_the_boatless_default_map() {
         let (mut world, _, pid) = world_with_player();
         assert!(!world.vehicles.iter().any(|vehicle| vehicle.kind.is_watercraft()));
@@ -2701,8 +2731,6 @@ mod tests {
     #[test]
     fn leaving_an_airborne_vehicle_preserves_height_and_velocity() {
         let (mut world, address, player_id) = world_with_player();
-        // The port boss notices a player at the spawn and would shoot him during the step.
-        world.enemies.clear();
         let car = &mut world.vehicles[0];
         car.driver_id = player_id;
         car.pos.y += 30.0;

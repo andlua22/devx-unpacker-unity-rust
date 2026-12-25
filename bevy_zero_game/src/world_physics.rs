@@ -13,9 +13,11 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::config::{AssetManifest, resolve_assets_root};
-use crate::monster_controller::monster_hp;
+use crate::monster_controller::{MonsterSpec, monster_hp};
 use crate::scene_objects::MapSceneObjectsDb;
+use crate::sim::MAX_RESPAWN_RADIUS;
 use crate::sim::ids::{MonsterRef, enemy_from_ref, monster_ref, vehicle_chassis};
+use crate::sim::monsters::patrol_circle;
 use crate::sim::tables::GameTables;
 use crate::vehicle_combat::VehicleCombatSpec;
 pub mod scene_collision;
@@ -1763,30 +1765,85 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
         }
     }
 
-    // Centerpiece Port Boss Mech overlooking the harbor road ridge.
-    let boss_x = hub.x + 34.0;
-    let boss_z = hub.y - 36.0;
-    let boss_y = terrain.ground_y(boss_x, boss_z).max(sea_y + 0.35);
-    // Airborne Armed Helicopter World Boss (`SystemHelicopterMgr` / `npc_wuzhuangzhishengji_1`).
-    let heli_x = hub.x + 68.0;
-    let heli_z = hub.y - 58.0;
-    let heli_y = terrain.ground_y(heli_x, heli_z).max(sea_y) + 26.0;
-    // Patrol Armed Tank World Boss (`SystemTankMgr` / `npc_boss_1`).
-    let tank_x = hub.x - 56.0;
-    let tank_z = hub.y + 38.0;
-    let tank_y = terrain.ground_y(tank_x, tank_z).max(sea_y + 0.35);
-    for (kind, pos, yaw, is_moving) in [
-        (EnemyKind::PortBossMech, Vec3::new(boss_x, boss_y, boss_z), -0.75, false),
-        (EnemyKind::BossHelicopter, Vec3::new(heli_x, heli_y, heli_z), 0.45, true),
-        (EnemyKind::BossTank, Vec3::new(tank_x, tank_y, tank_z), 1.1, true),
+    // The Port War-Mech, the helicopter and the tank. [designed] Where they stand is our own
+    // choice, not game data. A boss shoots only while it is within its follow range of home, and
+    // notices a player within its defence range, so each home is farther than both together from
+    // the widest respawn ring. The offsets only give the direction from the hub.
+    for (kind, toward, yaw, is_moving) in [
+        (EnemyKind::PortBossMech, Vec2::new(34.0, -36.0), -0.75, false),
+        (EnemyKind::BossHelicopter, Vec2::new(68.0, -58.0), 0.45, true),
+        (EnemyKind::BossTank, Vec2::new(-56.0, 38.0), 1.1, true),
     ] {
-        if let Some(mut boss) = ReplicatedEnemy::spawn(&tables, next_id, monster_ref(kind), pos, yaw) {
+        let id = next_id;
+        next_id = next_id.saturating_add(1);
+        let Some(spec) = MonsterSpec::from_tables(monster_ref(kind), &tables) else {
+            continue;
+        };
+        let distance = MAX_RESPAWN_RADIUS + spec.follow_range + spec.defence_range + BOSS_SITE_MARGIN;
+        // The ground a walking boss needs: its body and its patrol circle.
+        let clear = if kind.is_airborne() { 0.0 } else { patrol_circle(kind, &spec).0.max(BOSS_BODY_RADIUS) };
+        let Some(mut pos) = boss_site(terrain, toward.normalize(), distance, clear) else {
+            continue;
+        };
+        if kind.is_airborne() {
+            pos.y += 26.0;
+        }
+        if let Some(mut boss) = ReplicatedEnemy::spawn(&tables, id, monster_ref(kind), pos, yaw) {
             boss.is_moving = is_moving;
             enemies.push(boss);
         }
-        next_id = next_id.saturating_add(1);
     }
     enemies
+}
+
+/// [designed] Spare metres between a player on the widest respawn ring and a boss's notice radius.
+const BOSS_SITE_MARGIN: f32 = 5.0;
+/// [designed] The level ground a walking boss needs round itself, at least.
+const BOSS_BODY_RADIUS: f32 = 5.0;
+
+/// The nearest dry, level and unobstructed site at least `distance` metres from the hub, searching
+/// the direction `toward` first. `clear` is the radius that must be as good as the centre.
+fn boss_site(terrain: &TerrainColliderGrid, toward: Vec2, distance: f32, clear: f32) -> Option<Vec3> {
+    let hub = terrain.spawn_xz;
+    // A grid without terrain has nothing to check.
+    if terrain.triangle_count() == 0 {
+        let pos = hub + toward * distance;
+        return Some(Vec3::new(pos.x, terrain.sea_level_y + 0.35, pos.y));
+    }
+    let (min_b, max_b) = terrain.playable_bounds_xz(240.0);
+    let dry_floor = |point: Vec2| {
+        let (height, normal) = terrain.sample_height_and_normal(point.x, point.y)?;
+        let dry = height > terrain.water_surface_y(point) + 0.4;
+        let mut pushed = point;
+        let blocked = terrain.resolve_static_circle_xz(&mut pushed.x, &mut pushed.y, 2.0, height + 0.5, height + 5.0)
+            || terrain.sample_static_deck_y(point.x, point.y, height + 6.0).is_some_and(|deck| deck > height + 0.5);
+        (dry && normal.y >= 0.76 && !blocked).then_some(height)
+    };
+    let site = |centre: Vec2| {
+        if centre.cmplt(min_b).any() || centre.cmpgt(max_b).any() {
+            return None;
+        }
+        let height = dry_floor(centre)?;
+        let clear_round = [0.5, 1.0].iter().all(|part| {
+            (0..12).all(|step| {
+                let angle = step as f32 * std::f32::consts::TAU / 12.0;
+                clear <= 0.0 || dry_floor(centre + Vec2::from_angle(angle) * clear * *part).is_some()
+            })
+        });
+        clear_round.then_some(Vec3::new(centre.x, height, centre.y))
+    };
+    for ring in 0..60 {
+        let radius = distance + ring as f32 * 6.0;
+        // 0, +5, -5, +10, ... degrees off the wanted direction, all the way round.
+        for turn in 0..72_i32 {
+            let steps = if turn % 2 == 0 { -(turn / 2) } else { turn / 2 + 1 };
+            let offset = Vec2::from_angle((steps * 5) as f32 * std::f32::consts::PI / 180.0);
+            if let Some(found) = site(hub + offset.rotate(toward) * radius) {
+                return Some(found);
+            }
+        }
+    }
+    None
 }
 
 /// Drivable / flyable / seafaring vehicle archetypes (`cfg.VehicleCfg.json`, `cfg.TankCfg.json`, `cfg.PlaneCfg.json`, `cfg.ShipCfg.json`).
@@ -3891,6 +3948,40 @@ mod tests {
                 );
             } else {
                 assert!(enemies.iter().any(|e| e.kind.is_world_boss()));
+            }
+        }
+    }
+
+    #[test]
+    fn no_default_boss_can_notice_a_player_at_the_spawn_or_respawn_rings_on_any_installed_map() {
+        let tables = GameTables::shared();
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS.into_iter().filter(|id| is_installed_playable_map(*id)) {
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            let bosses: Vec<_> = generate_default_enemies(&grid)
+                .into_iter()
+                .filter(|enemy| enemy.kind.is_world_boss())
+                .collect();
+            let expected = if map_id == PERSONAL_ISLAND_MAP_ID { 0 } else { 3 };
+            assert_eq!(bosses.len(), expected, "map {map_id}");
+            for boss in bosses {
+                let spec = MonsterSpec::from_tables(boss.cfg, &tables).unwrap();
+                // A boss shoots only within its follow range of home, and only a player within
+                // its defence range. Every spawn and respawn point is on a ring round the hub.
+                let gap = boss.home_pos.xz().distance(grid.spawn_xz)
+                    - MAX_RESPAWN_RADIUS
+                    - spec.follow_range
+                    - spec.defence_range;
+                assert!(gap > 1.0, "map {map_id} {:?}: gap {gap}", boss.kind);
+                assert!(patrol_circle(boss.kind, &spec).0 <= spec.follow_range, "{:?}", boss.kind);
+
+                let (ground, normal) = grid
+                    .sample_height_and_normal(boss.home_pos.x, boss.home_pos.z)
+                    .unwrap_or_else(|| panic!("map {map_id} {:?} stands off the terrain", boss.kind));
+                assert!(ground > grid.water_surface_y(boss.home_pos.xz()) + 0.3, "map {map_id} {:?} is wet", boss.kind);
+                assert!(normal.y >= 0.75, "map {map_id} {:?} stands on a cliff", boss.kind);
+                let height = boss.home_pos.y - ground;
+                let wanted = if boss.kind.is_airborne() { 26.0 } else { 0.0 };
+                assert!((height - wanted).abs() < 0.01, "map {map_id} {:?}: {height} above ground", boss.kind);
             }
         }
     }
