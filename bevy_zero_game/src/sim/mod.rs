@@ -3,6 +3,7 @@
 
 mod gathering;
 mod loot;
+mod monsters;
 mod survival;
 
 use bevy::prelude::*;
