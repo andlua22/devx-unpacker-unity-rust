@@ -1195,6 +1195,18 @@ fn classify_split_null_raise_guard(stmts: &[Stmt], i: usize) -> Option<Vec<Stmt>
     if !matches!(stmts.get(i + 1), Some(s) if stmt_is_synthesized_null_throw(s)) {
         return None;
     }
+    // `!(X == 0)` is the same test before a later pass rewrites it.
+    let negated;
+    let cond = match cond {
+        Expr::Not(inner) => match inner.as_ref() {
+            Expr::Cmp(CmpKind::Eq, a, b) => {
+                negated = Expr::Cmp(CmpKind::Ne, a.clone(), b.clone());
+                &negated
+            }
+            _ => cond,
+        },
+        _ => cond,
+    };
     let Expr::Cmp(k, lhs, rhs) = cond else {
         // A constant/fallback condition (`Bool(true)` / `!Bool(true)`) carries
         // no recovered test — the structurer swapped a payload arm under it.
@@ -2128,6 +2140,17 @@ fn defines_referenced_label(s: &Stmt, referenced: &std::collections::HashSet<Str
     }
 }
 
+/// Does some jump enter `s`?
+fn holds_jump_target(s: &Stmt, referenced: &std::collections::HashSet<String>) -> bool {
+    if matches!(s, Stmt::Label(l) if referenced.contains(l)) {
+        return true;
+    }
+    let mut kids: Vec<&Vec<Stmt>> = Vec::new();
+    super::children(s, &mut kids);
+    kids.iter()
+        .any(|k| k.iter().any(|x| holds_jump_target(x, referenced)))
+}
+
 fn stmt_has_label(s: &Stmt) -> bool {
     if matches!(s, Stmt::Label(_)) {
         return true;
@@ -2251,7 +2274,7 @@ fn drop_dead_code_after_terminal_list(
                     // Not where a jump enters the arm: unguarded, the arm's
                     // jump out leaves the rest of the list to the passes that
                     // drop dead code without seeing a label further down.
-                    let splices = !stmt_has_label(&stmts[i])
+                    let splices = !holds_jump_target(&stmts[i], referenced)
                         && classify_split_null_raise_guard(stmts, i).is_some();
                     if then_is_terminal && else_falls_through && !splices {
                         // Then is terminal, else falls through, next statement is terminal
@@ -9083,6 +9106,32 @@ mod tests {
             !stmts.iter().any(|s| matches!(s, Stmt::Throw(_))),
             "raise removed: {stmts:?}"
         );
+    }
+
+    /// The guard of a loop that ends in a jump: the dead-code pass must leave
+    /// its raise to the splice, also while the test is still `!(p == 0)`.
+    #[test]
+    fn a_guard_whose_arm_jumps_out_goes_with_its_raise() {
+        let cond = Expr::Not(Box::new(Expr::Cmp(
+            CmpKind::Eq,
+            Box::new(v("p")),
+            Box::new(Expr::Int(0)),
+        )));
+        let mut stmts = vec![
+            Stmt::If {
+                cond,
+                then_body: vec![Stmt::Eval(field(v("p"), "x")), Stmt::Goto("L3".into())],
+                else_body: vec![],
+            },
+            fallback_nre_throw(),
+        ];
+        let referenced = std::collections::HashSet::from(["L3".to_string()]);
+        drop_dead_code_after_terminal_list(&mut stmts, &referenced);
+        assert!(
+            stmts.iter().any(|s| matches!(s, Stmt::Throw(_))),
+            "raise deleted, guard left: {stmts:?}"
+        );
+        assert!(classify_split_null_raise_guard(&stmts, 0).is_some());
     }
 
     #[test]
