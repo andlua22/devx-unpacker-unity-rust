@@ -15373,3 +15373,39 @@ fn a_jump_to_the_outer_header_is_not_a_continue_of_an_inner_loop_without_an_exit
     assert_eq!(out.matches("continue;").count(), 1, "one back edge:\n{out}");
     assert!(out.contains("goto L0;"), "the other leaves the inner loop:\n{out}");
 }
+
+/// `TieLineActiveCfg.Unmarshal` @0x22C3308: one `bl` reads a value and the
+/// inlined `List.Add` stores it, on the fast path or through the slow call.
+/// The slow call printed the read again, as if the stream were read twice.
+#[test]
+fn the_slow_path_of_list_add_passes_the_result_of_the_one_call() {
+    let out = render_arm64(&[
+        0xAA0003F3,              // mov  x19, x0
+        0x2A0103F6,              // mov  w22, w1
+        bl(2, 0x5_0000),         // loop: bl read
+        0xB40002D3,              // cbz  x19, raise
+        0xF9400A68,              // ldr  x8, [x19, #0x10]
+        0xB9401E69,              // ldr  w9, [x19, #0x1c]
+        0x11000529,              // add  w9, w9, #1
+        0xB9001E69,              // str  w9, [x19, #0x1c]
+        0xB4000228,              // cbz  x8, raise
+        0xB9801A69,              // ldrsw x9, [x19, #0x18]
+        0xB940190A,              // ldr  w10, [x8, #0x18]
+        0x6B0A013F,              // cmp  w9, w10
+        0x54000102,              // b.hs slow
+        0x1100052A,              // add  w10, w9, #1
+        0xB9001A6A,              // str  w10, [x19, #0x18]
+        0x8B090908,              // add  x8, x8, x9, lsl #2
+        0xB9002100,              // str  w0, [x8, #0x20]
+        0x710006D6,              // back: subs w22, w22, #1
+        0x54FFFE01,              // b.ne loop
+        0xD65F03C0,              // ret
+        0x2A0003E1,              // slow: mov w1, w0
+        0xF9401288,              // ldr  x8, [x20, #0x20]
+        0xAA1303E0,              // mov  x0, x19
+        0xD63F0100,              // blr  x8
+        0x17FFFFF9,              // b    back
+        bl(25, NULL_RAISER),     // raise:
+    ]);
+    assert_eq!(out.matches("fn_50000(").count(), 1, "one bl, one call:\n{out}");
+}

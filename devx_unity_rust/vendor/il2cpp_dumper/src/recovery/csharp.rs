@@ -3857,7 +3857,12 @@ impl<'a> MethodCtx<'a> {
                 // which is where the corpus kept printing
                 // `do { … v = v - 1; } while (v - 1 != 0)` after the
                 // use-site-aware refusal stopped it on the branch path.
-                if self.def_rewrites_the_name_it_assigns(i) && !self.def_chain_has_call(i) {
+                // One `bl`, one call, without a use-site cursor too: a result
+                // already bound to a name is read by that name. The slow path
+                // of `List.Add` printed `oc.pop_int()` a second time here.
+                if let Some(name) = self.call_binding_name(i) {
+                    Expr::Var(name)
+                } else if self.def_rewrites_the_name_it_assigns(i) && !self.def_chain_has_call(i) {
                     Expr::Var(self.var_name(v))
                 } else {
                     self.def_expr(i, depth)
@@ -18410,34 +18415,46 @@ pub fn render_method_csharp_full_chains_with_options(
                 }
             }
         }
-        let mut defined: HashSet<String> = HashSet::new();
-        let mut read: HashSet<String> = HashSet::new();
-        scan(&body_stmts, &mut defined, &mut read);
-        let mut missing: Vec<(usize, String)> = st
-            .ctx
-            .bound_calls
-            .borrow()
-            .iter()
-            .filter(|(_, n)| read.contains(*n) && !defined.contains(*n))
-            .map(|(i, n)| (*i, n.clone()))
-            .collect();
-        missing.sort();
-        for (insn, name) in missing {
-            let expr = st.ctx.call_value_expr(insn, 0);
-            let done = crate::recovery::reconstruct::il2cpp_cleanup::substitute_var_in_list(
-                &mut body_stmts,
-                &name,
-                &expr,
-                None,
-            );
-            if done {
-                CALL_REPAIRED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                if crate::recovery::env_flags::flag("ILR_UNDEFDBG") {
-                    eprintln!(
-                        "[undef] {name}: no writer; call @{:#x} expanded at its read site",
-                        st.insns[insn].address
-                    );
+        // An argument that another call produced is named, not re-inlined (see
+        // `inline_local_guarded`), so a name can reach the body only through
+        // an expansion made here: the next round picks it up.
+        for _ in 0..8 {
+            let mut defined: HashSet<String> = HashSet::new();
+            let mut read: HashSet<String> = HashSet::new();
+            scan(&body_stmts, &mut defined, &mut read);
+            let mut missing: Vec<(usize, String)> = st
+                .ctx
+                .bound_calls
+                .borrow()
+                .iter()
+                .chain(st.ctx.preseed_bindings.borrow().iter())
+                .filter(|(_, n)| read.contains(*n) && !defined.contains(*n))
+                .map(|(i, n)| (*i, n.clone()))
+                .collect();
+            missing.sort();
+            missing.dedup();
+            let mut expanded = false;
+            for (insn, name) in missing {
+                let expr = st.ctx.call_value_expr(insn, 0);
+                let done = crate::recovery::reconstruct::il2cpp_cleanup::substitute_var_in_list(
+                    &mut body_stmts,
+                    &name,
+                    &expr,
+                    None,
+                );
+                if done {
+                    expanded = true;
+                    CALL_REPAIRED.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    if crate::recovery::env_flags::flag("ILR_UNDEFDBG") {
+                        eprintln!(
+                            "[undef] {name}: no writer; call @{:#x} expanded at its read site",
+                            st.insns[insn].address
+                        );
+                    }
                 }
+            }
+            if !expanded {
+                break;
             }
         }
     }
