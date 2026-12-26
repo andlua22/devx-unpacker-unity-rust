@@ -15149,6 +15149,10 @@ fn render_arm64(words: &[u32]) -> String {
 }
 
 fn render_arm64_returning(words: &[u32], ret: PrimKind) -> String {
+    render_arm64_resolving(words, ret, &resolve::ResolveMaps::default())
+}
+
+fn render_arm64_resolving(words: &[u32], ret: PrimKind, maps: &resolve::ResolveMaps) -> String {
     super::runtime_helpers::note(
         NULL_RAISER,
         super::runtime_helpers::RuntimeHelper::RaiseException,
@@ -15166,7 +15170,7 @@ fn render_arm64_returning(words: &[u32], ret: PrimKind) -> String {
     };
     let mut table = locals::create(&ssa_out.version_slot, &seed);
     locals::propagate_types(&mut ssa_out.insns, &mut table, &locals::NullOracle);
-    resolve::run(&mut ssa_out.insns, &table, &resolve::ResolveMaps::default());
+    resolve::run(&mut ssa_out.insns, &table, maps);
     passes::copy_and_constant_propagation(&mut ssa_out.insns);
     passes::dead_code_elimination(&mut ssa_out.insns);
     ssa::eliminate(&mut ssa_out, &mut graph);
@@ -15475,6 +15479,43 @@ fn a_null_result_that_branches_to_the_epilogue_returns_it() {
         PrimKind::Boolean,
     );
     assert!(!out.contains(": 1;"), "the null result returns 1:\n{out}");
+}
+
+/// `SettingTrusteeshipPage.GetScrollPanel` @0x19D53C4: each arm loads its panel
+/// and goes to one shared `GetComponent` tail. The arms that took a copy of
+/// that tail left the call out, its result being bound already.
+#[test]
+fn a_copy_of_a_shared_tail_keeps_its_call() {
+    let mut maps = resolve::ResolveMaps::default();
+    let mut find = method_ref_for_test("Panel", "Find");
+    find.sig.params = vec![ManagedType::Object];
+    maps.methods_by_rva.insert(0x5_0000, find);
+    let words = [
+        0xAA0003F3,              // mov  x19, x0
+        0x2A0103F4,              // mov  w20, w1
+        0x71000E9F,              // cmp  w20, #3
+        0x540001A0,              // b.eq three
+        0x71000A9F,              // cmp  w20, #2
+        0x54000100,              // b.eq two
+        0x7100069F,              // cmp  w20, #1
+        0x54000181,              // b.ne other
+        0xF940AE60,              // ldr  x0, [x19, #0x158]
+        0xB40000C0,              // cbz  x0, raise
+        0xF9401A61,              // get: ldr x1, [x19, #0x30]
+        bl(11, 0x5_0000),        // bl   Panel.Find
+        0xD65F03C0,              // ret
+        0xF940B260,              // two: ldr x0, [x19, #0x160]
+        0xB5FFFF80,              // cbnz x0, get
+        bl(15, NULL_RAISER),     // raise:
+        0xF940B660,              // three: ldr x0, [x19, #0x168]
+        0xB5FFFF20,              // cbnz x0, get
+        0x17FFFFFD,              // b    raise
+        0xF9408E60,              // other: ldr x0, [x19, #0x118]
+        0xB5FFFEC0,              // cbnz x0, get
+        0x17FFFFFA,              // b    raise
+    ];
+    let out = render_arm64_resolving(&words, PrimKind::I4, &maps);
+    assert_eq!(out.matches("Panel.Find(").count(), 2, "both paths call:\n{out}");
 }
 
 /// `ShootingRangeActivityInfoCfg.Unmarshal` @0x22A367C: a null check inside a

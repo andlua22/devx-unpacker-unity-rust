@@ -2442,6 +2442,12 @@ struct MethodCtx<'a> {
     /// `bl`, 11 rendered call expressions on `SetArraySizes` @0x22a5eb8 —
     /// appeared once per use.
     preseed_bindings: std::cell::RefCell<HashMap<usize, String>>,
+    /// Set while `duplicable_tail` copies a tail: the copy is a placement of
+    /// its own and emits the calls the block's other placements bound.
+    copying_tail: std::cell::Cell<bool>,
+    /// The calls copies bound. They suppress nothing, but a use site elsewhere
+    /// still has a name to resolve against them.
+    copied_bindings: std::cell::RefCell<HashMap<usize, String>>,
     /// insn index → block index (for reaching-def block lookup)
     block_of_insn: Option<Vec<usize>>,
     /// (start, end) per block, parallel to `reaching`
@@ -2745,6 +2751,8 @@ impl<'a> MethodCtx<'a> {
             sret_buffers: collect_sret_buffers(insns),
             bound_calls: std::cell::RefCell::new(HashMap::new()),
             preseed_bindings: std::cell::RefCell::new(HashMap::new()),
+            copying_tail: std::cell::Cell::new(false),
+            copied_bindings: std::cell::RefCell::new(HashMap::new()),
             block_of_insn: Some(block_of_insn),
             blocks_range,
             max_inline_depth: MAX_INLINE_DEPTH,
@@ -3725,7 +3733,20 @@ impl<'a> MethodCtx<'a> {
     /// a pre-seeded def: the def site must still emit its one assignment, so
     /// its duplicate guard may only consult what this walk actually emitted.
     fn call_already_emitted(&self, def_insn: usize) -> bool {
-        self.bound_calls.borrow().contains_key(&def_insn)
+        (!self.copying_tail.get() || self.is_native_call(def_insn))
+            && self.bound_calls.borrow().contains_key(&def_insn)
+    }
+
+    /// Is `def_insn` a direct call to code no method was resolved for? Those
+    /// are the runtime's helpers, the raisers among them, and copies and the
+    /// block's other placements go on sharing one statement for them: where
+    /// the walk prints a raise on the way to live code, a second one cuts that
+    /// code off.
+    fn is_native_call(&self, def_insn: usize) -> bool {
+        matches!(
+            self.insns[def_insn].operands.first(),
+            Some(Operand::Immediate(_))
+        )
     }
 
     /// Canonical source of a pure copy chain.
@@ -9408,6 +9429,28 @@ impl<'a> Structurer<'a> {
     ///  * more than MAX_TAIL_INSNS / MAX_TAIL_BLOCKS — a big tail is real
     ///    shared code, and duplicating it inflates the output for nothing.
     fn duplicable_tail(&self, target: usize) -> Option<Vec<Stmt>> {
+        // The copy emits every managed call of its blocks, whether or not
+        // another placement did, and leaves the bindings as it found them: the
+        // block's other placements still have to emit theirs. Native helpers
+        // are the exception (see `is_native_call`).
+        let bound = self.ctx.bound_calls.borrow().clone();
+        let copying = self.ctx.copying_tail.replace(true);
+        let tail = self.copy_tail(target);
+        self.ctx.copying_tail.set(copying);
+        let made = self.ctx.bound_calls.replace(bound);
+        // A native helper keeps its binding, from a tail that was refused too:
+        // its one statement is the copy's to give.
+        self.ctx.bound_calls.borrow_mut().extend(
+            made.iter()
+                .filter(|(i, _)| self.ctx.is_native_call(**i))
+                .map(|(i, name)| (*i, name.clone())),
+        );
+        self.ctx.copied_bindings.borrow_mut().extend(made);
+        tail
+    }
+
+    /// The walk of [`Self::duplicable_tail`].
+    fn copy_tail(&self, target: usize) -> Option<Vec<Stmt>> {
         // Every refusal is decided BEFORE the block is emitted. That ordering
         // is not cosmetic: `fold_linear` records the call bindings it makes,
         // and a tail rejected afterwards is thrown away whole — the bindings
@@ -9479,7 +9522,7 @@ impl<'a> Structurer<'a> {
             // duplicate statements 9,421 -> 11,202. A shared return tail is
             // what the SOURCE duplicated — identical 'return f(x);' blocks are
             // merged by the compiler — so the copy is the faithful rendering
-            // and it must carry its own definitions. The flag makes the
+            // and it must carry its own definitions. `copying_tail` makes the
             // suppression not fire for the duration of the copy, so the copy
             // emits 'v226 = f(x); return v226;' like the original site did.
             let mark = stmts.len();
@@ -17910,7 +17953,9 @@ pub fn render_method_csharp_full_chains_with_options(
         // native call, the duplicate-call defect. The repair's output is
         // discarded here exactly like the rest of the discovery walk's.
         let _ = st0.coverage_repair(&reachable);
-        st0.ctx.bound_calls.borrow().clone()
+        let mut seeded = st0.ctx.copied_bindings.replace(HashMap::new());
+        seeded.extend(st0.ctx.bound_calls.borrow().clone());
+        seeded
     };
     if prof {
         eprintln!(
@@ -18468,6 +18513,7 @@ pub fn render_method_csharp_full_chains_with_options(
                 .borrow()
                 .iter()
                 .chain(st.ctx.preseed_bindings.borrow().iter())
+                .chain(st.ctx.copied_bindings.borrow().iter())
                 .filter(|(_, n)| read.contains(*n) && !defined.contains(*n))
                 .map(|(i, n)| (*i, n.clone()))
                 .collect();
