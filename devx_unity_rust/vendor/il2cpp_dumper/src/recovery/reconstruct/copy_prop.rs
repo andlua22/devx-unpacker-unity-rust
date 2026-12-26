@@ -203,9 +203,10 @@ fn visit_stmt(s: &mut Stmt, env: &mut Env, fin: &mut Env, ctx: &mut Ctx) -> usiz
             return n;
         }
         Stmt::While { cond, body, .. } | Stmt::DoWhile { cond, body, .. } => {
-            substitute(cond, env, fin);
             let mut inner = env.clone();
             let mut inner_fin = fin.clone();
+            enter_loop(&mut inner, &mut inner_fin, &written);
+            substitute(cond, &inner, &inner_fin);
             n += visit_list(body, &mut inner, &mut inner_fin, ctx);
             leave(env, fin, &written);
             return n;
@@ -219,7 +220,15 @@ fn visit_stmt(s: &mut Stmt, env: &mut Env, fin: &mut Env, ctx: &mut Ctx) -> usiz
             let mut inner = env.clone();
             let mut inner_fin = fin.clone();
             n += visit_list(init, &mut inner, &mut inner_fin, ctx);
-            n += visit_list(incr, &mut inner, &mut inner_fin, ctx);
+            // `init` runs once: only the step and the body come round again.
+            let carried: HashSet<String> =
+                incr.iter().chain(body.iter()).flat_map(written_names).collect();
+            enter_loop(&mut inner, &mut inner_fin, &carried);
+            // The step runs after the body, so its copies are its own: the
+            // condition and the body never see them.
+            let mut step = inner.clone();
+            let mut step_fin = inner_fin.clone();
+            n += visit_list(incr, &mut step, &mut step_fin, ctx);
             if let Some(c) = cond {
                 substitute(c, &mut inner, &mut inner_fin);
             }
@@ -235,8 +244,8 @@ fn visit_stmt(s: &mut Stmt, env: &mut Env, fin: &mut Env, ctx: &mut Ctx) -> usiz
             n += subst_tokens(collection, env, fin);
             let mut inner = env.clone();
             let mut inner_fin = fin.clone();
-            inner.remove(var_name.as_str());
-            inner_fin.remove(var_name.as_str());
+            // `written` holds `var_name` too.
+            enter_loop(&mut inner, &mut inner_fin, &written);
             n += visit_list(body, &mut inner, &mut inner_fin, ctx);
             invalidate(env, var_name);
             fin.remove(var_name.as_str());
@@ -370,6 +379,16 @@ fn visit_stmt(s: &mut Stmt, env: &mut Env, fin: &mut Env, ctx: &mut Ctx) -> usiz
         }
     }
     n
+}
+
+/// A loop runs its statements again after they have run once, so no claim on a
+/// name the loop writes holds anywhere inside it: not at the condition, and not
+/// before the write in the body. A counter would otherwise read as its start.
+fn enter_loop(env: &mut Env, fin: &mut Env, written: &HashSet<String>) {
+    for name in written {
+        invalidate(env, name);
+        fin.remove(name);
+    }
 }
 
 /// Drop the path-sensitive claims after a construct; keep the final ones
@@ -812,6 +831,7 @@ pub fn apply(stmts: &mut Vec<Stmt>) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::recovery::csharp::{BinOp, CmpKind};
 
     fn var(n: &str) -> Expr {
         Expr::Var(n.to_string())
@@ -970,6 +990,151 @@ mod tests {
         apply(&mut stmts);
         let t = text(&stmts);
         assert!(t.contains("Var(\"x\")"), "{t}");
+    }
+
+    // --- loops: nothing made before one may cross the back edge -----------
+
+    /// `i = i - 1`, the step of a counter.
+    fn step() -> Stmt {
+        let one = Box::new(Expr::Int(1));
+        Stmt::Assign(
+            "i".into(),
+            None,
+            Expr::Bin(BinOp::Sub, Box::new(var("i")), one),
+        )
+    }
+
+    /// `i = n`, then the loop.
+    fn counted(looping: Stmt) -> String {
+        let mut stmts = vec![Stmt::Assign("i".into(), None, var("n")), looping];
+        apply(&mut stmts);
+        text(&stmts)
+    }
+
+    const STEP_KEPT: &str = "Bin(Sub, Var(\"i\"), Int(1))";
+
+    #[test]
+    fn a_counter_is_not_replaced_by_its_start_inside_while() {
+        let t = counted(Stmt::While {
+            cond: var("c"),
+            body: vec![step()],
+        });
+        assert!(t.contains(STEP_KEPT), "{t}");
+    }
+
+    #[test]
+    fn a_counter_is_not_replaced_by_its_start_inside_do_while() {
+        let t = counted(Stmt::DoWhile {
+            cond: var("c"),
+            body: vec![step()],
+        });
+        assert!(t.contains(STEP_KEPT), "{t}");
+    }
+
+    #[test]
+    fn a_counter_is_not_replaced_by_its_start_inside_for() {
+        let t = counted(Stmt::For {
+            init: vec![],
+            cond: Some(var("c")),
+            incr: vec![step()],
+            body: vec![Stmt::Eval(var("i"))],
+        });
+        assert!(t.contains(STEP_KEPT), "{t}");
+        assert!(t.contains("Eval(Var(\"i\"))"), "{t}");
+    }
+
+    #[test]
+    fn a_counter_is_not_replaced_by_its_start_inside_foreach() {
+        let t = counted(Stmt::ForEach {
+            var_name: "x".into(),
+            collection: "items".into(),
+            body: vec![step()],
+        });
+        assert!(t.contains(STEP_KEPT), "{t}");
+    }
+
+    #[test]
+    fn a_loop_condition_reads_the_counter_not_its_start() {
+        let cond = Expr::Cmp(CmpKind::Gt, Box::new(var("i")), Box::new(Expr::Int(0)));
+        for looping in [
+            Stmt::While {
+                cond: cond.clone(),
+                body: vec![step()],
+            },
+            Stmt::DoWhile {
+                cond: cond.clone(),
+                body: vec![step()],
+            },
+            Stmt::For {
+                init: vec![],
+                cond: Some(cond.clone()),
+                incr: vec![],
+                body: vec![step()],
+            },
+        ] {
+            let t = counted(looping);
+            assert!(t.contains("Var(\"i\"), Int(0))"), "{t}");
+        }
+    }
+
+    #[test]
+    fn a_counter_is_kept_when_its_start_is_written_after_the_loop() {
+        // `n` is not final here, so the claim is a path-sensitive one.
+        let mut stmts = vec![
+            Stmt::Assign("i".into(), None, var("n")),
+            Stmt::While {
+                cond: var("c"),
+                body: vec![step()],
+            },
+            Stmt::Assign("n".into(), None, Expr::Int(0)),
+        ];
+        apply(&mut stmts);
+        let t = text(&stmts);
+        assert!(t.contains(STEP_KEPT), "{t}");
+    }
+
+    #[test]
+    fn a_copy_the_loop_leaves_alone_is_still_propagated_into_it() {
+        let mut stmts = vec![
+            Stmt::Assign("x".into(), None, var("p")),
+            Stmt::While {
+                cond: var("c"),
+                body: vec![Stmt::Eval(var("x"))],
+            },
+        ];
+        apply(&mut stmts);
+        let t = text(&stmts);
+        assert!(!t.contains("Var(\"x\")"), "{t}");
+    }
+
+    #[test]
+    fn a_copy_of_the_counter_made_before_the_loop_stays_the_old_value() {
+        // `x = i; while (c) { use(x); i = i - 1; }`: `x` is not the live `i`.
+        let mut stmts = vec![
+            Stmt::Assign("x".into(), None, var("i")),
+            Stmt::While {
+                cond: var("c"),
+                body: vec![Stmt::Eval(var("x")), step()],
+            },
+        ];
+        apply(&mut stmts);
+        let t = text(&stmts);
+        assert!(t.contains("Eval(Var(\"x\"))"), "{t}");
+    }
+
+    #[test]
+    fn a_copy_made_in_a_for_step_does_not_reach_the_body() {
+        // The step runs after the body: on the first pass `j` is still unset
+        // by it.
+        let mut stmts = vec![Stmt::For {
+            init: vec![],
+            cond: Some(var("c")),
+            incr: vec![Stmt::Assign("j".into(), None, var("i"))],
+            body: vec![Stmt::Eval(var("j"))],
+        }];
+        apply(&mut stmts);
+        let t = text(&stmts);
+        assert!(t.contains("Eval(Var(\"j\"))"), "{t}");
     }
 
     #[test]
