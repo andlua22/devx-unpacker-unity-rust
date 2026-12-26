@@ -2325,7 +2325,39 @@ fn cmp_of(k: CompareKind) -> CmpKind {
     }
 }
 
-fn invert(e: &Expr) -> Expr {
+/// A `do … while` body with one back edge: every `continue` in it is that
+/// edge, so control that falls past `if (..) continue;` leaves the loop. Where
+/// that is not the end of the body (an out-of-line slow path is printed
+/// after it), it has to say `break`.
+fn break_after_latch(list: &mut Vec<Stmt>, at_end: bool) {
+    let mut i = 0;
+    while i < list.len() {
+        let last = i + 1 == list.len();
+        let stays = matches!(
+            list.get(i + 1),
+            Some(Stmt::Break | Stmt::Return(_) | Stmt::Goto(_) | Stmt::Throw(_))
+        );
+        if let Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } = &mut list[i]
+        {
+            if else_body.is_empty() && matches!(then_body[..], [Stmt::Continue]) {
+                if !(at_end && last) && !stays {
+                    list.insert(i + 1, Stmt::Break);
+                    i += 1;
+                }
+            } else {
+                break_after_latch(then_body, at_end && last);
+                break_after_latch(else_body, at_end && last);
+            }
+        }
+        i += 1;
+    }
+}
+
+pub(crate) fn invert(e: &Expr) -> Expr {
     match e {
         Expr::Cmp(k, a, b) => Expr::Cmp(k.invert(), a.clone(), b.clone()),
         Expr::Not(inner) => (**inner).clone(),
@@ -7435,6 +7467,9 @@ struct Structurer<'a> {
     /// region's normal exit and needs no `goto`; falling into any other stop
     /// block is a secondary exit and does.
     loop_body_exit: std::cell::Cell<Option<usize>>,
+    /// The exit of the enclosing `while (true)` body, where control that
+    /// falls into it must say `break` — see `emit_loop`.
+    loop_breaks_to: std::cell::Cell<Option<usize>>,
     /// Secondary loop exits carried by [`Structurer::bail_out_of_region`].
     ///
     /// Inside a loop body a fall into any stop block other than `exit_blk` is
@@ -7512,6 +7547,65 @@ impl<'a> Structurer<'a> {
             out.extend(self.ctx.boundary_stmts(i));
         }
         out
+    }
+
+    /// Does control that enters `blk` only raise?
+    ///
+    /// IL2CPP guards every dereference with `cbz x, L`, where `L` calls the
+    /// runtime's raise helper and never returns. Such an edge leaves a loop, but
+    /// it is a check, not the loop's test.
+    fn is_raise_block(&self, blk: usize) -> bool {
+        use crate::recovery::runtime_helpers::{RuntimeHelper, role_of};
+        let mut cur = blk;
+        // A short run of effect-free trampolines may lead to the call.
+        for _ in 0..4 {
+            let Some(b) = self.sc.blocks.get(cur) else {
+                return false;
+            };
+            let block = &self.insns[b.start..b.end];
+            let raises = block.iter().any(|insn| match (&insn.op, insn.operands.first()) {
+                (Op::Throw, _) => true,
+                (Op::Call | Op::CallVoid, Some(Operand::Immediate(t))) => {
+                    role_of(*t as u64) == Some(RuntimeHelper::RaiseException)
+                }
+                _ => false,
+            });
+            if raises {
+                return b.succ_fall.is_none() && b.succ_taken.is_none();
+            }
+            let effect_free = block
+                .iter()
+                .all(|insn| matches!(insn.op, Op::Nop | Op::Jump(_)));
+            cur = match (effect_free, b.succ_fall, b.succ_taken) {
+                (true, Some(next), None) | (true, None, Some(next)) => next,
+                _ => return false,
+            };
+        }
+        false
+    }
+
+    /// The exit of a loop whose header opens with raise checks: the first branch
+    /// below them that leaves the loop without raising.
+    fn exit_below_raise_checks(&self, header: usize, info: &LoopInfo) -> Option<usize> {
+        let mut cur = header;
+        let mut seen: HashSet<usize> = HashSet::new();
+        while seen.insert(cur) {
+            let b = &self.sc.blocks[cur];
+            let successors = [b.succ_fall, b.succ_taken];
+            let mut inside = Vec::new();
+            for next in successors.into_iter().flatten() {
+                if info.body.contains(&next) {
+                    inside.push(next);
+                } else if !self.is_raise_block(next) {
+                    return Some(next);
+                }
+            }
+            match inside[..] {
+                [only] => cur = only,
+                _ => break,
+            }
+        }
+        None
     }
 
     /// The header's own statements that its CONDITION did not claim.
@@ -9092,6 +9186,10 @@ impl<'a> Structurer<'a> {
             );
         }
         if self.in_loop_body.get() && self.loop_body_exit.get() != Some(next) {
+            if self.loop_breaks_to.get() == Some(next) {
+                out.push(Stmt::Break);
+                return;
+            }
             // A secondary exit whose target is a return tail is the source's
             // own `return` inside the loop, not a jump: duplicate the tail.
             if let Some(tail) = self.duplicable_tail(next) {
@@ -9416,13 +9514,23 @@ impl<'a> Structurer<'a> {
         loops: &HashMap<usize, LoopInfo>,
         loop_exits: &[(usize, usize)],
         exit_blk: Option<usize>,
+        // The loop prints as `while (true)`, so its exit is not reached by
+        // falling out of the body: that fall is a `break`.
+        breaks: bool,
         child_depth: usize,
     ) -> (Vec<Stmt>, Option<usize>) {
+        let (falls_to, breaks_to) = if breaks {
+            (None, exit_blk)
+        } else {
+            (exit_blk, None)
+        };
         let saved_flag = self.in_loop_body.replace(true);
-        let saved_exit = self.loop_body_exit.replace(exit_blk);
+        let saved_exit = self.loop_body_exit.replace(falls_to);
+        let saved_breaks = self.loop_breaks_to.replace(breaks_to);
         let r = self.emit_region(start, body_stops, loops, loop_exits, child_depth);
         self.in_loop_body.set(saved_flag);
         self.loop_body_exit.set(saved_exit);
+        self.loop_breaks_to.set(saved_breaks);
         r
     }
 
@@ -10655,7 +10763,16 @@ impl<'a> Structurer<'a> {
         // has text even though it never passes emit_region's guard.
         self.rendered.borrow_mut().insert(header);
         let hb = &self.sc.blocks[header];
-        let outside = |t: Option<usize>| t.map(|t| !info.body.contains(&t)).unwrap_or(false);
+        // A successor outside the body that is not a raise (see
+        // `is_raise_block`): taking a null check for the loop's test rendered
+        // `while (x != null)` and hoisted the header's calls out of the loop.
+        let outside = |t: Option<usize>| {
+            t.is_some_and(|t| !info.body.contains(&t) && !self.is_raise_block(t))
+        };
+        let header_checks = [hb.succ_fall, hb.succ_taken]
+            .into_iter()
+            .flatten()
+            .any(|t| !info.body.contains(&t) && self.is_raise_block(t));
         let exit_on_fall = outside(hb.succ_fall);
         // Does the HEADER's own branch leave the loop? Only a header branch
         // that exits can be the loop's test. When NEITHER header successor
@@ -10694,17 +10811,32 @@ impl<'a> Structurer<'a> {
             }
             e
         };
-        let exit_blk = header_exit.or(latch_exit);
+        // With the header's branch spent on a raise check, the loop's test may
+        // be neither there nor at a latch; its exit is then further down.
+        let exit_blk = header_exit.or(latch_exit).or_else(|| {
+            header_checks
+                .then(|| self.exit_below_raise_checks(header, info))
+                .flatten()
+        });
+        // Such a loop has no condition of its own: `while (true)` and `break`.
+        // Nor can it borrow one latch's test when there are several back edges:
+        // a `continue` from another would run that test.
+        let breaks_inside = header_checks
+            && header_exit.is_none()
+            && (latch_exit.is_none() || info.latches.len() > 1);
 
+        // Listed with or without an exit (no block is `usize::MAX`): the innermost
+        // entry says what `continue` and `break` mean, and a loop left out of
+        // the list printed a jump to the OUTER header as `continue`.
         let mut loop_exits: Vec<(usize, usize)> = outer_exits.to_vec();
-        if let Some(e) = exit_blk {
-            loop_exits.push((header, e));
-        }
+        loop_exits.push((header, exit_blk.unwrap_or(usize::MAX)));
 
         let body_entry = if exit_on_fall {
             hb.succ_taken.or(hb.succ_fall)
         } else {
-            hb.succ_fall.or(hb.succ_taken)
+            hb.succ_fall
+                .filter(|t| info.body.contains(t))
+                .or(hb.succ_taken)
         };
         // Degenerate headers (no usable successor) previously fell back to
         // the header itself — which is in body_stops — yielding an empty
@@ -10751,7 +10883,6 @@ impl<'a> Structurer<'a> {
             if !exit_on_fall {
                 cond = invert(&cond); // taken exits → invert for `while`
             }
-            let pre = self.unclaimed_pre_test_prelude(header);
             // ROTATED loop: the header is its OWN latch — the back edge is the
             // header's own branch back to its first instruction, so the body
             // lives inside the header and the native code runs it BEFORE the
@@ -10762,24 +10893,31 @@ impl<'a> Structurer<'a> {
             // body — an unkillable infinite loop). Only `do { body } while
             // (cond)` keeps the body's "at least once" and its reassignments.
             if info.latches.contains(&header) {
-                let mut body = match body_start {
+                // `do { body } while (test)` runs the header before the test,
+                // so its statements lead the body. When the header is the whole
+                // body, `fold_prelude` already is all of them: adding the
+                // pre-test ones again printed every call twice.
+                let walked = match body_start {
                     Some(b) => {
+                        let pre = self.unclaimed_pre_test_prelude(header);
                         let (body, _) = self.emit_loop_body(
                             b,
                             &body_stops,
                             loops,
                             &loop_exits,
                             exit_blk,
+                            false,
                             depth + 1,
                         );
-                        if body.is_empty() {
-                            self.fold_prelude(header)
-                        } else {
-                            body
-                        }
+                        (!body.is_empty()).then(|| {
+                            let mut lead = pre;
+                            lead.extend(body);
+                            lead
+                        })
                     }
-                    None => self.fold_prelude(header),
+                    None => None,
                 };
+                let mut body = walked.unwrap_or_else(|| self.fold_prelude(header));
                 self.adopt_orphan_loop_blocks(
                     header,
                     info,
@@ -10789,14 +10927,6 @@ impl<'a> Structurer<'a> {
                     &loop_exits,
                     depth,
                 );
-                // `do { body } while (test)` runs the body BEFORE the test,
-                // so the unclaimed pre-test stores lead the body.
-                let mut body = body;
-                if !pre.is_empty() {
-                    let mut lead = pre.clone();
-                    lead.extend(body);
-                    body = lead;
-                }
                 let mut stmts = vec![Stmt::DoWhile { body, cond }];
                 self.drain_bailed_exits(
                     exit_mark,
@@ -10810,6 +10940,7 @@ impl<'a> Structurer<'a> {
                 );
                 return (stmts, exit_blk);
             }
+            let pre = self.unclaimed_pre_test_prelude(header);
             // Single-block loop (body == {header}): the body statements live
             // in the header itself before its CondJump — emit them directly
             // instead of re-walking a region that body_stops would stop
@@ -10837,6 +10968,7 @@ impl<'a> Structurer<'a> {
                         loops,
                         &loop_exits,
                         exit_blk,
+                        false,
                         depth + 1,
                     );
                     if self.header_prelude_emits_statement(header) {
@@ -10896,8 +11028,25 @@ impl<'a> Structurer<'a> {
                     return (stmts, exit_blk);
                 }
             }
-            let mut stmts = pre;
-            stmts.push(Stmt::While { cond, body });
+            // `pre` runs on every iteration, ahead of the test. In front of the
+            // `while` it would run once and the test would read what it left.
+            let mut stmts = if pre.iter().all(|s| matches!(s, Stmt::Comment(_))) {
+                let mut stmts = pre;
+                stmts.push(Stmt::While { cond, body });
+                stmts
+            } else {
+                let mut inner = pre;
+                inner.push(Stmt::If {
+                    cond: invert(&cond),
+                    then_body: vec![Stmt::Break],
+                    else_body: Vec::new(),
+                });
+                inner.extend(body);
+                vec![Stmt::While {
+                    cond: Expr::Bool(true),
+                    body: inner,
+                }]
+            };
             self.drain_bailed_exits(
                 exit_mark,
                 &mut stmts,
@@ -10936,7 +11085,12 @@ impl<'a> Structurer<'a> {
             // lost. `do { … } while` runs the body after the header, so these
             // lead the body. Same rule as the `while` form: only what the
             // condition did not claim.
-            let mut pre = self.unclaimed_header_prelude(header);
+            // A walk that starts AT the header renders these itself.
+            let mut pre = if header_interior_branch {
+                Vec::new()
+            } else {
+                self.unclaimed_header_prelude(header)
+            };
             let (mut body, _) = if header_interior_branch {
                 body_stops.remove(&header);
                 let prev = self.skip_loop_header.replace(Some(header));
@@ -10946,15 +11100,22 @@ impl<'a> Structurer<'a> {
                     loops,
                     &loop_exits,
                     exit_blk,
+                    breaks_inside,
                     depth + 1,
                 );
                 self.skip_loop_header.set(prev);
                 r
             } else {
                 match body_start {
-                    Some(b) => {
-                        self.emit_loop_body(b, &body_stops, loops, &loop_exits, exit_blk, depth + 1)
-                    }
+                    Some(b) => self.emit_loop_body(
+                        b,
+                        &body_stops,
+                        loops,
+                        &loop_exits,
+                        exit_blk,
+                        breaks_inside,
+                        depth + 1,
+                    ),
                     None => (self.fold_prelude(header), None),
                 }
             };
@@ -10981,7 +11142,10 @@ impl<'a> Structurer<'a> {
             // latch's in-body predecessors and take their tail test. Only
             // fall back to `true` when no test exists at all.
             let mut c = Expr::Bool(true);
-            'latches: for &latch in info.latches.iter() {
+            // Where the body breaks out by itself, a branch borrowed from a
+            // predecessor of the latch would be a second, wrong test.
+            let latches = info.latches.iter().filter(|_| !breaks_inside);
+            'latches: for &latch in latches {
                 let lb = &self.sc.blocks[latch];
                 if lb.end > lb.start {
                     if let Op::CondJump(_) = self.insns[lb.end - 1].op {
@@ -11059,9 +11223,27 @@ impl<'a> Structurer<'a> {
                 pre.append(&mut inner);
                 inner = pre;
             }
-            let mut stmts = vec![Stmt::DoWhile {
-                body: inner,
-                cond: c,
+            let latch_leaves = match info.latches.iter().collect::<Vec<_>>()[..] {
+                [&latch] => {
+                    let lb = &self.sc.blocks[latch];
+                    let next = [lb.succ_fall, lb.succ_taken];
+                    next.contains(&Some(header)) && exit_blk.is_some() && next.contains(&exit_blk)
+                }
+                _ => false,
+            };
+            if latch_leaves && !breaks_inside {
+                break_after_latch(&mut inner, true);
+            }
+            let mut stmts = vec![if breaks_inside {
+                Stmt::While {
+                    cond: Expr::Bool(true),
+                    body: inner,
+                }
+            } else {
+                Stmt::DoWhile {
+                    body: inner,
+                    cond: c,
+                }
             }];
             self.drain_bailed_exits(
                 exit_mark,
@@ -17128,6 +17310,7 @@ fn build_structurer<'a>(
         discovery,
         in_loop_body: std::cell::Cell::new(false),
         loop_body_exit: std::cell::Cell::new(None),
+        loop_breaks_to: std::cell::Cell::new(None),
         bailed_exits: std::cell::RefCell::new(Vec::new()),
         skip_loop_header: std::cell::Cell::new(None),
         flat_chain_next: std::cell::Cell::new(None),

@@ -15135,3 +15135,241 @@ fn equally_frequent_helper_targets_are_ranked_by_address() {
     let ranked = freq_targets_desc(&counts, &Default::default(), 4);
     assert_eq!(ranked, vec![0x10a0, 0x1000, 0x1004, 0x1008]);
 }
+
+// ---------------------------------------------------------------------------
+// Loops: what a loop header does, it does on every iteration
+// ---------------------------------------------------------------------------
+
+/// The helper a null check branches to in these fixtures. It never returns.
+const NULL_RAISER: u64 = 0x9_0000;
+
+/// ARM64 words at 0x20000 through the stages that shape control flow.
+fn render_arm64(words: &[u32]) -> String {
+    super::runtime_helpers::note(
+        NULL_RAISER,
+        super::runtime_helpers::RuntimeHelper::RaiseException,
+    );
+    let lifted = lift::lift_arm64(&le(words), 0x20000, 256, None).expect("lift");
+    let mut insns = lifted.insns;
+    let mut graph = cfg::Cfg::build(&mut insns, &lifted.addresses).expect("cfg");
+    stack_analyzer::analyze(&mut insns, &graph);
+    let dom = dominator::DominatorInfo::compute(&graph);
+    let mut ssa_out = ssa::build(&insns, &graph, &dom, &[]);
+    ssa::materialize(&mut ssa_out, &mut graph);
+    let seed = locals::SeedInfo {
+        ret_type: ManagedType::Primitive(PrimKind::I4),
+        ..Default::default()
+    };
+    let mut table = locals::create(&ssa_out.version_slot, &seed);
+    locals::propagate_types(&mut ssa_out.insns, &mut table, &locals::NullOracle);
+    resolve::run(&mut ssa_out.insns, &table, &resolve::ResolveMaps::default());
+    passes::copy_and_constant_propagation(&mut ssa_out.insns);
+    passes::dead_code_elimination(&mut ssa_out.insns);
+    ssa::eliminate(&mut ssa_out, &mut graph);
+    let ir = super::RecoveredIr {
+        insns: ssa_out.insns,
+        table,
+        returns_value: false,
+        base_rva: 0x20000,
+    };
+    csharp::render_method_csharp(&ir, "M", false, &[], &ManagedType::Unknown, -1)
+}
+
+/// The `bl` of word `at` (counted from 0x20000) to `target`.
+fn bl(at: u64, target: u64) -> u32 {
+    let words = (target.wrapping_sub(0x20000 + at * 4) / 4) as u32;
+    0x9400_0000 | (words & 0x03FF_FFFF)
+}
+
+/// The text between the loop's opening line and its matching brace.
+fn loop_text(out: &str) -> String {
+    let lines: Vec<&str> = out.lines().collect();
+    let head = lines
+        .iter()
+        .position(|l| {
+            let l = l.trim_start();
+            l.starts_with("while (") || l == "do"
+        })
+        .unwrap_or_else(|| panic!("no loop:\n{out}"));
+    let indent = lines[head].len() - lines[head].trim_start().len();
+    lines[head + 1..]
+        .iter()
+        .skip_while(|l| l.trim() == "{")
+        .take_while(|l| !(l.len() - l.trim_start().len() == indent && l.trim_start().starts_with('}')))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+/// `ProduceLocalData.unmarshal` @0x2300974: the loop reads a value, checks the
+/// field it stores into, stores, and counts down. The check's raise was taken
+/// for the loop's test, so the read came out once, in front of
+/// `while (field != null)`.
+#[test]
+fn a_null_check_in_a_loop_header_is_not_the_loop_test() {
+    let out = render_arm64(&[
+        0xAA0003F5,             // mov  x21, x0
+        0x2A0103F6,             // mov  w22, w1
+        0xF9400EB7,             // loop: ldr x23, [x21, #0x18]
+        bl(3, 0x5_0000),        // bl   read
+        0xB40000F7,             // cbz  x23, raise
+        0x2A0003E1,             // mov  w1, w0
+        0xAA1703E0,             // mov  x0, x23
+        bl(7, 0x6_0000),        // bl   add
+        0x710006D6,             // subs w22, w22, #1
+        0x54FFFF21,             // b.ne loop
+        0xD65F03C0,             // ret
+        bl(11, NULL_RAISER),    // raise:
+    ]);
+    let body = loop_text(&out);
+    assert!(body.contains("fn_50000("), "the read is in the loop:\n{out}");
+    assert!(body.contains("fn_60000("), "the store is in the loop:\n{out}");
+    assert_eq!(out.matches("fn_50000(").count(), 1, "one bl, one call:\n{out}");
+    assert!(!out.contains("while (*"), "a null check is no test:\n{out}");
+}
+
+/// A loop tested at the top whose header opens with a null check and whose back
+/// edge is unconditional: it has no condition of its own to print.
+#[test]
+fn a_loop_tested_below_its_null_check_breaks_out() {
+    let out = render_arm64(&[
+        0xAA0003F3,             // mov  x19, x0
+        0x2A1F03F4,             // mov  w20, wzr
+        0xF9400E68,             // loop: ldr x8, [x19, #0x18]
+        0xB4000108,             // cbz  x8, raise
+        0xB9401909,             // ldr  w9, [x8, #0x18]
+        0x6B09029F,             // cmp  w20, w9
+        0x5400008A,             // b.ge done
+        bl(7, 0x5_0000),        // bl   use
+        0x11000694,             // add  w20, w20, #1
+        0x17FFFFF9,             // b    loop
+        0xD65F03C0,             // done: ret
+        bl(11, NULL_RAISER),    // raise:
+    ]);
+    assert!(out.contains("while (true)"), "no test to print:\n{out}");
+    let body = loop_text(&out);
+    assert!(body.contains("break;"), "the bound leaves the loop:\n{out}");
+    assert!(body.contains("i < "), "the bound is the loop's own:\n{out}");
+    assert!(body.contains("fn_50000("), "the call is in the loop:\n{out}");
+}
+
+/// A header that stores before it tests stores on every iteration.
+#[test]
+fn a_header_that_works_before_its_test_keeps_the_work_in_the_loop() {
+    let out = render_arm64(&[
+        0xAA0003F3,             // mov  x19, x0
+        bl(1, 0x5_0000),        // loop: bl read
+        0xB9001260,             // str  w0, [x19, #0x10]
+        0x7100041F,             // cmp  w0, #1
+        0x54000060,             // b.eq done
+        bl(5, 0x6_0000),        // bl   use
+        0x17FFFFFB,             // b    loop
+        0xD65F03C0,             // done: ret
+    ]);
+    let body = loop_text(&out);
+    assert!(body.contains("fn_50000("), "the read is in the loop:\n{out}");
+    assert!(body.contains("break;"), "and the test follows it:\n{out}");
+    assert!(out.contains("while (true)"), "the test cannot lead:\n{out}");
+}
+
+/// `EstablishPanel.LengthString` @0x16D072C: a loop of one block with two
+/// calls. The calls before its compare were printed a second time.
+#[test]
+fn a_single_block_loop_prints_each_call_once() {
+    let out = render_arm64(&[
+        0xAA0003F3,             // mov  x19, x0
+        0xB9401275,             // ldr  w21, [x19, #0x10]
+        0x2A1F03F4,             // mov  w20, wzr
+        0x510006B5,             // loop: sub w21, w21, #1
+        0xAA1303E0,             // mov  x0, x19
+        0x2A1503E1,             // mov  w1, w21
+        bl(6, 0x5_0000),        // bl   get_Chars
+        0xAA1303E0,             // mov  x0, x19
+        0x2A1503E1,             // mov  w1, w21
+        bl(9, 0x5_0000),        // bl   get_Chars
+        0x0B140014,             // add  w20, w0, w20
+        0x710002BF,             // cmp  w21, #0
+        0x54FFFEEC,             // b.gt loop
+        0x2A1403E0,             // mov  w0, w20
+        0xD65F03C0,             // ret
+    ]);
+    assert_eq!(out.matches("fn_50000(").count(), 2, "two bl, two calls:\n{out}");
+    assert!(loop_text(&out).contains("fn_50000("), "in the loop:\n{out}");
+}
+
+/// Two back edges to a header that opens with a null check: the test of one of
+/// them cannot close the loop, or a `continue` for the other would run it.
+#[test]
+fn two_back_edges_below_a_null_check_borrow_neither_test() {
+    let out = render_arm64(&[
+        0xAA0003F3,             // mov  x19, x0
+        0x2A1F03F4,             // mov  w20, wzr
+        0xF9400E68,             // loop: ldr x8, [x19, #0x18]
+        0xB4000108,             // cbz  x8, raise
+        bl(4, 0x5_0000),        // bl   read
+        0x11000694,             // add  w20, w20, #1
+        0x34FFFF80,             // cbz  w0, loop
+        bl(7, 0x6_0000),        // bl   use
+        0x71002A9F,             // cmp  w20, #10
+        0x54FFFF2B,             // b.lt loop
+        0xD65F03C0,             // ret
+        bl(11, NULL_RAISER),    // raise:
+    ]);
+    assert!(out.contains("while (true)"), "{out}");
+    assert!(!out.contains("do\n"), "{out}");
+    let body = loop_text(&out);
+    assert!(body.contains("return "), "the bound leaves the loop:\n{out}");
+    assert!(body.contains("< 10) continue;"), "the late back edge:\n{out}");
+}
+
+/// The slow path of an inlined `List.Add` sits after the loop's latch and jumps
+/// back into it. Printed there, it must not be what the finished loop runs into.
+#[test]
+fn a_finished_loop_does_not_run_into_the_blocks_printed_after_its_latch() {
+    let out = render_arm64(&[
+        0xAA0003F3,             // mov  x19, x0
+        0x52800075,             // mov  w21, #3
+        bl(2, 0x5_0000),        // loop: bl alloc
+        0xB4000160,             // cbz  x0, raise
+        0xAA0003F6,             // mov  x22, x0
+        0xB9401A68,             // ldr  w8, [x19, #0x18]
+        0x7100291F,             // cmp  w8, #10
+        0x540000A2,             // b.hs slow
+        0xF9001276,             // str  x22, [x19, #0x20]
+        0x710006B5,             // back: subs w21, w21, #1
+        0x54FFFF01,             // b.ne loop
+        0xD65F03C0,             // ret
+        bl(12, 0x6_0000),       // slow: bl add
+        0x17FFFFFC,             // b    back
+        bl(14, NULL_RAISER),    // raise:
+    ]);
+    let body = loop_text(&out);
+    let slow = body.find("fn_60000(").unwrap_or_else(|| panic!("no slow path:\n{out}"));
+    let latch = body.find("continue;").unwrap_or_else(|| panic!("no latch:\n{out}"));
+    assert!(latch < slow, "the slow path is printed after the latch:\n{out}");
+    let between = &body[latch + "continue;".len()..slow];
+    assert!(between.contains("break;"), "the loop's exit is lost:\n{out}");
+}
+
+/// The inner loop below its null check has no exit of its own: it is left only
+/// for the outer header. That jump must not print as the inner loop's
+/// `continue`.
+#[test]
+fn a_jump_to_the_outer_header_is_not_a_continue_of_an_inner_loop_without_an_exit() {
+    let out = render_arm64(&[
+        0xAA0003F3,             // mov  x19, x0
+        bl(1, 0x5_0000),        // outer: bl read
+        0x34000120,             // cbz  w0, done
+        0xF9400E68,             // inner: ldr x8, [x19, #0x18]
+        0xB4000108,             // cbz  x8, raise
+        bl(5, 0x6_0000),        // bl   first
+        0x34000040,             // cbz  w0, join
+        bl(7, 0x7_0000),        // bl   second
+        bl(8, 0x8_0000),        // join: bl third
+        0x34FFFF00,             // cbz  w0, outer
+        0x17FFFFF9,             // b    inner
+        0xD65F03C0,             // done: ret
+        bl(12, NULL_RAISER),    // raise:
+    ]);
+    assert_eq!(out.matches("continue;").count(), 1, "one back edge:\n{out}");
+    assert!(out.contains("goto L0;"), "the other leaves the inner loop:\n{out}");
+}

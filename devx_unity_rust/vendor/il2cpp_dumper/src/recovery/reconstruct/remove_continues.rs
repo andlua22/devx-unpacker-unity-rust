@@ -40,16 +40,19 @@ pub fn apply(stmts: &mut Vec<Stmt>) -> usize {
 }
 
 /// `B; if (COND) continue;` at the tail of a loop body is the same as `B;`
-/// when COND is the loop condition and evaluating it twice is equivalent.
-/// Only reached for conditions that contain no call, so the extra evaluation
-/// cannot change the answer.
-fn drop_redundant_continue_test(body: &mut Vec<Stmt>, cond: &Expr) -> usize {
-    if body.len() < 2 || expr_has_call(cond) {
+/// when COND is the loop condition and evaluating it twice is equivalent. With
+/// `tail_break`, so is `B; if (COND) continue; break;`: the `break` is taken
+/// when COND is false. A `for` loop must not ask for that, its step runs on
+/// `continue` and not on `break`. Only reached for conditions that contain no
+/// call, so the extra evaluation cannot change the answer.
+fn drop_redundant_continue_test(body: &mut Vec<Stmt>, cond: &Expr, tail_break: bool) -> usize {
+    let after = usize::from(tail_break && matches!(body.last(), Some(Stmt::Break)));
+    if body.len() < 2 + after || expr_has_call(cond) {
         return 0;
     }
     let redundant = matches!(
-        body.last(),
-        Some(Stmt::If { cond: inner, then_body, else_body })
+        &body[body.len() - 1 - after],
+        Stmt::If { cond: inner, then_body, else_body }
             if else_body.is_empty()
                 && matches!(then_body.as_slice(), [Stmt::Continue])
                 && inner == cond
@@ -57,7 +60,7 @@ fn drop_redundant_continue_test(body: &mut Vec<Stmt>, cond: &Expr) -> usize {
     if !redundant {
         return 0;
     }
-    body.pop();
+    body.truncate(body.len() - 1 - after);
     1
 }
 
@@ -77,7 +80,7 @@ fn rewrite_stmt(stmt: &mut Stmt) -> usize {
             }
             // `B; if (COND) continue;` at the tail re-tests the very condition
             // the loop is about to test: drop the guard, keep `B`.
-            rewrites += drop_redundant_continue_test(body, cond);
+            rewrites += drop_redundant_continue_test(body, cond, true);
             // Recurse into the body for nested loops.
             rewrites += apply(body);
         }
@@ -101,7 +104,7 @@ fn rewrite_stmt(stmt: &mut Stmt) -> usize {
                 }
             }
             if let Some(cond) = cond {
-                rewrites += drop_redundant_continue_test(body, cond);
+                rewrites += drop_redundant_continue_test(body, cond, false);
             }
             // Recurse into init, incr, and body.
             rewrites += apply(init);
@@ -171,6 +174,56 @@ mod tests {
 
     fn eval(name: &str) -> Stmt {
         Stmt::Eval(var(name))
+    }
+
+    /// `if (c) continue; break;` at the tail of a loop tested on `c` is what
+    /// the loop does anyway.
+    #[test]
+    fn a_tail_that_repeats_the_loop_test_with_break_is_dropped() {
+        let tail = |guard: &str| {
+            vec![
+                eval("x"),
+                Stmt::If {
+                    cond: var(guard),
+                    then_body: vec![Stmt::Continue],
+                    else_body: vec![],
+                },
+                Stmt::Break,
+            ]
+        };
+        let mut stmts = vec![Stmt::DoWhile {
+            body: tail("c"),
+            cond: var("c"),
+        }];
+        apply(&mut stmts);
+        match &stmts[0] {
+            Stmt::DoWhile { body, .. } => assert_eq!(body.len(), 1, "{body:?}"),
+            other => panic!("expected DoWhile, got {other:?}"),
+        }
+
+        // Another condition: the `break` leaves a loop that would go on.
+        let mut stmts = vec![Stmt::DoWhile {
+            body: tail("d"),
+            cond: var("c"),
+        }];
+        apply(&mut stmts);
+        match &stmts[0] {
+            Stmt::DoWhile { body, .. } => assert_eq!(body.len(), 3, "{body:?}"),
+            other => panic!("expected DoWhile, got {other:?}"),
+        }
+
+        // A `for` runs its step on `continue` and not on `break`.
+        let mut stmts = vec![Stmt::For {
+            init: vec![],
+            cond: Some(var("c")),
+            incr: vec![eval("step")],
+            body: tail("c"),
+        }];
+        apply(&mut stmts);
+        match &stmts[0] {
+            Stmt::For { body, .. } => assert_eq!(body.len(), 3, "{body:?}"),
+            other => panic!("expected For, got {other:?}"),
+        }
     }
 
     // 1. Simple while with trailing continue — should be removed.

@@ -188,6 +188,7 @@ const PASSES: &[(&str, Pass)] = &[
     ("state_machine", state_machine::apply),
     ("generic_inference", generic_inference::apply),
     ("dup_update_fold", dup_update_fold::apply),
+    ("head_breaks", fold_head_breaks),
     ("for_loop", for_loop::apply),
     ("foreach_recon", foreach_recon::apply),
     ("remove_continues", remove_continues::apply),
@@ -230,6 +231,36 @@ fn label_goto_census(stmts: &[Stmt]) -> (HashSet<String>, HashSet<String>, HashS
     }
     walk(stmts, &mut labels, &mut gotos);
     (labels.clone(), labels, gotos)
+}
+
+/// `while (true) { if (c) break; … }` does nothing ahead of its test, so it
+/// is `while (!c) { … }`. The structurer writes the long form when the loop
+/// header has statements before the test; where those were dead and are gone,
+/// this folds it back, so that `for`/`foreach` reconstruction sees the loop.
+fn fold_head_breaks(stmts: &mut Vec<Stmt>) -> usize {
+    let mut folded = 0;
+    walk_mut(stmts, &mut |list| {
+        for s in list.iter_mut() {
+            let Stmt::While { cond, body } = s else {
+                continue;
+            };
+            if !matches!(cond, Expr::Bool(true)) {
+                continue;
+            }
+            let test = match body.first() {
+                Some(Stmt::If {
+                    cond,
+                    then_body,
+                    else_body,
+                }) if matches!(then_body[..], [Stmt::Break]) && else_body.is_empty() => cond,
+                _ => continue,
+            };
+            *cond = super::csharp::invert(test);
+            body.remove(0);
+            folded += 1;
+        }
+    });
+    folded
 }
 
 /// Run every reconstruct recognizer over one method body.
@@ -553,7 +584,7 @@ pub fn apply_with_maps_and_types_and_tdi(
 
 /// Per-recognizer rewrite counts, reported with the structural census so a
 /// recognizer that silently never fires is visible rather than assumed.
-static BY_PASS: [(&str, AtomicU64); 45] = [
+static BY_PASS: [(&str, AtomicU64); 46] = [
     ("merge_fallthrough", AtomicU64::new(0)),
     ("normalize_ctor_calls", AtomicU64::new(0)),
     ("nullability", AtomicU64::new(0)),
@@ -586,6 +617,7 @@ static BY_PASS: [(&str, AtomicU64); 45] = [
     ("state_machine", AtomicU64::new(0)),
     ("generic_inference", AtomicU64::new(0)),
     ("dup_update_fold", AtomicU64::new(0)),
+    ("head_breaks", AtomicU64::new(0)),
     ("for_loop", AtomicU64::new(0)),
     ("foreach_recon", AtomicU64::new(0)),
     ("remove_continues", AtomicU64::new(0)),
@@ -3266,5 +3298,59 @@ mod merge_tests {
         ];
         let n = merge_fallthrough_lists(&mut stmts);
         assert_eq!(n, 0, "both try_body and catch fall through — unsafe");
+    }
+}
+
+#[cfg(test)]
+mod head_break_tests {
+    use super::*;
+
+    fn call(name: &str) -> Expr {
+        Expr::Call {
+            recv: None,
+            name: name.into(),
+            args: Vec::new(),
+        }
+    }
+
+    fn leave_if(cond: Expr) -> Stmt {
+        Stmt::If {
+            cond,
+            then_body: vec![Stmt::Break],
+            else_body: Vec::new(),
+        }
+    }
+
+    fn endless(body: Vec<Stmt>) -> Stmt {
+        Stmt::While {
+            cond: Expr::Bool(true),
+            body,
+        }
+    }
+
+    #[test]
+    fn a_loop_that_starts_with_its_test_is_a_while_loop_again() {
+        let mut stmts = vec![endless(vec![
+            leave_if(Expr::Not(Box::new(call("MoveNext")))),
+            Stmt::Eval(call("Use")),
+        ])];
+        apply(&mut stmts);
+        let want = vec![Stmt::While {
+            cond: call("MoveNext"),
+            body: vec![Stmt::Eval(call("Use"))],
+        }];
+        assert_eq!(format!("{stmts:?}"), format!("{want:?}"));
+    }
+
+    #[test]
+    fn work_ahead_of_the_test_keeps_the_long_form() {
+        let mut stmts = vec![endless(vec![
+            Stmt::Eval(call("Read")),
+            leave_if(call("Done")),
+            Stmt::Eval(call("Use")),
+        ])];
+        let before = format!("{stmts:?}");
+        fold_head_breaks(&mut stmts);
+        assert_eq!(format!("{stmts:?}"), before);
     }
 }
