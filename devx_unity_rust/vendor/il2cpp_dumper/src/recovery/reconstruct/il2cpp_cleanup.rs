@@ -3658,6 +3658,19 @@ fn inline_temp_to_temp_copies_list(
                 continue;
             }
 
+            // A `goto` above the copy that lands below it skips the copy: a
+            // read from there on is not this copy's to rename.
+            let mut above = std::collections::HashSet::new();
+            collect_goto_targets(&stmts[..i], &mut above);
+            if let Some(at) = stmts[i + 1..]
+                .iter()
+                .position(|s| defines_referenced_label(s, &above))
+            {
+                if count_reads_in_range(stmts, i + 1 + at, stmts.len(), &var_name) > 0 {
+                    continue;
+                }
+            }
+
             // Substitute all reads of var_name with src_name, then drop the
             // copy only if nothing still names it. Reads that live in a name
             // slot (an assignment target path, `switch (v)`) cannot be renamed,
@@ -7822,7 +7835,7 @@ fn find_klass_type_in_chain(expr: &Expr) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::recovery::csharp::CmpKind;
+    use crate::recovery::csharp::{BinOp, CmpKind};
     use crate::recovery::reconstruct::expr_mentions;
 
     fn v(name: &str) -> Expr {
@@ -7832,6 +7845,31 @@ mod tests {
     // -----------------------------------------------------------------------
     // 7A-1: Null-guard stripping tests
     // -----------------------------------------------------------------------
+
+    /// `BaseTransportPanel.FillMoneyIcon` @0x146DDD8: the latch is
+    /// `t = i + 1; i = t;` and the block behind the label runs before it.
+    #[test]
+    fn a_latch_copy_does_not_rename_reads_behind_a_label() {
+        let add = |a: &str| Expr::Bin(BinOp::Add, Box::new(v(a)), Box::new(Expr::Int(1)));
+        let assign = |n: &str, e: Expr| Stmt::Assign(n.into(), None, e);
+        let body = |jump: Vec<Stmt>| {
+            let mut stmts = jump;
+            stmts.extend([
+                assign("v569", add("v50")),
+                assign("v50", v("v569")),
+                Stmt::Label("L5".into()),
+                Stmt::Eval(v("v50")),
+            ]);
+            inline_temp_to_temp_copies(&mut stmts);
+            match stmts.last() {
+                Some(Stmt::Eval(Expr::Var(n))) => n.clone(),
+                _ => panic!("{stmts:?}"),
+            }
+        };
+        assert_eq!(body(vec![Stmt::Goto("L5".into())]), "v50");
+        // Nothing jumps in: the label is only reached through the copy.
+        assert_eq!(body(vec![]), "v569");
+    }
 
     #[test]
     fn role_classified_raise_guard_with_else_is_spliced() {
