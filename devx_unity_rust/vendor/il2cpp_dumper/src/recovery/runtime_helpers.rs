@@ -318,7 +318,9 @@ fn export_impl_names(
     is_x64: bool,
 ) -> HashMap<u64, String> {
     let mut out = HashMap::new();
-    for (name, &rva) in &il2cpp.api_export_rvas {
+    let mut exports: Vec<(&String, &u64)> = il2cpp.api_export_rvas.iter().collect();
+    exports.sort();
+    for (name, &rva) in exports {
         if rva == 0 {
             continue;
         }
@@ -571,8 +573,10 @@ pub fn classify_bodies(
     let mut impls = export_impl_names(il2cpp, is_arm64, is_x64);
     // A codegen variant thunks to the same root as the export: map the root too
     // so body scans can recognise "calls object_new" through a local wrapper.
-    let roots: Vec<(u64, String)> = impls
-        .iter()
+    let mut sorted_impls: Vec<(&u64, &String)> = impls.iter().collect();
+    sorted_impls.sort();
+    let roots: Vec<(u64, String)> = sorted_impls
+        .into_iter()
         .map(|(&rva, name)| {
             (
                 super::chase_thunk_root(il2cpp, managed, rva, is_arm64, is_x64),

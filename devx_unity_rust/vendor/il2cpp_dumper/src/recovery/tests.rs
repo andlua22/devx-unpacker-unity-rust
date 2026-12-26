@@ -15117,3 +15117,21 @@ fn proven_object_new_role_survives_x1_klass_callsite() {
         Some(crate::recovery::runtime_helpers::RuntimeHelper::ObjectNew)
     );
 }
+
+/// Helper detection probes the call targets in this order, and takes the first
+/// that fits. Equal counts came out in hash order, which changes from one
+/// process to the next, so two dumps of one binary differed.
+#[test]
+fn equally_frequent_helper_targets_are_ranked_by_address() {
+    let mut counts: HashMap<u64, HelperCounts> = HashMap::new();
+    for target in 0..64u64 {
+        let total = if target == 40 { 2 } else { 1 };
+        let seen = HelperCounts {
+            total,
+            ..Default::default()
+        };
+        counts.insert(0x1000 + target * 4, seen);
+    }
+    let ranked = freq_targets_desc(&counts, &Default::default(), 4);
+    assert_eq!(ranked, vec![0x10a0, 0x1000, 0x1004, 0x1008]);
+}

@@ -2802,7 +2802,7 @@ impl RecoveryContext {
                     })
                     .map(|(&t, c)| (t, c.total))
                     .collect();
-                unclassified.sort_by(|a, b| b.1.cmp(&a.1));
+                unclassified.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
 
                 // ObjectNew: high klass_arg ratio + significant x1 usage
                 // (real allocators pass extra register args from the caller's
@@ -7047,7 +7047,7 @@ fn freq_targets_desc(
         .filter(|(t, _)| !excluded.contains(*t))
         .map(|(&t, _)| t)
         .collect();
-    v.sort_unstable_by(|a, b| counts[b].total.cmp(&counts[a].total));
+    v.sort_unstable_by(|a, b| counts[b].total.cmp(&counts[a].total).then(a.cmp(b)));
     v.truncate(cap);
     v
 }
