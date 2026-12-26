@@ -34,6 +34,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::cfg::Cfg;
+use super::csharp::{BinOp, CmpKind, Expr, InterpPart, Stmt};
 use super::ir::{ArithKind, CompareKind, Insn, Op, Operand};
 
 // ---------------------------------------------------------------------------
@@ -568,6 +569,625 @@ pub fn verdict_name(v: Verdict) -> &'static str {
         Verdict::Suspect => "suspect",
         Verdict::CoverageOnly => "coverage-only",
     }
+}
+
+// ---------------------------------------------------------------------------
+// Tree checks: the final statement tree against the native body
+// ---------------------------------------------------------------------------
+//
+// `verify_method` judges the IR. A structurer or cleanup pass can still drop or
+// move something after it, so these checks read the tree that is printed. Each
+// finding grades the method WRONG-LOGIC.
+
+/// What the tree checks need from the native bytes.
+#[derive(Default, Clone, Debug, PartialEq, Eq)]
+pub struct NativeShape {
+    /// `(address, value)` of each constant moved to `w0`/`x0` on the way to `ret`.
+    pub const_returns: Vec<(u64, i64)>,
+    /// Branches to a linker load stub that recovery left in place.
+    pub stub_jumps: Vec<u64>,
+}
+
+thread_local! {
+    static NATIVE_SHAPE: RefCell<Option<(u64, NativeShape)>> = const { RefCell::new(None) };
+}
+
+/// Hand the shape of the method at `rva` to the renderer on this worker.
+pub fn set_native_shape(rva: u64, shape: NativeShape) {
+    NATIVE_SHAPE.with(|c| *c.borrow_mut() = Some((rva, shape)));
+}
+
+/// The shape left for `rva`, if the pipeline verified that method.
+pub fn take_native_shape(rva: u64) -> Option<NativeShape> {
+    NATIVE_SHAPE.with(|c| c.borrow_mut().take().filter(|(r, _)| *r == rva).map(|(_, s)| s))
+}
+
+/// Constants an AArch64 body returns: a move into `w0`/`x0` followed by nothing
+/// but the epilogue, directly or through `b`.
+pub fn arm64_const_returns(code: &[u8], base: u64) -> Vec<(u64, i64)> {
+    let words: Vec<u32> = code
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect();
+    let value = |w: u32| -> Option<i64> {
+        let imm = u64::from((w >> 5) & 0xFFFF);
+        // `mov w0, wzr` / `mov x0, xzr`.
+        if w == 0x2A1F_03E0 || w == 0xAA1F_03E0 {
+            return Some(0);
+        }
+        let raw = match w & 0xFFE0_001F {
+            0x5280_0000 | 0xD280_0000 => imm,
+            0x52A0_0000 | 0xD2A0_0000 => imm << 16,
+            0x1280_0000 | 0x9280_0000 => !imm,
+            0x12A0_0000 | 0x92A0_0000 => !(imm << 16),
+            _ => return None,
+        };
+        Some(i64::from(raw as u32 as i32))
+    };
+    let returns_from = |mut at: usize| -> bool {
+        for _ in 0..16 {
+            let Some(&w) = words.get(at) else { return false };
+            let from_sp = (w >> 5) & 31 == 31;
+            let (rt, rt2) = (w & 31, (w >> 10) & 31);
+            if w == 0xD65F_03C0 {
+                return true;
+            } else if w & 0xFC00_0000 == 0x1400_0000 {
+                let offset = ((w << 6) as i32 >> 6) as i64;
+                match usize::try_from(at as i64 + offset) {
+                    Ok(t) if t < words.len() => at = t,
+                    _ => return false,
+                }
+                continue;
+            }
+            let restores = (w & 0x3A40_0000 == 0x2840_0000 && from_sp && rt != 0 && rt2 != 0)
+                || (w & 0x3A40_0000 == 0x3840_0000 && from_sp && rt != 0)
+                || w & 0xFF80_03FF == 0x9100_03FF // add sp, sp, #imm
+                || w == 0xD503_23BF // autiasp
+                || w == 0xD503_201F; // nop
+            if !restores {
+                return false;
+            }
+            at += 1;
+        }
+        false
+    };
+    words
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &w)| {
+            let k = value(w)?;
+            returns_from(i + 1).then_some((base + i as u64 * 4, k))
+        })
+        .collect()
+}
+
+/// How a constant in `w0` reads in the method's own language.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ReturnKind {
+    Bool,
+    Int,
+    /// A reference: only the constant 0, printed `null`.
+    Ref,
+    /// Void, float, struct or enum: a constant in `w0` is not checked.
+    Unchecked,
+}
+
+pub struct TreeFacts<'a> {
+    pub params: &'a HashSet<String>,
+    pub returns: ReturnKind,
+    /// `(address, simple method name)` of each call inside a CFG loop.
+    pub loop_calls: &'a [(u64, String)],
+    pub native: &'a NativeShape,
+}
+
+/// `Ns.Type.Method<T>` / `Type::Method` → `Method`.
+pub fn simple_method_name(full: &str) -> &str {
+    let head = full.split('<').next().filter(|h| !h.is_empty()).unwrap_or(full);
+    let head = head.trim_end_matches('.');
+    head.rsplit(['.', ':']).next().unwrap_or(head)
+}
+
+fn is_local_name(n: &str) -> bool {
+    let mut chars = n.chars();
+    if !chars.next().is_some_and(|c| c.is_ascii_lowercase() || c == '_') {
+        return false;
+    }
+    if !chars.all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return false;
+    }
+    // Keywords, and the spellings the renderer uses for what is not a local.
+    const NOT_LOCALS: &[&str] = &[
+        "true", "false", "null", "this", "base", "default", "value", "int", "uint", "long",
+        "ulong", "short", "ushort", "byte", "sbyte", "bool", "char", "float", "double",
+        "decimal", "string", "object", "nint", "nuint", "void",
+    ];
+    const RAW_PREFIXES: &[&str] = &["in_", "__", "stack_", "fn_", "ptr_", "fnptr_", "sub_"];
+    !NOT_LOCALS.contains(&n) && !RAW_PREFIXES.iter().any(|p| n.starts_with(p))
+}
+
+#[derive(Default)]
+struct TreeScan<'a> {
+    defined: HashSet<String>,
+    /// Names read, in the order first met.
+    read: Vec<&'a str>,
+    seen_read: HashSet<&'a str>,
+    assigned: HashMap<&'a str, Vec<&'a Expr>>,
+    returns: Vec<&'a Expr>,
+    yields: bool,
+    yield_breaks: bool,
+    /// `(position, inside a structured loop, simple name)` of each call.
+    calls: Vec<(usize, bool, String)>,
+    labels: HashMap<&'a str, usize>,
+    /// Position ranges closed by a backward `goto`.
+    goto_loops: Vec<(usize, usize)>,
+    position: usize,
+}
+
+fn is_patch_null_test(e: &Expr) -> bool {
+    matches!(e, Expr::Cmp(CmpKind::Eq, x, y)
+        if matches!(x.as_ref(), Expr::Var(p) if p.starts_with("patch"))
+            && matches!(y.as_ref(), Expr::Null | Expr::Int(0)))
+}
+
+/// The `patch == null ? result : patch.__Gen_Wrap_N(..)` arm of an InjectFix
+/// wrapper: its `result` stands for the raise when there is no patch.
+fn ifix_live_arm(e: &Expr) -> Option<(&Expr, &Expr)> {
+    let Expr::Cond(cond, a, b) = e else { return None };
+    let Expr::Cmp(kind, x, y) = cond.as_ref() else {
+        return None;
+    };
+    let patch = matches!(x.as_ref(), Expr::Var(p) if p.starts_with("patch"));
+    if !patch || !matches!(y.as_ref(), Expr::Null | Expr::Int(0)) {
+        return None;
+    }
+    match kind {
+        CmpKind::Eq => Some((cond, b)),
+        CmpKind::Ne => Some((cond, a)),
+        _ => None,
+    }
+}
+
+impl<'a> TreeScan<'a> {
+    fn expr(&mut self, e: &'a Expr, in_loop: bool) {
+        if let Some((cond, live)) = ifix_live_arm(e) {
+            self.expr(cond, in_loop);
+            self.expr(live, in_loop);
+            return;
+        }
+        match e {
+            Expr::Var(n) => {
+                if is_local_name(n) && self.seen_read.insert(n) {
+                    self.read.push(n);
+                }
+            }
+            // `&x` passes a cell the callee may write.
+            Expr::AddressOf(inner) => {
+                if let Expr::Var(n) = inner.as_ref() {
+                    self.defined.insert(n.clone());
+                }
+            }
+            Expr::PatternMatch { binding, .. } => {
+                self.defined.insert(binding.clone());
+            }
+            Expr::Lambda { params, .. } => {
+                for p in params {
+                    self.defined.extend(identifiers(p));
+                }
+            }
+            Expr::Call { name, .. } => {
+                let name = simple_method_name(name).to_string();
+                self.calls.push((self.position, in_loop, name));
+            }
+            Expr::MethodChain { methods, .. } => {
+                for m in methods {
+                    self.calls.push((self.position, in_loop, m.name.clone()));
+                }
+            }
+            _ => {}
+        }
+        for kid in expr_kids(e) {
+            self.expr(kid, in_loop);
+        }
+    }
+
+    fn define(&mut self, target: &'a str) {
+        // A store through `(nint)&cell + 4` writes the stack cell `cell`.
+        for (at, _) in target.match_indices('&') {
+            let rest = &target[at + 1..];
+            if rest.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') {
+                self.defined.extend(identifiers(rest).next());
+            }
+        }
+        // A struct local is also built field by field, so the root of a dotted
+        // or indexed target counts; `(a, b)` deconstructs into both.
+        if target.starts_with('(') {
+            self.defined.extend(identifiers(target));
+        } else if let Some(root) = identifiers(target).next() {
+            if target.starts_with(root.as_str()) {
+                self.defined.insert(root);
+            }
+        }
+    }
+
+    fn list(&mut self, list: &'a [Stmt], in_loop: bool) {
+        for s in list {
+            self.stmt(s, in_loop);
+        }
+    }
+
+    fn stmt(&mut self, s: &'a Stmt, in_loop: bool) {
+        self.position += 1;
+        match s {
+            Stmt::Eval(e) | Stmt::Throw(e) => self.expr(e, in_loop),
+            Stmt::Assign(target, _, e) => {
+                self.define(target);
+                self.assigned.entry(target).or_default().push(e);
+                self.expr(e, in_loop);
+            }
+            Stmt::Declare(_, name) => {
+                self.defined.insert(name.clone());
+            }
+            Stmt::EventAssign { field, value, .. } => {
+                self.expr(field, in_loop);
+                self.expr(value, in_loop);
+            }
+            Stmt::IndexAssign {
+                collection,
+                index,
+                value,
+            } => {
+                self.expr(collection, in_loop);
+                self.expr(index, in_loop);
+                self.expr(value, in_loop);
+            }
+            Stmt::If {
+                cond,
+                then_body,
+                else_body,
+            } => {
+                self.expr(cond, in_loop);
+                // `if (patch == null) return result;` is the same raise.
+                let raise = is_patch_null_test(cond)
+                    && matches!(then_body.as_slice(), [Stmt::Return(_)]);
+                if !raise {
+                    self.list(then_body, in_loop);
+                }
+                self.list(else_body, in_loop);
+            }
+            Stmt::While { cond, body } => {
+                self.expr(cond, true);
+                self.list(body, true);
+            }
+            Stmt::DoWhile { body, cond } => {
+                self.list(body, true);
+                self.expr(cond, true);
+            }
+            Stmt::For {
+                init,
+                cond,
+                incr,
+                body,
+            } => {
+                self.list(init, in_loop);
+                if let Some(c) = cond {
+                    self.expr(c, true);
+                }
+                self.list(body, true);
+                self.list(incr, true);
+            }
+            Stmt::ForEach {
+                var_name,
+                collection,
+                body,
+            } => {
+                self.defined.insert(var_name.clone());
+                if is_local_name(collection) && self.seen_read.insert(collection) {
+                    self.read.push(collection);
+                }
+                self.list(body, true);
+            }
+            Stmt::Using { decl, body } => {
+                self.stmt(decl, in_loop);
+                self.list(body, in_loop);
+            }
+            Stmt::Lock { expr, body } => {
+                self.expr(expr, in_loop);
+                self.list(body, in_loop);
+            }
+            Stmt::YieldReturn(e) => {
+                self.yields = true;
+                self.expr(e, in_loop);
+            }
+            Stmt::YieldBreak => self.yield_breaks = true,
+            Stmt::Return(e) => {
+                if let Some(e) = e {
+                    self.returns.push(e);
+                    self.expr(e, in_loop);
+                }
+            }
+            Stmt::Switch {
+                disc,
+                cases,
+                tail,
+                default,
+            } => {
+                if is_local_name(disc) && self.seen_read.insert(disc) {
+                    self.read.push(disc);
+                }
+                for (_, body) in cases {
+                    self.list(body, in_loop);
+                }
+                if let Some(arm) = default {
+                    self.list(arm, in_loop);
+                }
+                self.list(tail, in_loop);
+            }
+            Stmt::StringSwitch { disc, cases, tail } => {
+                self.expr(disc, in_loop);
+                for (labels, body) in cases {
+                    for label in labels {
+                        self.expr(label, in_loop);
+                    }
+                    self.list(body, in_loop);
+                }
+                if let Some(t) = tail {
+                    self.list(t, in_loop);
+                }
+            }
+            Stmt::Label(l) => {
+                self.labels.insert(l, self.position);
+            }
+            Stmt::Goto(l) => {
+                if let Some(&at) = self.labels.get(l.as_str()) {
+                    self.goto_loops.push((at, self.position));
+                }
+            }
+            Stmt::Attribute { args, .. } => {
+                for a in args {
+                    self.expr(a, in_loop);
+                }
+            }
+            Stmt::Try {
+                try_body,
+                catches,
+                finally_body,
+            } => {
+                self.list(try_body, in_loop);
+                for (clause, body) in catches {
+                    self.defined.extend(identifiers(clause));
+                    self.list(body, in_loop);
+                }
+                if let Some(f) = finally_body {
+                    self.list(f, in_loop);
+                }
+            }
+            Stmt::Break | Stmt::Continue | Stmt::GotoCase(_) | Stmt::Comment(_) => {}
+        }
+    }
+
+    /// The constants `e` can evaluate to, as far as the tree spells them.
+    fn constants(
+        &self,
+        e: &'a Expr,
+        kind: ReturnKind,
+        visited: &mut HashSet<&'a str>,
+        out: &mut HashSet<i64>,
+    ) {
+        match e {
+            Expr::Int(v) => {
+                out.insert(i64::from(*v as i32));
+            }
+            Expr::Bool(b) => {
+                out.insert(i64::from(*b));
+            }
+            Expr::Null => {
+                out.insert(0);
+            }
+            Expr::Cond(_, a, b) => {
+                self.constants(a, kind, visited, out);
+                self.constants(b, kind, visited, out);
+            }
+            Expr::Cast(_, x) => self.constants(x, kind, visited, out),
+            Expr::Bin(BinOp::NullCoalesce, a, b) => {
+                self.constants(a, kind, visited, out);
+                self.constants(b, kind, visited, out);
+            }
+            Expr::Cmp(..)
+            | Expr::Not(_)
+            | Expr::PatternMatch { .. }
+            | Expr::Bin(BinOp::AndAlso | BinOp::OrElse, ..) => out.extend([0, 1]),
+            Expr::Bin(..) if kind == ReturnKind::Bool => out.extend([0, 1]),
+            Expr::SwitchExpr {
+                arms, default_arm, ..
+            } => {
+                for (_, v) in arms {
+                    self.constants(v, kind, visited, out);
+                }
+                if let Some(d) = default_arm {
+                    self.constants(d, kind, visited, out);
+                }
+            }
+            Expr::Var(n) => {
+                if visited.insert(n) {
+                    for &value in self.assigned.get(n.as_str()).into_iter().flatten() {
+                        self.constants(value, kind, visited, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn identifiers(text: &str) -> impl Iterator<Item = String> + '_ {
+    text.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .filter(|t| !t.is_empty())
+        .map(str::to_string)
+}
+
+fn expr_kids(e: &Expr) -> Vec<&Expr> {
+    match e {
+        Expr::Var(_)
+        | Expr::This
+        | Expr::Int(_)
+        | Expr::Float(_)
+        | Expr::Double(_)
+        | Expr::Bool(_)
+        | Expr::Str(_)
+        | Expr::Null
+        | Expr::MissingAbiArg
+        | Expr::Unknown
+        | Expr::StaticField(..)
+        | Expr::TypeOf(_)
+        | Expr::MethodGroup(_)
+        // `&x` is handled by the caller as a write.
+        | Expr::AddressOf(_) => Vec::new(),
+        Expr::Bin(_, a, b) | Expr::Cmp(_, a, b) => vec![a, b],
+        Expr::Not(a)
+        | Expr::Neg(a)
+        | Expr::Field(a, _)
+        | Expr::Await(a)
+        | Expr::Cast(_, a)
+        | Expr::IndexFromEnd(a)
+        | Expr::RawDeref(a, _, _)
+        | Expr::RawAddr(a, _)
+        | Expr::PatternMatch { expr: a, .. }
+        | Expr::Lambda { body: a, .. } => vec![a],
+        Expr::Cond(c, a, b) => vec![c, a, b],
+        Expr::Call { recv, args, .. } => recv.iter().map(|r| &**r).chain(args).collect(),
+        Expr::RawCall(_, args, _)
+        | Expr::NewObj(_, args)
+        | Expr::NewArr(_, args)
+        | Expr::ArrayInit { items: args, .. }
+        | Expr::Tuple { elements: args, .. } => args.iter().collect(),
+        Expr::CollectionInit {
+            ctor_args, items, ..
+        } => ctor_args.iter().chain(items).collect(),
+        Expr::ObjInit {
+            ctor_args, fields, ..
+        } => ctor_args.iter().chain(fields.iter().map(|(_, v)| v)).collect(),
+        Expr::Index { collection, index } => vec![collection, index],
+        // `access` repeats the receiver.
+        Expr::NullConditional { access, .. } => vec![access],
+        Expr::StringInterp { parts } => parts
+            .iter()
+            .filter_map(|p| match p {
+                InterpPart::Expr(x, _) => Some(&**x),
+                InterpPart::Literal(_) => None,
+            })
+            .collect(),
+        Expr::MethodChain { receiver, methods } => std::iter::once(&**receiver)
+            .chain(methods.iter().flat_map(|m| &m.args))
+            .collect(),
+        Expr::SwitchExpr {
+            discrim,
+            arms,
+            default_arm,
+        } => std::iter::once(&**discrim)
+            .chain(arms.iter().flat_map(|(p, v)| [p, v]))
+            .chain(default_arm.iter().map(|d| &**d))
+            .collect(),
+        Expr::Range { from, to } => from.iter().chain(to).map(|x| &**x).collect(),
+    }
+}
+
+/// Where the printed tree disagrees with the native body.
+pub fn check_tree(body: &[Stmt], facts: &TreeFacts) -> Vec<String> {
+    let mut scan = TreeScan::default();
+    scan.list(body, false);
+    let mut findings = Vec::new();
+
+    // (a) a name read that nothing defines.
+    let undefined: Vec<&str> = scan
+        .read
+        .iter()
+        .copied()
+        .filter(|n| !scan.defined.contains(*n) && !facts.params.contains(*n))
+        .collect();
+    if !undefined.is_empty() {
+        let mut names = undefined[..undefined.len().min(3)].join(", ");
+        if undefined.len() > 3 {
+            names.push_str(&format!(" and {} more", undefined.len() - 3));
+        }
+        findings.push(format!("undefined name read ({names})"));
+    }
+
+    // (b) a call made in a loop that the text only has outside every loop.
+    let looped = |position: usize, structured: bool| {
+        structured
+            || scan
+                .goto_loops
+                .iter()
+                .any(|&(from, to)| (from..=to).contains(&position))
+    };
+    let mut hoisted: Vec<&str> = Vec::new();
+    // Calls the text may spell without their name, inside the loop: a
+    // constructor is `new T`, an accessor or operator is a member access,
+    // `foreach` hides its enumerator and `Dispose` belongs to a handler.
+    let renamed = |n: &str| {
+        matches!(n, "ctor" | "cctor" | "Concat" | "Dispose" | "MoveNext" | "GetEnumerator")
+            || ["get_", "set_", "add_", "remove_", "op_"]
+                .iter()
+                .any(|p| n.starts_with(p))
+    };
+    for (_, name) in facts.loop_calls.iter().filter(|(_, n)| !renamed(n)) {
+        let mut sites = scan.calls.iter().filter(|c| c.2 == *name).peekable();
+        if sites.peek().is_some()
+            && !sites.any(|c| looped(c.0, c.1))
+            && !hoisted.contains(&name.as_str())
+        {
+            hoisted.push(name);
+        }
+    }
+    if !hoisted.is_empty() {
+        findings.push(format!("loop call not printed in any loop ({})", hoisted.join(", ")));
+    }
+
+    // (c) a constant the native code returns and the text never does.
+    if facts.returns != ReturnKind::Unchecked && !facts.native.const_returns.is_empty() {
+        let mut spelled = HashSet::new();
+        let mut visited = HashSet::new();
+        for e in &scan.returns {
+            scan.constants(e, facts.returns, &mut visited, &mut spelled);
+        }
+        if scan.yields {
+            spelled.insert(1);
+        }
+        if scan.yield_breaks {
+            spelled.insert(0);
+        }
+        let mut missing: Vec<i64> = facts
+            .native
+            .const_returns
+            .iter()
+            .map(|&(_, k)| k)
+            .filter(|k| match facts.returns {
+                ReturnKind::Bool => *k == 0 || *k == 1,
+                ReturnKind::Ref => *k == 0,
+                _ => true,
+            })
+            .filter(|k| !spelled.contains(k))
+            .collect();
+        missing.sort_unstable();
+        missing.dedup();
+        if !missing.is_empty() {
+            let shown: Vec<String> = missing
+                .iter()
+                .map(|&k| match facts.returns {
+                    ReturnKind::Bool => (k != 0).to_string(),
+                    ReturnKind::Ref => "null".to_string(),
+                    _ => k.to_string(),
+                })
+                .collect();
+            findings.push(format!("native return of {} missing", shown.join(", ")));
+        }
+    }
+
+    // (d) control leaves the body for a linker stub.
+    if let Some(at) = facts.native.stub_jumps.first() {
+        findings.push(format!("unresolved jump to a load stub at {at:#x}"));
+    }
+    findings
 }
 
 // ---------------------------------------------------------------------------
@@ -4057,6 +4677,241 @@ fn append_jsonl(report: &VerifyReport) {
         report.cfg_findings,
         report.aa_findings
     );
+}
+
+#[cfg(test)]
+mod tree_tests {
+    use super::*;
+
+    fn var(n: &str) -> Expr {
+        Expr::Var(n.into())
+    }
+
+    fn call(name: &str) -> Stmt {
+        Stmt::Eval(Expr::Call {
+            recv: None,
+            name: name.into(),
+            args: vec![],
+        })
+    }
+
+    fn ret(e: Expr) -> Stmt {
+        Stmt::Return(Some(e))
+    }
+
+    /// `patch == null ? result : patch.__Gen_Wrap_1(this)`.
+    fn ifix_return() -> Stmt {
+        ret(Expr::Cond(
+            Box::new(Expr::Cmp(
+                CmpKind::Eq,
+                Box::new(var("patch")),
+                Box::new(Expr::Null),
+            )),
+            Box::new(var("result")),
+            Box::new(Expr::Call {
+                recv: Some(Box::new(var("patch"))),
+                name: "__Gen_Wrap_1".into(),
+                args: vec![Expr::This],
+            }),
+        ))
+    }
+
+    fn wrapped(own: Vec<Stmt>) -> Vec<Stmt> {
+        vec![Stmt::If {
+            cond: Expr::Call {
+                recv: None,
+                name: "WrappersManagerImpl.IsPatched".into(),
+                args: vec![Expr::Int(1)],
+            },
+            then_body: vec![
+                Stmt::Assign(
+                    "patch".into(),
+                    Some("var".into()),
+                    Expr::Call {
+                        recv: None,
+                        name: "WrappersManagerImpl.GetPatch".into(),
+                        args: vec![Expr::Int(1)],
+                    },
+                ),
+                ifix_return(),
+            ],
+            else_body: own,
+        }]
+    }
+
+    fn findings(
+        body: &[Stmt],
+        returns: ReturnKind,
+        loop_calls: &[(u64, String)],
+        native: NativeShape,
+    ) -> Vec<String> {
+        check_tree(
+            body,
+            &TreeFacts {
+                params: &HashSet::from(["id".to_string()]),
+                returns,
+                loop_calls,
+                native: &native,
+            },
+        )
+    }
+
+    fn returning(constants: &[i64]) -> NativeShape {
+        NativeShape {
+            const_returns: constants.iter().map(|&k| (0x10, k)).collect(),
+            stub_jumps: vec![],
+        }
+    }
+
+    #[test]
+    fn a_clean_tree_is_unmarked() {
+        let body = vec![
+            Stmt::Assign("sum".into(), Some("var".into()), var("id")),
+            Stmt::While {
+                cond: Expr::Cmp(CmpKind::Gt, Box::new(var("sum")), Box::new(Expr::Int(0))),
+                body: vec![call("Ns.Type.Step")],
+            },
+            ret(Expr::Int(-1)),
+        ];
+        let calls = [(0x20, "Step".to_string())];
+        assert!(findings(&body, ReturnKind::Int, &calls, returning(&[-1])).is_empty());
+    }
+
+    #[test]
+    fn the_injectfix_arm_alone_is_unmarked() {
+        let body = wrapped(vec![ret(var("id"))]);
+        assert!(findings(&body, ReturnKind::Int, &[], returning(&[])).is_empty());
+        // The same raise written as a statement.
+        let body = vec![
+            Stmt::Assign("patch".into(), Some("var".into()), var("id")),
+            Stmt::If {
+                cond: Expr::Cmp(CmpKind::Eq, Box::new(var("patch")), Box::new(Expr::Null)),
+                then_body: vec![ret(var("result"))],
+                else_body: vec![],
+            },
+        ];
+        assert!(findings(&body, ReturnKind::Int, &[], returning(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_name_nothing_defines_is_marked() {
+        let body = wrapped(vec![ret(var("result"))]);
+        assert_eq!(
+            findings(&body, ReturnKind::Int, &[], returning(&[])),
+            ["undefined name read (result)"]
+        );
+    }
+
+    #[test]
+    fn an_out_argument_and_a_struct_field_store_define_their_name() {
+        let body = vec![
+            Stmt::Eval(Expr::Call {
+                recv: None,
+                name: "TryGet".into(),
+                args: vec![Expr::AddressOf(Box::new(var("cell")))],
+            }),
+            Stmt::Assign("point.x".into(), None, var("cell")),
+            Stmt::Assign("*(int*)((nint)&boxed +4)".into(), None, var("cell")),
+            Stmt::Eval(Expr::RawAddr(Box::new(var("boxed")), 4)),
+            ret(var("point")),
+        ];
+        assert!(findings(&body, ReturnKind::Unchecked, &[], returning(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_loop_call_printed_before_the_loop_is_marked() {
+        let body = vec![
+            call("Reader.pop_int"),
+            Stmt::While {
+                cond: var("id"),
+                body: vec![call("List.Clear")],
+            },
+        ];
+        let calls = [(0x20, "pop_int".to_string()), (0x24, "Clear".to_string())];
+        assert_eq!(
+            findings(&body, ReturnKind::Unchecked, &calls, returning(&[])),
+            ["loop call not printed in any loop (pop_int)"]
+        );
+    }
+
+    #[test]
+    fn a_backward_goto_counts_as_a_loop() {
+        let body = vec![
+            Stmt::Label("L1".into()),
+            call("Reader.pop_int"),
+            Stmt::Goto("L1".into()),
+        ];
+        let calls = [(0x20, "pop_int".to_string())];
+        assert!(findings(&body, ReturnKind::Unchecked, &calls, returning(&[])).is_empty());
+    }
+
+    #[test]
+    fn a_native_constant_return_missing_from_the_tree_is_marked() {
+        let body = wrapped(vec![ret(Expr::Cond(
+            Box::new(var("id")),
+            Box::new(Expr::Field(Box::new(var("id")), "time".into())),
+            Box::new(var("id")),
+        ))]);
+        assert_eq!(
+            findings(&body, ReturnKind::Int, &[], returning(&[-1])),
+            ["native return of -1 missing"]
+        );
+    }
+
+    #[test]
+    fn a_constant_is_found_in_ternary_arms_and_returned_locals() {
+        let body = vec![
+            Stmt::Assign("found".into(), Some("var".into()), Expr::Int(-1)),
+            ret(Expr::Cond(
+                Box::new(var("id")),
+                Box::new(var("found")),
+                Box::new(Expr::Int(7)),
+            )),
+        ];
+        assert!(findings(&body, ReturnKind::Int, &[], returning(&[-1, 7])).is_empty());
+        // A boolean expression yields both values.
+        let body = vec![ret(Expr::Bin(
+            BinOp::OrElse,
+            Box::new(var("id")),
+            Box::new(var("id")),
+        ))];
+        assert!(findings(&body, ReturnKind::Bool, &[], returning(&[0, 1])).is_empty());
+    }
+
+    #[test]
+    fn a_jump_left_to_a_load_stub_is_marked() {
+        let native = NativeShape {
+            const_returns: vec![],
+            stub_jumps: vec![0x1AF_C004],
+        };
+        assert_eq!(
+            findings(&[], ReturnKind::Unchecked, &[], native),
+            ["unresolved jump to a load stub at 0x1afc004"]
+        );
+    }
+
+    #[test]
+    fn constant_returns_are_read_through_the_epilogue() {
+        let code: Vec<u8> = [
+            0x3400_0060_u32, // cbz w0, +12
+            0x5280_0020,     // mov w0, #1
+            0x1400_0002,     // b +8
+            0x1280_0000,     // mov w0, #-1
+            0xA942_7BF3,     // ldp x19, x30, [sp, #0x20]
+            0x9100_C3FF,     // add sp, sp, #0x30
+            0xD65F_03C0,     // ret
+            0x5280_0060,     // mov w0, #3: an argument of the tail call below
+            0xA8C2_7BF3,     // ldp x19, x30, [sp], #0x20
+            0x1400_1000,     // b out of the body
+        ]
+        .iter()
+        .flat_map(|w| w.to_le_bytes())
+        .collect();
+        assert_eq!(
+            arm64_const_returns(&code, 0x1000),
+            [(0x1004, 1), (0x100C, -1)]
+        );
+    }
 }
 
 #[cfg(test)]

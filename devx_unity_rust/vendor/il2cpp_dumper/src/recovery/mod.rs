@@ -3822,6 +3822,20 @@ impl RecoveryContext {
         if bytes.len() > self.max_method_bytes {
             fail!("body exceeds cap");
         }
+        // Cortex-A53 erratum 843419: the linker moved a load into a stub and
+        // left a branch in its place. Put it back before anything reads the
+        // body, whatever registers it writes.
+        let inlined;
+        let bytes = if self.arch_is_arm64 {
+            let mut copy = bytes.to_vec();
+            crate::disassembler::inline_erratum_veneers(&mut copy, rva, |stub| {
+                il2cpp.read_bytes_at_rva(stub, 8)?.try_into().ok()
+            });
+            inlined = copy;
+            &inlined[..]
+        } else {
+            bytes
+        };
 
         // 1. lift — cap IR size so pathological methods fall back to stubs
         // instead of dominating runtime (SSA cost is superlinear)
@@ -4911,6 +4925,34 @@ impl RecoveryContext {
                 self.is_x64,
                 self.is_arm32,
             );
+            if self.arch_is_arm64 {
+                // A branch out of the body whose target only loads and branches
+                // back is a linker stub recovery did not undo.
+                let body = rva..rva + bytes.len() as u64;
+                let stub_jumps = ssa_out
+                    .insns
+                    .iter()
+                    .filter_map(|insn| match insn.op {
+                        Op::Jump(t) if !body.contains(&(t as u64)) => {
+                            let stub = il2cpp.read_bytes_at_rva(t as u64, 16)?;
+                            let back = lift::lift_arm64(&stub, t as u64, 16, None)?
+                                .insns
+                                .into_iter()
+                                .find(|x| x.is_terminator())?;
+                            matches!(back.op, Op::Jump(c) if body.contains(&(c as u64)))
+                                .then_some(insn.address)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                verify::set_native_shape(
+                    rva,
+                    verify::NativeShape {
+                        const_returns: verify::arm64_const_returns(bytes, rva),
+                        stub_jumps,
+                    },
+                );
+            }
         }
 
         let returns_value = !matches!(

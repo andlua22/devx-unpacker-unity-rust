@@ -7198,6 +7198,48 @@ struct LoopInfo {
     latches: Vec<usize>,
 }
 
+/// `(address, simple name)` of each method call inside a natural loop.
+fn calls_in_loops(
+    sc: &StructuredCfg,
+    loops: &HashMap<usize, LoopInfo>,
+    insns: &[Insn],
+) -> Vec<(u64, String)> {
+    let blocks: std::collections::BTreeSet<usize> =
+        loops.values().flat_map(|l| l.body.iter().copied()).collect();
+    blocks
+        .into_iter()
+        .flat_map(|b| &insns[sc.blocks[b].start..sc.blocks[b].end])
+        .filter_map(|insn| match (&insn.op, insn.operands.first()) {
+            (Op::Call | Op::CallVoid, Some(Operand::Method(m))) => Some((
+                insn.address,
+                super::verify::simple_method_name(&m.name).to_string(),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// How a constant in the return register reads for this return type.
+fn return_kind(ty: &ManagedType, maps: &super::resolve::ResolveMaps) -> super::verify::ReturnKind {
+    use super::verify::ReturnKind;
+    match ty {
+        ManagedType::Primitive(PrimKind::Boolean) => ReturnKind::Bool,
+        ManagedType::Primitive(PrimKind::Void | PrimKind::R4 | PrimKind::R8) => {
+            ReturnKind::Unchecked
+        }
+        ManagedType::Primitive(_) => ReturnKind::Int,
+        ManagedType::Class(nt)
+            if maps.enum_members.contains_key(&nt.type_def_index)
+                || maps.value_type_tdis.contains(&nt.type_def_index) =>
+        {
+            ReturnKind::Unchecked
+        }
+        ManagedType::Class(_) | ManagedType::Object | ManagedType::String
+        | ManagedType::SzArray(_) => ReturnKind::Ref,
+        _ => ReturnKind::Unchecked,
+    }
+}
+
 // ---------------------------------------------------------------------------
 // EH call-site rows → try regions
 // ---------------------------------------------------------------------------
@@ -17604,6 +17646,7 @@ pub fn render_method_csharp_full_chains_with_options(
             loops.len()
         );
     }
+    let loop_calls = calls_in_loops(&sc, &loops, &ir.insns);
     // Attribute the goto-shaped output to its structural cause. Once per
     // method: everything below this point may build a second `Structurer`
     // (the binding-discovery walk), and those walks see the SAME CFG.
@@ -19561,7 +19604,34 @@ pub fn render_method_csharp_full_chains_with_options(
     // able to tell a recovered value from a read of a slot that was never
     // written, WITHOUT a separate verification log. Absent for clean methods
     // (the common case), so a clean dump is not buried in boilerplate.
-    if let Some((verdict, reason)) = super::verify::annotation_for(ir.base_rva) {
+    let mut grade = super::verify::annotation_for(ir.base_rva);
+    // The finished tree against the native body: a pass after the verifier
+    // can still drop or move what the machine code does.
+    if let Some(native) = super::verify::take_native_shape(ir.base_rva) {
+        let params = param_sigs.iter().map(|(_, n)| n.clone()).collect();
+        let findings = super::verify::check_tree(
+            &body_stmts,
+            &super::verify::TreeFacts {
+                params: &params,
+                returns: return_kind(ret_type, resolve_maps),
+                loop_calls: &loop_calls,
+                native: &native,
+            },
+        );
+        if !findings.is_empty() {
+            let mut reason = findings.join("; ");
+            match &grade {
+                Some((_, before)) => reason = format!("{reason}; {before}"),
+                None => super::verify::annotate_method(
+                    ir.base_rva,
+                    super::verify::Verdict::WrongLogic,
+                    reason.clone(),
+                ),
+            }
+            grade = Some((super::verify::Verdict::WrongLogic, reason));
+        }
+    }
+    if let Some((verdict, reason)) = grade {
         r.line(format!(
             "// [recovery: {} — {}]",
             super::verify::verdict_name(verdict),
