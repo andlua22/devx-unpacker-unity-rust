@@ -2444,6 +2444,11 @@ mod tests {
                 app.world().get::<BoundAnimationSet>(player).is_some(),
                 "round {round}: the bound skeleton is gone"
             );
+            let pinned = app.world().resource::<crate::res_mgr::PinnedCharacterAssets>();
+            assert!(
+                pinned.handles.contains_key(body.asset_path.as_str()),
+                "round {round}: the body scene is not pinned"
+            );
             app.world_mut().despawn(actor);
             for _ in 0..10 {
                 app.update();

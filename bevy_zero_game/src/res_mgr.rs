@@ -92,11 +92,16 @@ impl ResMgr {
 /// so rapid `MainLobby -> WarChoice -> LoadingScene -> InGame` transitions never drop and
 /// reload active character sub-assets mid-spawn.
 ///
-/// Only the scene: requesting the GLB itself beside its `#Scene0` reads the file again, which
-/// replaces the scene and respawns what was spawned from it.
+/// A part is pinned by what it was requested as. A scene part holds its `#Scene0` alone:
+/// requesting the GLB itself beside it reads the file again, which replaces the scene and respawns
+/// what was spawned from it. A part with [`SceneOfGltf`] holds the GLB too, or the next actor's
+/// request for it would read the file again and replace the pinned scene.
+///
+/// [`SceneOfGltf`]: crate::actor_rig::SceneOfGltf
 #[derive(Resource, Default)]
 pub struct PinnedCharacterAssets {
     pub handles: std::collections::HashMap<String, Handle<WorldAsset>>,
+    pub gltfs: std::collections::HashMap<String, Handle<Gltf>>,
 }
 
 /// Registers [`ResMgr`] and keeps it synchronized with `GameConfigs` & `AssetManifest`.
@@ -119,13 +124,24 @@ impl Plugin for ResMgrPlugin {
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub(crate) fn pin_spawned_character_part_assets(
     mut pinned: ResMut<PinnedCharacterAssets>,
-    parts: Query<&WorldAssetRoot, Added<crate::actor_rig::CharacterPartTintKind>>,
+    // The root, not the tint: with [`SceneOfGltf`] the scene arrives frames after the part.
+    parts: Query<
+        (&WorldAssetRoot, Option<&crate::actor_rig::SceneOfGltf>),
+        (
+            With<crate::actor_rig::CharacterPartTintKind>,
+            Added<WorldAssetRoot>,
+        ),
+    >,
 ) {
-    for root in &parts {
+    for (root, source) in &parts {
         if let Some(asset_path) = root.0.path() {
             let base = asset_path.path().to_string_lossy().replace('\\', "/");
+            if let Some(source) = source {
+                pinned.gltfs.entry(base.clone()).or_insert_with(|| source.0.clone());
+            }
             pinned.handles.entry(base).or_insert_with(|| root.0.clone());
         }
     }
