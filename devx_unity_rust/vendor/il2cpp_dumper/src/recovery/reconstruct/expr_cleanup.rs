@@ -104,12 +104,12 @@ fn fold_bool_cond(e: &mut Expr, ret_is_bool: bool) -> usize {
         *e = Expr::Bin(BinOp::AndAlso, Box::new(neg), b.clone());
         n += 1;
     } else if as_bool_lit(b, true) {
-        *e = Expr::Bin(BinOp::OrElse, cond.clone(), a.clone());
-        n += 1;
-    } else if as_bool_lit(a, true) {
         let mut neg = Expr::Not(cond.clone());
         invert_cmp(&mut neg);
-        *e = Expr::Bin(BinOp::OrElse, Box::new(neg), b.clone());
+        *e = Expr::Bin(BinOp::OrElse, Box::new(neg), a.clone());
+        n += 1;
+    } else if as_bool_lit(a, true) {
+        *e = Expr::Bin(BinOp::OrElse, cond.clone(), b.clone());
         n += 1;
     }
     n
@@ -1283,6 +1283,38 @@ mod tests {
 
     fn text(stmts: &[Stmt]) -> String {
         format!("{stmts:?}")
+    }
+
+    fn folded(a: Expr, b: Expr) -> String {
+        let mut e = Expr::Cond(Box::new(var("c")), Box::new(a), Box::new(b));
+        fold_bool_cond(&mut e, true);
+        let mut out = String::new();
+        e.render(&mut out);
+        out
+    }
+
+    fn not_var(n: &str) -> Expr {
+        Expr::Not(Box::new(var(n)))
+    }
+
+    #[test]
+    fn ternary_with_a_false_else_arm_folds_to_and() {
+        assert_eq!(folded(not_var("a"), Expr::Bool(false)), "c && !a");
+    }
+
+    #[test]
+    fn ternary_with_a_false_then_arm_folds_to_negated_and() {
+        assert_eq!(folded(Expr::Bool(false), not_var("b")), "!c && !b");
+    }
+
+    #[test]
+    fn ternary_with_a_true_else_arm_folds_to_negated_or() {
+        assert_eq!(folded(not_var("a"), Expr::Bool(true)), "!c || !a");
+    }
+
+    #[test]
+    fn ternary_with_a_true_then_arm_folds_to_or() {
+        assert_eq!(folded(Expr::Bool(true), not_var("b")), "c || !b");
     }
 
     #[test]
