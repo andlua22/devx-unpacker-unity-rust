@@ -169,6 +169,8 @@ pub fn apply(
     let mut decls: Vec<Decl> = Vec::new();
     let mut firsts: HashMap<Path, HashMap<String, usize>> = HashMap::new();
     let mut jump_cache: HashMap<Path, std::rc::Rc<Vec<(usize, usize)>>> = HashMap::new();
+    let mut gotos = HashMap::new();
+    jump_census(stmts, &mut gotos, &mut Vec::new());
     for name in names {
         if !plain_local(&name) {
             bump(&UNDECL_NOT_LOCAL);
@@ -197,7 +199,22 @@ pub fn apply(
             &mut jump_cache,
         ) {
             Some(d) => decls.push(d),
-            None => bump(&UNDECL_UNTYPED),
+            None => match decide_per_block(
+                stmts,
+                &level,
+                &name,
+                mentions,
+                types,
+                &legal,
+                &loops,
+                &targets,
+                &gotos,
+                &mut firsts,
+                &mut jump_cache,
+            ) {
+                Some(each) if all_in_scope(stmts, &name, &each) => decls.extend(each),
+                _ => bump(&UNDECL_UNTYPED),
+            },
         }
     }
     if decls.is_empty() {
@@ -363,6 +380,107 @@ fn decide(
         }
         level = up;
     }
+}
+
+/// A name that one declaration cannot hold: written apart, in blocks side by
+/// side under `above`, with no type to declare it over them. Each block
+/// declares its own with `var`, if every one of them writes the name first and
+/// no jump from outside enters it. All of the blocks or none.
+#[allow(clippy::too_many_arguments)]
+fn decide_per_block(
+    stmts: &Vec<Stmt>,
+    above: &Path,
+    name: &str,
+    mentions: &[Path],
+    types: &HashMap<String, String>,
+    legal: &HashSet<Path>,
+    loops: &HashSet<Path>,
+    targets: &HashSet<String>,
+    gotos: &HashMap<String, usize>,
+    firsts: &mut HashMap<Path, HashMap<String, usize>>,
+    jump_cache: &mut HashMap<Path, std::rc::Rc<Vec<(usize, usize)>>>,
+) -> Option<Vec<Decl>> {
+    let mut blocks: std::collections::BTreeMap<(usize, usize), Vec<Path>> = Default::default();
+    for m in mentions {
+        // A mention in `above` itself is not apart from the others.
+        let step = *m.get(above.len())?;
+        blocks.entry(step).or_default().push(m.clone());
+    }
+    let mut out = Vec::new();
+    for paths in blocks.into_values() {
+        let mut level = common_prefix(&paths);
+        while !legal.contains(&level) {
+            level.pop();
+        }
+        if level.len() <= above.len() {
+            return None;
+        }
+        match decide(stmts, &level, name, types, loops, targets, firsts, jump_cache) {
+            Some(d) if d.ty.is_none() && d.level.len() > above.len() => {
+                // The value a jump brings in belongs to the writer outside.
+                if entered_from_outside(list_ref(stmts, &d.level)?, gotos) {
+                    return None;
+                }
+                out.push(d);
+            }
+            Some(_) => return None,
+            None => out.extend(decide_per_block(
+                stmts, &level, name, &paths, types, legal, loops, targets, gotos, firsts,
+                jump_cache,
+            )?),
+        }
+    }
+    Some(out)
+}
+
+/// `goto`s and labels anywhere under `list`.
+fn jump_census<'a>(
+    list: &'a [Stmt],
+    gotos: &mut HashMap<String, usize>,
+    labels: &mut Vec<&'a str>,
+) {
+    for s in list {
+        match s {
+            Stmt::Goto(l) => *gotos.entry(l.clone()).or_insert(0) += 1,
+            Stmt::Label(l) => labels.push(l.as_str()),
+            _ => {}
+        }
+        let mut kids: Vec<&Vec<Stmt>> = Vec::new();
+        super::children(s, &mut kids);
+        for k in kids {
+            jump_census(k, gotos, labels);
+        }
+    }
+}
+
+/// Whether a `goto` that is not under `list` lands under it. `all` counts the
+/// method's `goto`s per label.
+fn entered_from_outside(list: &[Stmt], all: &HashMap<String, usize>) -> bool {
+    let (mut inside, mut labels) = (HashMap::new(), Vec::new());
+    jump_census(list, &mut inside, &mut labels);
+    labels
+        .iter()
+        .any(|&l| all.get(l).copied().unwrap_or(0) > inside.get(l).copied().unwrap_or(0))
+}
+
+/// Whether the tree spells `name` only where one of `each` covers it. Some
+/// calls and targets carry a local inside a string no expression walker reads,
+/// and a `var` in a block would leave that use out of scope. The debug text
+/// holds every such string; the rendered text folds statements away.
+fn all_in_scope(stmts: &Vec<Stmt>, name: &str, each: &[Decl]) -> bool {
+    let spelled = |s: &Stmt| {
+        format!("{s:?}")
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|t| *t == name)
+            .count()
+    };
+    let covered: usize = each
+        .iter()
+        .filter_map(|d| list_ref(stmts, &d.level)?.get(d.idx..))
+        .flatten()
+        .map(spelled)
+        .sum();
+    covered == stmts.iter().map(spelled).sum::<usize>()
 }
 
 /// The longest prefix shared by every mention's path.
@@ -1079,6 +1197,49 @@ mod tests {
         };
         assert!(matches!(&then_body[0], Stmt::Assign(_, None, _)));
         assert!(matches!(&else_body[0], Stmt::Assign(_, None, _)));
+    }
+
+    /// `EventConditionCfg.Unmarshal` @0x2217FA0: two blocks side by side each
+    /// write `sf0` and read it, and nothing says its type.
+    #[test]
+    fn an_untyped_local_of_sibling_blocks_is_declared_in_each() {
+        let block = || vec![assign("sf0", var("count")), Stmt::Eval(var("sf0"))];
+        let mut stmts = vec![if_stmt(block(), vec![]), if_stmt(block(), vec![])];
+        assert_eq!(apply(&mut stmts, &params(), &HashMap::new()), 2);
+        for s in &stmts {
+            let Stmt::If { then_body, .. } = s else {
+                panic!("if")
+            };
+            assert!(matches!(&then_body[0], Stmt::Assign(_, Some(t), _) if t == "var"));
+        }
+    }
+
+    /// The second block jumps into the first one, so both mean one local.
+    #[test]
+    fn a_block_entered_by_a_jump_declares_nothing_of_its_own() {
+        let first = vec![
+            assign("sf0", var("count")),
+            Stmt::Label("L4".to_string()),
+            Stmt::Eval(var("sf0")),
+        ];
+        let second = vec![assign("sf0", var("count")), Stmt::Goto("L4".to_string())];
+        let mut stmts = vec![if_stmt(first, vec![]), if_stmt(second, vec![])];
+        assert_eq!(apply(&mut stmts, &params(), &HashMap::new()), 0);
+    }
+
+    /// A call whose receiver is spelled inside its name, after the two blocks.
+    #[test]
+    fn a_local_spelled_outside_its_blocks_is_declared_in_neither() {
+        let block = || vec![assign("sf0", var("list"))];
+        let mut stmts = vec![
+            if_stmt(block(), block()),
+            Stmt::Eval(Expr::Call {
+                recv: None,
+                name: "sf0[0].add".to_string(),
+                args: vec![],
+            }),
+        ];
+        assert_eq!(apply(&mut stmts, &params(), &HashMap::new()), 0);
     }
 
     #[test]
