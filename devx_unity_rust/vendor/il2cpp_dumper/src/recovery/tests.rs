@@ -15518,6 +15518,42 @@ fn a_copy_of_a_shared_tail_keeps_its_call() {
     assert_eq!(out.matches("Panel.Find(").count(), 2, "both paths call:\n{out}");
 }
 
+/// `EstablishPanel.LengthString` @0x16D06C4: the loop adds into an accumulator
+/// and the block after it returns it. The add was copied into that return, so
+/// the last character was counted twice.
+#[test]
+fn a_sum_is_not_added_again_after_its_loop() {
+    let out = render_arm64(&[
+        0xAA0003F3,              // mov  x19, x0
+        0xB9401275,              // ldr  w21, [x19, #0x10]
+        0x710006BF,              // cmp  w21, #1
+        0x54000264,              // b.mi empty
+        0x2A1F03F4,              // mov  w20, wzr
+        0x52800036,              // mov  w22, #1
+        0x510006B5,              // loop: sub w21, w21, #1
+        0xAA1303E0,              // mov  x0, x19
+        0x2A1503E1,              // mov  w1, w21
+        0xAA1F03E2,              // mov  x2, xzr
+        bl(10, 0x5_0000),        // bl   get_Chars
+        0xAA1303E0,              // mov  x0, x19
+        0x2A1503E1,              // mov  w1, w21
+        0xAA1F03E2,              // mov  x2, xzr
+        bl(14, 0x5_0000),        // bl   get_Chars
+        0x12003C08,              // and  w8, w0, #0xffff
+        0x7101F91F,              // cmp  w8, #0x7e
+        0x1A9696C8,              // cinc w8, w22, hi
+        0x710002BF,              // cmp  w21, #0
+        0x0B140114,              // add  w20, w8, w20
+        0x54FFFE4C,              // b.gt loop
+        0x14000002,              // b    out
+        0x2A1F03F4,              // empty: mov w20, wzr
+        0x2A1403E0,              // out: mov w0, w20
+        0xD65F03C0,              // ret
+    ]);
+    // Once inside the loop, and nowhere else.
+    assert_eq!(out.matches("<= 126").count(), 1, "the add is expanded again:\n{out}");
+}
+
 /// `ShootingRangeActivityInfoCfg.Unmarshal` @0x22A367C: a null check inside a
 /// loop whose exit now jumps out. The raise was deleted before its guard, so a
 /// failed check went on to the next iteration.

@@ -3928,6 +3928,34 @@ impl<'a> MethodCtx<'a> {
         })
     }
 
+    /// The name that holds, at `use_insn`, the result of the def at `i` after
+    /// a copy of it overwrote one of the def's own inputs: `v = f() + v`,
+    /// printed by the copy that follows the add in its block. Expanding the
+    /// def again at a later use would read the new `v` and apply the update
+    /// twice, the call in it notwithstanding.
+    fn name_already_holding(&self, i: usize, use_insn: usize) -> Option<String> {
+        // Without a call the refusals of `inline_local_at` already apply.
+        if !self.def_chain_has_call(i) {
+            return None;
+        }
+        let dest = self.insns[i].dest()?.as_local()?;
+        let block_of = self.block_of_insn.as_deref()?;
+        let &(_, end) = self.blocks_range.get(*block_of.get(i)?)?;
+        let mut reads: Vec<u32> = Vec::new();
+        self.collect_def_locals(i, 0, &mut reads);
+        let (copy, holder) = (i + 1..end).find_map(|m| {
+            let insn = &self.insns[m];
+            let w = insn.dest()?.as_local()?;
+            (matches!(insn.op, Op::Move)
+                && matches!(insn.operands.get(1), Some(Operand::Local(s)) if *s == dest)
+                && reads.contains(&w)
+                && (self.is_multi(w) || self.var_reads.contains(&w)))
+            .then_some((m, w))
+        })?;
+        (copy != use_insn && self.reaching_def_at(holder, use_insn) == Some(copy))
+            .then(|| self.var_name(holder))
+    }
+
     /// Does the definition of `i` read, BY NAME, the storage `i` assigns?
     ///
     /// `v266 = v266 - 1` — a loop-carried induction update — is the shape,
@@ -4271,7 +4299,9 @@ impl<'a> MethodCtx<'a> {
                 // below makes the same trade. Measured without the guard:
                 // `0xf65610` lost a real `InternedString.op_Equality` and two
                 // `get_Item` call sites and its loop test changed meaning.
-                if (self.def_rewrites_the_name_it_assigns(i) && !self.def_chain_has_call(i))
+                if let Some(name) = self.name_already_holding(i, use_insn) {
+                    Expr::Var(name)
+                } else if (self.def_rewrites_the_name_it_assigns(i) && !self.def_chain_has_call(i))
                     || (self.def_moved_across_a_write(i, use_insn) && !self.def_chain_has_call(i))
                 {
                     Expr::Var(self.var_name(v))
