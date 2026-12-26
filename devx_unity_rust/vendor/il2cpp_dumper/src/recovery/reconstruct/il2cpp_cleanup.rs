@@ -2244,7 +2244,16 @@ fn drop_dead_code_after_terminal_list(
                     let else_falls_through = else_body.is_empty() 
                         || !stmt_ends_terminal(else_body.last().unwrap());
                     
-                    if then_is_terminal && else_falls_through {
+                    // A guard that tests the value its arm uses is left for
+                    // `classify_split_null_raise_guard`, which drops the
+                    // guard with its raise. Dropping the raise alone would
+                    // leave the guard with a false path that goes on.
+                    // Not where a jump enters the arm: unguarded, the arm's
+                    // jump out leaves the rest of the list to the passes that
+                    // drop dead code without seeing a label further down.
+                    let splices = !stmt_has_label(&stmts[i])
+                        && classify_split_null_raise_guard(stmts, i).is_some();
+                    if then_is_terminal && else_falls_through && !splices {
                         // Then is terminal, else falls through, next statement is terminal
                         // and not followed by a label, so it's dead code.
                         stmts.remove(i + 1);

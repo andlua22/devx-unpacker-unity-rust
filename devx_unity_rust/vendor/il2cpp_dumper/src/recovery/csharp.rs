@@ -7414,6 +7414,43 @@ impl StructCtx {
     }
 }
 
+/// RECURSIVE termination check: a body terminates when control can
+/// never fall through past it. That is true for Return/Throw/Goto
+/// directly, AND for an If whose both arms terminate (e.g.
+/// `if (c) { throw } else { goto L0; }` — every path leaves), AND for
+/// a body whose last statement is such an If (the body ends because
+/// the If ends). Without the recursive check the nested example
+/// `if (outer) { if (inner) { throw } else { goto L0 } } throw X;`
+/// kept handing `throw X` back as the outer merge continuation because
+/// the outer then-body's last stmt was an If, not a Throw.
+fn body_terminates(body: &[Stmt]) -> bool {
+    match body.last() {
+        Some(Stmt::Return(_)) | Some(Stmt::Throw(_)) | Some(Stmt::Goto(_)) => true,
+        Some(Stmt::If {
+            then_body,
+            else_body,
+            ..
+        }) => {
+            // A/B toggle: the legacy behaviour treats a nested If as
+            // NOT terminating, which leaves `both_terminate` false for
+            // `if (outer) { if (inner) {throw} else {goto} } throw`
+            // and hands the trailing throw back as the merge
+            // continuation (the misplaced-throw class).
+            if throw_fix_off() {
+                return false;
+            }
+            if then_body.is_empty() {
+                return false;
+            }
+            if else_body.is_empty() {
+                return false;
+            }
+            body_terminates(then_body) && body_terminates(else_body)
+        }
+        _ => false,
+    }
+}
+
 struct Structurer<'a> {
     sc: &'a StructuredCfg,
     insns: &'a [Insn],
@@ -10010,42 +10047,6 @@ impl<'a> Structurer<'a> {
             inner_stops.insert(m);
         }
 
-        // RECURSIVE termination check: a body terminates when control can
-        // never fall through past it. That is true for Return/Throw/Goto
-        // directly, AND for an If whose both arms terminate (e.g.
-        // `if (c) { throw } else { goto L0; }` — every path leaves), AND for
-        // a body whose last statement is such an If (the body ends because
-        // the If ends). Without the recursive check the nested example
-        // `if (outer) { if (inner) { throw } else { goto L0 } } throw X;`
-        // kept handing `throw X` back as the outer merge continuation because
-        // the outer then-body's last stmt was an If, not a Throw.
-        fn body_terminates(body: &[Stmt]) -> bool {
-            match body.last() {
-                Some(Stmt::Return(_)) | Some(Stmt::Throw(_)) | Some(Stmt::Goto(_)) => true,
-                Some(Stmt::If {
-                    then_body,
-                    else_body,
-                    ..
-                }) => {
-                    // A/B toggle: the legacy behaviour treats a nested If as
-                    // NOT terminating, which leaves `both_terminate` false for
-                    // `if (outer) { if (inner) {throw} else {goto} } throw`
-                    // and hands the trailing throw back as the merge
-                    // continuation (the misplaced-throw class).
-                    if throw_fix_off() {
-                        return false;
-                    }
-                    if then_body.is_empty() {
-                        return false;
-                    }
-                    if else_body.is_empty() {
-                        return false;
-                    }
-                    body_terminates(then_body) && body_terminates(else_body)
-                }
-                _ => false,
-            }
-        }
         let terminates = body_terminates;
 
         // FLAT GUARD (`merge == taken`): `if (c) goto JOIN; <fall body>; JOIN:`.
@@ -10628,6 +10629,13 @@ impl<'a> Structurer<'a> {
                 // what the merge starts is a duplicable return tail.
                 let tail = self.goto_or_tail(m, GotoReason::MergeEmitted);
                 stmts.extend(tail);
+            } else if m_stops && !(then_terminated && else_terminated) {
+                // The join belongs to an enclosing construct, and the text
+                // after this `if` need not reach it: this `if` may sit in the
+                // arm of one whose own join is another block. Hand it back, so
+                // that the walk of the arm carries the edge unless it is the
+                // arm's join.
+                return (stmts, Some(m));
             }
         } else if !taken_arm_walked
             && !matches!(stmts.last(), Some(Stmt::Goto(_)))
@@ -10702,19 +10710,8 @@ impl<'a> Structurer<'a> {
         // arm into a fall-through into its sibling or out of the method. Carry
         // that edge here; the primary join remains a natural fall-through.
         if let Some(next) = next.filter(|next| stops.contains(next) && Some(*next) != join) {
-            let terminal = stmts.last().is_some_and(|stmt| {
-                matches!(
-                    stmt,
-                    Stmt::Return(_)
-                        | Stmt::Throw(_)
-                        | Stmt::Goto(_)
-                        | Stmt::Break
-                        | Stmt::Continue
-                )
-            });
-            let target = label_name(self.sc, next);
-            let already_jumps = matches!(stmts.last(), Some(Stmt::Goto(label)) if *label == target);
-            if !terminal && !already_jumps {
+            if !body_terminates(&stmts) && !matches!(stmts.last(), Some(Stmt::Break | Stmt::Continue))
+            {
                 stmts.push(self.goto_stmt_reason(next, GotoReason::SplitBoundary));
             }
         }

@@ -15145,6 +15145,10 @@ const NULL_RAISER: u64 = 0x9_0000;
 
 /// ARM64 words at 0x20000 through the stages that shape control flow.
 fn render_arm64(words: &[u32]) -> String {
+    render_arm64_returning(words, PrimKind::I4)
+}
+
+fn render_arm64_returning(words: &[u32], ret: PrimKind) -> String {
     super::runtime_helpers::note(
         NULL_RAISER,
         super::runtime_helpers::RuntimeHelper::RaiseException,
@@ -15157,7 +15161,7 @@ fn render_arm64(words: &[u32]) -> String {
     let mut ssa_out = ssa::build(&insns, &graph, &dom, &[]);
     ssa::materialize(&mut ssa_out, &mut graph);
     let seed = locals::SeedInfo {
-        ret_type: ManagedType::Primitive(PrimKind::I4),
+        ret_type: ManagedType::Primitive(ret),
         ..Default::default()
     };
     let mut table = locals::create(&ssa_out.version_slot, &seed);
@@ -15408,4 +15412,92 @@ fn the_slow_path_of_list_add_passes_the_result_of_the_one_call() {
         bl(25, NULL_RAISER),     // raise:
     ]);
     assert_eq!(out.matches("fn_50000(").count(), 1, "one bl, one call:\n{out}");
+}
+
+/// `WarChoiceMgr.GetPingWithRegionId` @0x1DED5C0: the miss path sets -1 and
+/// falls into the epilogue, which is not the block printed next. The edge was
+/// dropped and control fell into the raise, so `-1` was never returned.
+#[test]
+fn a_merge_that_is_not_printed_next_is_still_reached() {
+    let out = render_arm64(&[
+        0xAA0003F3,              // mov  x19, x0
+        bl(1, 0x4_0000),         // bl   IsPatched
+        0x36000080,              // tbz  w0, #0, normal
+        0xAA1303E0,              // mov  x0, x19
+        bl(4, 0x7_0000),         // bl   wrapper
+        0x14000009,              // b    done
+        0xB4000133,              // normal: cbz x19, raise
+        bl(7, 0x5_0000),         // bl   try_get
+        0x360000A0,              // tbz  w0, #0, miss
+        0xF9401260,              // ldr  x0, [x19, #0x20]
+        0xB40000A0,              // cbz  x0, raise
+        bl(11, 0x6_0000),        // bl   read
+        0x14000002,              // b    done
+        0x12800000,              // miss: mov w0, #-1
+        0xD65F03C0,              // done: ret
+        bl(15, NULL_RAISER),     // raise:
+    ]);
+    assert!(out.contains("-1;"), "{out}");
+}
+
+/// `BagMgr.CheckEquipPart` @0x1966034: a null `cbz x0` goes to the epilogue
+/// and returns 0. It was dropped and fell into the block that returns 1.
+#[test]
+fn a_null_result_that_branches_to_the_epilogue_returns_it() {
+    let out = render_arm64_returning(
+        &[
+            0xAA0103F3,              // mov  x19, x1
+            bl(1, 0x4_0000),         // bl   IsPatched
+            0x36000080,              // tbz  w0, #0, normal
+            0xAA1303E0,              // mov  x0, x19
+            bl(4, 0x7_0000),         // bl   wrapper
+            0x14000012,              // b    done
+            0xB4000253,              // normal: cbz x19, raise
+            0xB9401E68,              // ldr  w8, [x19, #0x1c]
+            0x7100051F,              // cmp  w8, #1
+            0x540001AB,              // b.lt zero
+            bl(10, 0x5_0000),        // bl   get_cfg
+            0xB4000120,              // cbz  x0, one
+            0xB9401808,              // ldr  w8, [x0, #0x18]
+            0x340000E8,              // cbz  w8, one
+            bl(14, 0x6_0000),        // bl   get_extra
+            0xB4000100,              // cbz  x0, done
+            0xB9401408,              // ldr  w8, [x0, #0x14]
+            0x7100011F,              // cmp  w8, #0
+            0x1A9FD7E0,              // cset w0, gt
+            0x14000004,              // b    done
+            0x52800020,              // one: mov w0, #1
+            0x14000002,              // b    done
+            0x2A1F03E0,              // zero: mov w0, wzr
+            0xD65F03C0,              // done: ret
+            bl(24, NULL_RAISER),     // raise:
+        ],
+        PrimKind::Boolean,
+    );
+    assert!(!out.contains(": 1;"), "the null result returns 1:\n{out}");
+}
+
+/// `ShootingRangeActivityInfoCfg.Unmarshal` @0x22A367C: a null check inside a
+/// loop whose exit now jumps out. The raise was deleted before its guard, so a
+/// failed check went on to the next iteration.
+#[test]
+fn a_null_check_in_a_loop_goes_with_its_raise() {
+    let out = render_arm64(&[
+        0xAA0003F3,              // mov  x19, x0
+        bl(1, 0x5_0000),         // bl   count
+        0x7100041F,              // cmp  w0, #1
+        0x5400010B,              // b.lt done
+        0x2A0003F5,              // mov  w21, w0
+        bl(5, 0x6_0000),         // loop: bl read
+        0xAA1303E0,              // mov  x0, x19
+        0xB40000A0,              // cbz  x0, raise
+        bl(8, 0x7_0000),         // bl   add
+        0x710006B5,              // subs w21, w21, #1
+        0x54FFFF61,              // b.ne loop
+        0xD65F03C0,              // done: ret
+        bl(12, NULL_RAISER),     // raise:
+    ]);
+    let body = loop_text(&out);
+    assert!(body.contains("fn_70000("), "the add is in the loop:\n{out}");
+    assert!(!body.contains("if ("), "the check stays without its raise:\n{out}");
 }
