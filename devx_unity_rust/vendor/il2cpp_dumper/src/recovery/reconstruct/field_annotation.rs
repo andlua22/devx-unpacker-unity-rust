@@ -1742,6 +1742,11 @@ fn klass_pointer_type_name(
         // `*(nint*)(*(nint*)(0x2f6a000 + off))` — the metadata-usage slot at
         // `base + off` holds the Il2CppClass* of a type; the outer deref is
         // part of the klass accessor (cleanup renders the pair as typeof(T)).
+        Expr::RawDeref(inner, off, _)
+            if static_value_type_name(inner, *off, maps, local_types, inferred).is_some() =>
+        {
+            static_value_type_name(inner, *off, maps, local_types, inferred)
+        }
         Expr::RawDeref(inner, off, _) => match inner.as_ref() {
             Expr::Int(base) => {
                 let full = (*base as u64).wrapping_add(*off as u64);
@@ -1771,7 +1776,11 @@ fn klass_pointer_type_name(
                     format!("{}.{}", ns, name)
                 })
             }
-            _ => klass_pointer_type_name(inner, maps, local_types, inferred),
+            // Only `*p` stays the same class. Further into the class
+            // structure the load is something else: `*(klass + 184)` is the
+            // static block, and what is read from there is a field's value.
+            _ if *off == 0 => klass_pointer_type_name(inner, maps, local_types, inferred),
+            _ => None,
         },
         Expr::Int(addr) => {
             let tdi = maps.klass_to_tdi.get(&(*addr as u64))?;
@@ -1784,6 +1793,36 @@ fn klass_pointer_type_name(
         }
         _ => None,
     }
+}
+
+/// The declared type of the static field that `*(block + off)` loads, where
+/// `block` is `*(klass + static_fields)`. A struct is stored in place, so the
+/// load reads its first member and names nothing here.
+fn static_value_type_name(
+    block: &Expr,
+    off: i64,
+    maps: &ResolveMaps,
+    local_types: &HashMap<String, i32>,
+    inferred: &HashMap<String, i32>,
+) -> Option<String> {
+    let Expr::RawDeref(klass, at, _) = block else {
+        return None;
+    };
+    if try_resolve_il2cpp_class_field(*at).as_deref() != Some("static_fields") {
+        return None;
+    }
+    let owner = klass_pointer_type_name(klass, maps, local_types, inferred)?;
+    let (field, _) = maps.static_field_offsets.get(&(owner.clone(), off))?;
+    let tdi = maps.static_field_types.get(&(owner, field.clone()))?;
+    if maps.value_type_tdis.contains(tdi) {
+        return None;
+    }
+    let (ns, name) = maps.tdi_names.get(tdi)?;
+    Some(if ns.is_empty() {
+        name.clone()
+    } else {
+        format!("{ns}.{name}")
+    })
 }
 
 /// The metadata-usage slot address carried by a `void*.ptr_0x…` accessor.
@@ -2792,6 +2831,57 @@ pub fn report() -> String {
 mod tests {
     use super::*;
     use crate::recovery::csharp::render_stmts;
+
+    /// A load from a class slot stops being that class once it leaves the class
+    /// structure. `cfg.GiftBagModelCfg.allList._items` was typed as
+    /// `GiftBagModelCfg`, and the array's length at +24 printed as its field
+    /// `skinIds`.
+    #[test]
+    fn a_load_below_a_class_slot_is_not_the_class() {
+        let maps = make_test_maps_with_tdi_names();
+        let load = |base: Expr, off: i64| Expr::RawDeref(Box::new(base), off, 8);
+        // klass = **0x1000;  items = *(*(*(klass + 184) + 8) + 16)
+        let klass = load(load(Expr::Int(0x1000), 0), 0);
+        let items = load(load(load(klass.clone(), 184), 8), 16);
+        let mut stmts = vec![
+            Stmt::Assign("v1".into(), None, klass),
+            Stmt::Assign("v2".into(), None, items),
+            Stmt::Return(Some(load(Expr::Var("v2".into()), 32))),
+        ];
+
+        let types = infer_klass_var_types(&stmts, &maps, &HashMap::new());
+        assert_eq!(types.get("v1"), Some(&5), "the slot itself holds the class");
+        assert_eq!(types.get("v2"), None);
+
+        // A static field's VALUE is of the field's declared type, so a
+        // singleton keeps its member names. A struct is stored in place: the
+        // load reads its first member, not the struct.
+        let mut maps = maps;
+        for (off, name, tdi) in [(0, "Ins", 5), (8, "other", 10), (16, "origin", 41)] {
+            maps.static_field_offsets
+                .insert(("MyClass".into(), off), (name.into(), "MyClass".into()));
+            maps.static_field_types
+                .insert(("MyClass".into(), name.into()), tdi);
+        }
+        let block = load(load(load(Expr::Int(0x1000), 0), 0), 184);
+        let values: Vec<Stmt> = [("ins", 0), ("other", 8), ("origin", 16), ("past", 24)]
+            .into_iter()
+            .map(|(n, off)| Stmt::Assign(n.into(), None, load(block.clone(), off)))
+            .collect();
+        let types_of_values = infer_klass_var_types(&values, &maps, &HashMap::new());
+        assert_eq!(types_of_values.get("ins"), Some(&5));
+        assert_eq!(types_of_values.get("other"), Some(&10));
+        assert_eq!(types_of_values.get("origin"), None);
+        assert_eq!(types_of_values.get("past"), None);
+
+        apply_with_maps(&mut stmts, &maps, &types, -1);
+        assert!(
+            matches!(&stmts[2], Stmt::Return(Some(Expr::RawDeref(base, 32, _)))
+                if **base == Expr::Var("v2".into())),
+            "{:?}",
+            stmts[2]
+        );
+    }
 
     /// Build a minimal ResolveMaps with field_layouts for testing.
     fn make_test_maps() -> ResolveMaps {
