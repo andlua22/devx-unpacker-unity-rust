@@ -1429,10 +1429,6 @@ impl RecoveryContext {
                 (*rva, defs.len() > 1)
             })
             .collect();
-        let shared_rva_of_method: HashMap<u32, u64> = shared_by_rva
-            .iter()
-            .flat_map(|(rva, ms)| ms.iter().map(move |m| (m.method_index, *rva)))
-            .collect();
 
         if crate::recovery::env_flags::flag("ILR_RVACOLLIDE") {
             use std::collections::HashSet as _HS;
@@ -1533,7 +1529,6 @@ impl RecoveryContext {
                 methods_by_rva,
                 shared_by_rva,
                 shared_cross_type,
-                shared_rva_of_method,
                 literal_index_by_addr: HashMap::new(),
                 literal_ptr_index_by_addr: HashMap::new(),
                 literals,

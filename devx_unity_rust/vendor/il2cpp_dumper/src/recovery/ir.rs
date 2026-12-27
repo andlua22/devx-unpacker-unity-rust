@@ -1408,7 +1408,6 @@ mod ir_type_tests {
             specs_by_body_rva: HashMap::new(),
             shared_by_rva: HashMap::new(),
             shared_cross_type: HashMap::new(),
-            shared_rva_of_method: HashMap::new(),
             specs_by_index: HashMap::new(),
             object_new: vec![],
             string_new: vec![],

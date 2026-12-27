@@ -71,10 +71,6 @@ pub struct ResolveMaps {
     /// DEFINITION. Differing type ARGUMENTS (`List<int>` vs `List<string>`) is
     /// a different, benign case: the type named is still the right one.
     pub shared_cross_type: HashMap<u64, bool>,
-    /// method-definition index → the folded address it was compiled to. The
-    /// reverse of `shared_by_rva`, so a rewritten call can find out whether the
-    /// name it carries is one arbitrary member of a folded set.
-    pub shared_rva_of_method: HashMap<u32, u64>,
     /// `method_specs` index → its instantiated ref, for the specs the code
     /// pointer table does NOT index (those it does are in `specs_by_body_rva`).
     /// Under full generic sharing only the shared instantiations are compiled,
@@ -328,6 +324,16 @@ pub fn run_with_fields(
     let mut stats = ResolveStats::default();
     resolve_static_fields(insns, field_index_by_addr, field_owner, &mut stats);
     resolve_string_accessors(insns, maps, &mut stats);
+    // Where each call goes. Naming replaces the address, and only the address
+    // says whether the callee is one of a folded set.
+    let targets: HashMap<u64, u64> = insns
+        .iter()
+        .filter(|n| matches!(n.op, Op::Call | Op::CallVoid))
+        .filter_map(|n| match n.operands.first() {
+            Some(&Operand::Immediate(target)) => Some((n.address, target as u64)),
+            _ => None,
+        })
+        .collect();
     resolve_call_targets(insns, maps, &mut stats);
     refine_component_type_from_store(insns);
     // Calls into the IL2CPP runtime itself (its own `.text`, which no metadata
@@ -350,7 +356,7 @@ pub fn run_with_fields(
     // replaces both with the CANONICAL member's — so a pick made afterwards was
     // deciding which member the call means using evidence that had already been
     // overwritten with "whatever the canonical member is".
-    resolve_folded_names(insns, table, maps, parents, &mut stats);
+    resolve_folded_names(insns, &targets, table, maps, parents, &mut stats);
     // Every call that metadata can name IS named by now, which is what makes
     // each hole's ABI carrier decidable: `__abi` slots whose value is provably
     // still sitting in its argument register are filled here.
@@ -2764,6 +2770,7 @@ fn resolve_getters(insns: &mut [Insn], stats: &mut ResolveStats) {
 /// ALLOCATION identifies instead of the canonical member of the folded set.
 fn resolve_folded_names(
     insns: &mut [Insn],
+    targets: &HashMap<u64, u64>,
     table: &LocalTable,
     maps: &ResolveMaps,
     parents: &HashMap<i32, Vec<i32>>,
@@ -2779,11 +2786,7 @@ fn resolve_folded_names(
         if !matches!(insns[i].op, Op::Call | Op::CallVoid) {
             continue;
         }
-        // `shared_rva_of_method` answers "is this name one member of a folded
-        // set" in one lookup: a call has no `Immediate` target left once it has
-        // been rewritten to a `Method` operand, so the ref itself has to carry
-        // the address back.
-        let Some(&rva) = maps.shared_rva_of_method.get(&cur.method_index) else {
+        let Some(&rva) = targets.get(&insns[i].address) else {
             continue;
         };
         let Some(cands) = maps.shared_by_rva.get(&rva).filter(|c| c.len() > 1) else {
@@ -6496,6 +6499,43 @@ mod folded_pick_tests {
             Ok(0),
             "the allocation's type must pick `List::.ctor`, not the canonical member"
         );
+    }
+
+    /// A definition has one body per instantiation, so a folded address that
+    /// holds one instantiation says nothing about a call to another. Only the
+    /// address the call goes to is evidence of a folded set.
+    #[test]
+    fn a_call_to_an_unfolded_body_keeps_its_name() {
+        let remove = mref(2, 10, "List", "Remove");
+        let get_item = mref(3, 10, "List", "get_Item");
+        let mut maps = ResolveMaps::default();
+        maps.methods_by_rva.insert(0x200, remove.clone());
+        maps.shared_by_rva
+            .insert(0x100, vec![get_item, mref(2, 10, "List", "Remove")]);
+        maps.shared_cross_type.insert(0x100, true);
+        let list = NamedType {
+            namespace: "System.Collections.Generic".into(),
+            name: "List".into(),
+            assembly: None,
+            type_def_index: 10,
+        };
+        let mut insns = vec![
+            Insn::new(
+                Op::NewObj(Some(NamedTypeRef { ty: list })),
+                vec![Operand::Local(7)],
+                0x1000,
+            ),
+            Insn::new(
+                Op::Call,
+                vec![Operand::imm(0x200), Operand::Unknown, Operand::Local(7)],
+                0x1004,
+            ),
+        ];
+        super::run(&mut insns, &LocalTable::default(), &maps);
+        let Some(Operand::Method(called)) = insns[1].operands.first() else {
+            panic!("the call must be named: {:?}", insns[1].operands);
+        };
+        assert_eq!(called.name, "Remove");
     }
 
     /// The call's ABI argument dump, exactly as `resolve_folded_names` reads it
