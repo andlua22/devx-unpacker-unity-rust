@@ -24,8 +24,10 @@
 //!
 //! Refusals: a target referenced more than once, a block containing labels,
 //! nested control flow, or non-straight statements, a block that is not a
-//! single tail (must end in goto/return/throw), and any block living inside
-//! the arm being rewritten.
+//! single tail (must end in goto/return/throw), any block living inside the
+//! arm being rewritten, and a block that is also entered without the goto
+//! (the statements above run into it, or it starts its list): moving it would
+//! take its statements away from that path.
 
 use crate::recovery::csharp::Stmt;
 use std::collections::HashMap;
@@ -172,6 +174,37 @@ fn prefix(a: &[(usize, usize)], b: &[(usize, usize)]) -> bool {
     a.len() <= b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
 }
 
+/// Whether no path through the statement reaches what follows it. Anything
+/// not proven to leave counts as running on, a trailing label included.
+fn leaves(s: &Stmt) -> bool {
+    let arm_leaves = |arm: &[Stmt]| arm.iter().rev().find(|s| !is_trivia(s)).is_some_and(leaves);
+    match s {
+        Stmt::Return(_) | Stmt::Throw(_) | Stmt::Goto(_) | Stmt::GotoCase(_) => true,
+        Stmt::Break | Stmt::Continue | Stmt::YieldBreak => true,
+        Stmt::If {
+            then_body,
+            else_body,
+            ..
+        } => arm_leaves(then_body) && arm_leaves(else_body),
+        _ => false,
+    }
+}
+
+/// Whether control can reach the label at `label_idx` other than by a jump to
+/// it: from the statements above, or by entering the list it starts. A label
+/// that no `goto` names is not a way in and is looked past.
+fn entered_without_jump(
+    list: &[Stmt],
+    label_idx: usize,
+    goto_counts: &HashMap<String, usize>,
+) -> bool {
+    let above = list[..label_idx].iter().rev().find(|s| match s {
+        Stmt::Label(l) => goto_counts.contains_key(l),
+        s => !is_trivia(s),
+    });
+    !above.is_some_and(leaves)
+}
+
 /// Apply the fold once; returns true when a block was inlined.
 fn try_once(stmts: &mut Vec<Stmt>) -> bool {
     let mut goto_counts: HashMap<String, usize> = HashMap::new();
@@ -207,7 +240,9 @@ fn try_once(stmts: &mut Vec<Stmt>) -> bool {
             // Collect the block's statements through the path lookup.
             let mut out = Vec::new();
             with_list_mut(stmts, &block_path, &mut |l| {
-                out.extend(l[label_idx + 1..=end_idx].iter().cloned());
+                if !entered_without_jump(l, label_idx, &goto_counts) {
+                    out.extend(l[label_idx + 1..=end_idx].iter().cloned());
+                }
             });
             out
         };
@@ -287,12 +322,63 @@ mod tests {
             Stmt::Goto("L3".into()),
             Stmt::Return(None),
         ];
+        // Only the jump reaches `L2`: what runs before it has returned.
+        stmts.insert(1, Stmt::Return(None));
         let n = apply(&mut stmts);
         assert!(n >= 1, "{stmts:?}");
         let d = format!("{stmts:?}");
         assert!(!d.contains("Goto(\"L2\")"), "{d}");
         assert!(!d.contains("Goto(\"L3\")"), "{d}");
         assert!(d.contains("Int(0)"), "{d}");
+    }
+
+    /// `if (c) { if (d) { } else { goto L2; } } <before> L2: v = 0; return;`
+    fn jump_and(before: Vec<Stmt>) -> Vec<Stmt> {
+        let inner = Stmt::If {
+            cond: crate::recovery::csharp::Expr::Bool(true),
+            then_body: vec![Stmt::Eval(var("y"))],
+            else_body: vec![Stmt::Goto("L2".into())],
+        };
+        let mut stmts = vec![Stmt::If {
+            cond: crate::recovery::csharp::Expr::Bool(true),
+            then_body: vec![inner, Stmt::Return(None)],
+            else_body: vec![],
+        }];
+        stmts.extend(before);
+        stmts.extend([
+            Stmt::Label("L2".into()),
+            Stmt::Assign("v".into(), None, crate::recovery::csharp::Expr::Int(0)),
+            Stmt::Return(None),
+        ]);
+        stmts
+    }
+
+    #[test]
+    fn a_tail_block_the_code_above_runs_into_is_not_moved() {
+        for before in [vec![Stmt::Eval(var("x"))], vec![]] {
+            let mut stmts = jump_and(before);
+            let original = format!("{stmts:?}");
+            assert_eq!(apply(&mut stmts), 0, "{stmts:?}");
+            assert_eq!(format!("{stmts:?}"), original);
+        }
+    }
+
+    #[test]
+    fn a_tail_block_that_starts_an_arm_is_not_moved() {
+        let mut stmts = jump_and(vec![]);
+        let block = stmts.split_off(1);
+        stmts.push(Stmt::If {
+            cond: crate::recovery::csharp::Expr::Bool(true),
+            then_body: block,
+            else_body: vec![],
+        });
+        assert_eq!(apply(&mut stmts), 0, "{stmts:?}");
+    }
+
+    #[test]
+    fn a_label_nothing_jumps_to_does_not_count_as_a_way_in() {
+        let mut stmts = jump_and(vec![Stmt::Return(None), Stmt::Label("L1".into())]);
+        assert_eq!(apply(&mut stmts), 1, "{stmts:?}");
     }
 
     #[test]
