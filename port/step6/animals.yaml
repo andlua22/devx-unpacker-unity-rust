@@ -1,9 +1,10 @@
 # Category 1 of the step 6 plan:
 #   devx_cli pipeline run --profile port/step6/animals.yaml --out <new dir>
 #
-# 2026-12-27: animcheck.py fails on this output, so nothing was installed. 20 of the 39 bundles
-# have an optimised hierarchy (Animator.m_HasTransformHierarchy is false): their bones are only
-# in the Avatar, and the export writes them without a skin and drops the animation curves.
+# Installed 2026-12-28: the GLB and clips.json files of all 39 bundles copied into
+# bevy_zero_game/assets/models (76 new files, no manifest entry; nothing loads them yet). 20 bundles
+# have an optimised hierarchy (Animator.m_HasTransformHierarchy is false) and need the exporter fix
+# that builds their bones from the Avatar.
 
 shaders:
   # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
