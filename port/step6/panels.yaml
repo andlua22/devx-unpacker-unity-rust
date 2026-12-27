@@ -6,6 +6,8 @@
 # and renames a different image of the same name. It takes the second FriendPanel and
 # StoreSaleTcPanel prefab of their bundles for neither. It does not find m_lefttop, m_mapShowIcon
 # and zhou_ye by name: those three were staged from this export with stage.py.
+# Neither installs particles/, which the panels' particle_assets name (138 PNGs, read by no game
+# code yet): copy the export's assets/particles as new files.
 
 steps:
   - name: panels
