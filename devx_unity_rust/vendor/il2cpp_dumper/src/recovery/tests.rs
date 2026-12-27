@@ -15003,6 +15003,24 @@ fn a_tail_call_behind_a_raise_is_dropped() {
     assert_eq!(insns.len(), 4);
 }
 
+/// Both starts were classified as the raise through what they call, and
+/// 2,904 delegate constructors call them.
+#[test]
+fn a_helper_with_a_ret_of_its_own_is_not_a_raise() {
+    // 0xD9C73C: str x30, [sp, #-16]!; bl; mvn; and; ldr x30; ret
+    let test = le(&[0xf81f0ffe, 0x940046c9, 0x2a2003e8, 0x12000100, 0xf84107fe, 0xd65f03c0]);
+    // 0xDAE5BC: ldrb; tbnz; ldr; ret; b
+    let getter = le(&[0x39414c08, 0x37080068, 0xf9400400, 0xd65f03c0, 0x14016aba]);
+    // 0xD9C7DC: str x30; bl, then the next function's frame and its ret
+    let raise = le(&[0xf81f0ffe, 0x940021ed, 0xf81f0ffe, 0x940021fe, 0xd65f03c0]);
+    assert!(super::arm64_body_returns(&test, 0xD9C73C));
+    assert!(super::arm64_body_returns(&getter, 0xDAE5BC));
+    assert!(!super::arm64_body_returns(&raise, 0xD9C7DC));
+    // 0xA50338: str x30; bl; bl, then a frame that pushes x23 and x22
+    let terminate = le(&[0xf81f0ffe, 0x97fffa25, 0x97fff6d8, 0xa9bd5bf7, 0xd65f03c0]);
+    assert!(!super::arm64_body_returns(&terminate, 0xA50338));
+}
+
 fn synthetic_arm64_il2cpp(words: &[(u64, u32)], total_len: usize) -> crate::il2cpp::base::Il2Cpp {
     use crate::il2cpp::base::{Il2Cpp, VaSegment};
     use crate::disassembler::Architecture;

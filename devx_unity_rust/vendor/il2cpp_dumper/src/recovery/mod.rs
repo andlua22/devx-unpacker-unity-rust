@@ -3240,10 +3240,11 @@ impl RecoveryContext {
                 // after it. Here a wrong entry only renames the call, so the
                 // reach may go deeper — the cost of a false positive is a wrong
                 // label, never lost code. Two gates keep it honest: the target
-                // must be NORETURN (`is_noreturn`, no `Return` in its own body)
-                // and must reach a `__cxa` stub (`reaches_cxa`), and anything the
-                // alloc/string/box/init families already claim is skipped so a
-                // shared allocator never gets mislabelled as a raise.
+                // must have no `ret` of its own (`arm64_body_returns`: a role
+                // of raise ends blocks downstream, so a getter or a test must
+                // not get it) and must reach a `__cxa` stub (`reaches_cxa`), and
+                // anything the alloc/string/box/init families already claim is
+                // skipped so a shared allocator never gets mislabelled.
                 {
                     // A codegen raise wrapper is THIN: it saves the link
                     // register and delegates within the first couple of
@@ -3405,7 +3406,20 @@ impl RecoveryContext {
                         if dbg {
                             eprintln!("[raisedbg] {t:#x} thin={thin} reach={reach}");
                         }
-                        if thin && reach {
+                        let returns = || {
+                            let root = chase_thunk_root(
+                                il2cpp,
+                                &maps.methods_by_rva,
+                                t,
+                                is_arm64,
+                                is_x64,
+                            );
+                            is_arm64
+                                && il2cpp
+                                    .read_bytes_at_rva(root, 128)
+                                    .is_some_and(|b| arm64_body_returns(&b, root))
+                        };
+                        if thin && reach && !returns() {
                             runtime_helpers::note(
                                 t,
                                 runtime_helpers::RuntimeHelper::RaiseException,
@@ -6699,6 +6713,41 @@ fn lift_helper_body(
     } else {
         None
     }
+}
+
+/// Does the ARM64 function in `bytes` come back to its caller? A codegen raise
+/// wrapper saves the link register, calls the throw core and stops, and what
+/// follows it is the next function. A getter or a test that only starts like
+/// one (`str x30, [sp, #-16]!; bl ..`, or a bare `b`) has a `ret` of its own.
+fn arm64_body_returns(bytes: &[u8], rva: u64) -> bool {
+    let Some(lifted) = lift::lift_arm64(bytes, rva, 32, None) else {
+        return false;
+    };
+    let next_function = |addr: u64| {
+        let at = (addr - rva) as usize;
+        let Some(&[a, b, c, d]) = bytes.get(at..at + 4) else {
+            return false;
+        };
+        let w = u32::from_le_bytes([a, b, c, d]);
+        // bti c / pacibsp; a push of a register or a pair; sub sp, sp, #imm
+        w == 0xD503245F
+            || w == 0xD503233F
+            || w & 0xFFC003E0 == 0xA98003E0
+            || w & 0xFFC003E0 == 0x6D8003E0
+            || w & 0xBFE00FE0 == 0xB8000FE0
+            || w & 0xFFC003FF == 0xD10003FF
+    };
+    for insn in &lifted.insns {
+        if insn.address > rva && next_function(insn.address) {
+            break;
+        }
+        match insn.op {
+            ir::Op::Return => return true,
+            ir::Op::Throw | ir::Op::Jump(_) => break,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// Follow single-branch thunk bodies (`B other`) up to 8 hops; stops at any
