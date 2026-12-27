@@ -714,91 +714,73 @@ fn stmt_is_fallback_null_throw(s: &Stmt) -> bool {
 /// Final handling of the synthesized raise throws that survived guard
 /// stripping.
 ///
-/// The measured corpus split (8,080 survivors on Temple Run 2) is: 53 real
-/// managed error checks (`if (!Call(...)) throw …`), 1,517 injected null
-/// guards the matcher could not prove, 3,774 raises stranded at CFG joins,
-/// 493 compiler-generated delegate-stub throws, 575 cold/coverage-region
-/// raises, and 1,668 bounds/type-init checks. Only the call-result arm is
-/// source logic; the rest are IL2CPP raise noise rendered as a made-up
-/// `NullReferenceException` (the raise site carries no recoverable type or
-/// message).
-///
-/// So: every fallback-message NRE throw is removed EXCEPT when it is the arm
-/// of an `if` whose condition tests a call result. Removing a raise also
-/// removes the statements after it up to the next label: the helper never
-/// returns, so that tail is unreachable.
+/// A reachable raise is where a failed check goes, so it is not noise of its
+/// own: deleting it alone leaves the guard with a false path that runs into
+/// whatever is printed next, or an empty arm that the sanitizer deletes along
+/// with the calls in its test. It therefore goes only together with its guards,
+/// where C# raises the same by itself: the last statement of a list is
+/// `if (X != 0) { … uses X …; return }`, possibly nested, and the raise is what
+/// follows it. Every other raise stays.
 pub(crate) fn finalize_raise_throws(stmts: &mut Vec<Stmt>) -> usize {
-    finalize_raise_list(stmts, false)
-}
-
-/// The condition must be a NULL TEST on a call result, not merely any call.
-///
-/// `if (!player.IsCharacterPurchased(id)) { …; raise }` also "tests a call",
-/// and that kept a synthesized fallback NRE inside a real branch
-/// (0x18A3A1C / 0x18A3D80 / 0x189D9D4). A genuine injected null guard is
-/// `Call(…) == 0` / `!= 0` (optionally under `!`); an arbitrary boolean call
-/// condition is not evidence that the raise was a managed throw.
-fn is_null_test_of_call(e: &Expr) -> bool {
-    match e {
-        Expr::Cmp(kind, a, b) => {
-            matches!(kind, CmpKind::Eq | CmpKind::Ne)
-                && ((checked_is_call_result(a) && matches!(**b, Expr::Int(0)))
-                    || (checked_is_call_result(b) && matches!(**a, Expr::Int(0))))
-        }
-        Expr::Not(inner) => is_null_test_of_call(inner),
-        _ => false,
-    }
-}
-
-fn finalize_raise_list(stmts: &mut Vec<Stmt>, in_call_test_arm: bool) -> usize {
+    let mut referenced = std::collections::HashSet::new();
+    collect_goto_targets(stmts, &mut referenced);
     let mut count = 0;
-    for s in stmts.iter_mut() {
-        match s {
-            Stmt::If {
-                cond,
-                then_body,
-                else_body,
-            } => {
-                let call_test = is_null_test_of_call(cond);
-                count += finalize_raise_list(then_body, call_test);
-                count += finalize_raise_list(else_body, call_test);
-            }
-            _ => {
-                for k in super::children_mut(s) {
-                    count += finalize_raise_list(k, false);
-                }
-            }
-        }
-    }
-    if in_call_test_arm {
-        return count;
-    }
-    let mut i = 0;
-    let mut removed_tail_raise = false;
+    walk_mut(stmts, &mut |list| {
+        count += finalize_raise_list(list, &referenced);
+    });
+    count
+}
+
+fn finalize_raise_list(
+    stmts: &mut Vec<Stmt>,
+    referenced: &std::collections::HashSet<String>,
+) -> usize {
+    // A raise behind a statement that ends every path, with no jump target in
+    // between, runs on no path at all.
+    let mut count = 0;
+    let mut i = 1;
     while i < stmts.len() {
-        if stmt_is_fallback_null_throw(&stmts[i]) {
+        if stmt_is_fallback_null_throw(&stmts[i]) && stmt_ends_control_flow(&stmts[i - 1]) {
             stmts.remove(i);
             count += 1;
-            while i < stmts.len() && !stmt_has_label(&stmts[i]) {
-                stmts.remove(i);
-            }
-            // A raise at the very end of the list is the null path of the
-            // guards above it. Dropping the throw alone would leave their
-            // false arms FALLING OFF the method (a non-void method with a
-            // reachable path and no return — 0x18A5204). The raise is
-            // implicit in C#: unwrap the guards so their payloads become the
-            // straight-line tail.
-            if stmts[i..].iter().all(|s| matches!(s, Stmt::Label(_))) {
-                removed_tail_raise = true;
-            }
         } else {
             i += 1;
         }
     }
-    if removed_tail_raise {
-        count += unwrap_trailing_null_guards(stmts);
+    // What follows a raise in its own list never runs, up to the next label. A
+    // jump left in there reads as a way out of the arm: the fall-through
+    // goto pass then moved live code under the guard (0x19E3830).
+    let mut i = 0;
+    while i < stmts.len() {
+        if stmt_is_fallback_null_throw(&stmts[i]) {
+            while i + 1 < stmts.len()
+                && !stmt_has_label(&stmts[i + 1])
+                && !opens_repair_tail(&stmts[i + 1..])
+            {
+                stmts.remove(i + 1);
+                count += 1;
+            }
+        }
+        i += 1;
     }
-    count
+    // The raise that ends the list, apart from labels no jump names. A named
+    // one in front of it or behind it is another way in.
+    let unnamed = |s: &Stmt| matches!(s, Stmt::Label(l) if !referenced.contains(l));
+    let Some(raise) = stmts.iter().rposition(|s| !unnamed(s)) else {
+        return count;
+    };
+    if !stmt_is_fallback_null_throw(&stmts[raise]) {
+        return count;
+    }
+    let Some(guard) = stmts[..raise].iter().rposition(|s| !unnamed(s)) else {
+        return count;
+    };
+    let Some(body) = unwrap_tail_null_guard(&stmts[guard]) else {
+        return count;
+    };
+    stmts.remove(raise);
+    stmts.splice(guard..=guard, body);
+    count + 1
 }
 
 /// The expression a `X != 0` / `X != null` guard tests.
@@ -848,57 +830,6 @@ fn unwrap_tail_null_guard(s: &Stmt) -> Option<Vec<Stmt>> {
     let mut body = then_body[..then_body.len() - 1].to_vec();
     body.extend(inner);
     Some(body)
-}
-
-fn collect_goto_labels(stmts: &[Stmt], out: &mut Vec<String>) {
-    for s in stmts {
-        if let Stmt::Goto(l) = s {
-            out.push(l.clone());
-        }
-        let mut kids: Vec<&Vec<Stmt>> = Vec::new();
-        super::children(s, &mut kids);
-        for k in kids {
-            collect_goto_labels(k, out);
-        }
-    }
-}
-
-/// Unwrap a tail chain of null guards whose null arms were the synthesized
-/// raise just removed. Refuses when a trailing label is still a jump target:
-/// unwrapping would turn that jump into a fall-through past the old raise.
-fn unwrap_trailing_null_guards(stmts: &mut Vec<Stmt>) -> usize {
-    let mut n = 0;
-    loop {
-        let Some(idx) = stmts
-            .iter()
-            .rposition(|s| !matches!(s, Stmt::Label(_)))
-        else {
-            break;
-        };
-        let Some(body) = unwrap_tail_null_guard(&stmts[idx]) else {
-            break;
-        };
-        let trailing: Vec<String> = stmts[idx + 1..]
-            .iter()
-            .filter_map(|s| match s {
-                Stmt::Label(l) => Some(l.clone()),
-                _ => None,
-            })
-            .collect();
-        if !trailing.is_empty() {
-            let mut gotos = Vec::new();
-            collect_goto_labels(stmts, &mut gotos);
-            if trailing.iter().any(|l| gotos.contains(l)) {
-                break;
-            }
-        }
-        let tail = stmts.split_off(idx + 1);
-        stmts.pop();
-        stmts.extend(body);
-        stmts.extend(tail);
-        n += 1;
-    }
-    n
 }
 
 /// Scan a statement list and remove null-guard if statements.
@@ -958,21 +889,11 @@ fn strip_null_guards_list(stmts: &mut Vec<Stmt>) -> usize {
             stmts.remove(i);
             // The raise never returns; keep only from the first possible jump
             // target (a statement defining a label) onward.
-            while i < stmts.len() && !stmt_has_label(&stmts[i]) {
+            while i < stmts.len() && !stmt_has_label(&stmts[i]) && !opens_repair_tail(&stmts[i..]) {
                 stmts.remove(i);
             }
-            let tail_only_labels = stmts[i..].iter().all(|s| matches!(s, Stmt::Label(_)));
             for s in keep.into_iter().rev() {
                 stmts.insert(i, s);
-            }
-            // The kept body's own trailing guards tested `Y != 0` and their
-            // false paths fell into the raise just removed (nested checks for
-            // `a.b[0].c`). Removing only the outer guard leaves them wrapping
-            // a return with no catch-all — the method then has a reachable
-            // path with no return (0x18A5204). Unwrap that tail chain: the
-            // null behaviour is C#'s implicit NullReferenceException.
-            if tail_only_labels {
-                count += unwrap_trailing_null_guards(stmts);
             }
             count += 1;
         } else {
@@ -1207,7 +1128,7 @@ fn classify_split_null_raise_guard(stmts: &[Stmt], i: usize) -> Option<Vec<Stmt>
         },
         _ => cond,
     };
-    let Expr::Cmp(k, lhs, rhs) = cond else {
+    let Expr::Cmp(..) = cond else {
         // A constant/fallback condition (`Bool(true)` / `!Bool(true)`) carries
         // no recovered test — the structurer swapped a payload arm under it.
         // There the keep arm must provably end the then-path, otherwise the
@@ -1220,25 +1141,14 @@ fn classify_split_null_raise_guard(stmts: &[Stmt], i: usize) -> Option<Vec<Stmt>
         }
         return None;
     };
-    if !matches!(k, CmpKind::Ne) {
-        return None;
-    }
-    let is_zero = |e: &Expr| matches!(e, Expr::Int(0) | Expr::Null);
-    let is_lit = |e: &Expr| matches!(e, Expr::Int(_) | Expr::Null);
-    let checked_expr = match (lhs.as_ref(), rhs.as_ref()) {
-        (a, b) if is_zero(a) && !is_lit(b) => b,
-        (a, b) if is_zero(b) && !is_lit(a) => a,
-        _ => return None,
-    };
-    if checked_is_call_result(checked_expr) {
-        return None;
-    }
-    // `if (X != 0) { S } throw` — the throw is the null path only if S is the
-    // code that uses X. A status/flag test whose payload never reads X is a
-    // user error check; keep its throw.
-    let mut v = NameReadVisitor::new_expr(checked_expr);
-    v.visit_stmts(then_body);
-    v.found.then(|| then_body.clone())
+    // `if (X != 0) { S } throw` — the throw is the null path only if S uses X
+    // and ends the path, the guards nested at its end included. A status test
+    // whose payload never reads X is a user error check; keep its throw.
+    unwrap_tail_null_guard(&Stmt::If {
+        cond: cond.clone(),
+        then_body: then_body.clone(),
+        else_body: Vec::new(),
+    })
 }
 
 fn is_constant_condition(cond: &Expr) -> bool {
@@ -2117,15 +2027,35 @@ fn drop_unreachable_tail(
     // at any depth: deleting it would dangle that jump (measured: 0x1532520's
     // L26–L28 lived inside nested arms of the tail after a raise). Labels no
     // goto references are ordinary dead tail and go with it.
-    let end = stmts[from..]
-        .iter()
-        .position(|s| defines_referenced_label(s, referenced))
-        .map_or(stmts.len(), |p| from + p);
+    let end = (from..stmts.len())
+        .find(|&i| {
+            opens_repair_tail(&stmts[i..]) || defines_referenced_label(&stmts[i], referenced)
+        })
+        .unwrap_or(stmts.len());
     let removed = end - from;
     if removed > 0 {
         stmts.drain(from..end);
     }
     removed
+}
+
+/// Does `tail` open the coverage-repair tail and does that tail hold work?
+/// The blocks behind its comment, exception landing pads among them, have no
+/// recovered edge into them and are still the method's code, so no dead-code
+/// sweep goes past it. One that only returns or jumps holds nothing to keep.
+fn opens_repair_tail(tail: &[Stmt]) -> bool {
+    matches!(tail.first(), Some(Stmt::Comment(c)) if c.starts_with("[recovery] emitted "))
+        && !tail.iter().all(|s| {
+            matches!(
+                s,
+                Stmt::Comment(_)
+                    | Stmt::Label(_)
+                    | Stmt::Goto(_)
+                    | Stmt::Break
+                    | Stmt::Continue
+                    | Stmt::Return(None | Some(Expr::Var(_) | Expr::Int(_) | Expr::Null))
+            ) || stmt_is_fallback_null_throw(s)
+        })
 }
 
 pub(super) fn defines_referenced_label(s: &Stmt, referenced: &std::collections::HashSet<String>) -> bool {
@@ -2138,17 +2068,6 @@ pub(super) fn defines_referenced_label(s: &Stmt, referenced: &std::collections::
                 .any(|k| k.iter().any(|x| defines_referenced_label(x, referenced)))
         }
     }
-}
-
-/// Does some jump enter `s`?
-fn holds_jump_target(s: &Stmt, referenced: &std::collections::HashSet<String>) -> bool {
-    if matches!(s, Stmt::Label(l) if referenced.contains(l)) {
-        return true;
-    }
-    let mut kids: Vec<&Vec<Stmt>> = Vec::new();
-    super::children(s, &mut kids);
-    kids.iter()
-        .any(|k| k.iter().any(|x| holds_jump_target(x, referenced)))
 }
 
 fn stmt_has_label(s: &Stmt) -> bool {
@@ -2237,51 +2156,6 @@ fn drop_dead_code_after_terminal_list(
                             total += removed;
                             continue;
                         }
-                    }
-                }
-            }
-        }
-        // Pattern 4: if-then-terminal followed by a synthesized null raise.
-        //
-        // The old version deleted ANY return/throw after an `if` whose then
-        // arm terminates and whose else falls through. That premise is false:
-        // the statement AFTER the `if` is exactly what the false branch runs.
-        // `if (delay <= 0f) { … return v314; } return 1;` legitimately returns
-        // 1 when `delay > 0`; deleting it made Stumble @0x196649C fall out of
-        // the method with `return 0` on BOTH the delay>0 and CurrentState!=0
-        // paths (native branches to a shared `return 1` block). The raise the
-        // pattern was written for is IL2CPP's injected null check, so restrict
-        // the deletion to a synthesized NullReferenceException throw.
-        if let Stmt::If { then_body, else_body, .. } = &stmts[i] {
-            if i + 1 < stmts.len() {
-                let next_stmt = &stmts[i + 1];
-                let next_is_null_raise = stmt_is_synthesized_null_throw(next_stmt);
-
-                // Check if the statement after next is a label (recovery region)
-                let followed_by_label = i + 2 < stmts.len() && matches!(&stmts[i + 2], Stmt::Label(_));
-
-                if next_is_null_raise && !followed_by_label {
-                    // Check if then branch is terminal
-                    let then_is_terminal = then_body.last().is_some_and(|s| stmt_ends_terminal(s));
-                    // Check if else is empty or non-terminal (falls through)
-                    let else_falls_through = else_body.is_empty() 
-                        || !stmt_ends_terminal(else_body.last().unwrap());
-                    
-                    // A guard that tests the value its arm uses is left for
-                    // `classify_split_null_raise_guard`, which drops the
-                    // guard with its raise. Dropping the raise alone would
-                    // leave the guard with a false path that goes on.
-                    // Not where a jump enters the arm: unguarded, the arm's
-                    // jump out leaves the rest of the list to the passes that
-                    // drop dead code without seeing a label further down.
-                    let splices = !holds_jump_target(&stmts[i], referenced)
-                        && classify_split_null_raise_guard(stmts, i).is_some();
-                    if then_is_terminal && else_falls_through && !splices {
-                        // Then is terminal, else falls through, next statement is terminal
-                        // and not followed by a label, so it's dead code.
-                        stmts.remove(i + 1);
-                        total += 1;
-                        continue;
                     }
                 }
             }
@@ -5096,6 +4970,7 @@ fn inline_temp_vars_list(
                         continue;
                     }
                 };
+
 
                 let lo = i.min(read_idx) + 1;
                 let hi = i.max(read_idx);
@@ -9099,39 +8974,67 @@ mod tests {
         ];
         finalize_raise_throws(&mut stmts);
         assert!(
-            stmts.iter().any(|s| matches!(s, Stmt::If { .. })),
-            "guard kept: {stmts:?}"
-        );
-        assert!(
-            !stmts.iter().any(|s| matches!(s, Stmt::Throw(_))),
-            "raise removed: {stmts:?}"
+            matches!(stmts[..], [Stmt::If { .. }, Stmt::Throw(_)]),
+            "a guard that stays keeps its failing path: {stmts:?}"
         );
     }
 
-    /// The guard of a loop that ends in a jump: the dead-code pass must leave
-    /// its raise to the splice, also while the test is still `!(p == 0)`.
+    /// An arm that a jump enters keeps its raise.
     #[test]
-    fn a_guard_whose_arm_jumps_out_goes_with_its_raise() {
-        let cond = Expr::Not(Box::new(Expr::Cmp(
-            CmpKind::Eq,
-            Box::new(v("p")),
-            Box::new(Expr::Int(0)),
-        )));
+    fn a_labelled_raise_arm_keeps_its_throw() {
         let mut stmts = vec![
             Stmt::If {
-                cond,
-                then_body: vec![Stmt::Eval(field(v("p"), "x")), Stmt::Goto("L3".into())],
+                cond: Expr::Cmp(CmpKind::Eq, Box::new(v("c")), Box::new(Expr::Int(0))),
+                then_body: vec![Stmt::Label("L1".into()), fallback_nre_throw()],
                 else_body: vec![],
             },
-            fallback_nre_throw(),
+            Stmt::Goto("L1".into()),
         ];
-        let referenced = std::collections::HashSet::from(["L3".to_string()]);
-        drop_dead_code_after_terminal_list(&mut stmts, &referenced);
+        finalize_raise_throws(&mut stmts);
+        let Stmt::If { then_body, .. } = &stmts[0] else {
+            panic!("{stmts:?}");
+        };
+        assert!(matches!(then_body[..], [Stmt::Label(_), Stmt::Throw(_)]), "{stmts:?}");
+    }
+
+    /// Nothing behind a raise runs: a jump left there reads as a way out of the
+    /// arm. The coverage-repair tail is no part of that.
+    #[test]
+    fn a_repair_tail_that_only_returns_goes_with_the_dead_code() {
+        let tail = |s: Stmt| {
+            vec![
+                Stmt::If {
+                    cond: v("c"),
+                    then_body: vec![Stmt::Return(Some(v("a")))],
+                    else_body: vec![Stmt::Return(Some(v("b")))],
+                },
+                Stmt::Comment("[recovery] emitted 1 labelled region(s)".into()),
+                Stmt::Comment("[recovery-region] entry b=5".into()),
+                s,
+            ]
+        };
+        let mut stmts = tail(Stmt::Return(Some(v("result"))));
+        drop_dead_code_after_terminal(&mut stmts);
+        assert_eq!(stmts.len(), 1, "{stmts:?}");
+        let mut stmts = tail(Stmt::Eval(v("cold")));
+        drop_dead_code_after_terminal(&mut stmts);
+        assert_eq!(stmts.len(), 4, "{stmts:?}");
+    }
+
+    #[test]
+    fn statements_behind_a_raise_go_up_to_a_label_or_the_repair_tail() {
+        let mut stmts = vec![
+            fallback_nre_throw(),
+            Stmt::Eval(v("dead")),
+            Stmt::Goto("L2".into()),
+            Stmt::Comment("[recovery] emitted 1 labelled region(s)".into()),
+            Stmt::Eval(v("cold")),
+        ];
+        finalize_raise_throws(&mut stmts);
         assert!(
-            stmts.iter().any(|s| matches!(s, Stmt::Throw(_))),
-            "raise deleted, guard left: {stmts:?}"
+            matches!(stmts[..], [Stmt::Throw(_), Stmt::Comment(_), Stmt::Eval(_)]),
+            "{stmts:?}"
         );
-        assert!(classify_split_null_raise_guard(&stmts, 0).is_some());
     }
 
     #[test]
@@ -9150,6 +9053,10 @@ mod tests {
         assert!(
             stmts.iter().any(|s| matches!(s, Stmt::If { .. })),
             "referenced label keeps the guard: {stmts:?}"
+        );
+        assert!(
+            matches!(stmts.last(), Some(Stmt::Throw(_))),
+            "and the raise the label names: {stmts:?}"
         );
     }
 
@@ -11028,7 +10935,7 @@ mod tests {
     }
 
     #[test]
-    fn a_synthesized_null_throw_after_a_guard_is_dead() {
+    fn a_null_throw_after_a_guard_with_a_terminal_arm_is_the_false_path() {
         let mut stmts = vec![
             Stmt::If {
                 cond: Expr::Cmp(
@@ -11045,8 +10952,7 @@ mod tests {
             )),
         ];
         drop_dead_code_after_terminal(&mut stmts);
-        assert_eq!(stmts.len(), 1, "{stmts:?}");
-        assert!(matches!(stmts[0], Stmt::If { .. }), "{stmts:?}");
+        assert_eq!(stmts.len(), 2, "without it the false path falls through: {stmts:?}");
     }
 
     #[test]

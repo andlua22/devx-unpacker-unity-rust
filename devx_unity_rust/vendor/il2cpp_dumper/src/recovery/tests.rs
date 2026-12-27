@@ -15632,6 +15632,10 @@ fn an_arm_that_copies_the_raise_does_not_return_an_unset_result() {
         bl(11, NULL_RAISER),     // raise:
     ]);
     assert!(!out.contains("result"), "a raise is no return value:\n{out}");
+    // Both checks go with their raise, so no test is left whose failing path
+    // runs on.
+    assert!(!out.contains("if ("), "a guard stands without its raise:\n{out}");
+    assert!(out.contains("+32) +24") && out.contains("+16) +24"), "both reads:\n{out}");
 }
 
 /// `ShootingRangeActivityInfoCfg.Unmarshal` @0x22A367C: a null check inside a

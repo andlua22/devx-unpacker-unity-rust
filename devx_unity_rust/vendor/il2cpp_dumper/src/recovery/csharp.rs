@@ -19015,12 +19015,12 @@ pub fn render_method_csharp_full_chains_with_options(
     // repeated same-polarity null tests and same-value preheader copies that
     // `branch_repair` materializes from IL2CPP's per-dereference checks.
     trace_step!("guard_dedup", super::reconstruct::guard_dedup::apply(&mut body_stmts));
-    // Final raise handling: the synthesized null-check throws that survived
-    // guard stripping are IL2CPP raise noise except where an `if` arm tests a
-    // call result (a real managed error check). Drop the rest, along with the
-    // unreachable tail the noreturn raise guarded. This must run BEFORE the
-    // late goto round: a raise left at the tail of an arm is an executable
-    // statement that hides the real fall-through label from the fold.
+    // Final raise handling: a guard whose false path is the raise that ends its
+    // list goes with that raise; a raise behind a statement that leaves is
+    // unreachable. Every other raise is the failing path of a test that stays,
+    // and stays with it. What follows a raise in its own list goes too: this
+    // must run BEFORE the late goto round, which reads a jump left there as a
+    // way out of the arm.
     trace_step!("finalraise", super::reconstruct::il2cpp_cleanup::finalize_raise_throws(&mut body_stmts));
     // IL2CPP metadata/generic-context lazy-init guards (`if (!initialized)` /
     // `if (slot == 0) { init; slot = reload; }`) are runtime plumbing with no
