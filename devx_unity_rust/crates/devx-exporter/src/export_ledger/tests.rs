@@ -439,6 +439,40 @@ fn an_export_without_a_ledger_lists_what_a_model_and_its_sidecar_do_not_hold() {
 }
 
 #[test]
+fn inactive_objects_are_in_a_model_only_when_asked_for() {
+    // A root with one active and one inactive child, each with a mesh.
+    let mut objects = node(1, "Part", true, 0, &[11, 21], &[]);
+    for (first, name, active) in [(10, "Level1", true), (20, "Level2", false)] {
+        let mut level = renderer(first, 100 + first, &[]);
+        level[0].2["m_Name"] = name.into();
+        level[0].2["m_IsActive"] = active.into();
+        level[1].2["m_Father"] = to(2);
+        objects.extend(level);
+        objects.push((ClassId::Mesh, 100 + first, triangle()));
+    }
+    let mut workspace = workspace(vec![("sample/a.assets", assets_file(objects))]);
+
+    for (include_inactive, names, meshes) in [
+        (false, vec!["Part", "Level1"], (2, 1, 1)),
+        (true, vec!["Part", "Level1", "Level2"], (2, 2, 0)),
+    ] {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut options = all();
+        options.include_inactive = include_inactive;
+        let report = export(&mut workspace, tmp.path(), &options);
+        assert_all_accounted(&report);
+        assert_eq!(count(&report, "Mesh"), meshes);
+        let model = &report.manifest.props[0];
+        assert_eq!(model.mesh_count, meshes.1);
+        let glb = fs::read(tmp.path().join("assets").join(&model.asset_path)).unwrap();
+        let json_len = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+        let gltf: Value = serde_json::from_slice(&glb[20..20 + json_len]).unwrap();
+        let found: Vec<_> = gltf["nodes"].as_array().unwrap().iter().map(|n| &n["name"]).collect();
+        assert_eq!(found, names);
+    }
+}
+
+#[test]
 fn every_discovered_object_is_written_or_recorded() {
     let mut objects = renderer(1, 100, &[50]);
     // A disabled renderer, an inactive child, and a MeshFilter without a renderer.

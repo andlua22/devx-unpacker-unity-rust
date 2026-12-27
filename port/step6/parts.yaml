@@ -34,4 +34,5 @@ steps:
   - name: parts
     input: ../../test/lite4.0.apk
     bundles: [assets/part/]
-    bevy: {disable: [scenes, chars, audio, fonts, ui_sprites, ui_panels], max_tex: 1024}
+    # The levels of a part are inactive GameObjects that the game turns on by node name.
+    bevy: {disable: [scenes, chars, audio, fonts, ui_sprites, ui_panels], max_tex: 1024, include_inactive: true}

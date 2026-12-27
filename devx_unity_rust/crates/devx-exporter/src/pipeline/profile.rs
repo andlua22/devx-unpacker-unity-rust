@@ -57,6 +57,8 @@ pub struct BevyStep {
     pub max_tex: Option<u32>,
     pub max_ui_nodes: Option<usize>,
     pub sprite_subdirs: bool,
+    /// Models keep their inactive `GameObject`s, see `GltfSceneOptions::include_inactive`.
+    pub include_inactive: bool,
     /// Also writes the crate files of the showcase project.
     pub project: bool,
 }
@@ -88,6 +90,7 @@ impl BevyStep {
         opts.ui_sprite_filters.clone_from(&self.ui_sprites);
         opts.ui_panel_filters.clone_from(&self.ui_panels);
         opts.preserve_sprite_bundle_subdir = self.sprite_subdirs;
+        opts.include_inactive = self.include_inactive;
         opts.max_texture_dim = self.max_tex;
         opts.max_ui_nodes = self.max_ui_nodes;
         for kind in &self.disable {

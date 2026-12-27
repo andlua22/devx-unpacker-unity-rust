@@ -3084,6 +3084,7 @@ public class Main : MonoBehaviour
             preserve_sprite_bundle_subdir: _,
             ui_panel_filters: _,
             assets_only: _,
+            include_inactive: _,
             shader_rules: _,
         } = bevy_options(&args(&["--all"])).unwrap();
         assert!(all);

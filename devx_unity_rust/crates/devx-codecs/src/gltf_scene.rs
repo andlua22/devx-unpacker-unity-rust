@@ -80,6 +80,10 @@ pub struct GltfSceneOptions {
     /// Excludes `LOD1+` fallback renderers inside `LODGroup` (`class_id == 205`) when `LOD0` exists,
     /// avoiding coplanar Z-fighting in Bevy scenes (`false` preserves all LOD levels).
     pub skip_secondary_lods: bool,
+    /// Also exports the `GameObject`s that are inactive below a root, for prefabs whose code
+    /// turns them on, such as the upgrade levels of a building part. glTF has no hidden nodes,
+    /// so whoever draws the model has to hide them. The hierarchy sidecar has `active_self`.
+    pub include_inactive: bool,
     /// Optional shared directory where `.glb` image payloads are written as deduplicated PNG files
     /// (`uri: "textures/<stem>_<hash>.png"`) instead of being duplicated inside every `.glb`.
     pub external_texture_dir: Option<PathBuf>,
@@ -106,6 +110,7 @@ impl Default for GltfSceneOptions {
             max_texture_dim: None,
             zero_root_transform: false,
             skip_secondary_lods: false,
+            include_inactive: false,
             external_texture_dir: None,
             max_control_texture_dim: None,
             shared_texture_cache: None,
@@ -830,6 +835,7 @@ impl<'a> GltfBuildCtx<'a> {
             && let Some(go_obj) = self.try_read_object(go_ref)
         {
             if !is_root
+                && !self.opts.include_inactive
                 && go_obj
                     .class
                     .properties()

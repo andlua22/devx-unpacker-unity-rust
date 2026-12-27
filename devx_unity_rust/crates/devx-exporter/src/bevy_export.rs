@@ -64,6 +64,9 @@ pub struct BevyExportOptions {
     /// When true, updates `<out_dir>/assets` and merges `<out_dir>/assets/manifest.json`
     /// without overwriting custom `Cargo.toml` / `src/*.rs` game files.
     pub assets_only: bool,
+    /// [`GltfSceneOptions::include_inactive`] for every model of the export.
+    #[serde(default)]
+    pub include_inactive: bool,
     /// The game's shader names. Without them every material gets the generic approximation.
     #[serde(default)]
     pub shader_rules: ShaderRules,
@@ -92,6 +95,7 @@ impl Default for BevyExportOptions {
             max_texture_dim: Some(1024),
             all: false,
             assets_only: false,
+            include_inactive: false,
             shader_rules: ShaderRules::default(),
         }
     }
@@ -350,6 +354,7 @@ fn base_glb_options(workspace: &UnityWorkspaceData, opts: &BevyExportOptions) ->
         max_texture_dim: opts.max_texture_dim,
         zero_root_transform: false,
         skip_secondary_lods: true,
+        include_inactive: opts.include_inactive,
         shader_rules: opts.shader_rules.clone(),
         ..Default::default()
     }
