@@ -967,7 +967,12 @@ fn spec_indices_to_name(spec_count: usize) -> impl Iterator<Item = usize> {
 /// a value, and leaving it would bind the throw operand to the never-returning
 /// call's result version.
 ///
-/// Returns the addresses the throw was inserted at (for the verifier ledger).
+/// A tail branch behind the raise (recovered as a call and a return at its
+/// address) is the next function's code: the call is dropped and the return
+/// stays to end the block, with no throw to insert.
+///
+/// Returns the addresses the throw was inserted at and those of the dropped
+/// calls (for the verifier ledger).
 fn neutralise_raise_trampolines(
     insns: &mut Vec<Insn>,
     addresses: &mut Vec<u64>,
@@ -989,6 +994,8 @@ fn neutralise_raise_trampolines(
         }
     }
     let mut insert_after: Vec<usize> = Vec::new();
+    // The calls that were a tail branch behind a raise.
+    let mut dead: HashSet<usize> = HashSet::new();
     for i in 0..insns.len().saturating_sub(1) {
         if !matches!(insns[i].op, Op::Call) {
             continue;
@@ -1010,20 +1017,33 @@ fn neutralise_raise_trampolines(
         if !is_raise {
             continue;
         }
-        if !matches!(
+        // Another path really branches behind the call: running what stands
+        // there is not provably dead, so leave the shape alone.
+        if branch_targets.contains(&addresses[i + 1]) {
+            continue;
+        }
+        // `b <next method>` behind the raise is another function's code. Tail
+        // call recovery has already made it a call and a return, which printed
+        // a failed null check as that call (`new TeamDanceStatus(); return;`).
+        let tail_call = i + 2 < insns.len()
+            && matches!(insns[i + 1].op, Op::Call)
+            && matches!(insns[i + 2].op, Op::Return)
+            && addresses[i + 1] == addresses[i + 2]
+            && addresses[i + 1] != addresses[i]
+            && !landing_pads.contains(&addresses[i + 1]);
+        if tail_call {
+            // The return behind it stays and ends the block.
+            dead.insert(i + 1);
+            continue;
+        } else if !matches!(
             insns[i + 1].op,
             Op::Jump(t) if landing_pads.contains(&(t as u64))
         ) {
             continue;
         }
-        // Another path really branches to the trampoline: running it is not
-        // provably dead, so leave the shape alone.
-        if branch_targets.contains(&addresses[i + 1]) {
-            continue;
-        }
         insert_after.push(i);
     }
-    if insert_after.is_empty() {
+    if insert_after.is_empty() && dead.is_empty() {
         return Vec::new();
     }
     let mut old_insns = std::mem::take(insns);
@@ -1046,6 +1066,14 @@ fn neutralise_raise_trampolines(
             rewritten.push(addr);
             next_insert += 1;
             continue;
+        }
+        if dead.contains(&i) {
+            rewritten.push(addr);
+            continue;
+        }
+        if i > 0 && dead.contains(&(i - 1)) {
+            // It returned the dropped call's result.
+            insn.operands.clear();
         }
         out_insns.push(insn);
         out_addrs.push(addr);

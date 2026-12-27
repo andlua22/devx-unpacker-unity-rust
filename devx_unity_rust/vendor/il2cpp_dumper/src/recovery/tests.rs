@@ -14963,6 +14963,46 @@ fn raise_trampoline_rewrites_only_provably_dead_branches() {
         .is_empty());
 }
 
+/// `bl <raise>; b <next method>`: the branch belongs to the function behind
+/// the raise. Tail call recovery has made it a call and a return, which ran a
+/// failed null check into that call.
+#[test]
+fn a_tail_call_behind_a_raise_is_dropped() {
+    let mk = || {
+        vec![
+            Insn::new(
+                Op::Call,
+                vec![Operand::imm(0x9000), Operand::reg("x0"), Operand::reg("x0")],
+                0x1000,
+            ),
+            Insn::new(
+                Op::Call,
+                vec![Operand::imm(0x2000), Operand::reg("x0"), Operand::reg("x0")],
+                0x1004,
+            ),
+            Insn::new(Op::Return, vec![Operand::reg("x0")], 0x1004),
+        ]
+    };
+    let mut insns = mk();
+    let mut addresses = vec![0x1000u64, 0x1004, 0x1004];
+    let rewritten =
+        super::neutralise_raise_trampolines(&mut insns, &mut addresses, &[], &[0x9000]);
+    assert_eq!(rewritten, vec![0x1004]);
+    assert_eq!(insns.len(), 2, "{insns:?}");
+    assert!(matches!(insns[1].op, Op::Return), "{:?}", insns[1]);
+    assert!(insns[1].operands.is_empty(), "{:?}", insns[1]);
+    assert_eq!(addresses, vec![0x1000, 0x1004]);
+
+    // A branch from elsewhere enters the tail call: it runs, so it stays.
+    let mut insns = mk();
+    insns.push(Insn::new(Op::Jump(0x1004), vec![], 0x1008));
+    let mut addresses = vec![0x1000u64, 0x1004, 0x1004, 0x1008];
+    assert!(
+        super::neutralise_raise_trampolines(&mut insns, &mut addresses, &[], &[0x9000]).is_empty()
+    );
+    assert_eq!(insns.len(), 4);
+}
+
 fn synthetic_arm64_il2cpp(words: &[(u64, u32)], total_len: usize) -> crate::il2cpp::base::Il2Cpp {
     use crate::il2cpp::base::{Il2Cpp, VaSegment};
     use crate::disassembler::Architecture;
