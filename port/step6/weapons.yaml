@@ -1,0 +1,48 @@
+# Category 4 of the step 6 plan:
+#   devx_cli pipeline run --profile port/step6/weapons.yaml --out <new dir>
+#
+# The "weapons" step gives every wq_ model of the APK under <out>/assets. The "arena" step
+# repeats three of them with the options their live files were made with (pipeline.yaml,
+# arena-equipment), which a bevy step has no name for.
+#
+# 2026-12-27: only the 14 wq_ models that a gun of GunCfg names and the game did not have were
+# installed:
+#   stage.py <staged>/assets <out>/assets <the 14 names>
+#   unroot.py <staged>/assets/models <the 14 names>
+# wq_cfq_2 wq_lewis_10001 wq_m32_1 wq_m762_10001 wq_m92_1 wq_mini_10001 wq_nu_10001 wq_sdq_1
+# wq_tuzhibuqiang_1 wq_uts_1_10001 wq_uzi_1 wq_xhq_1 wq_zjq_1 wq_zjq_2
+# The 15 installed before stay as they are: glbcmp.py fails on wq_bishou_1_10001, wq_c4 and
+# wq_m4_1. The new files are skinned, so wq_bishou_1_10001, wq_bq_1, wq_c4, wq_cfq_1, wq_mg4_1
+# and wq_sdq_2 also render in another place than the live ones, which glbcmp.py does not see,
+# and weapon_hand_socket_transform (actor_rig.rs) corrects for the live placement.
+
+shaders:
+  # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
+  simple_lit: [_URP/SimpleLit, _URP/Rock.SimpleLit]
+  # No specular highlights.
+  diffuse: [_URP/Foliage/Tree.VertexLit, _URP/LambertLit]
+  # Splat terrain: the _Splat<i> layers each shader reads.
+  terrain:
+    layers:
+      "_URP/TerrainMeshBase/4 Textures": 4
+      "_URP/TerrainMeshBase/3 Textures": 3
+      "_URP/TerrainMeshBase/2 Textures": 2
+      "_URP/TerrainMeshBase/1 Textures": 1
+      "_URP/TerrainMeshBase/1 Texture": 1
+    family: TerrainMeshBase
+    # Bundles taken without their shader bundle do not name it.
+    assumed: "_URP/TerrainMeshBase/{layers} Textures"
+
+steps:
+  - name: weapons
+    input: ../../test/lite4.0.apk
+    bundles: [assets/model/wq_]
+    bevy: {disable: [scenes, chars, audio, fonts, ui_sprites, ui_panels], max_tex: 1024}
+  - name: arena
+    input: ../../test/lite4.0.apk
+    bundles:
+      - assets/model/wq_tiechui_10001.ab
+      - assets/model/wq_tuzhishouqiang_1.ab
+      - assets/model/wq_vss_1_10001.ab
+    out: arena
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
