@@ -35,6 +35,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use unity_asset_binary::object::UnityObject;
 
+mod optimized;
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum TexturePacking {
     Original,
@@ -312,6 +314,7 @@ impl ClipTargets {
                 top_nodes.push(json::Index::new(node as u32));
             }
         }
+        ctx.restore_optimized_hierarchies();
         ctx.index_avatars_if_none();
         let (hashes, paths) = ctx.build_node_path_maps(&top_nodes);
         let root = top_nodes.first().map_or(0, |index: &json::Index<json::Node>| index.value());
@@ -442,6 +445,7 @@ fn build_gltf_scene_core<'a>(
     }
 
     ctx.write_material_extras();
+    ctx.restore_optimized_hierarchies();
 
     // Bind deferred skins after the entire bone node forest exists.
     ctx.finalize_pending_skins()?;
@@ -533,6 +537,7 @@ struct CachedMeshGeometry {
     joints_acc: Option<json::Index<json::Accessor>>,
     weights_acc: Option<json::Index<json::Accessor>>,
     bind_poses_row_major: Vec<[f32; 16]>,
+    bone_name_hashes: Vec<u32>,
     submesh_indices: Vec<(json::Index<json::Accessor>, usize)>,
     morph_targets: Vec<json::mesh::MorphTarget>,
     morph_weights: Vec<f32>,
@@ -542,6 +547,7 @@ struct BuiltGltfMesh {
     mesh_idx: json::Index<json::Mesh>,
     has_skin_attributes: bool,
     bind_poses_row_major: Vec<[f32; 16]>,
+    bone_name_hashes: Vec<u32>,
 }
 
 struct PendingSkin {
@@ -549,6 +555,8 @@ struct PendingSkin {
     mesh_ref: UnityRef,
     bind_poses_row_major: Vec<[f32; 16]>,
     bone_refs: Vec<Option<UnityRef>>,
+    /// The bones by path hash, when the renderer has no `bone_refs`.
+    bone_hashes: Vec<u32>,
     root_bone_ref: Option<UnityRef>,
 }
 
@@ -577,6 +585,9 @@ struct GltfBuildCtx<'a> {
     mesh_mat_cache: HashMap<MeshCacheKey, usize>,
 
     pending_skins: Vec<PendingSkin>,
+    /// Node and Avatar of each Animator whose bones have no Transform.
+    optimized_animators: Vec<(usize, UnityRef)>,
+    skeletons: Vec<optimized::Skeleton>,
     bone_node_indices: BTreeSet<usize>,
     collected_anim_clips: Vec<UnityRef>,
     avatar_tos: HashMap<u32, String>,
@@ -636,6 +647,8 @@ impl<'a> GltfBuildCtx<'a> {
             mesh_geo_cache: HashMap::new(),
             mesh_mat_cache: HashMap::new(),
             pending_skins: Vec::new(),
+            optimized_animators: Vec::new(),
+            skeletons: Vec::new(),
             bone_node_indices: BTreeSet::new(),
             collected_anim_clips: Vec::new(),
             avatar_tos: HashMap::new(),
@@ -1107,12 +1120,19 @@ impl<'a> GltfBuildCtx<'a> {
                             let root_bone_ref = props
                                 .get("m_RootBone")
                                 .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Transform"));
-                            if !bone_refs.is_empty() {
+                            // An optimised hierarchy has no bone Transforms.
+                            let bone_hashes = if bone_refs.is_empty() {
+                                built.bone_name_hashes
+                            } else {
+                                Vec::new()
+                            };
+                            if !bone_refs.is_empty() || !bone_hashes.is_empty() {
                                 self.pending_skins.push(PendingSkin {
                                     node_idx,
                                     mesh_ref: m_ref,
                                     bind_poses_row_major,
                                     bone_refs,
+                                    bone_hashes,
                                     root_bone_ref,
                                 });
                             }
@@ -1126,6 +1146,9 @@ impl<'a> GltfBuildCtx<'a> {
                         .and_then(|v| self.resolve_pptr(comp_ref.0, v, "Avatar"))
                     {
                         self.collect_avatar_tos(avatar_ref);
+                        if props.get("m_HasTransformHierarchy").and_then(extract_bool_field) == Some(false) {
+                            self.optimized_animators.push((node_idx, avatar_ref));
+                        }
                     }
                     if let Some(ctrl_ref) = props
                         .get("m_Controller")
@@ -1380,6 +1403,7 @@ impl<'a> GltfBuildCtx<'a> {
                 mesh_idx: json::Index::new(existing_mesh_idx as u32),
                 has_skin_attributes: use_skin,
                 bind_poses_row_major: geo.bind_poses_row_major.clone(),
+                bone_name_hashes: geo.bone_name_hashes.clone(),
             });
         }
 
@@ -1455,6 +1479,7 @@ impl<'a> GltfBuildCtx<'a> {
             mesh_idx,
             has_skin_attributes: use_skin,
             bind_poses_row_major: geo.bind_poses_row_major,
+            bone_name_hashes: geo.bone_name_hashes,
         })
     }
 
@@ -1729,6 +1754,7 @@ impl<'a> GltfBuildCtx<'a> {
 
         Ok(CachedMeshGeometry {
             vertex_count: base.positions.len(),
+            bone_name_hashes: decoded.skin.as_ref().map(|skin| skin.bone_name_hashes.clone()).unwrap_or_default(),
             pos_acc,
             norm_acc,
             uv_acc,
@@ -1832,14 +1858,25 @@ impl<'a> GltfBuildCtx<'a> {
     fn finalize_pending_skins(&mut self) -> CodecResult<()> {
         let skins = std::mem::take(&mut self.pending_skins);
         for ps in skins {
-            let mut joint_indices = Vec::with_capacity(ps.bone_refs.len());
-            let mut unresolved = 0usize;
+            let mut bones = Vec::with_capacity(ps.bone_refs.len());
             for b_opt in &ps.bone_refs {
-                let resolved = if let Some(b_ref) = *b_opt {
+                bones.push(if let Some(b_ref) = *b_opt {
                     self.ensure_transform_chain_in_scene(b_ref)?
                 } else {
                     None
-                };
+                });
+            }
+            if !ps.bone_hashes.is_empty() {
+                let skeleton = self.skeleton_above(ps.node_idx);
+                bones = ps
+                    .bone_hashes
+                    .iter()
+                    .map(|hash| skeleton.and_then(|s| s.bones.get(hash).copied()))
+                    .collect();
+            }
+            let mut joint_indices = Vec::with_capacity(bones.len());
+            let mut unresolved = 0usize;
+            for resolved in bones {
                 if let Some(j_idx) = resolved {
                     self.bone_node_indices.insert(j_idx);
                     joint_indices.push(json::Index::new(j_idx as u32));
@@ -2801,6 +2838,11 @@ impl<'a> GltfBuildCtx<'a> {
                     stack.push((child_idx, child_segs));
                 }
             }
+        }
+
+        // A restored bone is the node of its own hash, whatever else has the same path.
+        for skeleton in &self.skeletons {
+            hash_to_node.extend(&skeleton.bones);
         }
 
         // Cross-register Avatar `m_TOS` hashes against resolved node paths.

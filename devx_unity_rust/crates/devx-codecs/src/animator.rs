@@ -322,7 +322,7 @@ fn parse_transition(
     })
 }
 
-fn unwrap_data(v: &UnityValue) -> Option<&indexmap::IndexMap<String, UnityValue>> {
+pub(crate) fn unwrap_data(v: &UnityValue) -> Option<&indexmap::IndexMap<String, UnityValue>> {
     let obj = v.as_object()?;
     if let Some(inner) = obj.get("data").and_then(|d| d.as_object()) {
         Some(inner)
