@@ -1,0 +1,37 @@
+# Category 6 of the step 6 plan:
+#   devx_cli pipeline run --profile port/step6/parts.yaml --out <new dir>
+#
+# Every assets/part/ prefab of the APK as a bevy export, under <out>/assets. The entries land in
+# the manifest's props; stage.py takes them into build_parts with --into=build_parts.
+#
+# 2026-12-27: nothing was installed. glbcmp.py fails on 16 of the 17 installed parts, and the
+# 17th, gongzuotai_lv1, is not in the export (losses.json: max_scenes=0 reached).
+# - The GLB export leaves out inactive GameObjects. qiangbi_lv1, tianhuaban_lv1 and weilan_lv1
+#   lose tier meshes that survival.rs switches by node name.
+# - The other 13 keep their triangles and bounds and lose named nodes (collider_create, trigger,
+#   the status lights of gongjugui01).
+# Of the new parts in the export, some also lack an inactive tier node, and nothing loads any of
+# them: BuildPieceKind (world_physics.rs) names a fixed set.
+
+shaders:
+  # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
+  simple_lit: [_URP/SimpleLit, _URP/Rock.SimpleLit]
+  # No specular highlights.
+  diffuse: [_URP/Foliage/Tree.VertexLit, _URP/LambertLit]
+  # Splat terrain: the _Splat<i> layers each shader reads.
+  terrain:
+    layers:
+      "_URP/TerrainMeshBase/4 Textures": 4
+      "_URP/TerrainMeshBase/3 Textures": 3
+      "_URP/TerrainMeshBase/2 Textures": 2
+      "_URP/TerrainMeshBase/1 Textures": 1
+      "_URP/TerrainMeshBase/1 Texture": 1
+    family: TerrainMeshBase
+    # Bundles taken without their shader bundle do not name it.
+    assumed: "_URP/TerrainMeshBase/{layers} Textures"
+
+steps:
+  - name: parts
+    input: ../../test/lite4.0.apk
+    bundles: [assets/part/]
+    bevy: {disable: [scenes, chars, audio, fonts, ui_sprites, ui_panels], max_tex: 1024}
