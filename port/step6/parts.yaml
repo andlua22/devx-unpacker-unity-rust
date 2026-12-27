@@ -4,14 +4,20 @@
 # Every assets/part/ prefab of the APK as a bevy export, under <out>/assets. The entries land in
 # the manifest's props; stage.py takes them into build_parts with --into=build_parts.
 #
-# 2026-12-27: nothing was installed. glbcmp.py fails on 16 of the 17 installed parts, and the
-# 17th, gongzuotai_lv1, is not in the export (losses.json: max_scenes=0 reached).
-# - The GLB export leaves out inactive GameObjects. qiangbi_lv1, tianhuaban_lv1 and weilan_lv1
-#   lose tier meshes that survival.rs switches by node name.
-# - The other 13 keep their triangles and bounds and lose named nodes (collider_create, trigger,
-#   the status lights of gongjugui01).
-# Of the new parts in the export, some also lack an inactive tier node, and nothing loads any of
-# them: BuildPieceKind (world_physics.rs) names a fixed set.
+# 2026-12-28: the 17 installed parts were replaced and their .unity.json sidecars added.
+#   stage.py <staged assets> <out>/assets <the 17 names of manifest.build_parts>
+# - glbcmp.py passes for all 17: the node paths, transforms, triangles and bounds of the old
+#   files. include_inactive below is what keeps the level meshes.
+# - Shaded faces are darker than before: the materials now name _URP/LambertLit and
+#   _URP/SimpleLit, and the game takes the sheen off for them.
+#
+# Six other bundles give no model in this export:
+# - hxch_lv3 to lv5, muzhichuwuxiang, yanfatai_1: their meshes and materials are not in the
+#   APK, only in partinfo_mesh and partinfo_material bundles of test/cdn-2026-12-25/lite.
+# - building_jichangnew_jikumen_02: "building" in its name makes it a scene, and scenes are off.
+# losses.json reports all six as "max_scenes=0 reached".
+#
+# Nothing loads a new part: BuildPieceKind (world_physics.rs) names a fixed set.
 
 shaders:
   # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
