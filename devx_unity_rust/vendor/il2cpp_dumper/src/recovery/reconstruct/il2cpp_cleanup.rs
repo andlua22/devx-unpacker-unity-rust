@@ -2040,7 +2040,7 @@ fn raise_to_throw(stmts: &mut Vec<Stmt>) -> usize {
     count
 }
 
-fn collect_goto_targets(stmts: &[Stmt], out: &mut std::collections::HashSet<String>) {
+pub(super) fn collect_goto_targets(stmts: &[Stmt], out: &mut std::collections::HashSet<String>) {
     for s in stmts {
         if let Stmt::Goto(l) = s {
             out.insert(l.clone());
@@ -2128,7 +2128,7 @@ fn drop_unreachable_tail(
     removed
 }
 
-fn defines_referenced_label(s: &Stmt, referenced: &std::collections::HashSet<String>) -> bool {
+pub(super) fn defines_referenced_label(s: &Stmt, referenced: &std::collections::HashSet<String>) -> bool {
     match s {
         Stmt::Label(l) => referenced.contains(l),
         _ => {

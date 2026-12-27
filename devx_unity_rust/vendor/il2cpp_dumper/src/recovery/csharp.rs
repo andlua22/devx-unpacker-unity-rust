@@ -3733,15 +3733,24 @@ impl<'a> MethodCtx<'a> {
     /// a pre-seeded def: the def site must still emit its one assignment, so
     /// its duplicate guard may only consult what this walk actually emitted.
     fn call_already_emitted(&self, def_insn: usize) -> bool {
-        (!self.copying_tail.get() || self.is_native_call(def_insn))
+        (!self.copying_tail.get() || self.shares_one_statement(def_insn))
             && self.bound_calls.borrow().contains_key(&def_insn)
     }
 
+    /// Do all placements of `def_insn`'s block share one statement of it? The
+    /// other native helpers do. A raise does not: an arm that copies it and
+    /// leaves it out runs on to a return of a value nothing set. The
+    /// unclassified thunks stay shared, since they may not return either and
+    /// their statement then cuts off the code after it.
+    fn shares_one_statement(&self, def_insn: usize) -> bool {
+        use crate::recovery::runtime_helpers::{RuntimeHelper, role_of};
+        let raise = matches!(self.insns[def_insn].operands.first(), Some(Operand::Immediate(t))
+            if role_of(*t as u64) == Some(RuntimeHelper::RaiseException));
+        self.is_native_call(def_insn) && !raise
+    }
+
     /// Is `def_insn` a direct call to code no method was resolved for? Those
-    /// are the runtime's helpers, the raisers among them, and copies and the
-    /// block's other placements go on sharing one statement for them: where
-    /// the walk prints a raise on the way to live code, a second one cuts that
-    /// code off.
+    /// are the runtime's helpers and the thunks nothing classified.
     fn is_native_call(&self, def_insn: usize) -> bool {
         matches!(
             self.insns[def_insn].operands.first(),
@@ -9461,8 +9470,8 @@ impl<'a> Structurer<'a> {
     fn duplicable_tail(&self, target: usize) -> Option<Vec<Stmt>> {
         // The copy emits every managed call of its blocks, whether or not
         // another placement did, and leaves the bindings as it found them: the
-        // block's other placements still have to emit theirs. Native helpers
-        // are the exception (see `is_native_call`).
+        // block's other placements still have to emit theirs. Some native
+        // helpers are the exception (see `shares_one_statement`).
         let bound = self.ctx.bound_calls.borrow().clone();
         let copying = self.ctx.copying_tail.replace(true);
         let tail = self.copy_tail(target);
@@ -13171,10 +13180,19 @@ fn fold_gotos_to_return(stmts: &mut Vec<Stmt>) {
                         )
                     });
                     if stopped {
+                        // The bridge and no more: up to its own terminator.
+                        // Code behind it that no jump names can still be what a
+                        // loop exit runs into (0x1E8953C), or hold a label
+                        // that one does (0x1828058).
                         let end = stmts[i + 1..]
                             .iter()
-                            .position(|s| matches!(s, Stmt::Label(_)))
-                            .map_or(stmts.len(), |n| i + 1 + n);
+                            .position(|s| {
+                                matches!(
+                                    s,
+                                    Stmt::Return(_) | Stmt::Throw(_) | Stmt::Goto(_) | Stmt::If { .. }
+                                )
+                            })
+                            .map_or(stmts.len(), |n| i + 2 + n);
                         Some(end)
                     } else {
                         None
@@ -22672,6 +22690,38 @@ mod structurer_goto_tests {
             out.contains("Lnested:"),
             "the nested landing site must survive with its edge, got:\n{out}"
         );
+    }
+
+    /// A return bridge whose jumps were all replaced goes, but not the code
+    /// behind it that another jump enters: its label sits inside an `if`.
+    /// `WarChoicePopupPanel.onShow` @0x1828058 lost most of its body this way
+    /// once a raise made such a bridge.
+    #[test]
+    fn a_pruned_return_bridge_keeps_the_code_a_jump_enters() {
+        let jump = |c: &str, t: &str| Stmt::If {
+            cond: var(c),
+            then_body: vec![Stmt::Goto(t.into())],
+            else_body: vec![],
+        };
+        let mut stmts = vec![
+            Stmt::If {
+                cond: var("g"),
+                then_body: vec![jump("c", "L1"), Stmt::Eval(var("work"))],
+                else_body: vec![],
+            },
+            jump("d", "L2"),
+            Stmt::Return(None),
+            Stmt::Label("L1".into()),
+            Stmt::Return(None),
+            Stmt::If {
+                cond: var("f"),
+                then_body: vec![Stmt::Label("L2".into()), Stmt::Eval(var("live"))],
+                else_body: vec![],
+            },
+        ];
+        branch_repair(&mut stmts);
+        let out = render_stmts(&stmts);
+        assert!(out.contains("live"), "the entered block is gone:\n{out}");
     }
 
     /// Regression pin for 0x1FE8D94: a switch whose arms each hold a guard to

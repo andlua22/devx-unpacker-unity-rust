@@ -15554,6 +15554,28 @@ fn a_sum_is_not_added_again_after_its_loop() {
     assert_eq!(out.matches("<= 126").count(), 1, "the add is expanded again:\n{out}");
 }
 
+/// The null checks of a method share one raise. An arm that took a copy of it
+/// left the call out, the raise being bound already, and returned `result`, a
+/// value nothing had set.
+#[test]
+fn an_arm_that_copies_the_raise_does_not_return_an_unset_result() {
+    let out = render_arm64(&[
+        0xAA0003F3,              // mov  x19, x0
+        0x340000A1,              // cbz  w1, other
+        0xF9400A60,              // ldr  x0, [x19, #0x10]
+        0xB4000100,              // cbz  x0, raise
+        0xB9401800,              // ldr  w0, [x0, #0x18]
+        0xD65F03C0,              // ret
+        0xF9401260,              // other: ldr x0, [x19, #0x20]
+        0xB4000080,              // cbz  x0, raise
+        0xB9401800,              // ldr  w0, [x0, #0x18]
+        0xD65F03C0,              // ret
+        0xD503201F,              // nop
+        bl(11, NULL_RAISER),     // raise:
+    ]);
+    assert!(!out.contains("result"), "a raise is no return value:\n{out}");
+}
+
 /// `ShootingRangeActivityInfoCfg.Unmarshal` @0x22A367C: a null check inside a
 /// loop whose exit now jumps out. The raise was deleted before its guard, so a
 /// failed check went on to the next iteration.
