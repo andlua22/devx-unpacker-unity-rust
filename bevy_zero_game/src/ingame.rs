@@ -764,9 +764,9 @@ fn replace_streamed_water(
                 if water {
                     if source.is_some_and(|name| name.0.eq_ignore_ascii_case("water_Back")) ||
                         bounds.is_some_and(|bounds| covered_by_ocean(bounds, transform, terrain.sea_level_y)) {
-                        commands.entity(entity).insert(Visibility::Hidden);
+                        commands.entity(entity).try_insert(Visibility::Hidden);
                     } else {
-                        commands.entity(entity).remove::<MeshMaterial3d<StandardMaterial>>().insert((material.clone(), bevy::light::NotShadowCaster));
+                        commands.entity(entity).try_remove::<MeshMaterial3d<StandardMaterial>>().try_insert((material.clone(), bevy::light::NotShadowCaster));
                     }
                 }
                 break;
@@ -2518,8 +2518,8 @@ fn update_build_ghost_and_tracers(
                 if std_mat_q.contains(e) {
                     commands
                         .entity(e)
-                        .remove::<MeshMaterial3d<StandardMaterial>>()
-                        .insert(MeshMaterial3d(want_holo.clone()));
+                        .try_remove::<MeshMaterial3d<StandardMaterial>>()
+                        .try_insert(MeshMaterial3d(want_holo.clone()));
                 } else if let Ok(mut hm) = holo_mat_q.get_mut(e)
                     && hm.0 != *want_holo
                 {

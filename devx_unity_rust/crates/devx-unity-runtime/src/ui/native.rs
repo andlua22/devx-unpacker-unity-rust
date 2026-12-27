@@ -298,8 +298,8 @@ fn activity(
                 } else {
                     commands
                         .entity(id)
-                        .remove::<(Button, Pressed)>()
-                        .insert(Pickable::IGNORE);
+                        .try_remove::<(Button, Pressed)>()
+                        .try_insert(Pickable::IGNORE);
                 }
             }
         }

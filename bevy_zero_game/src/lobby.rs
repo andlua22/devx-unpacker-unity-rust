@@ -585,8 +585,8 @@ fn activate_lobby_hero_when_ready(
         };
         commands
             .entity(hero)
-            .remove::<LobbyHeroPending>()
-            .insert((LobbyHeroActive, vis));
+            .try_remove::<LobbyHeroPending>()
+            .try_insert((LobbyHeroActive, vis));
         stage_state.socket_synced = false;
     }
 }

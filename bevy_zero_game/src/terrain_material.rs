@@ -198,8 +198,8 @@ fn restore_native_terrain_materials(
         if let Some(handle) = cache.materials.get(&source_handle.id()) {
             commands
                 .entity(entity)
-                .remove::<MeshMaterial3d<StandardMaterial>>()
-                .insert((
+                .try_remove::<MeshMaterial3d<StandardMaterial>>()
+                .try_insert((
                     MeshMaterial3d(handle.clone()),
                     TerrainMaterialResolved,
                     NativeTerrainMaterial,
@@ -274,8 +274,8 @@ fn restore_native_terrain_materials(
         cache.materials.insert(source_handle.id(), handle.clone());
         commands
             .entity(entity)
-            .remove::<MeshMaterial3d<StandardMaterial>>()
-            .insert((
+            .try_remove::<MeshMaterial3d<StandardMaterial>>()
+            .try_insert((
                 MeshMaterial3d(handle),
                 TerrainMaterialResolved,
                 NativeTerrainMaterial,

@@ -366,8 +366,8 @@ fn upgrade_foliage_wind_materials_system(
                     upgraded_any = true;
                     commands
                         .entity(e)
-                        .remove::<MeshMaterial3d<StandardMaterial>>()
-                        .insert(MeshMaterial3d(h));
+                        .try_remove::<MeshMaterial3d<StandardMaterial>>()
+                        .try_insert(MeshMaterial3d(h));
                 }
             }
             if let Ok(ch) = children_q.get(e) {
@@ -375,7 +375,7 @@ fn upgrade_foliage_wind_materials_system(
             }
         }
         if upgraded_any && !pending_std {
-            commands.entity(root).insert(FoliageWindResolved);
+            commands.entity(root).try_insert(FoliageWindResolved);
         }
     }
 }
@@ -480,8 +480,8 @@ fn upgrade_character_rim_materials_system(
                 if let Some(h) = new_h {
                     commands
                         .entity(e)
-                        .remove::<MeshMaterial3d<StandardMaterial>>()
-                        .insert((MeshMaterial3d(h), CharacterRimResolved));
+                        .try_remove::<MeshMaterial3d<StandardMaterial>>()
+                        .try_insert((MeshMaterial3d(h), CharacterRimResolved));
                 }
             } else if let Ok((rim_h, _)) = rim_meshes.get_mut(e)
                 && let Some(mut mat) = rim_mats.get_mut(&rim_h.0)
@@ -923,5 +923,28 @@ mod tests {
         assert!(tank.perceptual_roughness >= 0.65);
         assert!(tank.reflectance <= 0.16);
         assert!(!FoliageWindExt::enable_prepass());
+    }
+
+    /// A streamed chunk is unloaded in the frame its meshes get another material.
+    #[test]
+    fn material_swap_survives_a_mesh_despawned_in_the_same_frame() {
+        let mut std_mats = Assets::<StandardMaterial>::default();
+        let material = std_mats.add(StandardMaterial::default());
+        let mut app = App::new();
+        app.insert_resource(std_mats)
+            .init_resource::<Assets<FoliageWindMaterial>>()
+            .init_resource::<FoliageMaterialCache>();
+        let root = app
+            .world_mut()
+            .spawn(FoliageWindTarget)
+            .with_child(MeshMaterial3d(material))
+            .id();
+        let unload = move |mut commands: Commands| commands.entity(root).despawn();
+        app.add_systems(
+            Update,
+            (unload, upgrade_foliage_wind_materials_system).chain_ignore_deferred(),
+        );
+        app.update();
+        assert!(app.world().get_entity(root).is_err());
     }
 }
