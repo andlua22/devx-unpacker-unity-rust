@@ -1,0 +1,30 @@
+# Category 1 of the step 6 plan:
+#   devx_cli pipeline run --profile port/step6/animals.yaml --out <new dir>
+#
+# 2026-12-27: animcheck.py fails on this output, so nothing was installed. 20 of the 39 bundles
+# have an optimised hierarchy (Animator.m_HasTransformHierarchy is false): their bones are only
+# in the Avatar, and the export writes them without a skin and drops the animation curves.
+
+shaders:
+  # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
+  simple_lit: [_URP/SimpleLit, _URP/Rock.SimpleLit]
+  # No specular highlights.
+  diffuse: [_URP/Foliage/Tree.VertexLit, _URP/LambertLit]
+  # Splat terrain: the _Splat<i> layers each shader reads.
+  terrain:
+    layers:
+      "_URP/TerrainMeshBase/4 Textures": 4
+      "_URP/TerrainMeshBase/3 Textures": 3
+      "_URP/TerrainMeshBase/2 Textures": 2
+      "_URP/TerrainMeshBase/1 Textures": 1
+      "_URP/TerrainMeshBase/1 Texture": 1
+    family: TerrainMeshBase
+    # Bundles taken without their shader bundle do not name it.
+    assumed: "_URP/TerrainMeshBase/{layers} Textures"
+
+steps:
+  - name: animals
+    input: ../../test/cdn-2026-12-25/lite/role
+    bundles: [dw_, npc_]
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 1024}
