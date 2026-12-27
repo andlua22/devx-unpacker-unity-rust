@@ -38,8 +38,14 @@
 //!    that prefix (method-wide census, target strings included). The tail is
 //!    KEPT, so a tail read of a scan local refuses the site; a reused display
 //!    name outside refuses too.
+//!
+//! The structurer may print the not-found path (`L2: fn_…(); goto L1;`) away
+//! from the loop. A block only a removed scan jumped to goes with it, when no
+//! jump names it any more, nothing runs into it and it holds runtime helpers
+//! only.
 
 use super::super::csharp::{BinOp, CmpKind, Expr, Stmt};
+use super::tail_block_inline::entered_without_jump;
 use std::collections::{HashMap, HashSet};
 
 fn plain_ident(s: &str) -> bool {
@@ -317,11 +323,13 @@ fn split_body(body: &[Stmt], assigned: &mut HashSet<String>) -> Option<Vec<Stmt>
 }
 
 /// Locate a removable scan ending at `w` (a `While` at that index).
-/// Returns the first index of the setup assignments and the hoisted tail.
+/// Returns the first and last index of the removed region and the hoisted
+/// tail, and adds to `jumped` the labels the removed part jumped to.
 fn scan_at(
     then: &[Stmt],
     w: usize,
     reads: &HashMap<String, usize>,
+    jumped: &mut HashSet<String>,
 ) -> Option<(usize, usize, Vec<Stmt>)> {
     let dbg = |m: &str| {
         if crate::recovery::env_flags::flag("ILR_SCANDBG") {
@@ -429,6 +437,9 @@ fn scan_at(
             return None;
         }
     }
+    for s in then[start..w].iter().chain(prefix).chain(&then[w + 1..=end]) {
+        collect_gotos(s, jumped);
+    }
     Some((start, end, tail))
 }
 
@@ -450,7 +461,11 @@ fn cond_is_scan_count(cond: &Expr) -> bool {
     false
 }
 
-fn try_unwrap_if(stmt: &Stmt, reads: &HashMap<String, usize>) -> Option<Vec<Stmt>> {
+fn try_unwrap_if(
+    stmt: &Stmt,
+    reads: &HashMap<String, usize>,
+    jumped: &mut HashSet<String>,
+) -> Option<Vec<Stmt>> {
     let Stmt::If {
         cond,
         then_body,
@@ -463,7 +478,7 @@ fn try_unwrap_if(stmt: &Stmt, reads: &HashMap<String, usize>) -> Option<Vec<Stmt
         return None;
     }
     for w in 0..then_body.len() {
-        if let Some((start, end, tail)) = scan_at(then_body, w, reads) {
+        if let Some((start, end, tail)) = scan_at(then_body, w, reads, jumped) {
             let mut keep = Vec::with_capacity(then_body.len() - (end + 1 - start) + tail.len());
             keep.extend(then_body[..start].iter().cloned());
             keep.extend(tail);
@@ -479,13 +494,14 @@ fn strip_one_list(
     reads: &HashMap<String, usize>,
     changed: &mut bool,
     n: &mut usize,
+    jumped: &mut HashSet<String>,
 ) {
     if *changed {
         return;
     }
     let mut i = 0;
     while i < list.len() {
-        if let Some(keep) = try_unwrap_if(&list[i], reads) {
+        if let Some(keep) = try_unwrap_if(&list[i], reads, jumped) {
             let _ = list.remove(i);
             list.splice(i..i, keep);
             *n += 1;
@@ -494,7 +510,7 @@ fn strip_one_list(
         }
         // A bare scan directly in this list (no count guard around it).
         if matches!(&list[i], Stmt::While { .. }) {
-            if let Some((start, end, tail)) = scan_at(list, i, reads) {
+            if let Some((start, end, tail)) = scan_at(list, i, reads, jumped) {
                 list.splice(start..=end, tail);
                 *n += 1;
                 *changed = true;
@@ -503,12 +519,106 @@ fn strip_one_list(
         }
         let mut kids: Vec<&mut Vec<Stmt>> = super::children_mut(&mut list[i]);
         for k in kids.drain(..) {
-            strip_one_list(k, reads, changed, n);
+            strip_one_list(k, reads, changed, n, jumped);
             if *changed {
                 return;
             }
         }
         i += 1;
+    }
+}
+
+fn count_gotos(list: &[Stmt], out: &mut HashMap<String, usize>) {
+    for s in list {
+        if let Stmt::Goto(l) = s {
+            *out.entry(l.clone()).or_default() += 1;
+        }
+        let mut kids: Vec<&Vec<Stmt>> = Vec::new();
+        super::children(s, &mut kids);
+        for k in kids {
+            count_gotos(k, out);
+        }
+    }
+}
+
+fn calls_managed(e: &Expr) -> bool {
+    matches!(e, Expr::Call { name, .. } if !is_plumbing_name(name))
+        || crate::recovery::reconstruct::il2cpp_cleanup::expr_children(e)
+            .into_iter()
+            .any(calls_managed)
+}
+
+/// The last index of the block at `label_idx`, when it holds runtime helper
+/// calls only and ends in a jump or a return. Unlike the scan itself, a helper
+/// here may take a method token: the lookup is told its caller.
+fn slow_path_end(list: &[Stmt], label_idx: usize) -> Option<usize> {
+    let helper = |e: &Expr| is_plumbing_eval(e) && !calls_managed(e);
+    for (j, s) in list.iter().enumerate().skip(label_idx + 1) {
+        match s {
+            Stmt::Comment(_) => {}
+            Stmt::Eval(e) if helper(e) => {}
+            Stmt::Assign(t, _, e) if plain_ident(t) && helper(e) => {}
+            Stmt::Goto(_) | Stmt::Return(None | Some(Expr::Var(_))) => return Some(j),
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Remove one block of `jumped` that no jump names and nothing runs into.
+/// Its own jumps join `jumped`.
+fn drop_one_slow_path(
+    list: &mut Vec<Stmt>,
+    gotos: &HashMap<String, usize>,
+    jumped: &mut HashSet<String>,
+) -> bool {
+    for i in 0..list.len() {
+        let Stmt::Label(l) = &list[i] else {
+            continue;
+        };
+        if !jumped.contains(l) || gotos.contains_key(l) || entered_without_jump(list, i, gotos) {
+            continue;
+        }
+        if let Some(end) = slow_path_end(list, i) {
+            for s in list.drain(i..=end) {
+                collect_gotos(&s, jumped);
+            }
+            return true;
+        }
+    }
+    list.iter_mut().any(|s| {
+        super::children_mut(s)
+            .into_iter()
+            .any(|k| drop_one_slow_path(k, gotos, jumped))
+    })
+}
+
+/// Drop the labels of `jumped` that no jump names and the code above runs
+/// into. One behind a statement that leaves stays: it keeps what follows it
+/// from the dead-code sweeps.
+fn drop_spent_labels(list: &mut Vec<Stmt>, gotos: &HashMap<String, usize>, jumped: &HashSet<String>) {
+    for i in (0..list.len()).rev() {
+        if matches!(&list[i], Stmt::Label(l) if jumped.contains(l) && !gotos.contains_key(l))
+            && entered_without_jump(list, i, gotos)
+        {
+            list.remove(i);
+        }
+    }
+    for s in list.iter_mut() {
+        for k in super::children_mut(s) {
+            drop_spent_labels(k, gotos, jumped);
+        }
+    }
+}
+
+fn drop_orphaned_slow_paths(stmts: &mut Vec<Stmt>, jumped: &mut HashSet<String>) {
+    loop {
+        let mut gotos = HashMap::new();
+        count_gotos(stmts, &mut gotos);
+        if !drop_one_slow_path(stmts, &gotos, jumped) {
+            drop_spent_labels(stmts, &gotos, jumped);
+            return;
+        }
     }
 }
 
@@ -518,15 +628,17 @@ pub fn apply(stmts: &mut Vec<Stmt>) -> usize {
         return 0;
     }
     let mut n = 0;
+    let mut jumped = HashSet::new();
     loop {
         let mut reads = HashMap::new();
         count_reads_list(stmts, &mut reads);
         let mut changed = false;
-        strip_one_list(stmts, &reads, &mut changed, &mut n);
+        strip_one_list(stmts, &reads, &mut changed, &mut n, &mut jumped);
         if !changed {
             break;
         }
     }
+    drop_orphaned_slow_paths(stmts, &mut jumped);
     n
 }
 
@@ -747,6 +859,94 @@ mod tests {
             else_body: vec![],
         }];
         assert_eq!(apply(&mut stmts), 0);
+    }
+
+    fn helper_call() -> Stmt {
+        Stmt::Assign(
+            "v58".into(),
+            None,
+            Expr::Call {
+                recv: None,
+                name: "fn_de06c4".into(),
+                // The lookup is handed the MethodInfo of the calling method.
+                args: vec![v("obj"), Expr::MethodGroup("I.M".into())],
+            },
+        )
+    }
+
+    /// A scan whose not-found path was placed away from the loop:
+    /// `… while (scan) { …; goto L2; } L1: obj.SetLocalTransform(); …`
+    fn scan_with_far_slow_path(after: Vec<Stmt>) -> Vec<Stmt> {
+        let mut stmt = scan_if(vec![], false);
+        let Stmt::If { then_body, .. } = &mut stmt else {
+            unreachable!()
+        };
+        let Stmt::While { body, .. } = &mut then_body[2] else {
+            unreachable!()
+        };
+        body.truncate(body.len() - 2);
+        body.push(Stmt::Goto("L2".into()));
+        then_body.insert(3, Stmt::Label("L1".into()));
+        let mut stmts = vec![stmt];
+        stmts.extend(after);
+        stmts
+    }
+
+    fn slow_path(label: &str, back: &str) -> Vec<Stmt> {
+        vec![
+            Stmt::Label(label.into()),
+            helper_call(),
+            Stmt::Goto(back.into()),
+        ]
+    }
+
+    #[test]
+    fn a_slow_path_only_the_scan_jumped_to_goes_with_it() {
+        let mut after = vec![Stmt::Return(None)];
+        after.extend(slow_path("L2", "L1"));
+        let mut stmts = scan_with_far_slow_path(after);
+        assert_eq!(apply(&mut stmts), 1, "{stmts:?}");
+        let d = format!("{stmts:?}");
+        assert!(!d.contains("fn_de06c4"), "{d}");
+        assert!(!d.contains("Label") && !d.contains("Goto"), "{d}");
+        assert_eq!(stmts.len(), 2, "{d}");
+    }
+
+    #[test]
+    fn only_a_slow_path_nothing_else_reaches_goes() {
+        // Behind a second jump.
+        let mut after = vec![Stmt::Return(None)];
+        after.extend(slow_path("L2", "L3"));
+        after.extend(slow_path("L3", "L1"));
+        let mut stmts = scan_with_far_slow_path(after);
+        apply(&mut stmts);
+        let d = format!("{stmts:?}");
+        assert!(!d.contains("fn_de06c4") && !d.contains("Label"), "{d}");
+        // Run into from above.
+        let mut stmts = scan_with_far_slow_path(slow_path("L2", "L1"));
+        apply(&mut stmts);
+        assert!(format!("{stmts:?}").contains("fn_de06c4"), "{stmts:?}");
+        // Named by a jump that stays.
+        let mut after = vec![Stmt::Goto("L2".into())];
+        after.extend(slow_path("L2", "L1"));
+        let mut stmts = scan_with_far_slow_path(after);
+        apply(&mut stmts);
+        let d = format!("{stmts:?}");
+        assert!(d.contains("fn_de06c4") && d.contains("Label(\"L2\")"), "{d}");
+        // A block with managed code, and one the scan never jumped to.
+        let managed = Stmt::Eval(Expr::Call {
+            recv: None,
+            name: "DoManaged".into(),
+            args: vec![],
+        });
+        let mut after = vec![Stmt::Return(None), Stmt::Label("L2".into())];
+        after.extend([managed, Stmt::Goto("L1".into())]);
+        after.extend(slow_path("L9", "L1"));
+        let mut stmts = scan_with_far_slow_path(after);
+        apply(&mut stmts);
+        let d = format!("{stmts:?}");
+        assert!(d.contains("DoManaged") && d.contains("Label(\"L2\")"), "{d}");
+        assert!(d.contains("Label(\"L9\")") && d.contains("fn_de06c4"), "{d}");
     }
 
     #[test]

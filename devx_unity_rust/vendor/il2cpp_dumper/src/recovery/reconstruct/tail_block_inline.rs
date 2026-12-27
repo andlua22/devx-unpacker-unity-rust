@@ -193,7 +193,7 @@ fn leaves(s: &Stmt) -> bool {
 /// Whether control can reach the label at `label_idx` other than by a jump to
 /// it: from the statements above, or by entering the list it starts. A label
 /// that no `goto` names is not a way in and is looked past.
-fn entered_without_jump(
+pub(super) fn entered_without_jump(
     list: &[Stmt],
     label_idx: usize,
     goto_counts: &HashMap<String, usize>,
