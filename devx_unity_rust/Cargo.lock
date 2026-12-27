@@ -2949,6 +2949,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "unity-asset-binary",
+ "zip",
 ]
 
 [[package]]

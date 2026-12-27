@@ -2,13 +2,14 @@
 //! tokens.
 //!
 //! The usage table is one run of pointer-sized slots. A slot that the runtime
-//! has not reached still holds its token; one that it has holds a pointer. Only
-//! sources that leave one possible answer name a pointer slot here.
+//! has not reached still holds its token; one that it has holds a pointer. A
+//! pointer slot is named where a source leaves one possible answer, and, marked
+//! apart, where the tokens around it do.
 
 use crate::il2cpp::base::Il2Cpp;
 use crate::il2cpp::enums::Il2CppTypeEnum;
 use crate::il2cpp::metadata::Metadata;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// One slot of the usage table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,7 @@ const TYPE_INFO: u8 = 1;
 const IL2CPP_TYPE: u8 = 2;
 const FIELD_INFO: u8 = 4;
 const STRING: u8 = 5;
+const METHOD_REF: u8 = 6;
 
 /// Tokens further apart than this are not in one table: the longest run of
 /// slots without a token is a few hundred.
@@ -52,13 +54,16 @@ pub fn table_range(tokens: &[(u64, u8, u32)]) -> Option<(u64, u64)> {
     Some((table.first()?.0, last.0 + 8))
 }
 
+fn pointer(slots: &[Slot], at: usize) -> Option<u64> {
+    match slots.get(at) {
+        Some(&Slot::Word(value)) if value >= LOWEST_POINTER => Some(value),
+        _ => None,
+    }
+}
+
 /// `(position, kind, index)` of every pointer slot with one possible answer, in
 /// position order.
 pub fn infer_exact(slots: &[Slot], sources: &Sources) -> Vec<(usize, u8, u32)> {
-    let pointer = |at: usize| match slots.get(at) {
-        Some(&Slot::Word(value)) if value >= LOWEST_POINTER => Some(value),
-        _ => None,
-    };
     let mut found = BTreeMap::new();
 
     // A pointer to a `types[]` entry, or to a class that a generic class holds.
@@ -66,7 +71,7 @@ pub fn infer_exact(slots: &[Slot], sources: &Sources) -> Vec<(usize, u8, u32)> {
         let &Slot::Word(value) = slot else { continue };
         if let Some(index) = (sources.type_at)(value).filter(|_| value != 0) {
             found.insert(at, (IL2CPP_TYPE, index));
-        } else if let Some(&index) = pointer(at).and_then(|v| sources.class_types.get(&v)) {
+        } else if let Some(&index) = pointer(slots, at).and_then(|v| sources.class_types.get(&v)) {
             found.insert(at, (TYPE_INFO, index));
         }
     }
@@ -86,7 +91,7 @@ pub fn infer_exact(slots: &[Slot], sources: &Sources) -> Vec<(usize, u8, u32)> {
         .filter(|&first| starts.all(|other| other == Some(first)));
     if let Some(block) = block {
         for index in 0..sources.field_refs {
-            if pointer(block + index as usize).is_some() {
+            if pointer(slots, block + index as usize).is_some() {
                 found.entry(block + index as usize).or_insert((FIELD_INFO, index));
             }
         }
@@ -117,7 +122,7 @@ pub fn infer_exact(slots: &[Slot], sources: &Sources) -> Vec<(usize, u8, u32)> {
     });
     for (from, literal, (to, end)) in head.into_iter().chain(runs) {
         let fits = from < to && end >= literal && (end - literal) as usize == to - from;
-        if fits && (from..to).all(|at| pointer(at).is_some() && !found.contains_key(&at)) {
+        if fits && (from..to).all(|at| pointer(slots, at).is_some() && !found.contains_key(&at)) {
             for (offset, at) in (from..to).enumerate() {
                 found.insert(at, (STRING, literal + offset as u32));
             }
@@ -130,22 +135,67 @@ pub fn infer_exact(slots: &[Slot], sources: &Sources) -> Vec<(usize, u8, u32)> {
         .collect()
 }
 
-/// `(rva, kind, index)` of the pointer slots of this image's usage table that
-/// can be named, given the tokens found in it. Nothing on a 32-bit image: a
-/// pointer there cannot be told from a number.
-pub fn name_live_slots(
-    il2cpp: &Il2Cpp,
-    metadata: &Metadata,
-    tokens: &[(u64, u8, u32)],
-) -> Vec<(u64, u8, u32)> {
-    if il2cpp.is_32bit {
-        return Vec::new();
+/// `(position, kind, index)` of the pointer slots that lie between two tokens
+/// of one kind whose indices leave exactly as many as there are slots, where
+/// the tokens around those two increase as well. This is an inference and not a
+/// reading: the table is not strictly in index order. Only tokens anchor a run,
+/// never a slot another rule named. A slot in `exact` is left to that answer,
+/// and a run where it says another kind is refused.
+pub fn infer_gaps(slots: &[Slot], exact: &[(usize, u8, u32)]) -> Vec<(usize, u8, u32)> {
+    let tokens: Vec<(usize, u8, u32)> = slots
+        .iter()
+        .enumerate()
+        .filter_map(|(at, slot)| match *slot {
+            Slot::Token { kind, index } => Some((at, kind, index)),
+            Slot::Word(_) => None,
+        })
+        .collect();
+    let used: HashSet<(u8, u32)> = tokens.iter().map(|t| (t.1, t.2)).collect();
+    let exact: HashMap<usize, u8> = exact.iter().map(|e| (e.0, e.1)).collect();
+
+    let mut found = Vec::new();
+    for around in tokens.windows(4) {
+        let &[before, left, right, after] = around else {
+            continue;
+        };
+        let kind = left.1;
+        if !matches!(kind, TYPE_INFO | METHOD_REF)
+            || [before.1, right.1, after.1] != [kind; 3]
+            || before.2 >= left.2
+            || after.2 <= right.2
+        {
+            continue;
+        }
+        let run = left.0 + 1..right.0;
+        if right.2.checked_sub(left.2).map(|d| d as usize) != Some(run.len() + 1) {
+            continue;
+        }
+        let index = |at: usize| left.2 + (at - left.0) as u32;
+        let fits = |at: usize| {
+            pointer(slots, at).is_some()
+                && !used.contains(&(kind, index(at)))
+                && exact.get(&at).is_none_or(|&other| other == kind)
+        };
+        if run.clone().all(fits) {
+            found.extend(
+                run.filter(|at| !exact.contains_key(at))
+                    .map(|at| (at, kind, index(at))),
+            );
+        }
     }
-    let Some((start, end)) = table_range(tokens) else {
-        return Vec::new();
-    };
+    found
+}
+
+/// The address of the usage table of this image and its slots, given the tokens
+/// found in the image. Nothing on a 32-bit image: a pointer there cannot be told
+/// from a number.
+pub fn table_slots(il2cpp: &Il2Cpp, tokens: &[(u64, u8, u32)]) -> Option<(u64, Vec<Slot>)> {
+    if il2cpp.is_32bit {
+        return None;
+    }
+    let (start, end) = table_range(tokens)?;
     let held: HashMap<u64, (u8, u32)> = tokens.iter().map(|t| (t.0, (t.1, t.2))).collect();
-    let slots: Vec<Slot> = (start..end)
+    let slots = (start..end)
         .step_by(8)
         .map(|rva| match held.get(&rva) {
             Some(&(kind, index)) => Slot::Token { kind, index },
@@ -158,10 +208,14 @@ pub fn name_live_slots(
             ),
         })
         .collect();
+    Some((start, slots))
+}
 
+/// See [`Sources::class_types`].
+pub fn class_types(il2cpp: &Il2Cpp) -> HashMap<u64, u32> {
     // The lowest type index of each class, so that the choice does not change
     // from run to run.
-    let mut class_types: HashMap<u64, u32> = HashMap::new();
+    let mut found: HashMap<u64, u32> = HashMap::new();
     for (index, t) in il2cpp.types.iter().enumerate() {
         if Il2CppTypeEnum::from_u8(t.type_enum) != Some(Il2CppTypeEnum::GenericInst)
             || t.byref != 0
@@ -170,10 +224,33 @@ pub fn name_live_slots(
         }
         if let Ok(class) = il2cpp.peek_generic_class(t.generic_class()) {
             if class.cached_class >= LOWEST_POINTER {
-                class_types.entry(class.cached_class).or_insert(index as u32);
+                found.entry(class.cached_class).or_insert(index as u32);
             }
         }
     }
+    found
+}
+
+/// The pointer slots that got a name, each as `(rva, kind, index)`.
+#[derive(Debug, Default)]
+pub struct LiveSlots {
+    /// One answer is possible.
+    pub exact: Vec<(u64, u8, u32)>,
+    /// From the neighbours of the slot, see [`infer_gaps`].
+    pub inferred: Vec<(u64, u8, u32)>,
+}
+
+/// Names what can be named of the pointer slots of this image's usage table,
+/// given the tokens found in the image.
+pub fn name_live_slots(
+    il2cpp: &Il2Cpp,
+    metadata: &Metadata,
+    tokens: &[(u64, u8, u32)],
+) -> LiveSlots {
+    let Some((start, slots)) = table_slots(il2cpp, tokens) else {
+        return LiveSlots::default();
+    };
+    let class_types = class_types(il2cpp);
     // A slot of a dump points where the image was loaded; no relocation brought
     // it back.
     let type_at = |address: u64| {
@@ -187,10 +264,18 @@ pub fn name_live_slots(
         class_types: &class_types,
         field_refs: metadata.field_refs.len() as u32,
     };
-    infer_exact(&slots, &sources)
-        .into_iter()
-        .map(|(at, kind, index)| (start + 8 * at as u64, kind, index))
-        .collect()
+    let exact = infer_exact(&slots, &sources);
+    let inferred = infer_gaps(&slots, &exact);
+    let at_rva = |found: Vec<(usize, u8, u32)>| {
+        found
+            .into_iter()
+            .map(|(at, kind, index)| (start + 8 * at as u64, kind, index))
+            .collect()
+    };
+    LiveSlots {
+        exact: at_rva(exact),
+        inferred: at_rva(inferred),
+    }
 }
 
 #[cfg(test)]
@@ -236,6 +321,34 @@ mod tests {
             infer_exact(&slots, &sources),
             vec![(1, 2, 7), (2, 1, 9), (4, 4, 1), (6, 5, 0), (8, 5, 2)]
         );
+    }
+
+    #[test]
+    fn a_run_is_filled_only_where_its_neighbours_leave_one_answer() {
+        let h = Slot::Word(HEAP);
+        let m = |index| token(6, index);
+        let filled = [m(10), m(11), h, h, m(14), m(15)];
+        assert_eq!(infer_gaps(&filled, &[]), vec![(2, 6, 12), (3, 6, 13)]);
+        assert_eq!(infer_gaps(&filled, &[(2, 6, 99)]), vec![(3, 6, 13)]);
+
+        let refused: [&[Slot]; 6] = [
+            // Two indices for one slot.
+            &[m(10), m(11), h, m(14), m(15)],
+            // MethodDef slots are never filled.
+            &[token(3, 10), token(3, 11), h, token(3, 13), token(3, 14)],
+            // Another slot holds the index.
+            &[m(10), m(11), h, m(13), m(14), m(12)],
+            // The tokens around the run do not increase.
+            &[m(50), m(11), h, m(13), m(14)],
+            // Another kind next to the run.
+            &[token(1, 10), m(11), h, m(13), m(14)],
+            // A word that is no pointer.
+            &[m(10), m(11), Slot::Word(3), m(13), m(14)],
+        ];
+        for slots in refused {
+            assert_eq!(infer_gaps(slots, &[]), vec![], "{slots:?}");
+        }
+        assert_eq!(infer_gaps(&filled, &[(2, 2, 7)]), vec![]);
     }
 
     #[test]

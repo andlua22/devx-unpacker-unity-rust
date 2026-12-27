@@ -1222,7 +1222,11 @@ impl StructGenerator {
         // not undo, so only the older layouts are read on.
         if il2cpp.version <= 106.1 {
             let live = crate::recovery::usage_table::name_live_slots(il2cpp, metadata, &found);
-            found.extend(live);
+            script
+                .inferred_addresses
+                .extend(live.inferred.iter().map(|slot| slot.0));
+            found.extend(live.exact);
+            found.extend(live.inferred);
         }
         for (rva, usage, decoded_index) in found {
             match usage {

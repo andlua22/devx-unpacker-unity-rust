@@ -1409,6 +1409,7 @@ mod ir_type_tests {
             shared_by_rva: HashMap::new(),
             shared_cross_type: HashMap::new(),
             specs_by_index: HashMap::new(),
+            inferred_slots: Default::default(),
             object_new: vec![],
             string_new: vec![],
             box_fn: vec![],

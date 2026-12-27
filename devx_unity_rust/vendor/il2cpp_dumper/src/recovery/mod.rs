@@ -1538,6 +1538,7 @@ impl RecoveryContext {
                 method_spec_ptr_index_by_addr: HashMap::new(),
                 specs_by_body_rva: HashMap::new(),
                 specs_by_index: HashMap::new(),
+                inferred_slots: Default::default(),
                 object_new: Vec::new(),
                 string_new: Vec::new(),
                 box_fn: Vec::new(),
@@ -2067,7 +2068,11 @@ impl RecoveryContext {
         // The slots a memory dump holds as pointers, where one answer is
         // possible.
         let live = usage_table::name_live_slots(il2cpp, metadata, &found);
-        found.extend(live);
+        self.maps
+            .inferred_slots
+            .extend(live.inferred.iter().map(|slot| slot.0));
+        found.extend(live.exact);
+        found.extend(live.inferred);
         for (rva, usage, decoded_index) in found {
             self.apply_metadata_usage(rva, usage, decoded_index, metadata, il2cpp);
         }

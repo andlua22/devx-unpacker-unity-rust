@@ -71,6 +71,9 @@ pub struct ResolveMaps {
     /// DEFINITION. Differing type ARGUMENTS (`List<int>` vs `List<string>`) is
     /// a different, benign case: the type named is still the right one.
     pub shared_cross_type: HashMap<u64, bool>,
+    /// The metadata-usage slots whose name is an inference from the slots around
+    /// them, see `usage_table::infer_gaps`.
+    pub inferred_slots: HashSet<u64>,
     /// `method_specs` index → its instantiated ref, for the specs the code
     /// pointer table does NOT index (those it does are in `specs_by_body_rva`).
     /// Under full generic sharing only the shared instantiations are compiled,

@@ -2433,7 +2433,8 @@ impl Il2CppDecompiler {
         // lower, which is not undone here.
         if il2cpp.version <= 106.1 {
             let live = crate::recovery::usage_table::name_live_slots(il2cpp, metadata, &found);
-            found.extend(live);
+            found.extend(live.exact);
+            found.extend(live.inferred);
         }
 
         let ann_chunks: Vec<Vec<DisasmAnnotation>> = found

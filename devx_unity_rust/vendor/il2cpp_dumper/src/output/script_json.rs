@@ -80,6 +80,14 @@ pub struct ScriptJson {
     pub script_metadata_methods: Vec<ScriptMetadataMethod>,
     #[serde(rename = "Addresses")]
     pub addresses: Vec<u64>,
+    /// The `Address` of each entry above whose name is an inference from the
+    /// slots around it, not something the image holds.
+    #[serde(
+        rename = "InferredAddresses",
+        default,
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub inferred_addresses: Vec<u64>,
     #[serde(rename = "TypeInfoPointers", skip_serializing_if = "Vec::is_empty")]
     pub type_info_pointers: Vec<ScriptTypeInfo>,
     #[serde(rename = "TypeRefPointers", skip_serializing_if = "Vec::is_empty")]
