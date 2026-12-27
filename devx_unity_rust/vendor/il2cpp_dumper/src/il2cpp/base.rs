@@ -316,6 +316,9 @@ pub struct Il2Cpp {
     /// field storage address in .bss/.data. Used by recovery to resolve
     /// `*(nint*)(GOT_VA + offset)` patterns to named static fields.
     pub got_relative_relocations: HashMap<u64, u64>,
+    /// Where a memory dump was loaded, for the pointers that no relocation
+    /// rewrote. See [`crate::formats::elf::Elf::dump_base`].
+    pub dump_base: Option<u64>,
     pub codm: bool,
     pub type_definition_sizes: Vec<Il2CppTypeDefinitionSizes>,
     /// Arrays that were skipped because their count cannot exist in the image.
@@ -372,6 +375,7 @@ impl Il2Cpp {
             bind_symbols: HashMap::new(),
             cxa_func_rvas: HashMap::new(),
             got_relative_relocations: HashMap::new(),
+            dump_base: None,
             codm: false,
             type_definition_sizes: Vec::new(),
             rejected_arrays: Vec::new(),
@@ -456,6 +460,7 @@ impl Il2Cpp {
             bind_symbols: HashMap::new(),
             cxa_func_rvas: HashMap::new(),
             got_relative_relocations: elf.got_relative_relocations.clone(),
+            dump_base: elf.dump_base,
             codm: elf.codm_diag,
             type_definition_sizes: elf.type_definition_sizes.clone(),
             rejected_arrays: Vec::new(),
@@ -1566,6 +1571,11 @@ impl Il2Cpp {
         } else {
             pointer
         }
+    }
+
+    /// The index of the `types[]` entry at this address.
+    pub fn type_index_of(&self, pointer: u64) -> Option<usize> {
+        self.type_dic.get(&pointer).copied()
     }
 
     pub fn get_il2cpp_type(&self, pointer: u64) -> Option<&Il2CppType> {

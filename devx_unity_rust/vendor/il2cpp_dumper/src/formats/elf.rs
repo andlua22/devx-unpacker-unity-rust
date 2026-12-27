@@ -154,6 +154,10 @@ pub struct Elf {
     /// `image_base + addend`, so code patterns like `*(nint*)(GOT_VA + offset)`
     /// resolve to static fields at `addend + offset`.
     pub got_relative_relocations: HashMap<u64, u64>,
+    /// Where a memory dump was loaded, read off the relocated words before the
+    /// relocations are applied. Pointers that no relocation covers are still
+    /// relative to it.
+    pub dump_base: Option<u64>,
     pub types: Vec<Il2CppType>,
     pub type_dic: HashMap<u64, usize>,
     pub metadata_usages: Vec<u64>,
@@ -194,6 +198,7 @@ impl Elf {
             unresolved_virtual_call_pointers: Vec::new(),
             bind_symbols: HashMap::new(),
             got_relative_relocations: HashMap::new(),
+            dump_base: None,
             types: Vec::new(),
             type_dic: HashMap::new(),
             metadata_usages: Vec::new(),
@@ -244,6 +249,7 @@ impl Elf {
             unresolved_virtual_call_pointers: Vec::new(),
             bind_symbols: HashMap::new(),
             got_relative_relocations: HashMap::new(),
+            dump_base: None,
             types: Vec::new(),
             type_dic: HashMap::new(),
             metadata_usages: Vec::new(),
@@ -841,6 +847,8 @@ impl Elf {
         let mut applied = 0usize;
         let mut unrecognized = 0usize;
         let mut map_failed = 0usize;
+        // What each RELATIVE target held before, against its addend.
+        let mut overwritten: Vec<(u64, u64)> = Vec::new();
 
         for _ in 0..count {
             let r_offset = self.stream.read_u64()?;
@@ -880,6 +888,11 @@ impl Elf {
                 let saved = self.stream.position();
                 match self.map_vatr(r_offset) {
                     Ok(write_offset) => {
+                        if matches!(rel_type, R_AARCH64_RELATIVE | R_X86_64_RELATIVE) {
+                            if let Ok(word) = self.stream.peek_u64_at(write_offset) {
+                                overwritten.push((word, val));
+                            }
+                        }
                         self.stream.set_position(write_offset);
                         self.stream.write_u64(val)?;
                         self.stream.set_position(saved);
@@ -893,6 +906,7 @@ impl Elf {
                 unrecognized += 1;
             }
         }
+        self.dump_base = dump_base_of(overwritten.into_iter());
         let _ = (applied, unrecognized, map_failed);
         crate::dbg_eprintln!("[debug] process_rela_relocations: {} applied, {} unrecognized, {} got_relative_relocations captured", applied, unrecognized, self.got_relative_relocations.len());
         Ok(())
@@ -1957,5 +1971,41 @@ impl Elf {
             let metadata_registration = self.stream.read_u32().ok()? as u64;
             Some((code_registration, metadata_registration))
         }
+    }
+}
+
+/// The address a memory dump was loaded at, from the words that relocations
+/// overwrite: a dump holds `base + addend` there, an unloaded file 0 or the
+/// addend. `None` unless most of those words agree on one page address.
+fn dump_base_of(words: impl Iterator<Item = (u64, u64)>) -> Option<u64> {
+    let mut bases: HashMap<u64, usize> = HashMap::new();
+    let mut total = 0usize;
+    for (word, addend) in words {
+        total += 1;
+        if word != 0 && word != addend {
+            *bases.entry(word.wrapping_sub(addend)).or_default() += 1;
+        }
+    }
+    bases
+        .into_iter()
+        .find(|&(base, count)| count > total / 2 && base % 0x1000 == 0)
+        .map(|(base, _)| base)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dump_shows_its_load_base_at_the_relocated_words() {
+        let base = 0x4000_23c0_0000;
+        let dumped = [(base + 0x100, 0x100), (base + 0x208, 0x208), (7, 0x300)];
+        assert_eq!(dump_base_of(dumped.into_iter()), Some(base));
+
+        let unloaded = [(0, 0x100), (0x208, 0x208), (0, 0x300)];
+        assert_eq!(dump_base_of(unloaded.into_iter()), None);
+
+        let no_agreement = [(base + 0x100, 0x100), (base + 0x1208, 0x208), (0, 0x300)];
+        assert_eq!(dump_base_of(no_agreement.into_iter()), None);
     }
 }

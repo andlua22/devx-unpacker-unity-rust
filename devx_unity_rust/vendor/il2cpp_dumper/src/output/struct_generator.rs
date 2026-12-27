@@ -1182,6 +1182,7 @@ impl StructGenerator {
         let pointer_size = if il2cpp.is_32bit { 4u64 } else { 8u64 };
         let data_sections = il2cpp.data_sections.clone();
 
+        let mut found: Vec<(u64, u8, u32)> = Vec::new();
         for sec in &data_sections {
             let sec_end = std::cmp::min(sec.offset_end, il2cpp.stream.len() as u64)
                 .saturating_sub(pointer_size);
@@ -1214,232 +1215,240 @@ impl StructGenerator {
                     continue;
                 }
                 let rva = il2cpp.get_rva(va);
-
-                match usage {
-                    1 => {
-                        if (decoded_index as usize) < il2cpp.types.len() {
-                            let type_ref = il2cpp.types[decoded_index as usize].clone();
-                            let type_name =
-                                executor.get_type_name(&type_ref, metadata, il2cpp, true, false);
-                            let sig = if let Some(sn) =
-                                Self::get_struct_name_for_type(&type_ref, struct_name_dic, metadata)
-                            {
-                                if sn.ends_with("_array") {
-                                    "Il2CppClass*".to_string()
-                                } else {
-                                    format!("{}_c*", fix_name(&sn))
-                                }
-                            } else {
+                found.push((rva, usage as u8, decoded_index));
+            }
+        }
+        // The kinds above 106.1 are written one lower, which the arms below do
+        // not undo, so only the older layouts are read on.
+        if il2cpp.version <= 106.1 {
+            let live = crate::recovery::usage_table::name_live_slots(il2cpp, metadata, &found);
+            found.extend(live);
+        }
+        for (rva, usage, decoded_index) in found {
+            match usage {
+                1 => {
+                    if (decoded_index as usize) < il2cpp.types.len() {
+                        let type_ref = il2cpp.types[decoded_index as usize].clone();
+                        let type_name =
+                            executor.get_type_name(&type_ref, metadata, il2cpp, true, false);
+                        let sig = if let Some(sn) =
+                            Self::get_struct_name_for_type(&type_ref, struct_name_dic, metadata)
+                        {
+                            if sn.ends_with("_array") {
                                 "Il2CppClass*".to_string()
-                            };
-                            script.script_metadata.push(ScriptMetadata {
-                                address: rva,
-                                name: format!("{}_TypeInfo", type_name),
-                                signature: Some(sig.clone()),
-                            });
-                            if config.enhanced_ida_metadata {
-                                script.type_info_pointers.push(ScriptTypeInfo {
-                                    address: rva,
-                                    name: format!("{}_TypeInfo", fix_name(&type_name)),
-                                    type_str: sig,
-                                    dotnet_type: Some(type_name.clone()),
-                                });
+                            } else {
+                                format!("{}_c*", fix_name(&sn))
                             }
+                        } else {
+                            "Il2CppClass*".to_string()
+                        };
+                        script.script_metadata.push(ScriptMetadata {
+                            address: rva,
+                            name: format!("{}_TypeInfo", type_name),
+                            signature: Some(sig.clone()),
+                        });
+                        if config.enhanced_ida_metadata {
+                            script.type_info_pointers.push(ScriptTypeInfo {
+                                address: rva,
+                                name: format!("{}_TypeInfo", fix_name(&type_name)),
+                                type_str: sig,
+                                dotnet_type: Some(type_name.clone()),
+                            });
                         }
                     }
-                    2 => {
-                        if (decoded_index as usize) < il2cpp.types.len() {
-                            let type_ref = il2cpp.types[decoded_index as usize].clone();
-                            let type_name =
-                                executor.get_type_name(&type_ref, metadata, il2cpp, true, false);
-                            script.script_metadata.push(ScriptMetadata {
+                }
+                2 => {
+                    if (decoded_index as usize) < il2cpp.types.len() {
+                        let type_ref = il2cpp.types[decoded_index as usize].clone();
+                        let type_name =
+                            executor.get_type_name(&type_ref, metadata, il2cpp, true, false);
+                        script.script_metadata.push(ScriptMetadata {
+                            address: rva,
+                            name: format!("{}_var", type_name),
+                            signature: Some("Il2CppType*".to_string()),
+                        });
+                        if config.enhanced_ida_metadata {
+                            script.type_ref_pointers.push(ScriptTypeInfo {
                                 address: rva,
-                                name: format!("{}_var", type_name),
-                                signature: Some("Il2CppType*".to_string()),
+                                name: format!("{}_TypeRef", fix_name(&type_name)),
+                                type_str: "Il2CppType*".to_string(),
+                                dotnet_type: Some(type_name.clone()),
                             });
-                            if config.enhanced_ida_metadata {
-                                script.type_ref_pointers.push(ScriptTypeInfo {
-                                    address: rva,
-                                    name: format!("{}_TypeRef", fix_name(&type_name)),
-                                    type_str: "Il2CppType*".to_string(),
-                                    dotnet_type: Some(type_name.clone()),
-                                });
-                            }
                         }
                     }
-                    3 => {
-                        if let Some(method_def) =
-                            metadata.method_defs.get(decoded_index as usize).cloned()
+                }
+                3 => {
+                    if let Some(method_def) =
+                        metadata.method_defs.get(decoded_index as usize).cloned()
+                    {
+                        if let Some(type_def) = metadata
+                            .type_defs
+                            .get(method_def.declaring_type as usize)
+                            .cloned()
                         {
-                            if let Some(type_def) = metadata
-                                .type_defs
-                                .get(method_def.declaring_type as usize)
-                                .cloned()
-                            {
-                                let td_idx = method_def.declaring_type as usize;
-                                let type_name = executor.get_type_def_name(
-                                    &type_def, td_idx, metadata, il2cpp, true, true,
-                                );
-                                let method_name = metadata
-                                    .get_string_from_index(method_def.name_index as i32)
-                                    .unwrap_or_else(|_| "?".to_string());
-                                let image_name = type_def_image_names
-                                    .get(&td_idx)
-                                    .cloned()
-                                    .unwrap_or_default();
-                                let method_pointer =
-                                    il2cpp.get_method_pointer(&image_name, &method_def);
-                                let method_address = if method_pointer > 0 {
-                                    il2cpp.get_rva(method_pointer)
-                                } else {
-                                    0
-                                };
-                                script.script_metadata_methods.push(ScriptMetadataMethod {
-                                    address: rva,
-                                    name: format!("Method${}.{}()", type_name, method_name),
-                                    method_address,
-                                });
-                            }
-                        }
-                    }
-                    4 => {
-                        if (decoded_index as usize) < metadata.field_refs.len() {
-                            let field_ref = metadata.field_refs[decoded_index as usize].clone();
-                            if (field_ref.type_index as usize) >= il2cpp.types.len() {
-                                continue;
-                            }
-                            let il2cpp_type = il2cpp.types[field_ref.type_index as usize].clone();
-                            let type_name =
-                                executor.get_type_name(&il2cpp_type, metadata, il2cpp, true, false);
-                            let klass_idx = il2cpp_type.klass_index() as usize;
-                            if let Some(td) = metadata.type_defs.get(klass_idx) {
-                                let field_idx =
-                                    td.field_start as usize + field_ref.field_index as usize;
-                                if let Some(fd) = metadata.field_defs.get(field_idx) {
-                                    let field_name = metadata
-                                        .get_string_from_index(fd.name_index)
-                                        .unwrap_or_default();
-                                    script.script_metadata.push(ScriptMetadata {
-                                        address: rva,
-                                        name: format!("Field${}.{}", type_name, field_name),
-                                        signature: None,
-                                    });
-                                    if config.enhanced_ida_metadata {
-                                        script.field_infos.push(ScriptFieldInfo {
-                                            address: rva,
-                                            name: fix_name(&format!(
-                                                "{}.{}_Field",
-                                                type_name, field_name
-                                            )),
-                                            value: format!("{}.{}", type_name, field_name),
-                                        });
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    5 => {
-                        if let Ok(string_literal) =
-                            metadata.get_string_literal_from_index(decoded_index as usize)
-                        {
-                            let safe_id: String = string_literal
-                                .chars()
-                                .take(32)
-                                .map(|c| {
-                                    if c.is_ascii_alphanumeric() || c == '_' {
-                                        c
-                                    } else {
-                                        '_'
-                                    }
-                                })
-                                .collect();
-                            script.script_strings.push(ScriptString {
-                                address: rva,
-                                value: string_literal,
-                                name: Some(format!("StringLiteral_{}", safe_id)),
-                            });
-                        }
-                    }
-                    6 => {
-                        if (decoded_index as usize) < il2cpp.method_specs.len() {
-                            let (spec_type_name, spec_method_name) = executor.get_method_spec_name(
-                                decoded_index as usize,
-                                metadata,
-                                il2cpp,
-                                true,
+                            let td_idx = method_def.declaring_type as usize;
+                            let type_name = executor.get_type_def_name(
+                                &type_def, td_idx, metadata, il2cpp, true, true,
                             );
-                            let method_address = il2cpp
-                                .method_spec_generic_method_pointers
-                                .get(&(decoded_index as usize))
-                                .copied()
-                                .filter(|p| *p > 0)
-                                .map(|p| il2cpp.get_rva(p))
-                                .unwrap_or(0);
+                            let method_name = metadata
+                                .get_string_from_index(method_def.name_index as i32)
+                                .unwrap_or_else(|_| "?".to_string());
+                            let image_name = type_def_image_names
+                                .get(&td_idx)
+                                .cloned()
+                                .unwrap_or_default();
+                            let method_pointer =
+                                il2cpp.get_method_pointer(&image_name, &method_def);
+                            let method_address = if method_pointer > 0 {
+                                il2cpp.get_rva(method_pointer)
+                            } else {
+                                0
+                            };
                             script.script_metadata_methods.push(ScriptMetadataMethod {
                                 address: rva,
-                                name: format!("Method${}.{}()", spec_type_name, spec_method_name),
+                                name: format!("Method${}.{}()", type_name, method_name),
                                 method_address,
                             });
                         }
                     }
-                    7 => {
-                        if (decoded_index as usize) < metadata.field_refs.len() {
-                            let field_ref = metadata.field_refs[decoded_index as usize].clone();
-                            if (field_ref.type_index as usize) >= il2cpp.types.len() {
-                                continue;
-                            }
-                            let il2cpp_type = il2cpp.types[field_ref.type_index as usize].clone();
-                            let type_name =
-                                executor.get_type_name(&il2cpp_type, metadata, il2cpp, true, false);
-                            let klass_idx = il2cpp_type.klass_index() as usize;
-                            if let Some(td) = metadata.type_defs.get(klass_idx) {
-                                let field_idx =
-                                    td.field_start as usize + field_ref.field_index as usize;
-                                if let Some(fd) = metadata.field_defs.get(field_idx) {
-                                    let field_name = metadata
-                                        .get_string_from_index(fd.name_index)
-                                        .unwrap_or_default();
-                                    let field_path = format!("{}.{}", type_name, field_name);
-                                    script.script_metadata.push(ScriptMetadata {
+                }
+                4 => {
+                    if (decoded_index as usize) < metadata.field_refs.len() {
+                        let field_ref = metadata.field_refs[decoded_index as usize].clone();
+                        if (field_ref.type_index as usize) >= il2cpp.types.len() {
+                            continue;
+                        }
+                        let il2cpp_type = il2cpp.types[field_ref.type_index as usize].clone();
+                        let type_name =
+                            executor.get_type_name(&il2cpp_type, metadata, il2cpp, true, false);
+                        let klass_idx = il2cpp_type.klass_index() as usize;
+                        if let Some(td) = metadata.type_defs.get(klass_idx) {
+                            let field_idx =
+                                td.field_start as usize + field_ref.field_index as usize;
+                            if let Some(fd) = metadata.field_defs.get(field_idx) {
+                                let field_name = metadata
+                                    .get_string_from_index(fd.name_index)
+                                    .unwrap_or_default();
+                                script.script_metadata.push(ScriptMetadata {
+                                    address: rva,
+                                    name: format!("Field${}.{}", type_name, field_name),
+                                    signature: None,
+                                });
+                                if config.enhanced_ida_metadata {
+                                    script.field_infos.push(ScriptFieldInfo {
                                         address: rva,
-                                        name: format!("FieldRva${}", field_path),
-                                        signature: None,
-                                    });
-                                    let mut value = field_path.clone();
-                                    if config.dump_field_rva_data {
-                                        if let Some(fdv) =
-                                            metadata.get_field_default_value(field_idx as i32)
-                                        {
-                                            if fdv.data_index >= 0 {
-                                                let meta_off = metadata
-                                                    .get_default_value_offset(fdv.data_index);
-                                                if let Some(bytes) =
-                                                    crate::il2cpp::field_layout::read_metadata_bytes(
-                                                        metadata,
-                                                        meta_off,
-                                                        config.max_field_rva_dump_bytes.min(256),
-                                                    )
-                                                {
-                                                    value = format!(
-                                                        "{} hex={}",
-                                                        field_path,
-                                                        crate::output::static_field_exporter::bytes_to_hex_preview(&bytes, 128),
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    }
-                                    script.field_rvas.push(ScriptFieldInfo {
-                                        address: rva,
-                                        name: format!("{}_FieldRva", field_path.replace('.', "_")),
-                                        value,
+                                        name: fix_name(&format!(
+                                            "{}.{}_Field",
+                                            type_name, field_name
+                                        )),
+                                        value: format!("{}.{}", type_name, field_name),
                                     });
                                 }
                             }
                         }
                     }
-                    _ => {}
                 }
+                5 => {
+                    if let Ok(string_literal) =
+                        metadata.get_string_literal_from_index(decoded_index as usize)
+                    {
+                        let safe_id: String = string_literal
+                            .chars()
+                            .take(32)
+                            .map(|c| {
+                                if c.is_ascii_alphanumeric() || c == '_' {
+                                    c
+                                } else {
+                                    '_'
+                                }
+                            })
+                            .collect();
+                        script.script_strings.push(ScriptString {
+                            address: rva,
+                            value: string_literal,
+                            name: Some(format!("StringLiteral_{}", safe_id)),
+                        });
+                    }
+                }
+                6 => {
+                    if (decoded_index as usize) < il2cpp.method_specs.len() {
+                        let (spec_type_name, spec_method_name) = executor.get_method_spec_name(
+                            decoded_index as usize,
+                            metadata,
+                            il2cpp,
+                            true,
+                        );
+                        let method_address = il2cpp
+                            .method_spec_generic_method_pointers
+                            .get(&(decoded_index as usize))
+                            .copied()
+                            .filter(|p| *p > 0)
+                            .map(|p| il2cpp.get_rva(p))
+                            .unwrap_or(0);
+                        script.script_metadata_methods.push(ScriptMetadataMethod {
+                            address: rva,
+                            name: format!("Method${}.{}()", spec_type_name, spec_method_name),
+                            method_address,
+                        });
+                    }
+                }
+                7 => {
+                    if (decoded_index as usize) < metadata.field_refs.len() {
+                        let field_ref = metadata.field_refs[decoded_index as usize].clone();
+                        if (field_ref.type_index as usize) >= il2cpp.types.len() {
+                            continue;
+                        }
+                        let il2cpp_type = il2cpp.types[field_ref.type_index as usize].clone();
+                        let type_name =
+                            executor.get_type_name(&il2cpp_type, metadata, il2cpp, true, false);
+                        let klass_idx = il2cpp_type.klass_index() as usize;
+                        if let Some(td) = metadata.type_defs.get(klass_idx) {
+                            let field_idx =
+                                td.field_start as usize + field_ref.field_index as usize;
+                            if let Some(fd) = metadata.field_defs.get(field_idx) {
+                                let field_name = metadata
+                                    .get_string_from_index(fd.name_index)
+                                    .unwrap_or_default();
+                                let field_path = format!("{}.{}", type_name, field_name);
+                                script.script_metadata.push(ScriptMetadata {
+                                    address: rva,
+                                    name: format!("FieldRva${}", field_path),
+                                    signature: None,
+                                });
+                                let mut value = field_path.clone();
+                                if config.dump_field_rva_data {
+                                    if let Some(fdv) =
+                                        metadata.get_field_default_value(field_idx as i32)
+                                    {
+                                        if fdv.data_index >= 0 {
+                                            let meta_off = metadata
+                                                .get_default_value_offset(fdv.data_index);
+                                            if let Some(bytes) =
+                                                crate::il2cpp::field_layout::read_metadata_bytes(
+                                                    metadata,
+                                                    meta_off,
+                                                    config.max_field_rva_dump_bytes.min(256),
+                                                )
+                                            {
+                                                value = format!(
+                                                    "{} hex={}",
+                                                    field_path,
+                                                    crate::output::static_field_exporter::bytes_to_hex_preview(&bytes, 128),
+                                                );
+                                            }
+                                        }
+                                    }
+                                }
+                                script.field_rvas.push(ScriptFieldInfo {
+                                    address: rva,
+                                    name: format!("{}_FieldRva", field_path.replace('.', "_")),
+                                    value,
+                                });
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
         }
     }

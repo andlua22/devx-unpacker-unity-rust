@@ -2387,12 +2387,11 @@ impl Il2CppDecompiler {
         let pointer_size = if il2cpp.is_32bit { 4u64 } else { 8u64 };
         let data_sections = il2cpp.data_sections.clone();
 
-        // Parallel scan of data sections (peek-only; map-reduce annotations).
-        let ann_chunks: Vec<Vec<DisasmAnnotation>> = data_sections
+        // Parallel scan of data sections (peek-only).
+        let token_chunks: Vec<Vec<(u64, u8, u32)>> = data_sections
             .par_iter()
             .map(|sec| {
-                let mut local_exec = Il2CppExecutor::new_for_worker(executor);
-                let mut anns = Vec::new();
+                let mut tokens = Vec::new();
                 let sec_end = std::cmp::min(sec.offset_end, il2cpp.stream.len() as u64)
                     .saturating_sub(pointer_size);
                 let mut pos = sec.offset;
@@ -2424,12 +2423,30 @@ impl Il2CppDecompiler {
                     if va == 0 {
                         continue;
                     }
-                    let rva = il2cpp.get_rva(va);
+                    tokens.push((il2cpp.get_rva(va), usage as u8, decoded_index));
+                }
+                tokens
+            })
+            .collect();
+        let mut found: Vec<(u64, u8, u32)> = token_chunks.into_iter().flatten().collect();
+        // As in the script.json scan: the kinds above 106.1 are written one
+        // lower, which is not undone here.
+        if il2cpp.version <= 106.1 {
+            let live = crate::recovery::usage_table::name_live_slots(il2cpp, metadata, &found);
+            found.extend(live);
+        }
+
+        let ann_chunks: Vec<Vec<DisasmAnnotation>> = found
+            .par_chunks(4096)
+            .map(|chunk| {
+                let mut local_exec = Il2CppExecutor::new_for_worker(executor);
+                let mut anns = Vec::new();
+                for &(rva, usage, decoded_index) in chunk {
                     anns.extend(Self::resolve_usage_annotation(
                         &mut local_exec,
                         metadata,
                         il2cpp,
-                        usage,
+                        u32::from(usage),
                         decoded_index,
                         rva,
                     ));

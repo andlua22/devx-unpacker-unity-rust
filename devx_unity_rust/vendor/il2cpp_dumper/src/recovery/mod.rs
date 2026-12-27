@@ -48,6 +48,7 @@ pub mod resolve;
 /// Identity for calls into the IL2CPP runtime itself (static-init guards,
 /// dispatch trampolines), which no symbol table can name. See the module docs.
 pub mod runtime_helpers;
+pub mod usage_table;
 pub mod ssa;
 pub mod stack_analyzer;
 pub mod types;
@@ -2062,7 +2063,12 @@ impl RecoveryContext {
                 eprintln!("[usage]   array {name}: {n} slots");
             }
         }
-        for (rva, usage, decoded_index) in section_results.into_iter().flatten() {
+        let mut found: Vec<(u64, u8, u32)> = section_results.into_iter().flatten().collect();
+        // The slots a memory dump holds as pointers, where one answer is
+        // possible.
+        let live = usage_table::name_live_slots(il2cpp, metadata, &found);
+        found.extend(live);
+        for (rva, usage, decoded_index) in found {
             self.apply_metadata_usage(rva, usage, decoded_index, metadata, il2cpp);
         }
     }
