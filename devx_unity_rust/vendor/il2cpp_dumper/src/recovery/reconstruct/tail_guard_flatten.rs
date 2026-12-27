@@ -40,8 +40,9 @@
 //! * The arm is moved, not rewritten: no statement changes order, and the
 //!   only added statement is the `return;` that the original fall-off already
 //!   performed.
+//! * A null test on a fresh allocation gets no `return;`: it goes.
 
-use super::super::csharp::{Expr, Stmt};
+use super::super::csharp::{CmpKind, Expr, Stmt};
 
 pub(crate) fn apply(stmts: &mut Vec<Stmt>) -> usize {
     let mut n = 0;
@@ -100,19 +101,50 @@ fn flatten_tail(list: &mut Vec<Stmt>, n: &mut usize) {
             }
             _ => return,
         };
-        list[tail_at] = Stmt::If {
-            cond: guard,
-            then_body: vec![Stmt::Return(None)],
-            else_body: Vec::new(),
-        };
-        list.splice(tail_at + 1..tail_at + 1, body);
+        if fails_on_fresh(&guard, &list[..tail_at]) {
+            list.splice(tail_at..=tail_at, body);
+        } else {
+            list[tail_at] = Stmt::If {
+                cond: guard,
+                then_body: vec![Stmt::Return(None)],
+                else_body: Vec::new(),
+            };
+            list.splice(tail_at + 1..tail_at + 1, body);
+        }
         *n += 1;
     }
 }
 
+/// Is `guard` a null test of a value `before` has just allocated? It can
+/// never hold, and native code raises there: a `return;` would show the raise
+/// as a way out of the method. A write of the name or a label after the
+/// allocation leaves it unproven.
+fn fails_on_fresh(guard: &Expr, before: &[Stmt]) -> bool {
+    let Expr::Cmp(CmpKind::Eq, a, b) = guard else {
+        return false;
+    };
+    let name = match (a.as_ref(), b.as_ref()) {
+        (Expr::Var(n), Expr::Null | Expr::Int(0)) | (Expr::Null | Expr::Int(0), Expr::Var(n)) => n,
+        _ => return false,
+    };
+    for s in before.iter().rev() {
+        match s {
+            Stmt::Label(_) => return false,
+            Stmt::Assign(t, _, e) if t == name => {
+                return matches!(
+                    e,
+                    Expr::NewObj(..) | Expr::NewArr(..) | Expr::CollectionInit { .. }
+                )
+            }
+            s if super::stmt_mentions_deep(s, name) => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::super::csharp::{CmpKind, Expr};
     use super::*;
 
     fn null_cmp(name: &str, eq: bool) -> Expr {
@@ -161,6 +193,34 @@ mod tests {
                 assert!(matches!(&then_body[0], Stmt::Return(None)));
             }
             other => panic!("expected a guard, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_guard_on_a_fresh_allocation_is_not_turned_into_a_return() {
+        // `v = new T(); if (v != null) { use(v); }`: the false path is the
+        // raise, printed elsewhere. A fresh allocation is never null, so no
+        // `return;` may stand for it.
+        let alloc = |name: &str| Stmt::Assign(name.into(), None, Expr::NewObj("T".into(), vec![]));
+        let guard = |name: &str| Stmt::If {
+            cond: null_cmp(name, false),
+            then_body: vec![use_stmt(name)],
+            else_body: vec![],
+        };
+        let mut s = vec![alloc("v"), use_stmt("other"), guard("v")];
+        apply(&mut s);
+        assert_eq!(s.len(), 3, "{s:#?}");
+        assert!(!format!("{s:?}").contains("Return"), "{s:#?}");
+
+        // Not proven fresh: the name is written again, or a jump can enter
+        // between the allocation and the test.
+        for between in [
+            Stmt::Assign("v".into(), None, Expr::Var("w".into())),
+            Stmt::Label("L1".into()),
+        ] {
+            let mut s = vec![alloc("v"), between, guard("v")];
+            apply(&mut s);
+            assert!(format!("{s:?}").contains("Return"), "{s:#?}");
         }
     }
 
