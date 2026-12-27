@@ -19149,6 +19149,9 @@ pub fn render_method_csharp_full_chains_with_options(
     if inverted > 0 && crate::recovery::env_flags::flag("ILR_RECON") {
         eprintln!("[recon] guard_invert: {inverted} guard(s) inverted");
     }
+    // SPENT INIT GUARDS: `if (flag == 0) flag = 1;`, before the merge below
+    // puts its test into a real condition.
+    trace_step!("spent_init", super::reconstruct::il2cpp_cleanup::strip_spent_init_guards(&mut body_stmts));
     // NESTED GUARDS: `if (A) { if (B) { BODY } }` -> `if (A && B) { BODY }`.
     // IL2CPP tests every reference it dereferences, and `branch_repair` turns
     // each test into a block, so the inner test ends up as the outer block's

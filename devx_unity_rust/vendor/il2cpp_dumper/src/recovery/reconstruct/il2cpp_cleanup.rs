@@ -1793,6 +1793,26 @@ fn strip_class_init_guards_list(stmts: &mut Vec<Stmt>) -> usize {
     count
 }
 
+/// What a condition tests for zero: `x == 0` and `!(x != 0)`, also written
+/// with a `& 1` mask.
+fn tested_for_zero(cond: &Expr) -> Option<&Expr> {
+    let zero = |e: &Expr| matches!(e, Expr::Int(0));
+    let tested = match cond {
+        Expr::Cmp(CmpKind::Eq, a, b) if zero(b) => a.as_ref(),
+        Expr::Cmp(CmpKind::Eq, a, b) if zero(a) => b.as_ref(),
+        Expr::Not(inner) => match inner.as_ref() {
+            Expr::Cmp(CmpKind::Ne, a, b) if zero(b) => a.as_ref(),
+            other => other,
+        },
+        _ => return None,
+    };
+    Some(match tested {
+        Expr::Bin(BinOp::And, a, b) if matches!(**b, Expr::Int(1)) => a.as_ref(),
+        Expr::Bin(BinOp::And, a, b) if matches!(**a, Expr::Int(1)) => b.as_ref(),
+        other => other,
+    })
+}
+
 /// Extract the rendered address string of a class-init byte guard condition.
 ///
 /// Matches the condition shape `(*(byte*)(STATIC + off) & 1) == 0` where the
@@ -1875,13 +1895,19 @@ fn unwrap_byte_static_guard(stmt: &Stmt) -> Option<Vec<Stmt>> {
 
     let addr = byte_static_guard_addr(cond)?;
 
+    without_flag_store(then_body, &addr)
+}
+
+/// A guard body without the `= 1` store that sets the tested flag, when that is
+/// its one store to the flag.
+fn without_flag_store(then_body: &[Stmt], addr: &str) -> Option<Vec<Stmt>> {
     // Find stores to the guard address in the body. Exactly one must exist and
     // it must be the `= 1` flag write.
     let mut flag_store_idx: Option<usize> = None;
     let mut to_addr_stores = 0usize;
     for (k, s) in then_body.iter().enumerate() {
         if let Stmt::Assign(target, _, value) = s {
-            if *target == addr {
+            if target == addr {
                 to_addr_stores += 1;
                 if matches!(value, Expr::Int(1)) {
                     flag_store_idx = Some(k);
@@ -1896,11 +1922,64 @@ fn unwrap_byte_static_guard(stmt: &Stmt) -> Option<Vec<Stmt>> {
     let idx = flag_store_idx?;
 
     // Return the body minus the flag store.
-    let mut body = then_body.clone();
+    let mut body = then_body.to_vec();
     body.remove(idx);
     // If the only statement was the flag store, the body is empty — still valid
     // (the guard becomes a no-op that we drop entirely).
     Some(body)
+}
+
+/// Drop what is left of a metadata-init guard once its init call is gone: the
+/// test of a byte flag at a literal address and the store that sets it.
+///
+/// Runs after the goto passes. They take an `if` in a labelled block as a
+/// reason to leave the block where it is, and must go on seeing this one.
+pub(crate) fn strip_spent_init_guards(stmts: &mut Vec<Stmt>) -> usize {
+    let mut count = 0;
+    walk_mut(stmts, &mut |list| {
+        let mut i = 0;
+        while i < list.len() {
+            if let Some(body) = unwrap_spent_init_guard(&list[i]) {
+                list.splice(i..i + 1, body);
+                count += 1;
+            } else {
+                i += 1;
+            }
+        }
+    });
+    count
+}
+
+fn unwrap_spent_init_guard(stmt: &Stmt) -> Option<Vec<Stmt>> {
+    let Stmt::If {
+        cond,
+        then_body,
+        else_body,
+    } = stmt
+    else {
+        return None;
+    };
+    if !else_body.is_empty()
+        || then_body
+            .iter()
+            .any(|s| stmt_is_class_init_call(s) || stmt_is_metadata_init_call(s))
+    {
+        return None;
+    }
+    let flag = tested_for_zero(cond)?;
+    let addr = match flag {
+        Expr::RawDeref(base, _, 1) if matches!(**base, Expr::Int(_)) => {
+            let mut s = String::new();
+            flag.render(&mut s);
+            s
+        }
+        Expr::StaticField(ty, name) if ty == "ClassInit" => {
+            let (addr, off) = name.strip_prefix("init_")?.split_once('_')?;
+            format!("*(byte*)(0x{addr} +{off})")
+        }
+        _ => return None,
+    };
+    without_flag_store(then_body, &addr)
 }
 
 /// What stands in place of an `if` without `else` that calls
@@ -1988,24 +2067,24 @@ fn is_static_flag_store(s: &Stmt) -> bool {
 /// A zero test of an initialization flag: the class's `cctor_finished` (+0xE0)
 /// or init bits (+0x132), or a byte flag at a literal address.
 fn is_class_init_test(cond: &Expr) -> bool {
-    let zero = |e: &Expr| matches!(e, Expr::Int(0));
-    let tested = match cond {
-        Expr::Cmp(CmpKind::Eq, a, b) if zero(b) => a.as_ref(),
-        Expr::Cmp(CmpKind::Eq, a, b) if zero(a) => b.as_ref(),
-        Expr::Not(inner) => match inner.as_ref() {
-            Expr::Cmp(CmpKind::Ne, a, b) if zero(b) => a.as_ref(),
-            other => other,
+    match tested_for_zero(cond) {
+        Some(Expr::RawDeref(_, 0xE0 | 0x132, _)) => true,
+        Some(Expr::RawDeref(base, _, 1)) => matches!(**base, Expr::Int(_)),
+        Some(Expr::StaticField(ty, _)) => ty == "ClassInit",
+        _ => false,
+    }
+}
+
+fn stmt_is_metadata_init_call(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Eval(e) | Stmt::Assign(_, _, e) => match e {
+            Expr::Call { name, .. } => name.contains("IL2CPP_InitMetadata"),
+            Expr::RawCall(addr, _, _) => {
+                super::super::runtime_helpers::role_of(*addr)
+                    == Some(super::super::runtime_helpers::RuntimeHelper::MetadataInit)
+            }
+            _ => false,
         },
-        _ => return false,
-    };
-    let tested = match tested {
-        Expr::Bin(BinOp::And, a, b) if matches!(**b, Expr::Int(1)) => a.as_ref(),
-        other => other,
-    };
-    match tested {
-        Expr::RawDeref(_, 0xE0 | 0x132, _) => true,
-        Expr::RawDeref(base, _, 1) => matches!(**base, Expr::Int(_)),
-        Expr::StaticField(ty, _) => ty == "ClassInit",
         _ => false,
     }
 }
@@ -8508,6 +8587,31 @@ mod tests {
             matches!(&stmts[..], [Stmt::Assign(n, _, _), Stmt::Return(Some(_))] if n == "v2"),
             "{stmts:?}"
         );
+    }
+
+    /// What is left of a metadata-init guard once its init call is dropped.
+    #[test]
+    fn a_guard_that_only_sets_the_flag_it_tests_goes() {
+        let deref = || Expr::RawDeref(Box::new(Expr::Int(0x48fb000)), 1343, 1);
+        let store = || Stmt::Assign("*(byte*)(0x48fb000 +1343)".into(), None, Expr::Int(1));
+        let conds = [
+            zero_test(deref()),
+            Expr::Not(Box::new(Expr::Cmp(
+                CmpKind::Ne,
+                Box::new(deref()),
+                Box::new(Expr::Int(0)),
+            ))),
+            zero_test(Expr::StaticField("ClassInit".into(), "init_48fb000_1343".into())),
+        ];
+        for cond in conds {
+            let mut stmts = vec![Stmt::If {
+                cond: cond.clone(),
+                then_body: vec![store(), live_call()],
+                else_body: vec![],
+            }];
+            assert_eq!(strip_spent_init_guards(&mut stmts), 1, "{cond:?}");
+            assert!(matches!(&stmts[..], [Stmt::Eval(_)]), "{stmts:?}");
+        }
     }
 
     #[test]
