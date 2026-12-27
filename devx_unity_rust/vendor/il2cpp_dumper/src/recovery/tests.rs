@@ -15694,3 +15694,30 @@ fn a_shadowing_field_types_its_name() {
         assert_eq!(got, Some(&300), "type {tdi}");
     }
 }
+
+/// A FieldInfo slot's index counts the field references, not the fields: the
+/// reference holds the declaring type and the field's place in it.
+#[test]
+fn a_field_info_index_names_a_field_reference() {
+    use crate::il2cpp::structures::{Il2CppFieldRef, Il2CppTypeDefinition};
+    let type_def = |field_start, field_count| Il2CppTypeDefinition {
+        field_start,
+        field_count,
+        ..Default::default()
+    };
+    let field_ref = |type_index, field_index| Il2CppFieldRef {
+        type_index,
+        field_index,
+    };
+    let type_defs = [type_def(0, 3), type_def(3, 5)];
+    // Type 70 is the second definition, or an instantiation of it; type 90
+    // has no definition.
+    let tdi_of_type = |t: i32| (t == 70).then_some(1);
+    let field_refs = [field_ref(70, 4), field_ref(70, 5), field_ref(90, 0)];
+    let of = |index| field_of_ref(&field_refs, &type_defs, tdi_of_type, index);
+
+    assert_eq!(of(0), Some(7));
+    assert_eq!(of(1), None, "the type has five fields");
+    assert_eq!(of(2), None);
+    assert_eq!(of(3), None);
+}

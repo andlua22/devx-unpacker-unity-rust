@@ -2129,8 +2129,14 @@ impl RecoveryContext {
             }
             // Il2CppMetadataUsage::FieldInfo
             4 => {
-                if (decoded_index as usize) < metadata.field_defs.len() {
-                    self.field_index_by_addr.insert(rva, decoded_index);
+                let field = field_of_ref(
+                    &metadata.field_refs,
+                    &metadata.type_defs,
+                    |t| type_def_of(il2cpp.types.get(t as usize)?, metadata, il2cpp),
+                    decoded_index,
+                );
+                if let Some(field) = field {
+                    self.field_index_by_addr.insert(rva, field);
                 }
             }
             // Il2CppMetadataUsage::MethodDef
@@ -2193,31 +2199,7 @@ impl RecoveryContext {
             // definition tdi through the Il2CppGenericClass —
             // skipping them left every generic NewObj/vtable
             // untyped and the class-init helper call unaliased.
-            let tdi_opt: Option<i32> = match te {
-                Some(crate::il2cpp::enums::Il2CppTypeEnum::Class)
-                | Some(crate::il2cpp::enums::Il2CppTypeEnum::ValueType) => {
-                    let kidx = t.klass_index() as usize;
-                    (kidx < metadata.type_defs.len()).then_some(kidx as i32)
-                }
-                Some(crate::il2cpp::enums::Il2CppTypeEnum::GenericInst) => {
-                    let gc_addr = t.generic_class();
-                    il2cpp.peek_generic_class(gc_addr).ok().and_then(|gc| {
-                        if il2cpp.version >= 27.0 {
-                            let tp = gc.type_ptr;
-                            il2cpp
-                                .get_il2cpp_type(tp)
-                                .map(|it| (it.klass_index() as usize, it.clone()))
-                        } else {
-                            let idx = gc.type_definition_index as usize;
-                            Some((idx, t.clone()))
-                        }
-                        .and_then(|(kidx, _)| {
-                            (kidx < metadata.type_defs.len()).then_some(kidx as i32)
-                        })
-                    })
-                }
-                _ => None,
-            };
+            let tdi_opt = type_def_of(t, metadata, il2cpp);
             if crate::recovery::env_flags::flag("ILR_USAGEDBG")
                 && std::env::var("ILR_USAGESLOT").is_ok_and(|s| {
                     u64::from_str_radix(s.trim_start_matches("0x"), 16)
@@ -7453,6 +7435,39 @@ impl RecoveryContext {
         }
         self.maps.native_wrappers = wrappers;
     }
+}
+
+/// The field that a FieldInfo slot's index names, as a global field index.
+fn field_of_ref(
+    field_refs: &[crate::il2cpp::structures::Il2CppFieldRef],
+    type_defs: &[crate::il2cpp::structures::Il2CppTypeDefinition],
+    tdi_of_type: impl Fn(i32) -> Option<i32>,
+    index: u32,
+) -> Option<u32> {
+    let field_ref = field_refs.get(index as usize)?;
+    let type_def = type_defs.get(tdi_of_type(field_ref.type_index)? as usize)?;
+    let place = u16::try_from(field_ref.field_index).ok()?;
+    if place >= type_def.field_count {
+        return None;
+    }
+    u32::try_from(type_def.field_start).ok()?.checked_add(u32::from(place))
+}
+
+/// The TypeDefinition of a class, a value type or a generic instantiation.
+fn type_def_of(t: &Il2CppType, metadata: &Metadata, il2cpp: &Il2Cpp) -> Option<i32> {
+    let index = match Il2CppTypeEnum::from_u8(t.type_enum) {
+        Some(Il2CppTypeEnum::Class) | Some(Il2CppTypeEnum::ValueType) => t.klass_index() as usize,
+        Some(Il2CppTypeEnum::GenericInst) => {
+            let class = il2cpp.peek_generic_class(t.generic_class()).ok()?;
+            if il2cpp.version >= 27.0 {
+                il2cpp.get_il2cpp_type(class.type_ptr)?.klass_index() as usize
+            } else {
+                class.type_definition_index as usize
+            }
+        }
+        _ => return None,
+    };
+    (index < metadata.type_defs.len()).then_some(index as i32)
 }
 
 /// Build the reverse map `(tdi, field_name) -> field_type_tdi`, which pointer
