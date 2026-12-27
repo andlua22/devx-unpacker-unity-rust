@@ -2030,19 +2030,28 @@ fn raise_to_throw_list(
             // (`returns_normally` rejects allocators that merely reach a
             // throw path), so the assignment's destination is dead by
             // definition and the tail can be dropped.
-            let raise_addr = match &stmts[i] {
-                Stmt::Assign(_, _, Expr::RawCall(addr, _, _)) if is_raise_helper(*addr) => Some(*addr),
-                Stmt::Eval(Expr::RawCall(addr, _, _)) if is_raise_helper(*addr) => Some(*addr),
+            let raise_args = match &stmts[i] {
+                Stmt::Assign(_, _, Expr::RawCall(addr, args, _)) if is_raise_helper(*addr) => {
+                    Some(args)
+                }
+                Stmt::Eval(Expr::RawCall(addr, args, _)) if is_raise_helper(*addr) => Some(args),
                 _ => None,
             };
 
-            let Some(addr) = raise_addr else {
+            let Some(args) = raise_args else {
                 i += 1;
                 continue;
             };
-            // Look up the extracted message, or use default
-            let message = crate::recovery::runtime_helpers::raise_message(addr)
-                .unwrap_or_else(|| "Object reference not set to an instance of an object.".to_string());
+            // The message is this call's own string argument, or the default.
+            let message = args
+                .iter()
+                .find_map(|a| match a {
+                    Expr::Str(s) => Some(s.clone()),
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    "Object reference not set to an instance of an object.".to_string()
+                });
 
             stmts[i] = Stmt::Throw(Expr::NewObj(
                 "NullReferenceException".to_string(),
@@ -7843,6 +7852,28 @@ mod tests {
         assert_eq!(body(vec![Stmt::Goto("L5".into())]), "v50");
         // Nothing jumps in: the label is only reached through the copy.
         assert_eq!(body(vec![]), "v569");
+    }
+
+    /// The message of a throw comes from the arguments of the raise it replaces,
+    /// not from whatever another method passed to the same helper.
+    #[test]
+    fn a_raise_takes_its_message_from_its_own_argument() {
+        let addr = 0xABCD_5678u64;
+        crate::recovery::runtime_helpers::note(
+            addr,
+            crate::recovery::runtime_helpers::RuntimeHelper::RaiseException,
+        );
+        let raise = |args| vec![Stmt::Eval(Expr::RawCall(addr, args, None))];
+        let message = |stmts: &[Stmt]| match stmts {
+            [Stmt::Throw(Expr::NewObj(_, args))] => format!("{args:?}"),
+            other => panic!("not a throw: {other:?}"),
+        };
+        let mut own = raise(vec![Expr::Str("boom".into())]);
+        raise_to_throw(&mut own);
+        assert!(message(&own).contains("boom"), "{own:?}");
+        let mut bare = raise(vec![Expr::This]);
+        raise_to_throw(&mut bare);
+        assert!(message(&bare).contains("Object reference not set"), "{bare:?}");
     }
 
     #[test]

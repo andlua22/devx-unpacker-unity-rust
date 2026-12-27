@@ -15662,3 +15662,35 @@ fn a_null_check_in_a_loop_goes_with_its_raise() {
     assert!(body.contains("fn_70000("), "the add is in the loop:\n{out}");
     assert!(!body.contains("if ("), "the check stays without its raise:\n{out}");
 }
+
+/// Many nested types share one name, `<>c` most of all. Which TypeDef the name
+/// means is then unknown, not whichever a HashMap gave last.
+#[test]
+fn a_type_name_two_types_share_names_neither() {
+    let mut names = HashMap::new();
+    names.insert(1, (String::new(), "<>c".to_string()));
+    names.insert(2, (String::new(), "<>c".to_string()));
+    names.insert(3, ("Game".to_string(), "Item".to_string()));
+    let reverse = reverse_type_names(&names);
+    assert_eq!(reverse.get("<>c"), None);
+    assert_eq!(reverse.get("Game.Item"), Some(&3));
+}
+
+/// A field that hides a base field of the same name is the one the name means,
+/// whatever order the offsets are read in.
+#[test]
+fn a_shadowing_field_types_its_name() {
+    let mut maps = resolve::ResolveMaps::default();
+    for tdi in 0..64 {
+        for (offset, ftdi) in [(16, 100), (24, 200), (32, 300)] {
+            maps.field_layouts
+                .insert((tdi, offset), ("item".to_string(), "T".to_string()));
+            maps.field_types.insert((tdi, offset), ftdi);
+        }
+    }
+    index_field_types_by_name(&mut maps);
+    for tdi in 0..64 {
+        let got = maps.field_type_by_name.get(&(tdi, "item".to_string()));
+        assert_eq!(got, Some(&300), "type {tdi}");
+    }
+}

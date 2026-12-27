@@ -154,12 +154,14 @@ impl HeuristicIndex {
         }
 
         // Deduplicate each entry by tdi (a method can appear in multiple maps).
+        // The name too: the maps spell one type in several ways, and which of
+        // them survives must not follow HashMap order.
         for entries in methods_by_name.values_mut() {
-            entries.sort_by_key(|e| e.tdi);
+            entries.sort_by(|a, b| (a.tdi, &a.name).cmp(&(b.tdi, &b.name)));
             entries.dedup_by_key(|e| e.tdi);
         }
         for entries in fields_by_name.values_mut() {
-            entries.sort_by_key(|e| e.tdi);
+            entries.sort_by(|a, b| (a.tdi, &a.name).cmp(&(b.tdi, &b.name)));
             entries.dedup_by_key(|e| e.tdi);
         }
 

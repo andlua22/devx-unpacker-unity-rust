@@ -54,13 +54,22 @@ fn absolute_static_fields(stmts: &mut Vec<Stmt>, maps: &ResolveMaps, n: &mut usi
     use std::sync::OnceLock;
     static BASES: OnceLock<HashMap<u64, String>> = OnceLock::new();
     let bases = BASES.get_or_init(|| {
-        let mut off_by_name: HashMap<(String, String), i64> = HashMap::new();
+        // Types share names. A field with two offsets, like a base that two
+        // types explain equally well, is unknown: HashMap order must not pick.
+        let mut off_by_name: HashMap<(String, String), Option<i64>> = HashMap::new();
         for ((ty, off), (name, _)) in maps.static_field_offsets.iter() {
-            off_by_name.insert((ty.clone(), name.clone()), *off);
+            off_by_name
+                .entry((ty.clone(), name.clone()))
+                .and_modify(|slot| {
+                    if *slot != Some(*off) {
+                        *slot = None;
+                    }
+                })
+                .or_insert(Some(*off));
         }
         let mut tally: HashMap<(String, u64), usize> = HashMap::new();
         for (addr, (name, ty)) in maps.static_field_layouts.iter() {
-            let Some(off) = off_by_name.get(&(ty.clone(), name.clone())).copied() else {
+            let Some(off) = off_by_name.get(&(ty.clone(), name.clone())).copied().flatten() else {
                 continue;
             };
             if off < 0 || (*addr as i64) < off {
@@ -68,19 +77,22 @@ fn absolute_static_fields(stmts: &mut Vec<Stmt>, maps: &ResolveMaps, n: &mut usi
             }
             *tally.entry((ty.clone(), *addr - off as u64)).or_default() += 1;
         }
-        let mut best: HashMap<u64, (usize, String)> = HashMap::new();
+        let mut best: HashMap<u64, (usize, Option<String>)> = HashMap::new();
         for ((ty, base), count) in tally {
             if count < 2 {
                 continue;
             }
-            match best.get(&base) {
-                Some((c, _)) if *c >= count => {}
+            match best.get_mut(&base) {
+                Some((c, _)) if *c > count => {}
+                Some((c, winner)) if *c == count => *winner = None,
                 _ => {
-                    best.insert(base, (count, ty));
+                    best.insert(base, (count, Some(ty)));
                 }
             }
         }
-        best.into_iter().map(|(b, (_, ty))| (b, ty)).collect()
+        best.into_iter()
+            .filter_map(|(b, (_, ty))| Some((b, ty?)))
+            .collect()
     });
     fn visit(e: &mut Expr, maps: &ResolveMaps, bases: &HashMap<u64, String>, n: &mut usize) {
         if let Expr::RawDeref(base, off, w) = e {

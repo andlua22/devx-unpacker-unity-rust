@@ -1782,13 +1782,7 @@ impl RecoveryContext {
         // HashMap constructions).
         {
             let t = std::time::Instant::now();
-            ctx.maps.tdi_names_reverse = ctx.maps.tdi_names.iter().map(|(&tdi, (ns, name))| {
-                if ns.is_empty() {
-                    (name.clone(), tdi)
-                } else {
-                    (format!("{}.{}", ns, name), tdi)
-                }
-            }).collect();
+            ctx.maps.tdi_names_reverse = reverse_type_names(&ctx.maps.tdi_names);
             {
                 let mut conflict: HashMap<String, bool> = HashMap::new();
                 for method_ref in ctx.maps.methods_by_rva.values() {
@@ -5474,15 +5468,7 @@ impl RecoveryContext {
                 maps.value_type_tdis.insert(ti as i32);
             }
         }
-        // Build the reverse map: (tdi, field_name) → field_type_tdi
-        // This is used by pointer chain resolution to look up field types by name.
-        for ((tdi, offset), field_type_tdi) in &maps.field_types {
-            if let Some((field_name, _decl_type)) = maps.field_layouts.get(&(*tdi, *offset)) {
-                maps.field_type_by_name
-                    .entry((*tdi, field_name.clone()))
-                    .or_insert(*field_type_tdi);
-            }
-        }
+        index_field_types_by_name(maps);
     }
 
     /// Pre-compute static field layouts from the metadata-usage scan.
@@ -7377,7 +7363,10 @@ impl RecoveryContext {
         let mut starts: Vec<u64> = self.maps.methods_by_rva.keys().copied().collect();
         starts.sort_unstable();
         let mut wrappers: HashMap<u64, Vec<MethodRef>> = HashMap::new();
-        for (rva, m) in self.maps.methods_by_rva.iter() {
+        // In address order, so each target lists its wrappers the same way in
+        // every process.
+        for rva in &starts {
+            let m = &self.maps.methods_by_rva[rva];
             let size = il2cpp.get_method_body_size(*rva, &starts);
             if size == 0 || size > 512 {
                 // size 0 = abstract/extern-without-body; huge = skip (we only
@@ -7464,6 +7453,43 @@ impl RecoveryContext {
         }
         self.maps.native_wrappers = wrappers;
     }
+}
+
+/// Build the reverse map `(tdi, field_name) -> field_type_tdi`, which pointer
+/// chain resolution uses to look up a field's type by name.
+///
+/// A field that hides a base field of the same name sits at the higher offset,
+/// and is the one the name means.
+fn index_field_types_by_name(maps: &mut resolve::ResolveMaps) {
+    let mut fields: Vec<(&(i32, i64), &i32)> = maps.field_types.iter().collect();
+    fields.sort_unstable();
+    for ((tdi, offset), field_type_tdi) in fields {
+        if let Some((field_name, _decl_type)) = maps.field_layouts.get(&(*tdi, *offset)) {
+            maps.field_type_by_name
+                .insert((*tdi, field_name.clone()), *field_type_tdi);
+        }
+    }
+}
+
+/// Type name, as `Namespace.Name`, to its TypeDef. A name that several types
+/// share (`<>c`, `Enumerator`) is left out: which one it means is unknown.
+fn reverse_type_names(names: &HashMap<i32, (String, String)>) -> HashMap<String, i32> {
+    let mut reverse: HashMap<String, Option<i32>> = HashMap::new();
+    for (&tdi, (ns, name)) in names {
+        let key = if ns.is_empty() {
+            name.clone()
+        } else {
+            format!("{}.{}", ns, name)
+        };
+        reverse
+            .entry(key)
+            .and_modify(|slot| *slot = None)
+            .or_insert(Some(tdi));
+    }
+    reverse
+        .into_iter()
+        .filter_map(|(name, tdi)| Some((name, tdi?)))
+        .collect()
 }
 
 fn short_typename(full: &str) -> &str {

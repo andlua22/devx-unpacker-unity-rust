@@ -39,6 +39,7 @@
 //! raise or a type-init helper, not a static-init guard, and must stay unnamed.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use super::ir::{CompareKind, Insn, Op, Operand};
@@ -118,9 +119,27 @@ fn table() -> &'static Mutex<HashMap<u64, RuntimeHelper>> {
     T.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Give `target` a role only when it has none yet.
+pub fn seed(target: u64, role: RuntimeHelper) {
+    if role_of(target).is_none() {
+        note(target, role);
+    }
+}
+
+static FROZEN: AtomicBool = AtomicBool::new(false);
+
+/// Close the table. Methods render in parallel, and a call site that could still
+/// change a role made a method's text depend on which methods ran before it.
+pub fn freeze() {
+    FROZEN.store(true, Ordering::Release);
+}
+
 /// Record that `target` behaves as `role`. Called once per agreeing call site;
-/// repeated notes for the same target are idempotent.
+/// repeated notes for the same target are idempotent. Ignored after [`freeze`].
 pub fn note(target: u64, role: RuntimeHelper) {
+    if FROZEN.load(Ordering::Acquire) {
+        return;
+    }
     if let Ok(mut t) = table().lock() {
         t.insert(target, role);
     }
@@ -269,23 +288,6 @@ pub fn role_arity(role: RuntimeHelper) -> usize {
         | RuntimeHelper::RaiseException => 1,
         RuntimeHelper::ExceptionNew => 0,
     }
-}
-
-fn raise_messages() -> &'static Mutex<HashMap<u64, String>> {
-    static M: OnceLock<Mutex<HashMap<u64, String>>> = OnceLock::new();
-    M.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-/// Record the exception message for a raise helper.
-pub fn note_raise_message(target: u64, message: String) {
-    if let Ok(mut m) = raise_messages().lock() {
-        m.insert(target, message);
-    }
-}
-
-/// Get the exception message for a raise helper, if known.
-pub fn raise_message(target: u64) -> Option<String> {
-    raise_messages().lock().ok().and_then(|m| m.get(&target).cloned())
 }
 
 /// How many helpers were identified (for the `ILR_TIMING` line).
@@ -1215,6 +1217,21 @@ mod tests {
         ];
         assert_eq!(detect(&insns), 0);
         assert_eq!(display_name(0x5ae014), "fn_5ae014");
+    }
+
+    /// A method's text must not depend on the methods that rendered before it,
+    /// so a call site cannot change the table once rendering has started.
+    #[test]
+    fn a_frozen_table_is_not_changed_by_a_call_site() {
+        note(0xd00001, RuntimeHelper::ObjectNew);
+        seed(0xd00001, RuntimeHelper::MetadataInit);
+        seed(0xd00003, RuntimeHelper::MetadataInit);
+        freeze();
+        note_shape(0xd00001, RuntimeHelper::Box);
+        note(0xd00002, RuntimeHelper::Box);
+        assert_eq!(role_of(0xd00001), Some(RuntimeHelper::ObjectNew));
+        assert_eq!(role_of(0xd00002), None);
+        assert_eq!(role_of(0xd00003), Some(RuntimeHelper::MetadataInit));
     }
 
     #[test]

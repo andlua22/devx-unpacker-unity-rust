@@ -5659,21 +5659,6 @@ impl<'a> MethodCtx<'a> {
             .map(|a| a.unwrap_or(Expr::MissingAbiArg))
             .collect();
         
-        // If this is a raise helper call, extract the message string if present
-        if !indirect {
-            if let Some(role) = crate::recovery::runtime_helpers::role_of(target) {
-                if matches!(role, crate::recovery::runtime_helpers::RuntimeHelper::RaiseException) {
-                    // Look for a string literal in the args (typically the second arg)
-                    for arg in &args {
-                        if let Expr::Str(s) = arg {
-                            crate::recovery::runtime_helpers::note_raise_message(target, s.clone());
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        
         let ret = insn
             .dest_type
             .as_ref()
@@ -19961,6 +19946,12 @@ pub fn decompile_methods_to_csharp(
     let mut ctx = super::RecoveryContext::build(executor, metadata, il2cpp);
     ctx.include_assemblies = config.dump_pseudo_c_include_assemblies.clone();
     ctx.max_method_bytes = effective_max_method_bytes(ctx.max_method_bytes, config);
+    // The helper table is complete here. Seed the metadata initializers the
+    // build found but gave no role, then let no call site change it.
+    for &target in &ctx.maps.metadata_init {
+        super::runtime_helpers::seed(target, super::runtime_helpers::RuntimeHelper::MetadataInit);
+    }
+    super::runtime_helpers::freeze();
     // Grade every method unless asked not to. The verifier's per-method hook is
     // `ILR_VERIFY`; setting it here makes the graded output the DEFAULT rather
     // than an opt-in debug mode, which is what turns the census numbers from a
@@ -20263,10 +20254,7 @@ pub fn decompile_methods_to_csharp(
     }
     let results: HashMap<u64, String> = {
         let t_render = std::time::Instant::now();
-        let render_fn = || -> HashMap<u64, String> {
-            method_list
-                .par_iter()
-                .filter_map(|(rva, sig)| {
+        let render_one = |(rva, sig): &(u64, &Sig)| -> Option<(u64, String)> {
             // The largest body this pass will decompile.
             //
             // It was 6 KB, which SILENTLY skipped every method bigger than
@@ -20479,8 +20467,24 @@ pub fn decompile_methods_to_csharp(
                 }
             };
             result
-                })
-                .collect()
+        };
+        let render_fn = || -> HashMap<u64, String> {
+            // A delegate construction folds the body of the lambda it names, so
+            // the lambda methods render first and everything else only reads
+            // their bodies. Without this a method found a body or not by the
+            // order the methods happened to render in.
+            let lambda_names = unique_lambda_names(metadata.method_defs.iter().filter_map(|md| {
+                metadata.get_string_from_index(md.name_index as i32).ok()
+            }));
+            collect_lambda_bodies();
+            method_list
+                .par_iter()
+                .filter(|(_, sig)| lambda_names.contains(&sig.name))
+                .for_each(|method| {
+                    render_one(method);
+                });
+            publish_lambda_bodies();
+            method_list.par_iter().filter_map(render_one).collect()
         };
         let r = if let Some(ref pool) = render_pool {
             pool.install(render_fn)
@@ -20811,11 +20815,68 @@ pub fn extract_lambda_body(stmts: &[Stmt]) -> Option<Expr> {
 static LAMBDA_BODIES: std::sync::Mutex<Option<std::collections::HashMap<String, (Vec<String>, Expr)>>> =
     std::sync::Mutex::new(None);
 
+/// While [`LambdaPhase::Collect`] runs, the bodies registered so far.
+static LAMBDA_PENDING: std::sync::Mutex<Vec<(String, (Vec<String>, Expr))>> =
+    std::sync::Mutex::new(Vec::new());
+
+static LAMBDA_PHASE: std::sync::Mutex<LambdaPhase> = std::sync::Mutex::new(LambdaPhase::Open);
+
+#[derive(Clone, Copy, PartialEq)]
+enum LambdaPhase {
+    /// A body is visible as soon as it is registered (a single render).
+    Open,
+    /// The lambda methods of a dump render, and no body is visible yet.
+    Collect,
+    /// The bodies are visible and no more are taken.
+    Published,
+}
+
+/// Hold every body registered from now on out of sight until
+/// [`publish_lambda_bodies`].
+pub fn collect_lambda_bodies() {
+    *LAMBDA_PHASE.lock().unwrap() = LambdaPhase::Collect;
+}
+
+/// Show the collected bodies and take no more.
+pub fn publish_lambda_bodies() {
+    *LAMBDA_PHASE.lock().unwrap() = LambdaPhase::Published;
+    let pending = std::mem::take(&mut *LAMBDA_PENDING.lock().unwrap());
+    LAMBDA_BODIES
+        .lock()
+        .unwrap()
+        .get_or_insert_with(std::collections::HashMap::new)
+        .extend(pending);
+}
+
+/// The lambda method names that only one method declares. A delegate
+/// construction names the method alone, so only these say which body it means.
+pub fn unique_lambda_names(
+    names: impl Iterator<Item = String>,
+) -> std::collections::HashSet<String> {
+    let mut seen: std::collections::HashMap<String, bool> = std::collections::HashMap::new();
+    for name in names.filter(|n| is_lambda_method(n)) {
+        seen.entry(name)
+            .and_modify(|once| *once = false)
+            .or_insert(true);
+    }
+    seen.into_iter()
+        .filter_map(|(name, once)| once.then_some(name))
+        .collect()
+}
+
 /// Register a lambda method's body in the global map.
 ///
 /// Called from the renderer when a compiler-generated lambda method is
 /// processed. Thread-safe: acquires the mutex for the duration of the insert.
 pub fn register_lambda_body(name: String, params: Vec<String>, body: Expr) {
+    match *LAMBDA_PHASE.lock().unwrap() {
+        LambdaPhase::Open => {}
+        LambdaPhase::Collect => {
+            LAMBDA_PENDING.lock().unwrap().push((name, (params, body)));
+            return;
+        }
+        LambdaPhase::Published => return,
+    }
     let mut guard = LAMBDA_BODIES.lock().unwrap();
     guard.get_or_insert_with(std::collections::HashMap::new).insert(name, (params, body));
 }
@@ -20832,6 +20893,8 @@ pub fn lookup_lambda_body(name: &str) -> Option<(Vec<String>, Expr)> {
 
 /// Clear the global lambda body map. For testing only.
 pub fn clear_lambda_bodies() {
+    *LAMBDA_PHASE.lock().unwrap() = LambdaPhase::Open;
+    LAMBDA_PENDING.lock().unwrap().clear();
     let mut guard = LAMBDA_BODIES.lock().unwrap();
     *guard = None;
 }
@@ -23149,6 +23212,31 @@ mod array_init_tests {
         // An unregistered name returns None.
         assert!(lookup_lambda_body("<>c.<Other>b__2_0").is_none());
         clear_lambda_bodies();
+    }
+
+    /// A body is read only after every lambda method has been rendered, so
+    /// which methods find it does not depend on the order they render in.
+    #[test]
+    fn a_collected_lambda_body_is_seen_after_it_is_published() {
+        clear_lambda_bodies();
+        collect_lambda_bodies();
+        register_lambda_body("<A>b__0_0".to_string(), vec![], Expr::Var("x".into()));
+        assert!(lookup_lambda_body("<A>b__0_0").is_none());
+        publish_lambda_bodies();
+        assert!(lookup_lambda_body("<A>b__0_0").is_some());
+        register_lambda_body("<B>b__0_0".to_string(), vec![], Expr::Var("y".into()));
+        assert!(lookup_lambda_body("<B>b__0_0").is_none());
+        clear_lambda_bodies();
+    }
+
+    /// Two classes can each declare `<Awake>b__0_0`, and the name is all a
+    /// delegate construction says.
+    #[test]
+    fn a_lambda_name_two_methods_declare_is_not_folded() {
+        let names = ["<Awake>b__0_0", "<Start>b__1_0", "<Awake>b__0_0", "Update"];
+        let unique = unique_lambda_names(names.iter().map(|n| n.to_string()));
+        assert_eq!(unique.len(), 1, "{unique:?}");
+        assert!(unique.contains("<Start>b__1_0"));
     }
 
     /// `inject_lambda_bodies` prepends synthetic Assign statements for

@@ -2433,30 +2433,6 @@ fn key_function_recovery(
                 .and_then(|o| resolve_through_moves(insns, i, &o, None))
                 .unwrap_or(Operand::Unknown);
             
-            // Try to extract the exception message by tracing the exception object back to its NewObj constructor
-            if let Operand::Local(local_id) = &arg {
-                // Search backwards for the instruction that defines this local
-                for j in (0..i).rev() {
-                    if let Some(dest) = insns[j].dest() {
-                        if dest.as_local() == Some(*local_id) {
-                            // Found the defining instruction
-                            if matches!(insns[j].op, Op::Call | Op::CallVoid) {
-                                // It's a call - check if it's a constructor call with a string argument
-                                let first_arg_idx = if matches!(insns[j].op, Op::CallVoid) { 1 } else { 2 };
-                                if let Some(first_arg) = insns[j].operands.get(first_arg_idx) {
-                                    if let Some(resolved) = resolve_through_moves(insns, j, first_arg, None) {
-                                        if let Operand::StringLiteral { value, .. } = resolved {
-                                            super::runtime_helpers::note_raise_message(t, value.to_string());
-                                        }
-                                    }
-                                }
-                            }
-                            break;
-                        }
-                    }
-                }
-            }
-            
             insns[i] = Insn::new(Op::Throw, vec![arg], insns[i].address);
             stats.key_functions += 1;
             continue;
@@ -5946,6 +5922,15 @@ fn managed_from_type_text(text: &str, maps: &ResolveMaps) -> Option<ManagedType>
         return named_managed(tdi, maps);
     }
     let suffix = format!(".{text}");
+    // A name without a namespace that several types share is in no key, and a
+    // longer name that ends in it is not evidence for one of them.
+    if maps
+        .tdi_names
+        .values()
+        .any(|(ns, name)| ns.is_empty() && name == text)
+    {
+        return None;
+    }
     let mut hit: Option<i32> = None;
     for (name, &tdi) in &maps.tdi_names_reverse {
         if name.ends_with(&suffix) {

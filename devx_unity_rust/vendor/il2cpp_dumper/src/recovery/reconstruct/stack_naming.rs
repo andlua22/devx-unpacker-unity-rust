@@ -681,36 +681,45 @@ fn push_sig(index: &mut CallSigIndex, m: &MethodRef, seen: &mut HashSet<String>)
     }
 }
 
+/// The entries of a map in the order of its keys.
+fn in_key_order<K: Ord, V>(map: &HashMap<K, V>) -> Vec<(&K, &V)> {
+    let mut entries: Vec<(&K, &V)> = map.iter().collect();
+    entries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    entries
+}
+
 impl CallSigIndex {
     fn build(maps: &ResolveMaps) -> Self {
         let mut index = CallSigIndex::default();
         let mut seen: HashSet<String> = HashSet::new();
-        for m in maps.methods_by_rva.values() {
+        // Address order throughout: the order of a name's list picks signatures,
+        // and HashMap order differs from one process to the next.
+        for (_, m) in in_key_order(&maps.methods_by_rva) {
             push_sig(&mut index, m, &mut seen);
         }
-        for ms in maps.shared_by_rva.values() {
+        for (_, ms) in in_key_order(&maps.shared_by_rva) {
             for m in ms {
                 push_sig(&mut index, m, &mut seen);
             }
         }
-        for ms in maps.specs_by_body_rva.values() {
+        for (_, ms) in in_key_order(&maps.specs_by_body_rva) {
             for (_, m) in ms {
                 push_sig(&mut index, m, &mut seen);
             }
         }
-        for m in maps.specs_by_index.values() {
+        for (_, m) in in_key_order(&maps.specs_by_index) {
             push_sig(&mut index, m, &mut seen);
         }
-        for m in maps.vtable_slots.values() {
+        for (_, m) in in_key_order(&maps.vtable_slots) {
             push_sig(&mut index, m, &mut seen);
         }
-        for ms in maps.native_wrappers.values() {
+        for (_, ms) in in_key_order(&maps.native_wrappers) {
             for m in ms {
                 push_sig(&mut index, m, &mut seen);
             }
         }
         // Address-keyed view for `RawCall` targets that metadata already named.
-        for (rva, m) in &maps.methods_by_rva {
+        for (rva, m) in in_key_order(&maps.methods_by_rva) {
             if let Some(sig) = index
                 .by_name
                 .get(&m.name)
@@ -719,7 +728,7 @@ impl CallSigIndex {
                 index.by_addr.entry(*rva).or_default().push(sig.clone());
             }
         }
-        for (rva, ms) in &maps.shared_by_rva {
+        for (rva, ms) in in_key_order(&maps.shared_by_rva) {
             for m in ms {
                 if let Some(sig) = index
                     .by_name
