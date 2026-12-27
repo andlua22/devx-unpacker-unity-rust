@@ -1163,6 +1163,11 @@ fn replace_name_in_stmts(stmts: &mut Vec<Stmt>, old: &str, new: &str) {
                 replace_name_in_expr(field, old, new);
                 replace_name_in_expr(value, old, new);
             }
+            // Rendered before this pass, so the name is only there as text.
+            Stmt::ForEach {
+                collection: text, ..
+            }
+            | Stmt::Switch { disc: text, .. } => *text = replace_name_in_text(text, old, new),
             _ => {}
         }
         for c in super::children_mut(s) {
@@ -1323,6 +1328,28 @@ mod tests {
 
     fn text(stmts: &[Stmt]) -> String {
         format!("{stmts:?}")
+    }
+
+    /// A `foreach` collection and a `switch` discriminant are rendered text,
+    /// which a rename of the locals has to reach too.
+    #[test]
+    fn a_renamed_allocation_is_renamed_in_rendered_text() {
+        let mut stmts = vec![
+            Stmt::Assign("v144".into(), None, Expr::NewObj("List<object>".into(), vec![])),
+            Stmt::ForEach {
+                var_name: "item".into(),
+                collection: "v144".into(),
+                body: vec![Stmt::Eval(var("item"))],
+            },
+            Stmt::Switch {
+                disc: "v144.Count".into(),
+                cases: vec![],
+                tail: vec![],
+                default: None,
+            },
+        ];
+        assert_eq!(rename_alloc_locals(&mut stmts), 1);
+        assert!(!text(&stmts).contains("v144"), "{}", text(&stmts));
     }
 
     fn folded(a: Expr, b: Expr) -> String {
