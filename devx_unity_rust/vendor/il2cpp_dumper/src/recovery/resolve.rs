@@ -2065,6 +2065,12 @@ fn klass_operand_type(
                     return Some(t);
                 }
             }
+            // Only `[p]` can be read through to `p`: a load at an offset from
+            // `p` is another value, and `p` may be no more than the page of a
+            // slot.
+            if *addend != 0 {
+                return None;
+            }
             klass_operand_type(maps, insns, at, base, depth - 1)
         }
         Operand::Register(name) => {
@@ -8710,6 +8716,52 @@ mod indirect_target_tests {
         key_function_recovery(&mut insns, &maps, &HashMap::new(), &mut stats);
 
         assert!(matches!(insns[2].op, Op::Nop), "got {:?}", insns[2].op);
+    }
+
+    /// `adrp` / `ldr x8, [x8, #0x998]` / `ldr x0, [x8]`: the slot names no type,
+    /// and the page the slot lies in starts with another type's cell. The class
+    /// is unknown then, not the type at the page address.
+    #[test]
+    fn an_unresolved_slot_does_not_take_the_type_at_its_page() {
+        let (page, cell) = (0x4609000u64, 0x4771060u64);
+        let load = |dst: u32, base: u32, addend: i64| {
+            Insn::new(
+                Op::Move,
+                vec![
+                    Operand::Local(dst),
+                    Operand::Memory {
+                        width: 0,
+                        base: Box::new(Operand::Local(base)),
+                        index: None,
+                        scale: 8,
+                        addend,
+                    },
+                ],
+                0x1000,
+            )
+        };
+        let insns = vec![
+            Insn::new(
+                Op::Move,
+                vec![Operand::Local(1), Operand::Immediate(page as i64)],
+                0x1000,
+            ),
+            load(2, 1, 0x998),
+            load(3, 2, 0),
+        ];
+        let mut maps = ResolveMaps::default();
+        maps.got_addend_by_addr.insert(page + 0x998, cell);
+        maps.klass_to_tdi.insert(page, 7);
+        maps.tdi_names.insert(7, (String::new(), "Other".into()));
+        let class_of = |maps: &ResolveMaps| {
+            klass_operand_type(maps, &insns, insns.len(), &Operand::Local(3), 8).map(|t| t.ty.name)
+        };
+
+        assert_eq!(class_of(&maps), None);
+
+        maps.klass_to_tdi.insert(cell, 8);
+        maps.tdi_names.insert(8, (String::new(), "Right".into()));
+        assert_eq!(class_of(&maps), Some("Right".into()));
     }
 
     /// The same call with a live result must be KEPT: dropping it would delete
