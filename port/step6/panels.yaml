@@ -1,0 +1,14 @@
+# Category 3 of the step 6 plan:
+#   devx_cli pipeline run --profile port/step6/panels.yaml --out <new dir>
+#
+# 2026-12-27: 306 panels from 304 bundles. effectpanel, mechabuildalert and modelviewer give none
+# (nothing to draw or click). Install with `devx_cli port install`, which reuses identical images
+# and renames a different image of the same name. It takes the second FriendPanel and
+# StoreSaleTcPanel prefab of their bundles for neither. It does not find m_lefttop, m_mapShowIcon
+# and zhou_ye by name: those three were staged from this export with stage.py.
+
+steps:
+  - name: panels
+    input: ../../test/lite4.0.apk
+    bundles: [assets/ui/]
+    bevy: {disable: [scenes, chars, props, audio, fonts, ui_sprites]}
