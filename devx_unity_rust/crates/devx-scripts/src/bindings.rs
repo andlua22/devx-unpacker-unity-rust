@@ -53,6 +53,8 @@ pub struct Setup {
     pub handlers: Vec<(Source, Event, String)>,
     /// Offsets of `this` read (`false`) or written (`true`).
     pub accesses: BTreeSet<(u64, bool)>,
+    /// (class, offset) of the static fields read or written, as `accesses`.
+    pub statics: BTreeSet<(String, u64, bool)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -449,12 +451,46 @@ impl State {
         self.registers.retain(|register, _| *register >= 19);
     }
 
+    /// Records a load or store through a class's static fields. Every width and
+    /// register file counts, so it goes by the address alone; an address only
+    /// passed on, such as a `ref` argument, is neither.
+    fn static_access(&self, mnemonic: &str, parts: &[&str], setup: &mut Setup) {
+        let write = match mnemonic.get(..2) {
+            Some("LD") => false,
+            Some("ST") => true,
+            _ => return,
+        };
+        // The status register of an exclusive store comes before the value.
+        let Some(at) = parts.iter().position(|part| part.starts_with('[')) else {
+            return;
+        };
+        let Some((base, offset)) = address(parts[at]) else {
+            return;
+        };
+        let Some((Value::Statics(class), offset)) = self.pointer(base, offset) else {
+            return;
+        };
+        let second = matches!(mnemonic, "LDP" | "STP" | "LDPSW").then(|| {
+            offset
+                + match parts[0].chars().next() {
+                    _ if mnemonic == "LDPSW" => 4,
+                    Some('w' | 's') => 4,
+                    Some('q') => 16,
+                    _ => 8,
+                }
+        });
+        for offset in [Some(offset), second].into_iter().flatten() {
+            setup.statics.insert((class.clone(), offset, write));
+        }
+    }
+
     fn step(&mut self, line: &Line, setup: &mut Setup) {
         let (mnemonic, rest) = line
             .instruction
             .split_once(' ')
             .unwrap_or((line.instruction, ""));
         let parts = operands(rest);
+        self.static_access(mnemonic, &parts, setup);
         let comment = line.comment;
         let callee = comment
             .strip_prefix("CALL → ")
@@ -702,11 +738,12 @@ pub fn read_setup(listing: &str, noreturn: &BTreeSet<u64>, setup: &mut Setup) {
     walk(listing, noreturn, true, setup);
 }
 
-/// Offsets an instance method reads (`false`) and writes (`true`) on `this`.
-pub fn field_accesses(listing: &str, noreturn: &BTreeSet<u64>) -> BTreeSet<(u64, bool)> {
+/// What a method reads and writes: static fields, and fields of `this` when it
+/// is an `instance` method.
+pub fn field_accesses(listing: &str, noreturn: &BTreeSet<u64>, instance: bool) -> Setup {
     let mut setup = Setup::default();
-    walk(listing, noreturn, true, &mut setup);
-    setup.accesses
+    walk(listing, noreturn, instance, &mut setup);
+    setup
 }
 
 /// The panel a method reference opens: `ViewMgr.Show…View<T>` or `JumpToView<T>`.
@@ -1007,5 +1044,44 @@ mod tests {
             ["HelpPanel", "MailPanel", "TeamPanel"]
         );
         assert_eq!(sends.into_iter().collect::<Vec<_>>(), ["gs.mail.CGetMail"]);
+    }
+
+    #[test]
+    fn static_fields_are_read_and_written_through_the_class() {
+        let read = read(&[
+            "LDR x20, [x20, #0xa98]  // type: typeof(N.C)",
+            "LDR x8, [x20]",
+            "LDR x8, [x8, #0xb8]",
+            "STR x19, [x8]",
+            "LDR w9, [x8, #0x8]",
+            "LDR s0, [x8, #0xc]",
+            "STRB wzr, [x8, #0x10]",
+            "STP w9, w10, [x8, #0x14]",
+            "ADD x10, x8, #0x20",
+            "LDRH w11, [x10]",
+            "BL $+0x100  // CALL → A.B",
+            // x8 does not survive a call.
+            "STR x19, [x8, #0x28]",
+            "LDR x8, [x20]",
+            "LDR x21, [x8, #0xb8]",
+            "CBZ x1, $+0x8",
+            "MOV x21, x2",
+            // Only one path still holds the statics.
+            "STR x19, [x21, #0x30]",
+            "RET",
+        ]);
+        let at = |offset, write| ("N.C".to_owned(), offset, write);
+        assert_eq!(
+            read.statics,
+            BTreeSet::from([
+                at(0, true),
+                at(0x8, false),
+                at(0xc, false),
+                at(0x10, true),
+                at(0x14, true),
+                at(0x18, true),
+                at(0x20, false),
+            ])
+        );
     }
 }

@@ -49,6 +49,8 @@ Usage:
   devx_cli script-index query <input> (--callees <m> | --callers <m> | --refs <Class.Method> | --readers <Class.field> | --writers <Class.field> | --type-users <type> | --strings <substr>) [--cache <dir>]
       <m> is 0x<RVA>, Namespace.Class.Method, or a generic instantiation as listings name it,
       such as List<object>.Add (no namespace; a shared body carries one name)
+      --readers/--writers know fields reached through `this` or a class's statics in the
+      same method, so a missing method is not evidence that it does not touch the field
   devx_cli port plan <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--asm <assembly>]
   devx_cli port brief <id> <input> --game <dir> [--dir <ledger>] [--cache <dir>] [--max-bytes <N>]
   devx_cli port install <id> <input> --game <dir> [--dir <ledger>] [--dry-run] [--accept-removed]

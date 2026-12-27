@@ -2,9 +2,9 @@
 //! references and `this` fields each method body uses. Read from ARM64.
 
 use crate::bindings::{branch_target, field_accesses, instructions};
-use crate::il2cpp::{Il2CppDumpReport, Il2CppRecoveredType};
+use crate::il2cpp::{Il2CppDumpReport, Il2CppRecoveredField, Il2CppRecoveredType};
 use crate::{ScriptError, ScriptResult};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -46,6 +46,14 @@ pub struct ScriptIndex {
     /// method definition, so `methods` has no row for it. A shared body carries
     /// the one name the listing gives it.
     pub instantiations: BTreeSet<(u64, String)>,
+}
+
+/// The one of `fields` at `offset` of a class's static storage. A constant has
+/// no storage, and a thread-static field has a negative offset.
+fn static_field(fields: &[Il2CppRecoveredField], offset: u64) -> Option<&Il2CppRecoveredField> {
+    fields
+        .iter()
+        .find(|f| f.is_static && !f.is_const && f.offset >= 0 && f.offset as u64 == offset)
 }
 
 /// The generic instantiation a call comment names; runtime helpers are not calls.
@@ -147,19 +155,32 @@ impl ScriptIndex {
             }
         }
         let starts: BTreeSet<u64> = bodies.keys().copied().collect();
+        // Full name -> the one type that bears it; `None` when two do.
+        let mut classes: HashMap<String, Option<&Il2CppRecoveredType>> = HashMap::new();
+        for ty in &report.types {
+            classes
+                .entry(ty.full_name.replace('/', "."))
+                .and_modify(|held| *held = None)
+                .or_insert(Some(ty));
+        }
         for (&rva, &(size, ty, instance)) in &bodies {
             let listing = report.method_listing(rva, size)?;
             index.add_body(rva, size, &listing, &starts);
-            if !instance {
-                continue;
-            }
-            for (offset, write) in field_accesses(&listing, report.noreturn()?) {
-                if let Some((declaring, field)) = report.field_at(ty, offset) {
-                    let kind = if write { UseKind::Write } else { UseKind::Read };
-                    let class = declaring.full_name.replace('/', ".");
-                    let name = format!("{class}.{}", field.name);
-                    index.uses.insert((rva, kind, name));
-                }
+            let touched = field_accesses(&listing, report.noreturn()?, instance);
+            let own = touched.accesses.iter().filter_map(|&(offset, write)| {
+                let (declaring, field) = report.field_at(ty, offset)?;
+                Some((declaring, field, write))
+            });
+            let statics = touched.statics.iter().filter_map(|(class, offset, write)| {
+                let declaring = (*classes.get(class)?)?;
+                Some((declaring, static_field(&declaring.fields, *offset)?, *write))
+            });
+            for (declaring, field, write) in own.chain(statics) {
+                let kind = if write { UseKind::Write } else { UseKind::Read };
+                let class = declaring.full_name.replace('/', ".");
+                index
+                    .uses
+                    .insert((rva, kind, format!("{class}.{}", field.name)));
             }
         }
         index.methods.sort_by(|a, b| {
@@ -306,6 +327,27 @@ impl ScriptIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_static_offset_names_only_a_static_field_with_storage() {
+        let field = |name: &str, offset, is_static, is_const| Il2CppRecoveredField {
+            name: name.into(),
+            type_name: "int".into(),
+            is_public: true,
+            is_static,
+            is_const,
+            offset,
+        };
+        let fields = [
+            field("Limit", 0, true, true),
+            field("instanceField", 0, false, false),
+            field("perThread", -1, true, false),
+            field("Total", 0, true, false),
+        ];
+        let at = |offset| static_field(&fields, offset).map(|f| f.name.as_str());
+        assert_eq!(at(0), Some("Total"));
+        assert_eq!(at(4), None);
+    }
 
     #[test]
     fn bodies_give_direct_calls_and_references_and_survive_the_disk() {
