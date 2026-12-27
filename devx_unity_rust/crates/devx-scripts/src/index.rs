@@ -42,6 +42,18 @@ pub struct ScriptIndex {
     /// (caller rva, callee rva) for `BL`, and for `B` out of the caller.
     pub calls: BTreeSet<(u64, u64)>,
     pub uses: BTreeSet<(u64, UseKind, String)>,
+    /// (rva, name) of each generic instantiation a call goes to. Its body is no
+    /// method definition, so `methods` has no row for it. A shared body carries
+    /// the one name the listing gives it.
+    pub instantiations: BTreeSet<(u64, String)>,
+}
+
+/// The generic instantiation a call comment names; runtime helpers are not calls.
+fn instantiation(comment: &str) -> Option<&str> {
+    let name = comment
+        .strip_prefix("CALL → ")
+        .or_else(|| comment.strip_prefix("TAIL CALL → "))?;
+    (name.contains('<') && !name.starts_with("IL2CPP_")).then_some(name)
 }
 
 fn escape(text: &str) -> String {
@@ -72,17 +84,22 @@ fn unescape(text: &str) -> String {
 
 impl ScriptIndex {
     /// Adds the calls and references of one body. `starts` are all method
-    /// entry points; a branch to anything else is a runtime helper.
+    /// entry points; a branch to anything else is a generic instantiation when
+    /// the listing names it one, else a runtime helper.
     fn add_body(&mut self, rva: u64, size: usize, listing: &str, starts: &BTreeSet<u64>) {
         let own = rva..rva + size as u64;
         for line in instructions(listing) {
             let (address, instruction, comment) = (line.address, line.instruction, line.comment);
             if let Some((mnemonic @ ("BL" | "B"), operand)) = instruction.split_once(' ')
                 && let Some(target) = branch_target(address, operand)
-                && starts.contains(&target)
                 && (mnemonic == "BL" || !own.contains(&target))
             {
-                self.calls.insert((rva, target));
+                if starts.contains(&target) {
+                    self.calls.insert((rva, target));
+                } else if let Some(name) = instantiation(comment) {
+                    self.calls.insert((rva, target));
+                    self.instantiations.insert((target, name.to_owned()));
+                }
             }
             let used = if let Some(method) = comment.strip_prefix("method: ") {
                 Some((UseKind::Method, method.trim_end_matches("()")))
@@ -151,8 +168,8 @@ impl ScriptIndex {
         Ok(index)
     }
 
-    /// Writes `methods.tsv`, `calls.tsv` and `uses.tsv`. `methods.tsv` goes
-    /// last and marks the directory as complete.
+    /// Writes `calls.tsv`, `uses.tsv`, `instantiations.tsv` and `methods.tsv`,
+    /// which goes last and marks the directory as complete.
     pub fn write_dir(&self, dir: &Path) -> std::io::Result<()> {
         std::fs::create_dir_all(dir)?;
         let mut calls = String::new();
@@ -166,6 +183,11 @@ impl ScriptIndex {
             let _ = writeln!(uses, "{rva:x}\t{kind}\t{}", escape(value));
         }
         std::fs::write(dir.join("uses.tsv"), uses)?;
+        let mut instantiations = String::new();
+        for (rva, name) in &self.instantiations {
+            let _ = writeln!(instantiations, "{rva:x}\t{}", escape(name));
+        }
+        std::fs::write(dir.join("instantiations.tsv"), instantiations)?;
         let mut methods = String::new();
         for m in &self.methods {
             let _ = writeln!(
@@ -225,10 +247,19 @@ impl ScriptIndex {
                 unescape(value),
             ));
         }
+        for line in std::fs::read_to_string(dir.join("instantiations.tsv"))?.lines() {
+            let entry = line
+                .split_once('\t')
+                .and_then(|(rva, name)| Some((hex(rva)?, unescape(name))));
+            index
+                .instantiations
+                .insert(entry.ok_or_else(|| damaged("instantiations.tsv"))?);
+        }
         Ok(index)
     }
 
-    /// Entry points named by `query`: a `0x…` RVA or `Namespace.Class.Method`.
+    /// Entry points named by `query`: a `0x…` RVA, `Namespace.Class.Method`, or
+    /// a generic instantiation as listings name it, such as `List<object>.Add`.
     pub fn resolve(&self, query: &str) -> Vec<u64> {
         if let Some(hex) = query.strip_prefix("0x") {
             return u64::from_str_radix(hex, 16).ok().into_iter().collect();
@@ -244,17 +275,30 @@ impl ScriptIndex {
             })
             .map(|m| m.rva)
             .collect();
+        found.extend(
+            self.instantiations
+                .iter()
+                .filter(|(_, name)| name == query)
+                .map(|(rva, _)| *rva),
+        );
+        found.sort_unstable();
         found.dedup();
         found
     }
 
-    /// Every `Class.Method` compiled to the body at `rva`.
+    /// Every `Class.Method` or generic instantiation at `rva`.
     pub fn names(&self, rva: u64) -> Vec<String> {
         let start = self.methods.partition_point(|m| m.rva < rva);
+        let instantiated = self
+            .instantiations
+            .range((rva, String::new())..)
+            .take_while(|(at, _)| *at == rva)
+            .map(|(_, name)| name.clone());
         self.methods[start..]
             .iter()
             .take_while(|m| m.rva == rva)
             .map(|m| format!("{}.{}", m.class, m.name))
+            .chain(instantiated)
             .collect()
     }
 }
@@ -273,14 +317,15 @@ mod tests {
 0x1010:  LDR x0, [x0]  // type: typeof(gs.CGet)
 0x1014:  LDR x0, [x0]  // method: N.C.OnClick()
 0x1018:  B $+0xfe8  // TAIL CALL → A.B
+0x101c:  BL $+0x1fe4  // CALL → ViewMgr.ShowView<object>
 ";
         let starts = BTreeSet::from([0x1000, 0x1010, 0x2000]);
         let mut index = ScriptIndex::default();
         index.add_body(0x1000, 0x20, listing, &starts);
         assert_eq!(
             index.calls,
-            BTreeSet::from([(0x1000, 0x2000)]),
-            "the helper call and the branch inside the body are no edges"
+            BTreeSet::from([(0x1000, 0x2000), (0x1000, 0x3000)]),
+            "a generic instantiation is an edge; the helper call and the branch inside the body are not"
         );
         assert_eq!(
             index.uses.iter().map(|u| u.2.as_str()).collect::<Vec<_>>(),
@@ -300,5 +345,7 @@ mod tests {
         assert_eq!(read.resolve("N.C.OnClick"), [0x2000]);
         assert_eq!(read.resolve("0x1000"), [0x1000]);
         assert_eq!(read.names(0x2000), ["N.C.OnClick"]);
+        assert_eq!(read.resolve("ViewMgr.ShowView<object>"), [0x3000]);
+        assert_eq!(read.names(0x3000), ["ViewMgr.ShowView<object>"]);
     }
 }
