@@ -1460,7 +1460,7 @@ pub fn spawn_retained_panel_into(
             clips.push(BoundUiAnimClip {
                 name: clip.name.clone(),
                 duration_secs: clip.duration_secs,
-                looping: is_continuous_loop_clip(&clip.name),
+                looping: is_continuous_loop_clip(&clip.name) || clip.loop_time,
                 targets,
             });
         }
@@ -1477,7 +1477,8 @@ pub fn spawn_retained_panel_into(
             let active_clips = clips
                 .iter()
                 .enumerate()
-                .filter_map(|(idx, clip)| clip.looping.then_some(idx))
+                // `loop_time` repeats a clip while it plays, it does not start it.
+                .filter_map(|(idx, clip)| is_continuous_loop_clip(&clip.name).then_some(idx))
                 .collect::<Vec<_>>();
             let playing = !active_clips.is_empty();
             let anim_entity = frame
