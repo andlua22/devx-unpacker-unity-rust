@@ -526,6 +526,46 @@ fn drop_implicit_object_ctor(stmts: &mut Vec<Stmt>) -> usize {
     n
 }
 
+/// Run over a `bool` method after the last pass that builds a returned
+/// ternary (`return_ternary`).
+pub(crate) fn fold_null_bool_returns(stmts: &mut Vec<Stmt>) -> usize {
+    walk_lists(stmts, &mut |list| {
+        let mut n = 0;
+        for s in list.iter_mut() {
+            if let Stmt::Return(Some(e)) = s {
+                if fold_null_arm_to_false(e) > 0 {
+                    n += 1 + fold_bool_cond(e, true);
+                }
+            }
+        }
+        n
+    })
+}
+
+/// `x != null ? a : x` returned by a `bool` method: the arm that names `x`
+/// runs only where `x` is null, so it returns false.
+fn fold_null_arm_to_false(e: &mut Expr) -> usize {
+    let Expr::Cond(cond, a, b) = e else { return 0 };
+    let Expr::Cmp(kind, lhs, rhs) = cond.as_ref() else {
+        return 0;
+    };
+    let tested = match (lhs.as_ref(), rhs.as_ref()) {
+        (x, Expr::Null | Expr::Int(0)) => x,
+        (Expr::Null | Expr::Int(0), x) => x,
+        _ => return 0,
+    };
+    let null_arm = match kind {
+        CmpKind::Ne => b,
+        CmpKind::Eq => a,
+        _ => return 0,
+    };
+    if null_arm.as_ref() != tested {
+        return 0;
+    }
+    **null_arm = Expr::Bool(false);
+    1
+}
+
 fn fold_stmt_exprs(s: &mut Stmt, ret: &RetInfo) -> usize {
     let mut n = 0;
     let mut fold = |e: &mut Expr| {
@@ -1506,6 +1546,43 @@ mod tests {
             other => panic!("expected merged ctor args, got {other:?}"),
         }
         assert_eq!(stmts.len(), 1, "{stmts:?}");
+    }
+
+    #[test]
+    fn the_null_arm_of_a_bool_return_is_false() {
+        let cmp = |k, a: Expr| Expr::Cmp(k, Box::new(a), Box::new(Expr::Int(0)));
+        let found = || cmp(CmpKind::Gt, var("n"));
+        // `if (cond) return a; return b;`, folded as the last passes do it.
+        let tails = |cond, a, b| {
+            let mut stmts = vec![
+                Stmt::If {
+                    cond,
+                    then_body: vec![Stmt::Return(Some(a))],
+                    else_body: vec![],
+                },
+                Stmt::Return(Some(b)),
+            ];
+            crate::recovery::reconstruct::return_ternary::apply(&mut stmts);
+            stmts
+        };
+        let want = Expr::Bin(
+            BinOp::AndAlso,
+            Box::new(cmp(CmpKind::Ne, var("x"))),
+            Box::new(found()),
+        );
+        for mut stmts in [
+            tails(cmp(CmpKind::Ne, var("x")), found(), var("x")),
+            tails(cmp(CmpKind::Eq, var("x")), var("x"), found()),
+        ] {
+            assert_eq!(fold_null_bool_returns(&mut stmts), 2, "{stmts:?}");
+            assert!(
+                matches!(&stmts[..], [Stmt::Return(Some(e))] if *e == want),
+                "{stmts:?}"
+            );
+        }
+        // Another value than the tested one stays.
+        let mut other = tails(cmp(CmpKind::Ne, var("x")), found(), var("y"));
+        assert_eq!(fold_null_bool_returns(&mut other), 0, "{other:?}");
     }
 
     #[test]

@@ -19755,6 +19755,9 @@ pub fn render_method_csharp_full_chains_with_options(
     }
     let merged_final = super::reconstruct::merge_guards::apply(&mut body_stmts);
     let ternary_final = super::reconstruct::return_ternary::apply(&mut body_stmts);
+    if ret_info.is_bool {
+        super::reconstruct::expr_cleanup::fold_null_bool_returns(&mut body_stmts);
+    }
     if crate::recovery::env_flags::flag("ILR_RECON") && (merged_final > 0 || ternary_final > 0) {
         eprintln!(
             "[recon] final polish: {merged_final} guard(s) merged, {ternary_final} tail return(s) folded"
