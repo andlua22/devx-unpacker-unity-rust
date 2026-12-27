@@ -15,6 +15,15 @@
 # wq_m4_1. The new files are skinned, so wq_bishou_1_10001, wq_bq_1, wq_c4, wq_cfq_1, wq_mg4_1
 # and wq_sdq_2 also render in another place than the live ones, which glbcmp.py does not see,
 # and weapon_hand_socket_transform (actor_rig.rs) corrects for the live placement.
+#
+# 2026-12-28: wq_m4_1, wq_bq_1, wq_cfq_1 and wq_sdq_2 were replaced too. Their old files are a
+# static mesh under the renderer node's transform; Unity places a skinned mesh by its bones, so
+# the M4 and the shotgun were held rolled and the FAMAS pointed up (the AKM was rolled by its
+# correction in actor_rig.rs). In the new files the M4, AKM and shotgun vertices, as drawn, are
+# the old vertices without that transform, and the muzzle and sight nodes did not move.
+# wq_vss_1_10001 was not exported again: unroot.py on the live file drops the root pitch it kept.
+# glbcmp.py fails on it for that reason (its bounds turn 90 degrees about X).
+# All five were looked at in the lobby and in battle, before and after.
 
 shaders:
   # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
