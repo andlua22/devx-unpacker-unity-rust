@@ -1775,8 +1775,8 @@ fn strip_class_init_guards_list(stmts: &mut Vec<Stmt>) -> usize {
     let mut count = 0;
     let mut i = 0;
     while i < stmts.len() {
-        if is_class_init_guard(&stmts[i]) {
-            stmts.remove(i);
+        if let Some(rest) = strip_class_init_guard_stmt(&stmts[i]) {
+            stmts.splice(i..i + 1, rest);
             count += 1;
         } else if let Some(body) = unwrap_byte_static_guard(&stmts[i]) {
             // Replace the guard `if` with its body (minus the flag store). The
@@ -1903,24 +1903,111 @@ fn unwrap_byte_static_guard(stmt: &Stmt) -> Option<Vec<Stmt>> {
     Some(body)
 }
 
-/// Is this statement an IL2CPP class initialization guard?
-fn is_class_init_guard(stmt: &Stmt) -> bool {
+/// What stands in place of an `if` without `else` that calls
+/// `IL2CPP_ClassInit`, or `None` for any other statement.
+///
+/// A body that only does the guard's own work goes with the `if`. A body that
+/// does more keeps it: the structurer can leave the rest of the method inside
+/// the guard. Where the condition tests an initialization flag, the initialized
+/// path runs the rest too, so it takes the place of the `if`. Any other
+/// condition stays.
+fn strip_class_init_guard_stmt(stmt: &Stmt) -> Option<Vec<Stmt>> {
     let Stmt::If {
-        cond: _,
+        cond,
         then_body,
         else_body,
     } = stmt
     else {
-        return false;
+        return None;
     };
-
-    // Must have no else-body.
-    if !else_body.is_empty() {
-        return false;
+    if !else_body.is_empty() || !then_body.iter().any(stmt_is_class_init_call) {
+        return None;
     }
+    if then_body.iter().all(is_class_init_filler) {
+        return Some(Vec::new());
+    }
+    // A call whose result the body reads stays, as the only thing that
+    // defines that name.
+    let result_read = |s: &Stmt| {
+        matches!(s, Stmt::Assign(name, _, _) if reads_outside_own_assigns(then_body, name) > 0)
+    };
+    let rest: Vec<Stmt> = then_body
+        .iter()
+        .filter(|s| {
+            !is_static_flag_store(s) && (!stmt_is_class_init_call(s) || result_read(s))
+        })
+        .cloned()
+        .collect();
+    let test = is_class_init_test(cond);
+    if !test && rest.len() == then_body.len() {
+        return None;
+    }
+    Some(if test {
+        rest
+    } else {
+        vec![Stmt::If {
+            cond: cond.clone(),
+            then_body: rest,
+            else_body: Vec::new(),
+        }]
+    })
+}
 
-    // Then-body must contain at least one IL2CPP_ClassInit call.
-    then_body.iter().any(|s| stmt_is_class_init_call(s))
+/// The init call, the flag store, or a copy into a local without a call (the
+/// class pointer loaded again), also when nested in further `if`s.
+fn is_class_init_filler(s: &Stmt) -> bool {
+    if stmt_is_class_init_call(s) || is_static_flag_store(s) {
+        return true;
+    }
+    match s {
+        Stmt::Declare(..) => true,
+        Stmt::Assign(target, _, value) => {
+            !target.contains(['.', '*', '[', '>']) && !super::expr_has_call(value)
+        }
+        Stmt::If {
+            cond,
+            then_body,
+            else_body,
+        } => {
+            !super::expr_has_call(cond)
+                && then_body.iter().chain(else_body).all(is_class_init_filler)
+        }
+        _ => false,
+    }
+}
+
+/// `*(byte*)(ADDR …) = 1` at a literal address, or the same store once named.
+fn is_static_flag_store(s: &Stmt) -> bool {
+    matches!(
+        s,
+        Stmt::Assign(target, _, Expr::Int(1))
+            if target.starts_with("*(byte*)(0x") || target.starts_with("ClassInit.")
+    )
+}
+
+/// A zero test of an initialization flag: the class's `cctor_finished` (+0xE0)
+/// or init bits (+0x132), or a byte flag at a literal address.
+fn is_class_init_test(cond: &Expr) -> bool {
+    let zero = |e: &Expr| matches!(e, Expr::Int(0));
+    let tested = match cond {
+        Expr::Cmp(CmpKind::Eq, a, b) if zero(b) => a.as_ref(),
+        Expr::Cmp(CmpKind::Eq, a, b) if zero(a) => b.as_ref(),
+        Expr::Not(inner) => match inner.as_ref() {
+            Expr::Cmp(CmpKind::Ne, a, b) if zero(b) => a.as_ref(),
+            other => other,
+        },
+        _ => return false,
+    };
+    let tested = match tested {
+        Expr::Bin(BinOp::And, a, b) if matches!(**b, Expr::Int(1)) => a.as_ref(),
+        other => other,
+    };
+    match tested {
+        Expr::RawDeref(_, 0xE0 | 0x132, _) => true,
+        Expr::RawDeref(base, _, 1) => matches!(**base, Expr::Int(_)),
+        Expr::StaticField(ty, _) => ty == "ClassInit",
+        _ => false,
+    }
 }
 
 /// Is this statement a call to `IL2CPP_ClassInit`?
@@ -8350,6 +8437,77 @@ mod tests {
         let n = apply(&mut stmts);
         assert_eq!(n, 1, "class init guard should be stripped");
         assert!(stmts.is_empty());
+    }
+
+    fn init_call() -> Stmt {
+        Stmt::Assign(
+            "v2".into(),
+            None,
+            Expr::Call {
+                recv: None,
+                name: "IL2CPP_ClassInit".into(),
+                args: vec![v("klass")],
+            },
+        )
+    }
+
+    fn zero_test(e: Expr) -> Expr {
+        Expr::Cmp(CmpKind::Eq, Box::new(e), Box::new(Expr::Int(0)))
+    }
+
+    fn live_call() -> Stmt {
+        Stmt::Eval(Expr::Call {
+            recv: None,
+            name: "Utils.TriggerEvent".into(),
+            args: vec![],
+        })
+    }
+
+    /// The structurer can leave the rest of a method inside the guard.
+    #[test]
+    fn class_init_guard_keeps_the_code_behind_the_init_call() {
+        let flag = Expr::RawDeref(Box::new(v("klass")), 224, 4);
+        let mut stmts = vec![Stmt::If {
+            cond: zero_test(flag),
+            then_body: vec![init_call(), live_call(), Stmt::Return(None)],
+            else_body: vec![],
+        }];
+        assert_eq!(strip_class_init_guards(&mut stmts), 1);
+        assert_eq!(stmts.len(), 2, "{stmts:?}");
+        assert!(matches!(&stmts[0], Stmt::Eval(Expr::Call { name, .. }) if name == "Utils.TriggerEvent"));
+        assert!(matches!(stmts[1], Stmt::Return(None)));
+    }
+
+    #[test]
+    fn a_real_condition_round_a_class_init_call_stays() {
+        let mut stmts = vec![Stmt::If {
+            cond: v("isDead"),
+            then_body: vec![init_call(), live_call()],
+            else_body: vec![],
+        }];
+        assert_eq!(strip_class_init_guards(&mut stmts), 1);
+        assert!(
+            matches!(&stmts[..], [Stmt::If { then_body, .. }] if matches!(&then_body[..], [Stmt::Eval(_)])),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
+    fn class_init_call_whose_result_the_rest_reads_stays() {
+        let flag = Expr::RawDeref(Box::new(v("klass")), 306, 1);
+        let mut stmts = vec![Stmt::If {
+            cond: zero_test(flag),
+            then_body: vec![
+                init_call(),
+                Stmt::Return(Some(Expr::RawDeref(Box::new(v("v2")), 184, 8))),
+            ],
+            else_body: vec![],
+        }];
+        assert_eq!(strip_class_init_guards(&mut stmts), 1);
+        assert!(
+            matches!(&stmts[..], [Stmt::Assign(n, _, _), Stmt::Return(Some(_))] if n == "v2"),
+            "{stmts:?}"
+        );
     }
 
     #[test]
