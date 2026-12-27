@@ -1637,7 +1637,7 @@ pub fn infer_ir_type_map(
     }
     let info = super::super::ir::infer_ir_types_seeded(&ir.insns, maps, &seeds);
 
-    let mut out: HashMap<String, i32> = HashMap::new();
+    let mut named: Vec<(String, i32)> = Vec::new();
     for (&version, &ty) in &info.version_types {
         let Some(tdi) = ty.tdi() else {
             if std::env::var("ILR_FADBG").is_ok() {
@@ -1663,18 +1663,11 @@ pub fn infer_ir_type_map(
         } else {
             format!("v{li}")
         };
-        // Equal-only at the name level too: two versions sharing a display
-        // name (only possible for `this`/a parameter) must agree.
-        match out.get(&name) {
-            None => {
-                out.insert(name, tdi);
-            }
-            Some(&prev) if prev == tdi => {}
-            Some(_) => {
-                out.remove(&name);
-            }
-        }
+        named.push((name, tdi));
     }
+    // Equal-only at the name level too: two versions sharing a display name
+    // must agree.
+    let out = types_all_versions_agree_on(named);
     if std::env::var("ILR_FADBG").is_ok() {
         let mut rows: Vec<_> = out.iter().collect();
         rows.sort();
@@ -1694,6 +1687,20 @@ pub fn infer_ir_type_map(
         }
     }
     out
+}
+
+/// The names whose versions were all given one type.
+fn types_all_versions_agree_on(named: Vec<(String, i32)>) -> HashMap<String, i32> {
+    let mut seen: HashMap<String, Option<i32>> = HashMap::new();
+    for (name, tdi) in named {
+        let slot = seen.entry(name).or_insert(Some(tdi));
+        if *slot != Some(tdi) {
+            *slot = None;
+        }
+    }
+    seen.into_iter()
+        .filter_map(|(name, tdi)| Some((name, tdi?)))
+        .collect()
 }
 
 /// `ManagedType` → the IR lattice's instance/address type, when it carries a
@@ -2836,6 +2843,17 @@ mod tests {
     /// structure. `cfg.GiftBagModelCfg.allList._items` was typed as
     /// `GiftBagModelCfg`, and the array's length at +24 printed as its field
     /// `skinIds`.
+    /// A third version must not restore the type that two others disagreed on:
+    /// which two came first is HashMap order.
+    #[test]
+    fn a_name_with_conflicting_version_types_stays_untyped() {
+        let named = |tdis: &[i32]| tdis.iter().map(|&t| ("v1".to_string(), t)).collect();
+        for order in [[1, 2, 3], [1, 2, 2], [2, 2, 1]] {
+            assert!(types_all_versions_agree_on(named(&order)).is_empty(), "{order:?}");
+        }
+        assert_eq!(types_all_versions_agree_on(named(&[4, 4])).get("v1"), Some(&4));
+    }
+
     #[test]
     fn a_load_below_a_class_slot_is_not_the_class() {
         let maps = make_test_maps_with_tdi_names();

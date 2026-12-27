@@ -38,14 +38,13 @@
 //! other end. A bare compare-against-0 next to a plain `x = 1` is a null-check
 //! raise or a type-init helper, not a static-init guard, and must stay unnamed.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Mutex, OnceLock};
 
 use super::ir::{CompareKind, Insn, Op, Operand};
 
 /// The role table a call target can be recorded under. See [`RuntimeHelper`].
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum RuntimeHelper {
     /// `if (guard == 0) { ClassInit(cls); guard = 1; }` — the static-constructor
     /// guard. `ClassInit` here is the runtime entry point that runs the type's
@@ -126,19 +125,77 @@ pub fn seed(target: u64, role: RuntimeHelper) {
     }
 }
 
-static FROZEN: AtomicBool = AtomicBool::new(false);
-
-/// Close the table. Methods render in parallel, and a call site that could still
-/// change a role made a method's text depend on which methods ran before it.
-pub fn freeze() {
-    FROZEN.store(true, Ordering::Release);
+/// Methods render in parallel, and a call site that could change a role while
+/// they do made a method's text depend on which methods ran before it. The
+/// table therefore changes in two steps: during [`collect`] call sites only
+/// vote, and after [`freeze`] they do nothing.
+#[derive(Default)]
+struct Votes {
+    collecting: bool,
+    frozen: bool,
+    by_target: HashMap<u64, BTreeMap<RuntimeHelper, usize>>,
 }
 
-/// Record that `target` behaves as `role`. Called once per agreeing call site;
-/// repeated notes for the same target are idempotent. Ignored after [`freeze`].
-pub fn note(target: u64, role: RuntimeHelper) {
-    if FROZEN.load(Ordering::Acquire) {
+fn votes() -> &'static Mutex<Votes> {
+    static V: OnceLock<Mutex<Votes>> = OnceLock::new();
+    V.get_or_init(Default::default)
+}
+
+/// Count the votes of the call sites instead of taking the last one.
+pub fn collect() {
+    if let Ok(mut v) = votes().lock() {
+        v.collecting = true;
+    }
+}
+
+/// Give every voted target its role and close the table.
+pub fn freeze() {
+    let Ok(mut v) = votes().lock() else {
         return;
+    };
+    let voted = std::mem::take(&mut v.by_target);
+    for (target, roles) in voted {
+        // An imported function that is not part of the runtime API is what its
+        // symbol says, whatever its call sites look like.
+        if is_non_entry(target) || symbol_of(target).is_some_and(|s| !s.starts_with("il2cpp_")) {
+            continue;
+        }
+        if let (Some(role), Ok(mut t)) = (settle(&roles), table().lock()) {
+            t.insert(target, role);
+        }
+    }
+    v.collecting = false;
+    v.frozen = true;
+}
+
+/// One role from the votes of a target. The guard round a metadata initializer
+/// has the shape of a class-init guard, so a target with both is the former.
+/// Otherwise the role with the most sites wins, and a tie goes to the role that
+/// is declared first.
+fn settle(roles: &BTreeMap<RuntimeHelper, usize>) -> Option<RuntimeHelper> {
+    let init = roles.contains_key(&RuntimeHelper::MetadataInit);
+    roles
+        .iter()
+        .filter(|(role, _)| !(init && **role == RuntimeHelper::ClassInit))
+        .rev()
+        .max_by_key(|(_, sites)| **sites)
+        .map(|(role, _)| *role)
+}
+
+/// Record that `target` behaves as `role`. Repeated notes for the same target
+/// are idempotent, except during [`collect`], where each is a vote for a target
+/// that has no role yet. Ignored after [`freeze`].
+pub fn note(target: u64, role: RuntimeHelper) {
+    if let Ok(mut v) = votes().lock() {
+        if v.frozen {
+            return;
+        }
+        if v.collecting {
+            if role_of(target).is_none() {
+                *v.by_target.entry(target).or_default().entry(role).or_default() += 1;
+            }
+            return;
+        }
     }
     if let Ok(mut t) = table().lock() {
         t.insert(target, role);
@@ -1232,6 +1289,44 @@ mod tests {
         assert_eq!(role_of(0xd00001), Some(RuntimeHelper::ObjectNew));
         assert_eq!(role_of(0xd00002), None);
         assert_eq!(role_of(0xd00003), Some(RuntimeHelper::MetadataInit));
+    }
+
+    /// The helpers that only call sites identify are settled from every site
+    /// at once, so which method was lifted first does not matter.
+    #[test]
+    fn votes_settle_the_roles_that_the_build_left_open() {
+        use RuntimeHelper::{Box as Boxed, ClassInit, IsInst, MetadataInit, ObjectNew};
+        note(0xe00001, ObjectNew);
+        note_symbol_name(0xe00005, "memcpy".into());
+        note_symbol_name(0xe00006, "il2cpp_value_box".into());
+        mark_non_entry(0xe00007);
+        collect();
+        // A role the build proved takes no vote.
+        note_shape(0xe00001, Boxed);
+        // The init guard has the shape of a class-init guard too.
+        for _ in 0..3 {
+            note_shape(0xe00002, ClassInit);
+        }
+        note_shape(0xe00002, MetadataInit);
+        // Otherwise the most sites win, and a tie is settled the same way in
+        // either order.
+        note_shape(0xe00003, Boxed);
+        note_shape(0xe00003, IsInst);
+        note_shape(0xe00003, IsInst);
+        note_shape(0xe00004, IsInst);
+        note_shape(0xe00004, Boxed);
+        note_shape(0xe00005, Boxed);
+        note_shape(0xe00006, Boxed);
+        note_shape(0xe00007, Boxed);
+        assert_eq!(role_of(0xe00002), None, "a vote is not a role yet");
+        freeze();
+        assert_eq!(role_of(0xe00001), Some(ObjectNew));
+        assert_eq!(role_of(0xe00002), Some(MetadataInit));
+        assert_eq!(role_of(0xe00003), Some(IsInst));
+        assert_eq!(role_of(0xe00004), Some(Boxed));
+        assert_eq!(role_of(0xe00005), None, "memcpy is not a runtime helper");
+        assert_eq!(role_of(0xe00006), Some(Boxed));
+        assert_eq!(role_of(0xe00007), None, "not a function entry");
     }
 
     #[test]

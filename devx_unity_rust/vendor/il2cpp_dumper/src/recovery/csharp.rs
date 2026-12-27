@@ -19946,12 +19946,11 @@ pub fn decompile_methods_to_csharp(
     let mut ctx = super::RecoveryContext::build(executor, metadata, il2cpp);
     ctx.include_assemblies = config.dump_pseudo_c_include_assemblies.clone();
     ctx.max_method_bytes = effective_max_method_bytes(ctx.max_method_bytes, config);
-    // The helper table is complete here. Seed the metadata initializers the
-    // build found but gave no role, then let no call site change it.
+    // Seed the metadata initializers the build found but gave no role. What
+    // only call sites can identify is voted on before any method renders.
     for &target in &ctx.maps.metadata_init {
         super::runtime_helpers::seed(target, super::runtime_helpers::RuntimeHelper::MetadataInit);
     }
-    super::runtime_helpers::freeze();
     // Grade every method unless asked not to. The verifier's per-method hook is
     // `ILR_VERIFY`; setting it here makes the graded output the DEFAULT rather
     // than an opt-in debug mode, which is what turns the census numbers from a
@@ -20254,7 +20253,9 @@ pub fn decompile_methods_to_csharp(
     }
     let results: HashMap<u64, String> = {
         let t_render = std::time::Instant::now();
-        let render_one = |(rva, sig): &(u64, &Sig)| -> Option<(u64, String)> {
+        // With `lift_only` a method is lifted for the votes of its call sites
+        // and not rendered.
+        let render_one = |(rva, sig): &(u64, &Sig), lift_only: bool| -> Option<(u64, String)> {
             // The largest body this pass will decompile.
             //
             // It was 6 KB, which SILENTLY skipped every method bigger than
@@ -20359,9 +20360,11 @@ pub fn decompile_methods_to_csharp(
                 .map(|ms| std::time::Instant::now() + std::time::Duration::from_millis(ms));
             super::verify::clear_graded();
             super::verify::set_tv_source("cs");
-            let result = match ctx
-                .recover_ir_deadline(&bytes, *rva, &seed, metadata, il2cpp, deadline)
-            {
+            let ir = ctx.recover_ir_deadline(&bytes, *rva, &seed, metadata, il2cpp, deadline);
+            if lift_only {
+                return None;
+            }
+            let result = match ir {
                 Some(ir) => {
                     // `ILR_VERIFY=1` inside the pipeline can only run when
                     // `recover_ir_deadline` reaches its verification stage. A
@@ -20469,6 +20472,13 @@ pub fn decompile_methods_to_csharp(
             result
         };
         let render_fn = || -> HashMap<u64, String> {
+            // Which runtime helper a call site shows is settled from all sites
+            // before any method is rendered with the answer.
+            super::runtime_helpers::collect();
+            method_list.par_iter().for_each(|method| {
+                render_one(method, true);
+            });
+            super::runtime_helpers::freeze();
             // A delegate construction folds the body of the lambda it names, so
             // the lambda methods render first and everything else only reads
             // their bodies. Without this a method found a body or not by the
@@ -20481,10 +20491,13 @@ pub fn decompile_methods_to_csharp(
                 .par_iter()
                 .filter(|(_, sig)| lambda_names.contains(&sig.name))
                 .for_each(|method| {
-                    render_one(method);
+                    render_one(method, false);
                 });
             publish_lambda_bodies();
-            method_list.par_iter().filter_map(render_one).collect()
+            method_list
+                .par_iter()
+                .filter_map(|method| render_one(method, false))
+                .collect()
         };
         let r = if let Some(ref pool) = render_pool {
             pool.install(render_fn)

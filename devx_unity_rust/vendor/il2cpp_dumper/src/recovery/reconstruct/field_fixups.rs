@@ -427,19 +427,21 @@ fn name_scalar_factors(stmts: &mut Vec<Stmt>, n: &mut usize) {
         }
     }
     scan(stmts, &mut defs, &mut reads, &mut mul_reads, &mut others);
-    let mut rename_to: Option<String> = None;
-    for (name, d) in &defs {
-        if *d < 2 || others.contains(name) || others.contains("scale") {
-            continue;
-        }
-        let total = reads.get(name).copied().unwrap_or(0);
-        let mul = mul_reads.get(name).copied().unwrap_or(0);
-        if total > 0 && mul == total {
-            rename_to = Some(name.clone());
-            break;
-        }
-    }
-    let Some(from) = rename_to else { return };
+    // The first of them by number: HashMap order must not say which.
+    let rename_to = defs
+        .iter()
+        .filter(|(name, d)| {
+            let total = reads.get(*name).copied().unwrap_or(0);
+            let mul = mul_reads.get(*name).copied().unwrap_or(0);
+            **d >= 2
+                && !others.contains(*name)
+                && !others.contains("scale")
+                && total > 0
+                && mul == total
+        })
+        .map(|(name, _)| name)
+        .min_by_key(|name| (name.len(), *name));
+    let Some(from) = rename_to.cloned() else { return };
     let mut target = "scale".to_string();
     if others.contains(&target) || defs.contains_key(&target) {
         let mut k = 2;
@@ -754,6 +756,28 @@ mod tests {
 
     fn v(n: &str) -> Expr {
         Expr::Var(n.to_string())
+    }
+
+    /// Only one of two factors can be `scale`, and it must be the same one in
+    /// every process.
+    #[test]
+    fn the_first_of_two_scalar_factors_is_named_scale() {
+        let assign = |n: &str, e: Expr| Stmt::Assign(n.into(), None, e);
+        for _ in 0..32 {
+            let mut stmts = vec![
+                assign("v10", Expr::Int(1)),
+                assign("v10", Expr::Int(2)),
+                assign("v9", Expr::Int(3)),
+                assign("v9", Expr::Int(4)),
+                Stmt::Eval(Expr::Bin(BinOp::Mul, Box::new(v("v9")), Box::new(v("v10")))),
+            ];
+            let mut n = 0;
+            name_scalar_factors(&mut stmts, &mut n);
+            assert!(
+                matches!(&stmts[2], Stmt::Assign(t, _, _) if t == "scale"),
+                "{stmts:?}"
+            );
+        }
     }
 
     #[test]

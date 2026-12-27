@@ -1213,18 +1213,23 @@ fn receiver_method_type(cell: &str, name: &str, ctx: &CellCtx<'_>) -> Option<Typ
 
 fn field_name_type(name: &str, ctx: &CellCtx<'_>) -> Option<TypeKey> {
     let owners = ctx.index.field_owner.get(name)?;
-    let mut out: Option<&(String, i32)> = None;
-    for owner in owners {
-        match out {
-            None => out = Some(owner),
-            Some(prev) if prev.0 == owner.0 => {}
-            Some(_) => return None,
-        }
+    let (decl, _) = owners.first()?;
+    if owners.iter().any(|(other, _)| other != decl) {
+        return None;
     }
-    let (decl, tdi) = out?;
+    // The list holds the declaring type and every type that inherits the field,
+    // so the index is that of the owner all the others derive from. Two
+    // unrelated types of one name have none: the name holds, the index does not.
+    let chains = &ctx.maps.type_parent_chains;
+    let is_root = |root: i32| {
+        owners
+            .iter()
+            .all(|(_, t)| *t == root || chains.get(t).is_some_and(|c| c.contains(&root)))
+    };
+    let tdi = owners.iter().map(|(_, t)| *t).find(|t| is_root(*t));
     Some(TypeKey {
         name: decl.rsplit('.').next().unwrap_or(decl).to_string(),
-        tdi: *tdi,
+        tdi: tdi.unwrap_or(-1),
         tag: TAG_CLASS,
     })
 }
@@ -2163,5 +2168,36 @@ mod tests {
         let t = format!("{stmts:?}");
         assert!(t.contains("timeSpan"), "{t}");
         assert!(!t.contains("stack_60"), "{t}");
+    }
+
+    fn maps_with_fields(fields: &[(i32, &str, &str)]) -> ResolveMaps {
+        let mut maps = ResolveMaps::default();
+        for (tdi, field, decl) in fields {
+            maps.field_layouts
+                .insert((*tdi, 16), (field.to_string(), decl.to_string()));
+        }
+        maps
+    }
+
+    fn field_name_tdi(maps: &ResolveMaps, name: &str) -> Option<i32> {
+        let index = CallSigIndex::build(maps);
+        let (types, mty) = (HashMap::new(), HashMap::new());
+        field_name_type(name, &CellCtx::new(&index, maps, &types, &mty, -1)).map(|k| k.tdi)
+    }
+
+    #[test]
+    fn a_field_two_types_of_one_name_declare_names_no_type_index() {
+        let maps = maps_with_fields(&[(223, "IsBroken", "Part"), (8812, "IsBroken", "Part")]);
+        assert_eq!(field_name_tdi(&maps, "IsBroken"), Some(-1));
+    }
+
+    #[test]
+    fn an_inherited_field_names_the_type_that_declares_it() {
+        let fields: Vec<(i32, &str, &str)> = (10..50).map(|t| (t, "hp", "Base")).collect();
+        let mut maps = maps_with_fields(&fields);
+        for t in 11..50 {
+            maps.type_parent_chains.insert(t, vec![10]);
+        }
+        assert_eq!(field_name_tdi(&maps, "hp"), Some(10));
     }
 }

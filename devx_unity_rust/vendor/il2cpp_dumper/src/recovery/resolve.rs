@@ -2348,7 +2348,11 @@ fn key_function_recovery(
         // cctor byte / method slots). NOT managed logic — the C# source never
         // had these calls. Drop them entirely instead of rendering
         // `fn_4a58b98(...)` noise that misreads as a real operation.
-        if !wants_object_new && maps.metadata_init.contains(&t) {
+        if !wants_object_new
+            && (maps.metadata_init.contains(&t)
+                || super::runtime_helpers::role_of(t)
+                    == Some(super::runtime_helpers::RuntimeHelper::MetadataInit))
+        {
             // NEVER drop a call whose return value is consumed downstream.
             // The init-shape detector matches shared helpers that ALSO
             // allocate (`il2cpp_codegen_object_new` checks the class-init
@@ -8690,6 +8694,22 @@ mod indirect_target_tests {
             super::super::runtime_helpers::role_of(0x1302420),
             Some(super::super::runtime_helpers::RuntimeHelper::MetadataInit)
         );
+    }
+
+    /// A live slot names no usage cell, so the call's shape proves nothing. The
+    /// role that other sites settled still says what the call is.
+    #[test]
+    fn a_known_metadata_init_helper_is_dropped_without_a_usage_cell() {
+        let (mut insns, mut maps) = init_call_shape(false);
+        maps.literal_index_by_addr.clear();
+        super::super::runtime_helpers::note(
+            0x1302420,
+            super::super::runtime_helpers::RuntimeHelper::MetadataInit,
+        );
+        let mut stats = ResolveStats::default();
+        key_function_recovery(&mut insns, &maps, &HashMap::new(), &mut stats);
+
+        assert!(matches!(insns[2].op, Op::Nop), "got {:?}", insns[2].op);
     }
 
     /// The same call with a live result must be KEPT: dropping it would delete
