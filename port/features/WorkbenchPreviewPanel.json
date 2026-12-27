@@ -2,7 +2,7 @@
   "id": "WorkbenchPreviewPanel",
   "kind": "panel",
   "title": "WorkbenchPreviewPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -87,5 +87,6 @@
     "plugin": "WorkbenchPreviewPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "cd6a238b1f711669f8e89c895f652cb6e1d6566ae881e0e82de6c4a1e149cda4"
 }

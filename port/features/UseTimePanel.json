@@ -2,7 +2,7 @@
   "id": "UseTimePanel",
   "kind": "panel",
   "title": "UseTimePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "UseTimePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f75ded2831456fc7e2bd97b5fc8cacfaefa62f7c2e6c665a3543f97d681d0a31"
 }

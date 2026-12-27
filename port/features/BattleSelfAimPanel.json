@@ -2,7 +2,7 @@
   "id": "BattleSelfAimPanel",
   "kind": "panel",
   "title": "BattleSelfAimPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -66,5 +66,6 @@
     "plugin": "BattleSelfAimPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a4b9fd941fe3bb71ba24765c6f2d44893ad99c13d4843711ae2c85edabf4e7f0"
 }

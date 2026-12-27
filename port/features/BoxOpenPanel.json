@@ -2,7 +2,7 @@
   "id": "BoxOpenPanel",
   "kind": "panel",
   "title": "BoxOpenPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -80,5 +80,6 @@
     "plugin": "BoxOpenPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "70bd3f02e09376c33b8da28368fd16ff252d043e3c29301093fa2be214de99fe"
 }

@@ -2,7 +2,7 @@
   "id": "MainTimeMallShowPanel",
   "kind": "panel",
   "title": "MainTimeMallShowPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2032,
   "deps": [],
   "source": {
@@ -194,5 +194,6 @@
     "plugin": "MainTimeMallShowPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a9468f3420f65200aa71b659ec5ad7f60fa666fa0b29ea13a78c03f1909b25b7"
 }

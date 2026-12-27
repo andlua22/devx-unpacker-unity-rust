@@ -160,5 +160,5 @@
     "The notice text comes from a remote server, so the notice page is empty until NoticeContent is set.",
     "LoginPanel.onShow (not ported) shows the notice by itself while LoginMgr.showNotice is set."
   ],
-  "installed_sha256": "835af56eda50a36e850d451ebaad3684c15aa89d01e30310911f3533478971a8"
+  "installed_sha256": "1a876be700e74915cd07eb6a405a27cb813c9222e00746fc76ecb440500938ae"
 }

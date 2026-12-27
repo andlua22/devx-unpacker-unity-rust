@@ -2,7 +2,7 @@
   "id": "SelectActivity",
   "kind": "panel",
   "title": "SelectActivity",
-  "status": "todo",
+  "status": "installed",
   "priority": 1024,
   "deps": [],
   "source": {
@@ -140,5 +140,6 @@
     "plugin": "SelectActivityPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b5449e30e6ce25917f5b64565a252b4a9bbb065a9163811bb786f839bf467348"
 }

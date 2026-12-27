@@ -2,7 +2,7 @@
   "id": "BattleSaveSelfPanel",
   "kind": "panel",
   "title": "BattleSaveSelfPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -98,5 +98,6 @@
     "plugin": "BattleSaveSelfPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "af29e1516e1ed8637f689f69329e8e3ec09838869dbbda49a17d6cf309739bb9"
 }

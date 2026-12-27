@@ -2,7 +2,7 @@
   "id": "LadderItemSelectPanel",
   "kind": "panel",
   "title": "LadderItemSelectPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999014,
   "deps": [],
   "source": {
@@ -91,5 +91,6 @@
     "plugin": "LadderItemSelectPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5056c2ab00c326b97f7ff0c6f4f48837fa664a8bd159523894c26dce224d2b9c"
 }

@@ -2,7 +2,7 @@
   "id": "BaseUpgradePanel",
   "kind": "panel",
   "title": "BaseUpgradePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999034,
   "deps": [],
   "source": {
@@ -196,5 +196,6 @@
     "plugin": "BaseUpgradePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7237837ec8da31586b93aa5045bf4cb3e9656edcf5bd9e4e9f4fea2f0b6dc793"
 }

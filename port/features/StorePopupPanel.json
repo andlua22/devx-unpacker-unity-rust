@@ -124,5 +124,6 @@
     "plugin": "StorePopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8a0a4d65dbb9c80cdc914f97fb9e56d8bdb1013c96cc8666e09f7130218da19a"
 }

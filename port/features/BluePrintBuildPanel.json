@@ -234,5 +234,6 @@
     "plugin": "BluePrintBuildPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2761ef1cc49eb72f460f2b6404a92585157df2320156e06d4363a4414d0b2d71"
 }

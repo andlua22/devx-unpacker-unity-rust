@@ -2,7 +2,7 @@
   "id": "StealPanel",
   "kind": "panel",
   "title": "StealPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999026,
   "deps": [],
   "source": {
@@ -152,5 +152,6 @@
     "plugin": "StealPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "190a822cac9af7e821962971b82fdda8c3d10cc2ac512c3230303a338b6b9903"
 }

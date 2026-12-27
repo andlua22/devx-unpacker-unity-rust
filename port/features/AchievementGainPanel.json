@@ -2,7 +2,7 @@
   "id": "AchievementGainPanel",
   "kind": "panel",
   "title": "AchievementGainPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "AchievementGainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "33059ad3a0ceed2a8bcff89035e3c27fe8203499bb2a90dbe50fd9d641e64eb2"
 }

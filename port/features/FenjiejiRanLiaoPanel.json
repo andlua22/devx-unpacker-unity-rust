@@ -2,7 +2,7 @@
   "id": "FenjiejiRanLiaoPanel",
   "kind": "panel",
   "title": "FenjiejiRanLiaoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999056,
   "deps": [],
   "source": {
@@ -308,5 +308,6 @@
     "plugin": "FenjiejiRanLiaoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f99896c147f27ba469d84a56ca8683ffb665fd945fcbd8aa53835715a86a6dd0"
 }

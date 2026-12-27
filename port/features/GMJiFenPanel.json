@@ -2,7 +2,7 @@
   "id": "GMJiFenPanel",
   "kind": "panel",
   "title": "GMJiFenPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999008,
   "deps": [],
   "source": {
@@ -58,5 +58,6 @@
     "plugin": "GMJiFenPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2efde782b21d8649e010ce94796e24eb6125ce32ea7937c21f99e43e0bed800a"
 }

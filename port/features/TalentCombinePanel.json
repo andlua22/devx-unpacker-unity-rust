@@ -59,5 +59,6 @@
     "plugin": "TalentCombinePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "85169f81221e040d0b9f80021cccc76b8c92fb35de9c4f15dd14b20621d1ef57"
 }

@@ -96,5 +96,6 @@
     "plugin": "TalentSkillPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b9b049e8fd5ac0ef06922df32a6042ca8cb899daf1d4aa920dbc9dd3227feb3e"
 }

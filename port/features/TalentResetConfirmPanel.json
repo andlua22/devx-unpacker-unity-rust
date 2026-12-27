@@ -78,5 +78,6 @@
     "plugin": "TalentResetConfirmPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3b37009e642f50bfbeaafb8233e599638f7f433ffa76f1eb554cc612f9ddbf10"
 }

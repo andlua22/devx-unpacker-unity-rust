@@ -2,7 +2,7 @@
   "id": "ChestOpenPanel",
   "kind": "panel",
   "title": "ChestOpenPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999032,
   "deps": [],
   "source": {
@@ -189,5 +189,6 @@
     "plugin": "ChestOpenPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "cf1a2410882985f15c8cdab80bad1de5ffed0e9d8700a2299f7f5f915db09879"
 }

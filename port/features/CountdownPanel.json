@@ -2,7 +2,7 @@
   "id": "CountdownPanel",
   "kind": "panel",
   "title": "CountdownPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2011,
   "deps": [],
   "source": {
@@ -76,5 +76,6 @@
     "plugin": "CountdownPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0618a0760d772320a0a026ad70c30e41cfbf0d0906f56f8a1b01e652e6628382"
 }

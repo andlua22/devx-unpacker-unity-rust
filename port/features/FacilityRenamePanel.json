@@ -2,7 +2,7 @@
   "id": "FacilityRenamePanel",
   "kind": "panel",
   "title": "FacilityRenamePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -80,5 +80,6 @@
     "plugin": "FacilityRenamePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "94c41c69244176a953481aa49b745e142ab3b8563e6b6e7e7dfaf657a791609e"
 }

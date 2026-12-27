@@ -2,7 +2,7 @@
   "id": "WorldCup2022GameBetPanel",
   "kind": "panel",
   "title": "WorldCup2022GameBetPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -81,5 +81,6 @@
     "plugin": "WorldCup2022GameBetPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f5d79b680db4c0ec89d88ae35830a858f080a4e0f4849edf6634686001e0e82c"
 }

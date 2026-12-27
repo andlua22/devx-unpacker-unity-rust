@@ -2,7 +2,7 @@
   "id": "RestartPanel",
   "kind": "panel",
   "title": "RestartPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999005,
   "deps": [],
   "source": {
@@ -43,5 +43,6 @@
     "plugin": "RestartPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "1020a4fdbf907b589a091f5b510fe799d453770d05b8eb5ecde1ce7e322c3af6"
 }

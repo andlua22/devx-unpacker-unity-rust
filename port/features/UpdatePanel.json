@@ -2,7 +2,7 @@
   "id": "UpdatePanel",
   "kind": "panel",
   "title": "UpdatePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999033,
   "deps": [],
   "source": {
@@ -185,5 +185,6 @@
     "plugin": "UpdatePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6410e459087fb1e66f26e20a281f5e9a2487e33bfea40a3efa263c754dcfcd78"
 }

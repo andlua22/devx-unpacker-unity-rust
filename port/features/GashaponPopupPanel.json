@@ -2,7 +2,7 @@
   "id": "GashaponPopupPanel",
   "kind": "panel",
   "title": "GashaponPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3012,
   "deps": [],
   "source": {
@@ -81,5 +81,6 @@
     "plugin": "GashaponPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4179b0a23875bab509b89deaa45d9a50279248121434f92b7f90e59c6c9ac53f"
 }

@@ -2,7 +2,7 @@
   "id": "CarDiyBuildPanel",
   "kind": "panel",
   "title": "CarDiyBuildPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999130,
   "deps": [],
   "source": {
@@ -678,5 +678,6 @@
     "plugin": "CarDiyBuildPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "dc10bdba6da59bc5850e43459bbbadd085dc7110b20e5ae1d7dddf4bb203f406"
 }

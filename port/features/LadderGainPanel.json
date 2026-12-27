@@ -2,7 +2,7 @@
   "id": "LadderGainPanel",
   "kind": "panel",
   "title": "LadderGainPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999015,
   "deps": [],
   "source": {
@@ -95,5 +95,6 @@
     "plugin": "LadderGainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9db04f4982e432063463da495adf3d78c0def0787b0f7cdfc6991c09d6153d32"
 }

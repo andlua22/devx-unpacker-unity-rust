@@ -2,7 +2,7 @@
   "id": "SettlePanel",
   "kind": "panel",
   "title": "SettlePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -63,5 +63,6 @@
     "plugin": "SettlePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3099798c00490ca37d29d61fa128257b26adc8a21ada4e04c596da4613b4c629"
 }

@@ -2,7 +2,7 @@
   "id": "GMMailPopupPanel",
   "kind": "panel",
   "title": "GMMailPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3012,
   "deps": [],
   "source": {
@@ -80,5 +80,6 @@
     "plugin": "GMMailPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f7719767e932909bf2254659b1024f923b358d63e3e1366e8eb9f7db34be71f4"
 }

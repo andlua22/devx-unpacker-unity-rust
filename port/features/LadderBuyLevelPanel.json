@@ -2,7 +2,7 @@
   "id": "LadderBuyLevelPanel",
   "kind": "panel",
   "title": "LadderBuyLevelPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3035,
   "deps": [],
   "source": {
@@ -199,5 +199,6 @@
     "plugin": "LadderBuyLevelPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "e7c6b8893b4e056473897b407b1f742d364458e48d0df27ed256131f06175da0"
 }

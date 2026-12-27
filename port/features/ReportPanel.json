@@ -2,7 +2,7 @@
   "id": "ReportPanel",
   "kind": "panel",
   "title": "ReportPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3028,
   "deps": [],
   "source": {
@@ -158,5 +158,6 @@
     "plugin": "ReportPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "abc2b68fd4f9688a49bbb9f4df323605c0b45aef88b577de794d278b30629be9"
 }

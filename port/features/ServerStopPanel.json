@@ -2,7 +2,7 @@
   "id": "ServerStopPanel",
   "kind": "panel",
   "title": "ServerStopPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -65,5 +65,6 @@
     "plugin": "ServerStopPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "faef89d0498b559a75053027736ad0d24d3053683fd55589959af1eb6011d334"
 }

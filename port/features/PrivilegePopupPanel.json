@@ -2,7 +2,7 @@
   "id": "PrivilegePopupPanel",
   "kind": "panel",
   "title": "PrivilegePopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "PrivilegePopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "e874fb4b992adafa4e164c5a6599f7ef3b6497ec5985829d8df5fa2a8479cc4e"
 }

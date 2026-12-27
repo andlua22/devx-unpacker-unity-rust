@@ -2,7 +2,7 @@
   "id": "MonsterInfoMultiPanel",
   "kind": "panel",
   "title": "MonsterInfoMultiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -70,5 +70,6 @@
     "plugin": "MonsterInfoMultiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "58616efc2cc90e0e4ecb68ee23eac41df53d507b0ad58939f51bc5199a9d65cd"
 }

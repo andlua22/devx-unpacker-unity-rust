@@ -93,5 +93,6 @@
     "plugin": "InforRenamePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8c1d56b3649266f25209f0526cd34c48639a191964150dd410566b13553f341b"
 }

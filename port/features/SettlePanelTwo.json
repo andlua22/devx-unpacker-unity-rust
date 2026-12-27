@@ -2,7 +2,7 @@
   "id": "SettlePanelTwo",
   "kind": "panel",
   "title": "SettlePanelTwo",
-  "status": "todo",
+  "status": "installed",
   "priority": 999008,
   "deps": [],
   "source": {
@@ -58,5 +58,6 @@
     "plugin": "SettlePanelTwoPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5b9ec67c164bae033c113123bbd671cb680362e07f05e645376b8dbb1ae2fd5a"
 }

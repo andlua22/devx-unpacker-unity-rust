@@ -2,7 +2,7 @@
   "id": "VendingBuyPanel",
   "kind": "panel",
   "title": "VendingBuyPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999029,
   "deps": [],
   "source": {
@@ -169,5 +169,6 @@
     "plugin": "VendingBuyPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0926a910a77e6dc9c8e2e1241b1b228c642208fc4382a7f9d74dd8f3c4af1966"
 }

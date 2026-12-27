@@ -2,7 +2,7 @@
   "id": "FriendSendGiftPanel",
   "kind": "panel",
   "title": "FriendSendGiftPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2019,
   "deps": [],
   "source": {
@@ -117,5 +117,6 @@
     "plugin": "FriendSendGiftPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c42d80396368a1259ccf13f3d052112a0f8a287f358a538367272c8d5c9fd0a6"
 }

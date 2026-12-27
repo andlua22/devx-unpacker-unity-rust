@@ -99,5 +99,6 @@
     "plugin": "LoginServerPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2743b823db97e3d9e299de05d8c3c40d7eada94a9c39d5d4b538fe15dbb8e9aa"
 }

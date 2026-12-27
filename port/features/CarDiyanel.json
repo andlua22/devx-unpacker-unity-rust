@@ -2,7 +2,7 @@
   "id": "CarDiyanel",
   "kind": "panel",
   "title": "CarDiyanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999068,
   "deps": [],
   "source": {
@@ -372,5 +372,6 @@
     "plugin": "CarDiyanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "adb185a1a36c140ab1c0ce7dd3fa4d229dd429015019c4bca254bfca27f16e38"
 }

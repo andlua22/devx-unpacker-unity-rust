@@ -79,5 +79,6 @@
     "plugin": "ZhanJuUnlockPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "613d1dfb06e6054a1f5d3a8ea5e8dabb165fd726cad0cc46a17e66e2c4fb35d8"
 }

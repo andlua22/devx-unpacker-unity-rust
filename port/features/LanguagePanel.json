@@ -81,5 +81,6 @@
     "plugin": "LanguagePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "83ec6ee57f7f85a8a1c2f120ec4dcc1186e8569aad3158045047e0966de6eb42"
 }

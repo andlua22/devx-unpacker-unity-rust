@@ -2,7 +2,7 @@
   "id": "ActivityPanel",
   "kind": "panel",
   "title": "ActivityPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -68,5 +68,6 @@
     "plugin": "ActivityPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "dbc5b1b6959d6e6fe7740cdf79d7f8ed64b9aed9501e50eec6fd9285fc98142b"
 }

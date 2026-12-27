@@ -2,7 +2,7 @@
   "id": "PrivilegeBuyPanel",
   "kind": "panel",
   "title": "PrivilegeBuyPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999033,
   "deps": [],
   "source": {
@@ -188,5 +188,6 @@
     "plugin": "PrivilegeBuyPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "26d02e2f0a4790574f9e337a24b5cfe1d02d66977c714b4a022db3d912e70c2a"
 }

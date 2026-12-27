@@ -2,7 +2,7 @@
   "id": "ToolboxPanel",
   "kind": "panel",
   "title": "ToolboxPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999077,
   "deps": [],
   "source": {
@@ -411,5 +411,6 @@
     "plugin": "ToolboxPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d6eb1b740cb693f278122b1111e7ad00afa8f3fe1d3415b372abd7f7dcc94dca"
 }

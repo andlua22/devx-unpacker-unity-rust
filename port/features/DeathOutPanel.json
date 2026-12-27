@@ -2,7 +2,7 @@
   "id": "DeathOutPanel",
   "kind": "panel",
   "title": "DeathOutPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "DeathOutPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d867660785b099a387e64ff133d8eff5329ebd9503600084963da6f007ecc771"
 }

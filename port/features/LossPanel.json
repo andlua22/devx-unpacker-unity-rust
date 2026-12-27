@@ -2,7 +2,7 @@
   "id": "LossPanel",
   "kind": "panel",
   "title": "LossPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -100,5 +100,6 @@
     "plugin": "LossPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6e0ec67d8853c813290dae2750c1c9ffac72560687db7ad9839813d5fcbf8c02"
 }

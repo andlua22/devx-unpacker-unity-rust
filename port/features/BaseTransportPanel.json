@@ -2,7 +2,7 @@
   "id": "BaseTransportPanel",
   "kind": "panel",
   "title": "BaseTransportPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2034,
   "deps": [],
   "source": {
@@ -201,5 +201,6 @@
     "plugin": "BaseTransportPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b65c85da08be01b42f2ff3424bd274770be3f344d9b96b98c18253cc1b6e9ea9"
 }

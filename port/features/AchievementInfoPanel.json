@@ -2,7 +2,7 @@
   "id": "AchievementInfoPanel",
   "kind": "panel",
   "title": "AchievementInfoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2009,
   "deps": [],
   "source": {
@@ -67,5 +67,6 @@
     "plugin": "AchievementInfoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ea5b87175d0098bd33cf52302c9f30c7a4c01c0c6019f38ef76eb3aca9b74099"
 }

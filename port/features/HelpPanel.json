@@ -61,5 +61,6 @@
     "plugin": "HelpPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "400e8fc031f63d852655d997f2edd7fc4d1cc4f55dd4670a4bd151df7af91ab9"
 }

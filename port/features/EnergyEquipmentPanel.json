@@ -2,7 +2,7 @@
   "id": "EnergyEquipmentPanel",
   "kind": "panel",
   "title": "EnergyEquipmentPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999021,
   "deps": [],
   "source": {
@@ -127,5 +127,6 @@
     "plugin": "EnergyEquipmentPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "55ef9a1f00c8c16d2a0e37505abee8388ed13233befcc483384843a2bbb33c53"
 }

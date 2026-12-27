@@ -267,5 +267,6 @@
     "plugin": "WorkbenchPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "dae6f8345937d013f2fb861e7ba00adeaec61962a082c4563d90959b8bcbd1cb"
 }

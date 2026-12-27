@@ -2,7 +2,7 @@
   "id": "WarEndPanel",
   "kind": "panel",
   "title": "WarEndPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "WarEndPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "60240f4b4be6acb5fc3021768ff76d7ad1b97f69aee8048d569a5ecdc8bf1e7d"
 }

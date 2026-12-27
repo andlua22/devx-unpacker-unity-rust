@@ -149,5 +149,6 @@
     "plugin": "MessageBoxPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ffc1049d06a286becd43b9e2f4d1cdd3de5c10acfe102859557fca31e6af5637"
 }

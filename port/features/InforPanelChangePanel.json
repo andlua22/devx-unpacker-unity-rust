@@ -128,5 +128,6 @@
     "plugin": "InforPanelChangePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7023f89d18e01da79b3eb65741dc6c929cad1c9140caabe1e6183fdd6b816120"
 }

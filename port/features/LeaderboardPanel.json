@@ -196,5 +196,6 @@
     "plugin": "LeaderboardPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7156db74a2ce16449de4e53f840d1e00830d83729192af7333dd1a0b660e8177"
 }

@@ -2,7 +2,7 @@
   "id": "ZhuanJuHuaPanel",
   "kind": "panel",
   "title": "ZhuanJuHuaPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2008,
   "deps": [],
   "source": {
@@ -58,5 +58,6 @@
     "plugin": "ZhuanJuHuaPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4a9d398a221672291dc688c37f4d084997d0d36a930999b0f1206038068d7f3a"
 }

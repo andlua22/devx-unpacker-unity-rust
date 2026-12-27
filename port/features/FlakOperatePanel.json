@@ -2,7 +2,7 @@
   "id": "FlakOperatePanel",
   "kind": "panel",
   "title": "FlakOperatePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999022,
   "deps": [],
   "source": {
@@ -130,5 +130,6 @@
     "plugin": "FlakOperatePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "1320ad57fdabacc0b25ec0b9d9fdc12a98324cb2e42e08403d46d7041897be83"
 }

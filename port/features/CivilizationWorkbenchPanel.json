@@ -287,5 +287,6 @@
     "plugin": "CivilizationWorkbenchPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "23f0a99ca4973900631141c3a844323ed819bddbf677ef14ab06a7bdc3576cef"
 }

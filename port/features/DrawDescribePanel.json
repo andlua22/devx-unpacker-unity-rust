@@ -2,7 +2,7 @@
   "id": "DrawDescribePanel",
   "kind": "panel",
   "title": "DrawDescribePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -66,5 +66,6 @@
     "plugin": "DrawDescribePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9bcb3f5d80eccb9071634f1f3792347ef852084d6c32a98694bbd5fe75aefc55"
 }

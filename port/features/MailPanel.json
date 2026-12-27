@@ -233,5 +233,5 @@
     "When the real client first receives the mail list; the port sends it on entering the lobby.",
     "Where the original plays the sound name registered with UIEventListener: script-index finds no native reader of SoundName, so whether \"ui_close\" is heard, and whether the empty string means a default click, are unverified."
   ],
-  "installed_sha256": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782"
+  "installed_sha256": "6f30656174ce05c7543d6d785d9eb502753dc0469fb3ef1ca095f749e592a93b"
 }

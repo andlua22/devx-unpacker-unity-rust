@@ -169,5 +169,6 @@
     "plugin": "BattleMapSettingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7ce70580b69cd174714552d945a5f2e0e632eecf0d1f61f1018e243f913a822c"
 }

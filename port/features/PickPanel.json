@@ -2,7 +2,7 @@
   "id": "PickPanel",
   "kind": "panel",
   "title": "PickPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999024,
   "deps": [],
   "source": {
@@ -141,5 +141,6 @@
     "plugin": "PickPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "cb80693bc3680610ebd9750cf29779322216a8271fdcf9decb8049f8622894af"
 }

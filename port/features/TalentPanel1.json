@@ -274,5 +274,6 @@
     "plugin": "TalentPanel1Plugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "dd283c9d2e4ec5ccf4fb84b0ddd119e17fcd8e9b493341e06b247d7add71ea1d"
 }

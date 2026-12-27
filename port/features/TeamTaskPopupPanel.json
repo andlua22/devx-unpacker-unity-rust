@@ -2,7 +2,7 @@
   "id": "TeamTaskPopupPanel",
   "kind": "panel",
   "title": "TeamTaskPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "TeamTaskPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "edd0fe4d4ea3dc9e703777d6348857bbf2e2a168cd3660a8b4db5b3a77f5400b"
 }

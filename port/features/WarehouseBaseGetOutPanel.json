@@ -2,7 +2,7 @@
   "id": "WarehouseBaseGetOutPanel",
   "kind": "panel",
   "title": "WarehouseBaseGetOutPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999025,
   "deps": [],
   "source": {
@@ -148,5 +148,6 @@
     "plugin": "WarehouseBaseGetOutPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "02b3c6d4e47fe902ce7768ab096c2f541bb0da951837740bc42583786bfb4439"
 }

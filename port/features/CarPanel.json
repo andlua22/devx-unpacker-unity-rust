@@ -175,5 +175,6 @@
     "plugin": "CarPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8046d406d0a5ef65396044329def3e577254fc8e2d5f250fcb7904d7e49e36b6"
 }

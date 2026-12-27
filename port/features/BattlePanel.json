@@ -3073,5 +3073,6 @@
     "plugin": "BattlePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0432aacc65867e44fd90f15b32abb5c8806b65d04bb1f2299e5b28de00a76370"
 }

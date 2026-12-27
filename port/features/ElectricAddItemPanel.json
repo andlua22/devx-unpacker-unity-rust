@@ -2,7 +2,7 @@
   "id": "ElectricAddItemPanel",
   "kind": "panel",
   "title": "ElectricAddItemPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -86,5 +86,6 @@
     "plugin": "ElectricAddItemPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "84bef7e61ea864e42c9618ccf5899c32d524aa5d4f57d097547503429a19bedb"
 }

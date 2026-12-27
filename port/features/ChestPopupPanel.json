@@ -2,7 +2,7 @@
   "id": "ChestPopupPanel",
   "kind": "panel",
   "title": "ChestPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "ChestPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8cd270f9029dba3319d753df854743c01faec1868c6ecc0cb49a592e2dc5799f"
 }

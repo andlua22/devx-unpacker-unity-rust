@@ -2,7 +2,7 @@
   "id": "GiftInfoPanel",
   "kind": "panel",
   "title": "GiftInfoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2016,
   "deps": [],
   "source": {
@@ -101,5 +101,6 @@
     "plugin": "GiftInfoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "dc0853f3f3b25b1647f3dd2ab7f65f4f31121cb3ed97a819448e15c0c495d8f6"
 }

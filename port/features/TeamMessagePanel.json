@@ -2,7 +2,7 @@
   "id": "TeamMessagePanel",
   "kind": "panel",
   "title": "TeamMessagePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999008,
   "deps": [],
   "source": {
@@ -60,5 +60,6 @@
     "plugin": "TeamMessagePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "bfcdaf4353e4b24c156e2e3b1e1de18a90b7e98da8b825a4e5af1919c5ae683b"
 }

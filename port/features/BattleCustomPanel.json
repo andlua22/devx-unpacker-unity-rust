@@ -256,5 +256,6 @@
     "plugin": "BattleCustomPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "bf8c3322fc1e2e6466020858baeebe764579fccc5b50cf36784ec201b1de1d5d"
 }

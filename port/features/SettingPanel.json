@@ -104,5 +104,6 @@
     "plugin": "SettingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d1f402c383e120c4b42a0ab0d9ba255f2b6708795b14785384a7bab37e8e2f0a"
 }

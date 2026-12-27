@@ -2,7 +2,7 @@
   "id": "BattleWuRenJiPanel",
   "kind": "panel",
   "title": "BattleWuRenJiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999074,
   "deps": [],
   "source": {
@@ -390,5 +390,6 @@
     "plugin": "BattleWuRenJiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "605f8427fe6349b2d48471a3cde4441ad4f2532b282ad6954a7137f75a4712f4"
 }

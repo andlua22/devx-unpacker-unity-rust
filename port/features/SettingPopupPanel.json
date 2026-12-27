@@ -2,7 +2,7 @@
   "id": "SettingPopupPanel",
   "kind": "panel",
   "title": "SettingPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999005,
   "deps": [],
   "source": {
@@ -43,5 +43,6 @@
     "plugin": "SettingPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a19a2dafe4263fb4391c6621a2a1fe1a1e19c9b0cf2c4ae0f7909c9b8371c475"
 }

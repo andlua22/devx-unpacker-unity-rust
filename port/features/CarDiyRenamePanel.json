@@ -2,7 +2,7 @@
   "id": "CarDiyRenamePanel",
   "kind": "panel",
   "title": "CarDiyRenamePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "CarDiyRenamePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "74cabf15e22ea286ae500abf243a7782390ab5de4e76ace6c252928f2aa43ace"
 }

@@ -135,5 +135,6 @@
     "plugin": "WarSubscribePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "cc2f4fd77266fade88573eeac51ebe84a9c316e01f047d9340cb010e221c92f1"
 }

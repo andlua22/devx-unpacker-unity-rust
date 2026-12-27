@@ -2,7 +2,7 @@
   "id": "Xiyouzp_Jiangliyy",
   "kind": "panel",
   "title": "Xiyouzp_Jiangliyy",
-  "status": "todo",
+  "status": "installed",
   "priority": 999015,
   "deps": [],
   "source": {
@@ -99,5 +99,6 @@
     "plugin": "Xiyouzp_JiangliyyPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f35a6eaca42e0515e2147b828aaaa48936bc15c92a411849b8fb0c6be265dc4e"
 }

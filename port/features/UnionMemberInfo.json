@@ -2,7 +2,7 @@
   "id": "UnionMemberInfo",
   "kind": "panel",
   "title": "UnionMemberInfo",
-  "status": "todo",
+  "status": "installed",
   "priority": 2022,
   "deps": [],
   "source": {
@@ -130,5 +130,6 @@
     "plugin": "UnionMemberInfoPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3665aa89b654539a1480f60d1dc30a5208871b1b538364b57d4d147bed55326f"
 }

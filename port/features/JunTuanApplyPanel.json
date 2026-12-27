@@ -2,7 +2,7 @@
   "id": "JunTuanApplyPanel",
   "kind": "panel",
   "title": "JunTuanApplyPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "JunTuanApplyPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "907146c8b0692d95ea80ad503f5097209ce0c0d5cb6a9f84d316fd17f1792da9"
 }

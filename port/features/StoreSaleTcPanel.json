@@ -2,7 +2,7 @@
   "id": "StoreSaleTcPanel",
   "kind": "panel",
   "title": "StoreSaleTcPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2025,
   "deps": [],
   "source": {
@@ -145,5 +145,6 @@
     "plugin": "StoreSaleTcPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2cd22784cc2d445dd74d5f6684491551a3179c7416a73ee7ff4ff83327bbd96f"
 }

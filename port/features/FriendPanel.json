@@ -106,5 +106,6 @@
     "plugin": "FriendPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "520c52fd7bbf5acb42330cb7e502961c90ce1f029df824267b6db93fd30aab6a"
 }

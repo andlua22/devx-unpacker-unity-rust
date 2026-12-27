@@ -2,7 +2,7 @@
   "id": "BoxBagPanel",
   "kind": "panel",
   "title": "BoxBagPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999030,
   "deps": [],
   "source": {
@@ -173,5 +173,6 @@
     "plugin": "BoxBagPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d997a0d5a5ad35f0dfbe13678fe49e510f782c1f3a39931ac105f44725c6bd8c"
 }

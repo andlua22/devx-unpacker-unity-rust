@@ -89,5 +89,6 @@
     "plugin": "LoginLinePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ed7379a097826ccea25efe08d2edb3c223347929ff9a14bdb4748ff75c1f7812"
 }

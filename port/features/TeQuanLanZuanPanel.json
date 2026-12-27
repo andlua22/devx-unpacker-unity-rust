@@ -173,5 +173,6 @@
     "plugin": "TeQuanLanZuanPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "de3690babdfa827f757dd52e3f6e7df1f7a86a1e92ea24673ad1ff5aa612519e"
 }

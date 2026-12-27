@@ -91,5 +91,6 @@
     "plugin": "AlertBoxTwoPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "318b7f5263b4f027924639ffdcefdee07d84b3d236346e3b547aa3378aef7006"
 }

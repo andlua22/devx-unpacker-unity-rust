@@ -2,7 +2,7 @@
   "id": "WardRankingPanel",
   "kind": "panel",
   "title": "WardRankingPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "WardRankingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "330ff5eeb2c5f84e568f559ddf905630492c43045862b94104e3f5e9d8bf70db"
 }

@@ -101,5 +101,6 @@
     "plugin": "ZaijuweixiuPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "30ae3a515862f62747818bfcb8213c6ae15af8033c33a4da984273bd15822433"
 }

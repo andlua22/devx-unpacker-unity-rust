@@ -99,5 +99,6 @@
     "plugin": "CarDiyLoadingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c1633bb300d883dc894773a549f76b0f58f5380f4fd1418ab8630220e2b14a0d"
 }

@@ -2,7 +2,7 @@
   "id": "TipsPopupPanel",
   "kind": "panel",
   "title": "TipsPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "TipsPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "1e46a657c31afa0081732bd6c5d0faece77bf30bca7efee9292d3ab4bc8995de"
 }

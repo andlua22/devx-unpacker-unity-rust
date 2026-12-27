@@ -2,7 +2,7 @@
   "id": "VendingExchangePanel",
   "kind": "panel",
   "title": "VendingExchangePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 1013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "VendingExchangePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "aeb86bdc6a472db99395b764708d16b32aafde62adeaab4ecde56318955ab290"
 }

@@ -94,5 +94,6 @@
     "plugin": "RewardPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8ef689f420894c9e0aca54591adc88c17637647a83a7652c61ed5aa4d72c9a2a"
 }

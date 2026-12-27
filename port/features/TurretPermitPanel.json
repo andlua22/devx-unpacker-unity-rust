@@ -2,7 +2,7 @@
   "id": "TurretPermitPanel",
   "kind": "panel",
   "title": "TurretPermitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -98,5 +98,6 @@
     "plugin": "TurretPermitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6bcde3c6bf04beece4162178019f954b4c28024d758dfb14edbb62691ede7b69"
 }

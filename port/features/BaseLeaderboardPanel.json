@@ -2,7 +2,7 @@
   "id": "BaseLeaderboardPanel",
   "kind": "panel",
   "title": "BaseLeaderboardPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999040,
   "deps": [],
   "source": {
@@ -228,5 +228,6 @@
     "plugin": "BaseLeaderboardPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a7f1b1bff615ee5d5eb1e2e54d3485ffd43670748ab0b91a2114b6e2324f6516"
 }

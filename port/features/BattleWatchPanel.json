@@ -2,7 +2,7 @@
   "id": "BattleWatchPanel",
   "kind": "panel",
   "title": "BattleWatchPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999019,
   "deps": [],
   "source": {
@@ -115,5 +115,6 @@
     "plugin": "BattleWatchPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "41e5197c1f2afcf6b385e75a2ccf1511ac62a7262f8a4e57ad0b037cf0c8e601"
 }

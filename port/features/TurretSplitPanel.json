@@ -2,7 +2,7 @@
   "id": "TurretSplitPanel",
   "kind": "panel",
   "title": "TurretSplitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999020,
   "deps": [],
   "source": {
@@ -122,5 +122,6 @@
     "plugin": "TurretSplitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5323aa28f4cd81c058e33f1584ea713d60e1c53723b90740ad68000ece46a027"
 }

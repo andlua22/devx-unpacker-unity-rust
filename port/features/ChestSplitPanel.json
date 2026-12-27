@@ -2,7 +2,7 @@
   "id": "ChestSplitPanel",
   "kind": "panel",
   "title": "ChestSplitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2014,
   "deps": [],
   "source": {
@@ -92,5 +92,6 @@
     "plugin": "ChestSplitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d2430fef0eaacc043f79863c2ecb46b2d61e05d47dd19dd714bfa50c04ffaada"
 }

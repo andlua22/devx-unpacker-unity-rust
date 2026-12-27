@@ -2,7 +2,7 @@
   "id": "TeamTaskExplainPanel",
   "kind": "panel",
   "title": "TeamTaskExplainPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999005,
   "deps": [],
   "source": {
@@ -43,5 +43,6 @@
     "plugin": "TeamTaskExplainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "fd5085865010bad102b1ad7eb29499a0e97ec194bcc1d977b4b455634ec580d5"
 }

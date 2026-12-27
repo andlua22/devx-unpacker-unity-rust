@@ -171,5 +171,6 @@
     "plugin": "JunTuanJoinPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b28dff8f8142f026ac227ff352c3e887b250d6c9545860250afbd9d0fc1aaa09"
 }

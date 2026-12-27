@@ -968,5 +968,6 @@
     "plugin": "MainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5a865f031e125b375df13683a100cb5ada4d6a3d0ebb90eb77b7112e56bacf33"
 }

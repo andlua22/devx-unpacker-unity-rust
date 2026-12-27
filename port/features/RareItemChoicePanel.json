@@ -2,7 +2,7 @@
   "id": "RareItemChoicePanel",
   "kind": "panel",
   "title": "RareItemChoicePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "RareItemChoicePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7550712af3bf0f8ab6546d7d27d9a69e2c13f598b39eb7bf675ce253591bbb00"
 }

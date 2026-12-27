@@ -190,5 +190,6 @@
     "plugin": "TalentGetPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "47f257c9b9637d84cf49da482b2783ba6718e1e837d03ba70f2a04c0e4e9e527"
 }

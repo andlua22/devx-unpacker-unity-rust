@@ -96,5 +96,6 @@
     "plugin": "BattlePanel_ShieldmachineGunPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5a5ff7ef95430bc535fbf32fc2c5645430da0115382415336bcdfdc7f09b4469"
 }

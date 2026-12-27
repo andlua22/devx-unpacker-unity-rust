@@ -2,7 +2,7 @@
   "id": "BaseRechargePanel",
   "kind": "panel",
   "title": "BaseRechargePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999014,
   "deps": [],
   "source": {
@@ -95,5 +95,6 @@
     "plugin": "BaseRechargePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "473201cf9679bc8593db74b68f18222435bd668c1e5fce63eab7c56ba9e15c75"
 }

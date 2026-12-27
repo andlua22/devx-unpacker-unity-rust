@@ -64,5 +64,6 @@
     "plugin": "FacePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "1814b65ca0ced319a9cd61bb551b867f603172b8c3e4f11322302b8870cd8555"
 }

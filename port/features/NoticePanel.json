@@ -74,5 +74,6 @@
     "plugin": "NoticePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2bdd63dc9b318e3473f796b0ec8395b86deb463075284e397ea0765c15bf7a59"
 }

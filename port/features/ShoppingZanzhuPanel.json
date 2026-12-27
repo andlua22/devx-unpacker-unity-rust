@@ -2,7 +2,7 @@
   "id": "ShoppingZanzhuPanel",
   "kind": "panel",
   "title": "ShoppingZanzhuPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999007,
   "deps": [],
   "source": {
@@ -53,5 +53,6 @@
     "plugin": "ShoppingZanzhuPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "268fde656df2f3115e426bb9c70ad6208d0d63307f88341a258286af2bf41a1f"
 }

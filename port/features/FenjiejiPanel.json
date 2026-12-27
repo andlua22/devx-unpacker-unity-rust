@@ -2,7 +2,7 @@
   "id": "FenjiejiPanel",
   "kind": "panel",
   "title": "FenjiejiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999037,
   "deps": [],
   "source": {
@@ -214,5 +214,6 @@
     "plugin": "FenjiejiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "03379e70cad553df9d455b57df324661eab5e9fae230f9dbfa130ba7ee02ca99"
 }

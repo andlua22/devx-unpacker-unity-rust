@@ -2,7 +2,7 @@
   "id": "VendingPanel",
   "kind": "panel",
   "title": "VendingPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999031,
   "deps": [],
   "source": {
@@ -184,5 +184,6 @@
     "plugin": "VendingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2b9a545170af5f05344603db8122ce98a46b3fece419d41304f412de625066bf"
 }

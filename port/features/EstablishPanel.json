@@ -292,5 +292,6 @@
     "plugin": "EstablishPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "bbf0a19eba66fa928c8180c4b3a3d7f2716a0ae8d5cc6d651c74a4dd73872de2"
 }

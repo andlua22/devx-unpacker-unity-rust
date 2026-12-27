@@ -2,7 +2,7 @@
   "id": "WarehouseTransferPanel",
   "kind": "panel",
   "title": "WarehouseTransferPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999029,
   "deps": [],
   "source": {
@@ -170,5 +170,6 @@
     "plugin": "WarehouseTransferPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3cd2987af78f9112cf06dd2eebd635877a24214e7cf2c48267e1034d37422dbb"
 }

@@ -205,5 +205,6 @@
     "plugin": "PrivilegePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "02ff679c2d1ee9d8c69bfe429ab149d87509d3ca97332439e147d2725d528fe1"
 }

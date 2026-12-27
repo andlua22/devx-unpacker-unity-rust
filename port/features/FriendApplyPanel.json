@@ -2,7 +2,7 @@
   "id": "FriendApplyPanel",
   "kind": "panel",
   "title": "FriendApplyPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999006,
   "deps": [],
   "source": {
@@ -48,5 +48,6 @@
     "plugin": "FriendApplyPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "e590a02f9f3660e4418589f36c8b2f521894343491ca3673bf7e3941f9bbe99e"
 }

@@ -1593,5 +1593,6 @@
     "plugin": "StorePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "72703b9a34a12ee2357952331aef9929e8e295350869fb0db837c9449b6db3cd"
 }

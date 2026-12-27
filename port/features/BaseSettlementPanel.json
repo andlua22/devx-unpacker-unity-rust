@@ -2,7 +2,7 @@
   "id": "BaseSettlementPanel",
   "kind": "panel",
   "title": "BaseSettlementPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -70,5 +70,6 @@
     "plugin": "BaseSettlementPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "196a31e7d86ba03571ee830461d934d8e0f7cf0ecb020cb91aa29cd0d8be6129"
 }

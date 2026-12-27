@@ -2,7 +2,7 @@
   "id": "StoreReviewPanel",
   "kind": "panel",
   "title": "StoreReviewPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -78,5 +78,6 @@
     "plugin": "StoreReviewPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8af7d0323e326589d714cb342ccfb069fa8e12da9304eab26a94a651aeb30d7b"
 }

@@ -2,7 +2,7 @@
   "id": "ExchangePanel",
   "kind": "panel",
   "title": "ExchangePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2015,
   "deps": [],
   "source": {
@@ -93,5 +93,6 @@
     "plugin": "ExchangePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "fdb31e48c3acd75cf11b78cada94b84bc40a65b44e8742941146504f0d2052a0"
 }

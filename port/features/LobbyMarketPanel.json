@@ -294,5 +294,6 @@
     "plugin": "LobbyMarketPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b6b1ce640f83a258ad0180f30db63e6250f43ec5cdb863984afeb96ab5d9fa7c"
 }

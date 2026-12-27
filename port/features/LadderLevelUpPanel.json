@@ -2,7 +2,7 @@
   "id": "LadderLevelUpPanel",
   "kind": "panel",
   "title": "LadderLevelUpPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -65,5 +65,6 @@
     "plugin": "LadderLevelUpPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4ae736490378fcc0395ccc0e64d37a27e4a1c9ea91e65710635765025165b115"
 }

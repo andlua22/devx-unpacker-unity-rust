@@ -2,7 +2,7 @@
   "id": "BaseInputPanel",
   "kind": "panel",
   "title": "BaseInputPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999008,
   "deps": [],
   "source": {
@@ -58,5 +58,6 @@
     "plugin": "BaseInputPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f9b700b72c634bf5fbd621eac7aab33aef9419d98d118e937ad24319bf756a07"
 }

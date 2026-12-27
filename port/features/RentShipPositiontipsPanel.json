@@ -2,7 +2,7 @@
   "id": "RentShipPositiontipsPanel",
   "kind": "panel",
   "title": "RentShipPositiontipsPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -103,5 +103,6 @@
     "plugin": "RentShipPositiontipsPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c1bfeb4d42e4737984522cb3a85e64d3e9b48c0dab457e2be9c5e0a09e09feea"
 }

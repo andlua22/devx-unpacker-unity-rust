@@ -2,7 +2,7 @@
   "id": "CorpseOptimizationPanel",
   "kind": "panel",
   "title": "CorpseOptimizationPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999014,
   "deps": [],
   "source": {
@@ -97,5 +97,6 @@
     "plugin": "CorpseOptimizationPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b84de78705ed0539b06cad7214f8af3f5fddedd442afa4256b05ca790022bb09"
 }

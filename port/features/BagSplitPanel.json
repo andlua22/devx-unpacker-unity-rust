@@ -2,7 +2,7 @@
   "id": "BagSplitPanel",
   "kind": "panel",
   "title": "BagSplitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3021,
   "deps": [],
   "source": {
@@ -127,5 +127,6 @@
     "plugin": "BagSplitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "12b598f47a8e8bc5716c672df95c47b6248a18ef5c4cff01cd048936644d8e91"
 }

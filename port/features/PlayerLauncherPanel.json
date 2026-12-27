@@ -2,7 +2,7 @@
   "id": "PlayerLauncherPanel",
   "kind": "panel",
   "title": "PlayerLauncherPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999040,
   "deps": [],
   "source": {
@@ -223,5 +223,6 @@
     "plugin": "PlayerLauncherPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "006f388b3928f676ddbf41383b5b9ee023d65f27bd15fdb7232eb6f4afc9ce2f"
 }

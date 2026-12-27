@@ -555,5 +555,6 @@
     "plugin": "InforPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c7853b3a768699f76fbf529a37abcdfcdff4d395b3a0e9e95c71b20ac5ca24a7"
 }

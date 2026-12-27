@@ -2,7 +2,7 @@
   "id": "MarketPanel",
   "kind": "panel",
   "title": "MarketPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999047,
   "deps": [],
   "source": {
@@ -263,5 +263,6 @@
     "plugin": "MarketPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4eaa9da4b0bda7e08c4404896c04ee0a89fd17f71f05a5463d71414b2cb1eab9"
 }

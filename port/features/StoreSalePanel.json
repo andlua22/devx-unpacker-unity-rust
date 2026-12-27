@@ -87,5 +87,6 @@
     "plugin": "StoreSalePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d4a4517203d10e32e6a6bb9e8fc2f99da60c93e627db6893d95088a28e3e3ba7"
 }

@@ -2,7 +2,7 @@
   "id": "BaseBossRefreshTimePanel",
   "kind": "panel",
   "title": "BaseBossRefreshTimePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999019,
   "deps": [],
   "source": {
@@ -113,5 +113,6 @@
     "plugin": "BaseBossRefreshTimePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c6444c0e96c11b7227c5ff86f638a0ff5768dabab359681559a5ad4f701a4a0b"
 }

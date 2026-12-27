@@ -2,7 +2,7 @@
   "id": "SalePanel",
   "kind": "panel",
   "title": "SalePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999055,
   "deps": [],
   "source": {
@@ -305,5 +305,6 @@
     "plugin": "SalePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a30f6fb38e78e9310f7c9f7a7854afbd573a92955a94452b6b6cb71705c0c4c4"
 }

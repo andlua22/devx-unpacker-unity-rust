@@ -220,5 +220,6 @@
     "plugin": "JunTuanInforPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4b4ef5c5b6f9dc8bc66d4552b4fb3f8f4d63eeeb18f8d489ad9d536154b82423"
 }

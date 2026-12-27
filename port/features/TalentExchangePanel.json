@@ -2,7 +2,7 @@
   "id": "TalentExchangePanel",
   "kind": "panel",
   "title": "TalentExchangePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -78,5 +78,6 @@
     "plugin": "TalentExchangePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "13e511e7ec5aa450452f94fe7d48e47c103ffd7a01f6d0b7566a8f420249e997"
 }

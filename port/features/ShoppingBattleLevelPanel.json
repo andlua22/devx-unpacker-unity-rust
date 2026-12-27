@@ -2,7 +2,7 @@
   "id": "ShoppingBattleLevelPanel",
   "kind": "panel",
   "title": "ShoppingBattleLevelPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -100,5 +100,6 @@
     "plugin": "ShoppingBattleLevelPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f21e3b30129286bae59da3d90ede558f7f8f1e8fba9c73fa2f286240c60e0387"
 }

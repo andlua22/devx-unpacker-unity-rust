@@ -58,5 +58,6 @@
     "plugin": "LadderNoticePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7303b71add19e308734b1582636e42dbd05fbd87c434f4498ab1314673589d87"
 }

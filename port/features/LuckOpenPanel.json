@@ -2,7 +2,7 @@
   "id": "LuckOpenPanel",
   "kind": "panel",
   "title": "LuckOpenPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999021,
   "deps": [],
   "source": {
@@ -132,5 +132,6 @@
     "plugin": "LuckOpenPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d1999d38fc3608a32fdfd9340b20b1bbb18412546e10d43697643cdda7a43447"
 }

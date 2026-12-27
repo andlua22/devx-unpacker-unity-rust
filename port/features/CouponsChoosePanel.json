@@ -2,7 +2,7 @@
   "id": "CouponsChoosePanel",
   "kind": "panel",
   "title": "CouponsChoosePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -103,5 +103,6 @@
     "plugin": "CouponsChoosePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "10caad62713b633a137d87b25a2269f6dd8ba7ea92a7db3e8c4bb14fbadb6837"
 }

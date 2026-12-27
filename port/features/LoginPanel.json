@@ -225,5 +225,6 @@
     "plugin": "LoginPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4fd7806ef20466b920c58b5bd2c0f24b9e3fa6283640c82c03759f0a3a32e11e"
 }

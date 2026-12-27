@@ -2,7 +2,7 @@
   "id": "ChangesingleskinPanel",
   "kind": "panel",
   "title": "ChangesingleskinPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -70,5 +70,6 @@
     "plugin": "ChangesingleskinPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7ec250032a6233f0b5ebdaeab5e1ba0c1ece57df2395c51a4f0de2e441cb4cc1"
 }

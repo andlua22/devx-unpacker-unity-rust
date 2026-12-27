@@ -2,7 +2,7 @@
   "id": "DianluPanel",
   "kind": "panel",
   "title": "DianluPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999082,
   "deps": [],
   "source": {
@@ -438,5 +438,6 @@
     "plugin": "DianluPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2ae6b307939a3e12ec5ae654360d4f106e0354839b3ce38dc618220d20ddb9da"
 }

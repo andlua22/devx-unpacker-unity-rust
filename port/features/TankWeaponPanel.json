@@ -304,5 +304,6 @@
     "plugin": "TankWeaponPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a0d2e5163a6b9f5b464f6283e41c1ab9697881a19038eedd310d79e1de32190d"
 }

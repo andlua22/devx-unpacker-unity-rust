@@ -2,7 +2,7 @@
   "id": "CarDiySavePanel",
   "kind": "panel",
   "title": "CarDiySavePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999021,
   "deps": [],
   "source": {
@@ -129,5 +129,6 @@
     "plugin": "CarDiySavePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c3389ad2e6aed38fdafc73051ee403deb3e82e8e809730d263e6e926f82a0f85"
 }

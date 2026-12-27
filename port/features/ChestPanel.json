@@ -2,7 +2,7 @@
   "id": "ChestPanel",
   "kind": "panel",
   "title": "ChestPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2051,
   "deps": [],
   "source": {
@@ -293,5 +293,6 @@
     "plugin": "ChestPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ab85754d56ecdaddd8705ec06e8913a0e98744aeffe4361d86ce371c804b4da6"
 }

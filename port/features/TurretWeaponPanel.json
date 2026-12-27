@@ -2,7 +2,7 @@
   "id": "TurretWeaponPanel",
   "kind": "panel",
   "title": "TurretWeaponPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999050,
   "deps": [],
   "source": {
@@ -272,5 +272,6 @@
     "plugin": "TurretWeaponPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "593cb18be6fd4fe02aff683889a0bae9cf36bb1e7739907ad4882da5348df2fe"
 }

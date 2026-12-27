@@ -2,7 +2,7 @@
   "id": "CofferUnlockPanel",
   "kind": "panel",
   "title": "CofferUnlockPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999018,
   "deps": [],
   "source": {
@@ -115,5 +115,6 @@
     "plugin": "CofferUnlockPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "fb5ca237d3afa8a556fa952dbd1f2b96fbfc1555b3d75911e22771dd43685a56"
 }

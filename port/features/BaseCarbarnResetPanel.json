@@ -2,7 +2,7 @@
   "id": "BaseCarbarnResetPanel",
   "kind": "panel",
   "title": "BaseCarbarnResetPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -81,5 +81,6 @@
     "plugin": "BaseCarbarnResetPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "155e6f81d388b3f95551e0908bb74c178f221e3fd13e776d273fd4faccbbf2ff"
 }

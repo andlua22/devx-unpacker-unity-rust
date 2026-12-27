@@ -96,5 +96,6 @@
     "plugin": "CheatPanelTwoPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "bcffa1f8d3a94110e5289b80e822ab07484b71e204bbf17987c1bbb0bfc06e24"
 }

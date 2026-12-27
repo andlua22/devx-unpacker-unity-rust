@@ -2,7 +2,7 @@
   "id": "PrivilegeConfirmPanel",
   "kind": "panel",
   "title": "PrivilegeConfirmPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "PrivilegeConfirmPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a32cdcbe1985d130e2c5616426a27e5542aba14cfbdbd9eb0d486b66cdba11dc"
 }

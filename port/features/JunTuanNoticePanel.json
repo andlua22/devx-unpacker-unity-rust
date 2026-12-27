@@ -2,7 +2,7 @@
   "id": "JunTuanNoticePanel",
   "kind": "panel",
   "title": "JunTuanNoticePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2009,
   "deps": [],
   "source": {
@@ -63,5 +63,6 @@
     "plugin": "JunTuanNoticePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "caf045396080140429380ccdb5e9e1d91698fd7bc0b769cab8265f807eacd5d9"
 }

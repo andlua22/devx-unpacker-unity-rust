@@ -2,7 +2,7 @@
   "id": "HealthyPanel",
   "kind": "panel",
   "title": "HealthyPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "HealthyPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9129f3bed1eb91f36dbd4e654a5f3b5b4cee1b0cdf97be11ffaf4f970dc61616"
 }

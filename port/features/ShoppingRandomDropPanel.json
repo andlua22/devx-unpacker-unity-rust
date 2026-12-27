@@ -2,7 +2,7 @@
   "id": "ShoppingRandomDropPanel",
   "kind": "panel",
   "title": "ShoppingRandomDropPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -63,5 +63,6 @@
     "plugin": "ShoppingRandomDropPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c6ad6cdbc089767e9e61d06b585d1c53f616fd277bbf706bb027828c07dcb31f"
 }

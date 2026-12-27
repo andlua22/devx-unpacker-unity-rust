@@ -2,7 +2,7 @@
   "id": "DewPanel",
   "kind": "panel",
   "title": "DewPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999024,
   "deps": [],
   "source": {
@@ -142,5 +142,6 @@
     "plugin": "DewPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0fe8093055dede5151521e31c51ae83071d136d220b486b43a1d2649cdbc3809"
 }

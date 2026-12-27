@@ -2,7 +2,7 @@
   "id": "BattleInfoPanel",
   "kind": "panel",
   "title": "BattleInfoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999023,
   "deps": [],
   "source": {
@@ -137,5 +137,6 @@
     "plugin": "BattleInfoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ce1441f0a1a08fad971cf94d9007761235d71352413c963016de81df571c3158"
 }

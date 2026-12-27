@@ -254,5 +254,6 @@
     "plugin": "CarDiyBattlePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "aaf1fcbde9db817272565763162ddc9ed5f33990ce6c1d46287131e81810d98e"
 }

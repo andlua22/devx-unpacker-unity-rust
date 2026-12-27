@@ -2,7 +2,7 @@
   "id": "CarDiyPermitPanel",
   "kind": "panel",
   "title": "CarDiyPermitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999023,
   "deps": [],
   "source": {
@@ -133,5 +133,6 @@
     "plugin": "CarDiyPermitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d53cc839c30ba4c349c5b5d094ad34e98229d6862b09c5a6fb27323f64550502"
 }

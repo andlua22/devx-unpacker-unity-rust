@@ -2,7 +2,7 @@
   "id": "WurenjiPanel",
   "kind": "panel",
   "title": "WurenjiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999038,
   "deps": [],
   "source": {
@@ -217,5 +217,6 @@
     "plugin": "WurenjiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4f970f1f37d7ea891c90be3fe393a496ffe0f2e0597679eb55cbfdb87872b504"
 }

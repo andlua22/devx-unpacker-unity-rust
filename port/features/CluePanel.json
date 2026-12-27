@@ -2,7 +2,7 @@
   "id": "CluePanel",
   "kind": "panel",
   "title": "CluePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999008,
   "deps": [],
   "source": {
@@ -60,5 +60,6 @@
     "plugin": "CluePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c16cae65701312121b6f472f782efb9f3d8d5f5d3d583135f90a8fbc63577a40"
 }

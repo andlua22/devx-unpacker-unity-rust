@@ -2,7 +2,7 @@
   "id": "ConvertShopPanel",
   "kind": "panel",
   "title": "ConvertShopPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2046,
   "deps": [],
   "source": {
@@ -264,5 +264,6 @@
     "plugin": "ConvertShopPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7ceef94b64e5b757e6ff2f5362e19c11bfd7d6d290ee126206b6a14910b18987"
 }

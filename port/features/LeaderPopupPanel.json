@@ -2,7 +2,7 @@
   "id": "LeaderPopupPanel",
   "kind": "panel",
   "title": "LeaderPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2005,
   "deps": [],
   "source": {
@@ -43,5 +43,6 @@
     "plugin": "LeaderPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "176495244707662edccc8cb7153bf7e9fb6a51089871eabfa1c3176b1a894880"
 }

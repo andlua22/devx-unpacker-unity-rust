@@ -2,7 +2,7 @@
   "id": "Talent_Phy_Mental_Panel",
   "kind": "panel",
   "title": "Talent_Phy_Mental_Panel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2029,
   "deps": [],
   "source": {
@@ -175,5 +175,6 @@
     "plugin": "Talent_Phy_Mental_PanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d350126c77e551789828f9fc6a25a4e4eea8c49bd0eabb840a7c139fd78b6d03"
 }

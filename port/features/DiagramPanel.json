@@ -2,7 +2,7 @@
   "id": "DiagramPanel",
   "kind": "panel",
   "title": "DiagramPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999037,
   "deps": [],
   "source": {
@@ -209,5 +209,6 @@
     "plugin": "DiagramPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0f312076137c41e3a89a2a8a68eeccea8e8c33810f916f25b978966b2e887e69"
 }

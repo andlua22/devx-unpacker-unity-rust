@@ -2,7 +2,7 @@
   "id": "BaseWaitPanel",
   "kind": "panel",
   "title": "BaseWaitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "BaseWaitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "75de297a6871963c3d0b0827422d82174541318a85675ddc60e36b7f9ae403c2"
 }

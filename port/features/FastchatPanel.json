@@ -139,5 +139,6 @@
     "plugin": "FastchatPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3c132cd0ad37bde3be3949e8db0802a9b9042c4142084d5a55dfef2666961627"
 }

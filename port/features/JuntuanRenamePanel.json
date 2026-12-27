@@ -2,7 +2,7 @@
   "id": "JuntuanRenamePanel",
   "kind": "panel",
   "title": "JuntuanRenamePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2011,
   "deps": [],
   "source": {
@@ -77,5 +77,6 @@
     "plugin": "JuntuanRenamePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "24d5e68dcd0cf5f1bbe808924bfad6ebf1dc2d4afe01deb742e519be07dd1561"
 }

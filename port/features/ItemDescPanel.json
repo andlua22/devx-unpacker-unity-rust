@@ -2,7 +2,7 @@
   "id": "ItemDescPanel",
   "kind": "panel",
   "title": "ItemDescPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999017,
   "deps": [],
   "source": {
@@ -107,5 +107,6 @@
     "plugin": "ItemDescPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "883e166c80e8e6e8ac0b53bb6b50edd6fc4adefbdbf2b20066bbb55b3bf61258"
 }

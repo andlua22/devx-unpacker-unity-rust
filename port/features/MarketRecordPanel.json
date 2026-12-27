@@ -2,7 +2,7 @@
   "id": "MarketRecordPanel",
   "kind": "panel",
   "title": "MarketRecordPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "MarketRecordPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0df5cb1c3375a6a2a167a70e52f90556833bfe2ddbcc93b6b66a04b9769393b5"
 }

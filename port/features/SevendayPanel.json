@@ -2,7 +2,7 @@
   "id": "SevendayPanel",
   "kind": "panel",
   "title": "SevendayPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -87,5 +87,6 @@
     "plugin": "SevendayPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5410c9a1c1e1ee75a9f8225db2a0f8a3e46adabe95eb85b091f87dea41c73604"
 }

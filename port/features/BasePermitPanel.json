@@ -2,7 +2,7 @@
   "id": "BasePermitPanel",
   "kind": "panel",
   "title": "BasePermitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999020,
   "deps": [],
   "source": {
@@ -120,5 +120,6 @@
     "plugin": "BasePermitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f39546a4288c5125546b1c7bddc3934c0dc42f29c0b0bebd836331fc2ddacff6"
 }

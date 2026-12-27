@@ -2,7 +2,7 @@
   "id": "ElevatorControllerPanel",
   "kind": "panel",
   "title": "ElevatorControllerPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "ElevatorControllerPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4908644f21d2084c02196bb565d718bb4cdefdc953a19677bfd5c495954b215f"
 }

@@ -99,5 +99,6 @@
     "plugin": "CheatPanelOnePlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f928814e64715fd1fbc4dfdf6e5ca638416d31c66d57b93b52930ecfb4c69686"
 }

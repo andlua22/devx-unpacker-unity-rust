@@ -2,7 +2,7 @@
   "id": "SpecialweaponsPanel",
   "kind": "panel",
   "title": "SpecialweaponsPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999022,
   "deps": [],
   "source": {
@@ -132,5 +132,6 @@
     "plugin": "SpecialweaponsPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "5054ee36f80a912f3190e0f85c635b607d1fe313d326c7408129c0f5583b1ea4"
 }

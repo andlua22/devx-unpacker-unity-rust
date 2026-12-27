@@ -2,7 +2,7 @@
   "id": "HeadkdomPanel",
   "kind": "panel",
   "title": "HeadkdomPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999062,
   "deps": [],
   "source": {
@@ -335,5 +335,6 @@
     "plugin": "HeadkdomPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9c7ab47a350724192f03c10f1ab1d0c08d6b6ab1d4202733fc0582c3f2ce64e5"
 }

@@ -2,7 +2,7 @@
   "id": "FeedbackPanel",
   "kind": "panel",
   "title": "FeedbackPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999018,
   "deps": [],
   "source": {
@@ -108,5 +108,6 @@
     "plugin": "FeedbackPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b04ec94aaa38182aa2a5a4a30e757265950369dc32f73c8172f1bdc3584bc264"
 }

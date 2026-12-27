@@ -2,7 +2,7 @@
   "id": "ActivityExchangePanel",
   "kind": "panel",
   "title": "ActivityExchangePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -102,5 +102,6 @@
     "plugin": "ActivityExchangePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7d04585183036e3896d60e1794e2c5f9cf5afa0a81c17092999c2d75961d0266"
 }

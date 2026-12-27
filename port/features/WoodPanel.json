@@ -2,7 +2,7 @@
   "id": "WoodPanel",
   "kind": "panel",
   "title": "WoodPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999036,
   "deps": [],
   "source": {
@@ -200,5 +200,6 @@
     "plugin": "WoodPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "48a931e4d5ea26e1e0050dc9ed09b5c851ac695e240e7d886d2f7aba39d161b4"
 }

@@ -2,7 +2,7 @@
   "id": "BagUseTwoPanel",
   "kind": "panel",
   "title": "BagUseTwoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2014,
   "deps": [],
   "source": {
@@ -91,5 +91,6 @@
     "plugin": "BagUseTwoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "97c386f73b272cc35811ce944d59e2d81134ab7329ddfdd685a3d93110920498"
 }

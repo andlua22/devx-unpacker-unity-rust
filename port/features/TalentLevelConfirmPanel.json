@@ -2,7 +2,7 @@
   "id": "TalentLevelConfirmPanel",
   "kind": "panel",
   "title": "TalentLevelConfirmPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2010,
   "deps": [],
   "source": {
@@ -72,5 +72,6 @@
     "plugin": "TalentLevelConfirmPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "723d9ebfa04fea8958612dc318dfaf289b71b08003acc85b00377385270906a4"
 }

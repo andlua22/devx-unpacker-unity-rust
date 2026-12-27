@@ -116,5 +116,6 @@
     "plugin": "TalentOperatePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "007255da7b7083912c50b4cef7fb251b63e7c27afe3b04c5ed47d9ec96a4afef"
 }

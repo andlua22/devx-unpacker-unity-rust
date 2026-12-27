@@ -2,7 +2,7 @@
   "id": "HouseSalePanel",
   "kind": "panel",
   "title": "HouseSalePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -86,5 +86,6 @@
     "plugin": "HouseSalePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a8140f8019c139836f139851aab2630d95959338e392fb12284b33868da97baf"
 }

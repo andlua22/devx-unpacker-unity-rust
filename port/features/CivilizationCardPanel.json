@@ -2,7 +2,7 @@
   "id": "CivilizationCardPanel",
   "kind": "panel",
   "title": "CivilizationCardPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2022,
   "deps": [],
   "source": {
@@ -136,5 +136,6 @@
     "plugin": "CivilizationCardPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b0a7b502d7af5a683c592a56664e89e26ab3a05168041aa0d03490353b2b704a"
 }

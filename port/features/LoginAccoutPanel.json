@@ -76,5 +76,6 @@
     "plugin": "LoginAccoutPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9c03deac636980acd03eaf670e006cda6a8a6012349e76563fe5c325362ab202"
 }

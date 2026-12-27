@@ -2,7 +2,7 @@
   "id": "VendingRecordPanel",
   "kind": "panel",
   "title": "VendingRecordPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999017,
   "deps": [],
   "source": {
@@ -105,5 +105,6 @@
     "plugin": "VendingRecordPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c3806af8e4f21c732615d7a14a551e468b273f1051cd6851d0b2a3c6526be129"
 }

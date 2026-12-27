@@ -102,5 +102,6 @@
     "plugin": "ShopRechargePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4bf164bc0c04e213fe9660e2953c3ce42b829b0317e2d92302c7cdcb1f2aeefe"
 }

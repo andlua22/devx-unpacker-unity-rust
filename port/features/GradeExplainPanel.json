@@ -2,7 +2,7 @@
   "id": "GradeExplainPanel",
   "kind": "panel",
   "title": "GradeExplainPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999008,
   "deps": [],
   "source": {
@@ -58,5 +58,6 @@
     "plugin": "GradeExplainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4458acbec42fcd420d96d952c7f7389d1c5417a058f3f71339e91505d045f46a"
 }

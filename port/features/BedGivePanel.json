@@ -2,7 +2,7 @@
   "id": "BedGivePanel",
   "kind": "panel",
   "title": "BedGivePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999023,
   "deps": [],
   "source": {
@@ -135,5 +135,6 @@
     "plugin": "BedGivePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "e125de9c002f40414437f5f56ebfe81a06ea3fd1a9f17c0af2e12727b5731ffa"
 }

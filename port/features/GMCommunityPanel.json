@@ -2,7 +2,7 @@
   "id": "GMCommunityPanel",
   "kind": "panel",
   "title": "GMCommunityPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -80,5 +80,6 @@
     "plugin": "GMCommunityPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "19efd40c0fbb930115fa1bbe6cdee7c73c208eeb5f37aa0368f2ed5d5a9bf54f"
 }

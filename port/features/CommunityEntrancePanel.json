@@ -76,5 +76,6 @@
     "plugin": "CommunityEntrancePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "087abaeabc3351ff4326f35feb120f6f530d9eb55840b9e1729d61193c9cc332"
 }

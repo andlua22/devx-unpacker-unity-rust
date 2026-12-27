@@ -2,7 +2,7 @@
   "id": "RentShipPositionPermitPanel",
   "kind": "panel",
   "title": "RentShipPositionPermitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -83,5 +83,6 @@
     "plugin": "RentShipPositionPermitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4b612cf5cd6abc1bcca3198c0d8ab4bd2db443efabeac02d21b68947309082b4"
 }

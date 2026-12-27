@@ -2,7 +2,7 @@
   "id": "DeleteAccountPanel",
   "kind": "panel",
   "title": "DeleteAccountPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -68,5 +68,6 @@
     "plugin": "DeleteAccountPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4c3d32b0ca9c205c90e4d36fb9efe6ccfb2a0a3867195ee4aece62e223b34174"
 }

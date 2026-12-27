@@ -2,7 +2,7 @@
   "id": "MechaInputPanel",
   "kind": "panel",
   "title": "MechaInputPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999039,
   "deps": [],
   "source": {
@@ -218,5 +218,6 @@
     "plugin": "MechaInputPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "26e9b1d71c683527f3c3b1c192c27f7955a033130ed18deb509707729207036f"
 }

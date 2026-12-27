@@ -2,7 +2,7 @@
   "id": "ActivationCodePanel",
   "kind": "panel",
   "title": "ActivationCodePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -63,5 +63,6 @@
     "plugin": "ActivationCodePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2e0f6b25335b139bb520ddb8f83c9c44ba92f4aa0f5903487204d5068c64aa76"
 }

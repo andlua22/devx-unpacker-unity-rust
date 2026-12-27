@@ -148,5 +148,6 @@
     "plugin": "WarChoiceConfirmPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "87a4a52f4a8df27814e687ea1009e473272ab04e088f5d34a81407de7a2bdbd8"
 }

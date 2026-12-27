@@ -2,7 +2,7 @@
   "id": "ToolboxPopupPanel",
   "kind": "panel",
   "title": "ToolboxPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999006,
   "deps": [],
   "source": {
@@ -50,5 +50,6 @@
     "plugin": "ToolboxPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f9d9926e5179415404dfd2e61f1f98807a25706e2d73d6282ca06ee5610f0c85"
 }

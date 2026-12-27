@@ -2,7 +2,7 @@
   "id": "AppealPopupPanel",
   "kind": "panel",
   "title": "AppealPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 5010,
   "deps": [],
   "source": {
@@ -68,5 +68,6 @@
     "plugin": "AppealPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "80acf7b4927b09f05bc06b4e6623b974dcb5a35664db3175862bcebe62d83aca"
 }

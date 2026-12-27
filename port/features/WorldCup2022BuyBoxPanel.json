@@ -2,7 +2,7 @@
   "id": "WorldCup2022BuyBoxPanel",
   "kind": "panel",
   "title": "WorldCup2022BuyBoxPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2015,
   "deps": [],
   "source": {
@@ -96,5 +96,6 @@
     "plugin": "WorldCup2022BuyBoxPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c20b812b00a71d39c734d0ba6b054d0e711d3a9aae186e14b3d2b13b08679fe5"
 }

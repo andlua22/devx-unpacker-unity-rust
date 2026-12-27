@@ -2,7 +2,7 @@
   "id": "TurretPanel",
   "kind": "panel",
   "title": "TurretPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999057,
   "deps": [],
   "source": {
@@ -308,5 +308,6 @@
     "plugin": "TurretPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "be21a1f6ed53d7fdb24f5b7eabfd3714a1cbd0cb6f1d516ec5fa907ddd32bc4d"
 }

@@ -255,5 +255,6 @@
     "plugin": "ShopOutBattlePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "21a023eee06cdd3b80c2bd790979b1929507c93488388c250ec1a5a77e2e1711"
 }

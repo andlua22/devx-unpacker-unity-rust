@@ -2,7 +2,7 @@
   "id": "KuoyinlabaPanel",
   "kind": "panel",
   "title": "KuoyinlabaPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -75,5 +75,6 @@
     "plugin": "KuoyinlabaPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f402dc17dd344b5b570fb201b65be7580492ec56ff8a761b050bb919f69486cb"
 }

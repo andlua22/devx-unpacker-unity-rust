@@ -114,5 +114,6 @@
     "plugin": "BattleLoadingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "19184094fb0af95ce0e43e169c8a99b8a2250d4b11410e2146ba91a0569bd986"
 }

@@ -2,7 +2,7 @@
   "id": "TalentGainPanel",
   "kind": "panel",
   "title": "TalentGainPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3012,
   "deps": [],
   "source": {
@@ -78,5 +78,6 @@
     "plugin": "TalentGainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "031e6301b5ae61933e52d7292ec80635e389a1ddcc68581e6508e696055e6ade"
 }

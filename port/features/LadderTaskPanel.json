@@ -110,5 +110,6 @@
     "plugin": "LadderTaskPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7085911a88f6b6dab1a1f55e3d510298d15b662501e86b42b03b39fa11fa78ba"
 }

@@ -86,5 +86,6 @@
     "plugin": "GuideMainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "fd54bada78d0c8a4f2d4703061a1370aaa282c6d9f6247831c186c4764c3c758"
 }

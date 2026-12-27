@@ -2,7 +2,7 @@
   "id": "CouponsExpiredPanel",
   "kind": "panel",
   "title": "CouponsExpiredPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -70,5 +70,6 @@
     "plugin": "CouponsExpiredPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f58ca6d745b53fd31f61e84c73451a58aaaa90a5508e8898c6d5027e1fa427b7"
 }

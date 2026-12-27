@@ -89,5 +89,6 @@
     "plugin": "BagAndBuildPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ff125e9cbbd347703c9e00b759150ac6688b82ca0bd264250b99d8c9c6504652"
 }

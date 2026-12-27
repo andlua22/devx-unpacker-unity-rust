@@ -2,7 +2,7 @@
   "id": "TankBoxBagPanel",
   "kind": "panel",
   "title": "TankBoxBagPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999030,
   "deps": [],
   "source": {
@@ -174,5 +174,6 @@
     "plugin": "TankBoxBagPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "30b93c7a7ecd25b0eef8a4d82d7bd18ac5881c61bde4cabd92699ea31f9d1713"
 }

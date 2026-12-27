@@ -2,7 +2,7 @@
   "id": "ChestDescribePanel",
   "kind": "panel",
   "title": "ChestDescribePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 3010,
   "deps": [],
   "source": {
@@ -72,5 +72,6 @@
     "plugin": "ChestDescribePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b8dfa7e04412c8c620baafb55b9ebb30a296a2ee8a10ff82094217abb78f9db9"
 }

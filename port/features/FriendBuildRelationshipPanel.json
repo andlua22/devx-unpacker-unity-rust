@@ -2,7 +2,7 @@
   "id": "FriendBuildRelationshipPanel",
   "kind": "panel",
   "title": "FriendBuildRelationshipPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999013,
   "deps": [],
   "source": {
@@ -85,5 +85,6 @@
     "plugin": "FriendBuildRelationshipPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "06f767b52accb84a52b989c4ca8ad210806ead9342cfabbc901713e7a965c5ff"
 }

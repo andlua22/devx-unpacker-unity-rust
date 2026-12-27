@@ -99,5 +99,6 @@
     "plugin": "BattlePanel_TalentPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2703cc4858ca12d469c1e34d483711da0dfe680e73afc04a5318a9ba2bfa29bc"
 }

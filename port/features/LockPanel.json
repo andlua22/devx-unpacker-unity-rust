@@ -2,7 +2,7 @@
   "id": "LockPanel",
   "kind": "panel",
   "title": "LockPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999015,
   "deps": [],
   "source": {
@@ -93,5 +93,6 @@
     "plugin": "LockPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "36089c57ed3f4def951772959dee2f25e45a15b4d9972a8c6970546e133385ae"
 }

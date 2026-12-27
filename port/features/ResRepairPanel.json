@@ -2,7 +2,7 @@
   "id": "ResRepairPanel",
   "kind": "panel",
   "title": "ResRepairPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 4016,
   "deps": [],
   "source": {
@@ -98,5 +98,6 @@
     "plugin": "ResRepairPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "20809a77bb42fc50377b8d22b662d8d7815ae2bc31cfe382408769c28e841e64"
 }

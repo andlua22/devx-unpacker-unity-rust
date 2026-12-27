@@ -2,7 +2,7 @@
   "id": "MarketItemInfoPanel",
   "kind": "panel",
   "title": "MarketItemInfoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2016,
   "deps": [],
   "source": {
@@ -105,5 +105,6 @@
     "plugin": "MarketItemInfoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "e63a6cba8330580b7289c96434117c129edc9b71eae95d02823592d2391534a8"
 }

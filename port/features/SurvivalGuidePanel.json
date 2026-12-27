@@ -2,7 +2,7 @@
   "id": "SurvivalGuidePanel",
   "kind": "panel",
   "title": "SurvivalGuidePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999034,
   "deps": [],
   "source": {
@@ -198,5 +198,6 @@
     "plugin": "SurvivalGuidePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9ceeb8f6990de317beb378e9ed388e97a24b995b94223b51dbd715f55b306b03"
 }

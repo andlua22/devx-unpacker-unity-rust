@@ -2,7 +2,7 @@
   "id": "WarehouseSplitPanel",
   "kind": "panel",
   "title": "WarehouseSplitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999012,
   "deps": [],
   "source": {
@@ -80,5 +80,6 @@
     "plugin": "WarehouseSplitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6563f85229e13bc1eb6ee34a1e1d9bc4f80fe7ab98f99451725bb09c9311b34c"
 }

@@ -2,7 +2,7 @@
   "id": "FirePanel",
   "kind": "panel",
   "title": "FirePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999053,
   "deps": [],
   "source": {
@@ -291,5 +291,6 @@
     "plugin": "FirePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7e661c1210c9850f4a27747dde607224842ea88b6a781a458f929adabddc4963"
 }

@@ -2,7 +2,7 @@
   "id": "CivilizationWbPreviewPanel",
   "kind": "panel",
   "title": "CivilizationWbPreviewPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -78,5 +78,6 @@
     "plugin": "CivilizationWbPreviewPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8f71c1dc49e76b0edf4b3d3e5f5ef2c6580c1600f7037a9ad3dc7ccaeff63dea"
 }

@@ -66,5 +66,6 @@
     "plugin": "TalentFacePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "bcfee023248060efc121ea22a37f76a4cf5bb62c29e62543bf1763ea652b74c7"
 }

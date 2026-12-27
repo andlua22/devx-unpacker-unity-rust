@@ -2,7 +2,7 @@
   "id": "ZhanJiPanel",
   "kind": "panel",
   "title": "ZhanJiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999009,
   "deps": [],
   "source": {
@@ -63,5 +63,6 @@
     "plugin": "ZhanJiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "71765fcb1c5b6fadb23ffe26d9a0139eec2a8eceb5d2581c75be5b9c6f4f540b"
 }

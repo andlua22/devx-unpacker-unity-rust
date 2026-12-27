@@ -2,7 +2,7 @@
   "id": "BattleCustomPopupPanel",
   "kind": "panel",
   "title": "BattleCustomPopupPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "BattleCustomPopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c62313e0fda874006e58c623c6bccc4dc823c5ba5a501596491cea0c32a1fb2b"
 }

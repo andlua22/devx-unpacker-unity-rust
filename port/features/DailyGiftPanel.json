@@ -159,5 +159,6 @@
     "plugin": "DailyGiftPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9a2aceebbd224466db8734093f237fcb6f38009e74e56b814ed1e792ad70ddf3"
 }

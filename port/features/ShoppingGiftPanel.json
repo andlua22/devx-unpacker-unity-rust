@@ -2,7 +2,7 @@
   "id": "ShoppingGiftPanel",
   "kind": "panel",
   "title": "ShoppingGiftPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999017,
   "deps": [],
   "source": {
@@ -109,5 +109,6 @@
     "plugin": "ShoppingGiftPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ce81cf5b79c8f7ae9d2c7ba1966e7e70c0b86b33257b74460e5862f913964da1"
 }

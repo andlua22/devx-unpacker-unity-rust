@@ -89,5 +89,6 @@
     "plugin": "FirstPunchPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "86ef2e692da0cec8602351acfbca9e69e8c5df990a642aa4509315fb7fca4361"
 }

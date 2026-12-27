@@ -2,7 +2,7 @@
   "id": "BattleZhanLiPanel",
   "kind": "panel",
   "title": "BattleZhanLiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -98,5 +98,6 @@
     "plugin": "BattleZhanLiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3d9ba56a98f04a67984a23aae7574bd8bc8d4b45e830b2ea05ea9fa826ffe5da"
 }

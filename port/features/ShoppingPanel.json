@@ -2,7 +2,7 @@
   "id": "ShoppingPanel",
   "kind": "panel",
   "title": "ShoppingPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999039,
   "deps": [],
   "source": {
@@ -219,5 +219,6 @@
     "plugin": "ShoppingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "4798f5393a85f25e2cb84c8d29783627e47c183db095f0045953209d4c5960c6"
 }

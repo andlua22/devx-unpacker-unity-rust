@@ -360,5 +360,6 @@
     "plugin": "WarChoicePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2c27b0ae8f4c09b8cf3707c3dba2e4ab407c46f73e9bed090e479c96ff172187"
 }

@@ -2,7 +2,7 @@
   "id": "CarDiyTuZhianel",
   "kind": "panel",
   "title": "CarDiyTuZhianel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999062,
   "deps": [],
   "source": {
@@ -337,5 +337,6 @@
     "plugin": "CarDiyTuZhianelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7eaeb83729691e25e1f4315fccaa1e4d97626f18b6727f0425565caef8a295ee"
 }

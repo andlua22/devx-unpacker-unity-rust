@@ -104,5 +104,6 @@
     "plugin": "WarChoicePopupPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d6e8367feec7a92eab5fcf1f7a2b690acf113cf080574ab18a5572f5308f666e"
 }

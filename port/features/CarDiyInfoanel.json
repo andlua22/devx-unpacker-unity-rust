@@ -2,7 +2,7 @@
   "id": "CarDiyInfoanel",
   "kind": "panel",
   "title": "CarDiyInfoanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -76,5 +76,6 @@
     "plugin": "CarDiyInfoanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "3170a9f82be55887f90b081da42260a13c00ead363f636d97aa485ec6926c514"
 }

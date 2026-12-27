@@ -121,5 +121,6 @@
     "plugin": "BattleTankPanel_ShellPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6aa9d536f0e218bab23da8b30978833df6b442924f31bbfaa52568520055b20a"
 }

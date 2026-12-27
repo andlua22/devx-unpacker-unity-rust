@@ -178,5 +178,6 @@
     "plugin": "ChangewholeskinPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6d2f1c131f7196ae27f619c472a378fc54d759dc71976f7f6efc0f4280acaa2a"
 }

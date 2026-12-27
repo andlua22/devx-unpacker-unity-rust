@@ -140,5 +140,6 @@
     "plugin": "AchievementPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "16712731dfcf96c5883c0c7208dd933821cdb6e70a1ec4c1634bdb17758d3902"
 }

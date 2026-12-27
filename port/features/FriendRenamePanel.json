@@ -2,7 +2,7 @@
   "id": "FriendRenamePanel",
   "kind": "panel",
   "title": "FriendRenamePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -68,5 +68,6 @@
     "plugin": "FriendRenamePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "aaa64ed9dff5405e216f5f09def626971dff42f81e2d46a729c825a6ae3d6e2d"
 }

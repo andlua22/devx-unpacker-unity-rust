@@ -2,7 +2,7 @@
   "id": "GainPanel",
   "kind": "panel",
   "title": "GainPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999014,
   "deps": [],
   "source": {
@@ -92,5 +92,6 @@
     "plugin": "GainPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a81c83e8cbffe786622dc3562d18c5358b60cc6470b62b55f2590dbd8979829c"
 }

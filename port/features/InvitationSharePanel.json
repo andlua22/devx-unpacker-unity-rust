@@ -2,7 +2,7 @@
   "id": "InvitationSharePanel",
   "kind": "panel",
   "title": "InvitationSharePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999015,
   "deps": [],
   "source": {
@@ -93,5 +93,6 @@
     "plugin": "InvitationSharePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d73508b3c42bf02f8a69a77e6fece587b4f83110df0357672931f3787b834b2b"
 }

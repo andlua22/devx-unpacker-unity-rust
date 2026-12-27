@@ -2,7 +2,7 @@
   "id": "GunParameterPanel",
   "kind": "panel",
   "title": "GunParameterPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2009,
   "deps": [],
   "source": {
@@ -63,5 +63,6 @@
     "plugin": "GunParameterPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "cbcc667937d211e644bfeb8fde66d6285ded48a04e0d47991593e708ddeef072"
 }

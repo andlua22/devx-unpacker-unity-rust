@@ -487,5 +487,6 @@
     "plugin": "BattleCarPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "fbb23e971f81b156daf2f30b9f3babe77c28a653e8899faa6bd719f13725aade"
 }

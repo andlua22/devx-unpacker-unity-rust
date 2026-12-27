@@ -2,7 +2,7 @@
   "id": "WarehouseInfoPanel",
   "kind": "panel",
   "title": "WarehouseInfoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -71,5 +71,6 @@
     "plugin": "WarehouseInfoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "cc602ea7b7bac93fc56717024a7048a82aac7ddb39d218f63aa7fd70cabaf136"
 }

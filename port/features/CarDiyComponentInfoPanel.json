@@ -2,7 +2,7 @@
   "id": "CarDiyComponentInfoPanel",
   "kind": "panel",
   "title": "CarDiyComponentInfoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -70,5 +70,6 @@
     "plugin": "CarDiyComponentInfoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "6b7a34c77495f4b3223961b872481f2ff7ece2052bcf1763d148c8e17798c0af"
 }

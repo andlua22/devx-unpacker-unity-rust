@@ -2,7 +2,7 @@
   "id": "TeamTaskPanel",
   "kind": "panel",
   "title": "TeamTaskPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999016,
   "deps": [],
   "source": {
@@ -98,5 +98,6 @@
     "plugin": "TeamTaskPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "f19c8e49d1f47b1ca3bf4d25819e2398279a5571f7342a6d1db67ad4cc8e91ab"
 }

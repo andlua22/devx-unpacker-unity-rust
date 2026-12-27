@@ -2,7 +2,7 @@
   "id": "NewbieQuestionnairePanel",
   "kind": "panel",
   "title": "NewbieQuestionnairePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999006,
   "deps": [],
   "source": {
@@ -48,5 +48,6 @@
     "plugin": "NewbieQuestionnairePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0eda5fb5189768969eecea9ce9c27b58a8071bf6ca9b4befdefe30ec755636f8"
 }

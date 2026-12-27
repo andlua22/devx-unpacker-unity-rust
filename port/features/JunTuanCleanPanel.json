@@ -2,7 +2,7 @@
   "id": "JunTuanCleanPanel",
   "kind": "panel",
   "title": "JunTuanCleanPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "JunTuanCleanPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d19615984b1cda2e0f81bce8083b4070014bcf3f0e65d8ddf3e7858f9d160b8c"
 }

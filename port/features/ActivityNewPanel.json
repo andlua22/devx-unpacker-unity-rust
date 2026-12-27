@@ -657,5 +657,6 @@
     "plugin": "ActivityNewPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "75b16e0c92f4a13d82327d39f2ab3ef841b58a7daa15acebdbee65ce4b018861"
 }

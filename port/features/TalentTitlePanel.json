@@ -87,5 +87,6 @@
     "plugin": "TalentTitlePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "63f851b46a55a084c2f2ce4504c33d1d4acfb0cedbfc940c6a4846b9010bf5db"
 }

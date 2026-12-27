@@ -2,7 +2,7 @@
   "id": "FriendPermitPanel",
   "kind": "panel",
   "title": "FriendPermitPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999023,
   "deps": [],
   "source": {
@@ -135,5 +135,6 @@
     "plugin": "FriendPermitPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "900b23d2ed781b99eb9e29e010a841b9eb93f1908feb2c32d5dd2da9f37582f8"
 }

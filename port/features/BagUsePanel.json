@@ -2,7 +2,7 @@
   "id": "BagUsePanel",
   "kind": "panel",
   "title": "BagUsePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999015,
   "deps": [],
   "source": {
@@ -96,5 +96,6 @@
     "plugin": "BagUsePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "c72c695ea043a5a03e005d61f35defda87641ffe3051aec1937d5ee00e927c04"
 }

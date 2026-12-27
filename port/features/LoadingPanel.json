@@ -187,5 +187,6 @@
     "plugin": "LoadingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "e24091e618278f08eef1573cc9b29fc7f9b91e2d6ee2509fad3a484a5822abbc"
 }

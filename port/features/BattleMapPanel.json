@@ -915,5 +915,6 @@
     "plugin": "BattleMapPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d79f7eaa57adf46173aeaa47109d541ebd3e4de51b72167c88055c29784cfaa7"
 }

@@ -2,7 +2,7 @@
   "id": "DrawPanel",
   "kind": "panel",
   "title": "DrawPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999055,
   "deps": [],
   "source": {
@@ -300,5 +300,6 @@
     "plugin": "DrawPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "b0d3647c3533ed78efc95c3778384c4d4d249c47f84addc5b35e73479f5316e3"
 }

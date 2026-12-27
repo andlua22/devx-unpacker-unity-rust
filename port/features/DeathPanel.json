@@ -2,7 +2,7 @@
   "id": "DeathPanel",
   "kind": "panel",
   "title": "DeathPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2085,
   "deps": [],
   "source": {
@@ -454,5 +454,6 @@
     "plugin": "DeathPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "073a9c8b914ba7154573d4cee91e7e437ac1af9b864b04a8da4dffa55d15b7d3"
 }

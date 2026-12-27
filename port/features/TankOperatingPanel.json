@@ -186,5 +186,6 @@
     "plugin": "TankOperatingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "9bffdc2e683b89aef5875af3a300d83c7664ee1d2791d3489d409669c179b721"
 }

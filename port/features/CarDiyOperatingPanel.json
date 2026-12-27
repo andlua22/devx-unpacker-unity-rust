@@ -2,7 +2,7 @@
   "id": "CarDiyOperatingPanel",
   "kind": "panel",
   "title": "CarDiyOperatingPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999026,
   "deps": [],
   "source": {
@@ -153,5 +153,6 @@
     "plugin": "CarDiyOperatingPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "971c725a67aaf1a0d56b86daa619d3913b22146e2a3511b9f6492926a329e333"
 }

@@ -2,7 +2,7 @@
   "id": "BluePrintBuildSaveAlert",
   "kind": "panel",
   "title": "BluePrintBuildSaveAlert",
-  "status": "todo",
+  "status": "installed",
   "priority": 2011,
   "deps": [],
   "source": {
@@ -73,5 +73,6 @@
     "plugin": "BluePrintBuildSaveAlertPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "680decb48d8fa5c23e7f040749117d14908cbdc66b59136c3fa15b807ede170b"
 }

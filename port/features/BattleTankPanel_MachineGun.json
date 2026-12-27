@@ -121,5 +121,6 @@
     "plugin": "BattleTankPanel_MachineGunPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "8dd6efccc9b260615bfd9d47edaa2a8b8d67d7bdcda1cd2755141846149089d3"
 }

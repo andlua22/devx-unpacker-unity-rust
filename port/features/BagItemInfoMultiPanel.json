@@ -2,7 +2,7 @@
   "id": "BagItemInfoMultiPanel",
   "kind": "panel",
   "title": "BagItemInfoMultiPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999010,
   "deps": [],
   "source": {
@@ -70,5 +70,6 @@
     "plugin": "BagItemInfoMultiPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "fd2e3f2ec65e6456008a426847056f98993a8ef5c826fd8502187df159782f8a"
 }

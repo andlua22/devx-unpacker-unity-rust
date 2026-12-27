@@ -606,5 +606,6 @@
     "plugin": "ChatPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "0ed70ff14427c69512d7aa0c9d56cc5d6b7b6e2e146da5554dfb800c66c2b9c4"
 }

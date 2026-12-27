@@ -2,7 +2,7 @@
   "id": "GMToolPanel",
   "kind": "panel",
   "title": "GMToolPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 2055,
   "deps": [],
   "source": {
@@ -298,5 +298,6 @@
     "plugin": "GMToolPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "52d56c2919396e7f2af7479a93612b47a153df408c0d79f4e396779fa4db5d5d"
 }

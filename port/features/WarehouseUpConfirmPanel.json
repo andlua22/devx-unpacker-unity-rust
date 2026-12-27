@@ -2,7 +2,7 @@
   "id": "WarehouseUpConfirmPanel",
   "kind": "panel",
   "title": "WarehouseUpConfirmPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999011,
   "deps": [],
   "source": {
@@ -76,5 +76,6 @@
     "plugin": "WarehouseUpConfirmPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "ba3338bbaf5eb3b846618ad4f71a6f25d73394f839fd487fa50ea240ad8f221c"
 }

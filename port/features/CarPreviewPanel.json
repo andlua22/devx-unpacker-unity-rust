@@ -2,7 +2,7 @@
   "id": "CarPreviewPanel",
   "kind": "panel",
   "title": "CarPreviewPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999030,
   "deps": [],
   "source": {
@@ -172,5 +172,6 @@
     "plugin": "CarPreviewPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "1368ec73abf07c08de465d89ecbb62715c3ba9ade1c396e7e943d00ca490d9cf"
 }

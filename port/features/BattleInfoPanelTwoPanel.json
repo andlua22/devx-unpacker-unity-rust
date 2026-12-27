@@ -2,7 +2,7 @@
   "id": "BattleInfoPanelTwoPanel",
   "kind": "panel",
   "title": "BattleInfoPanelTwoPanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999024,
   "deps": [],
   "source": {
@@ -144,5 +144,6 @@
     "plugin": "BattleInfoPanelTwoPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "2a5d5e94b03e10ef9fb3d4f3c1d38be003565b3329107e13dcd87ab78d93d39e"
 }

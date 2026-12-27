@@ -442,5 +442,6 @@
     "plugin": "WeaponsInstitutePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "a57b48fe70624d406d100fbe3ebf4ea7ff3730041d1931aa4599aa048b63a40a"
 }

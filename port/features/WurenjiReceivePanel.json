@@ -2,7 +2,7 @@
   "id": "WurenjiReceivePanel",
   "kind": "panel",
   "title": "WurenjiReceivePanel",
-  "status": "todo",
+  "status": "installed",
   "priority": 999024,
   "deps": [],
   "source": {
@@ -142,5 +142,6 @@
     "plugin": "WurenjiReceivePanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "d8811cad3dfb848bec5ce317e17fddbc74fc8cd5b5fda5b6737cf406d1a71a15"
 }

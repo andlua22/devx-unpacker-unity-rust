@@ -86,5 +86,6 @@
     "plugin": "TeamInforPanelPlugin"
   },
   "checks": [],
-  "unknowns": []
+  "unknowns": [],
+  "installed_sha256": "7035b56e7ee57272f101f3a2697005daadf0ac0a98413c032378d0b73c202fb0"
 }
