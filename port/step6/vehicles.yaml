@@ -1,0 +1,70 @@
+# Category 5 of the step 6 plan:
+#   devx_cli pipeline run --profile port/step6/vehicles.yaml --out <new dir>
+#
+# The "vehicles" step repeats the step of pipeline.yaml (import_cdn_vehicles.py). The "apk" step
+# takes the seven vehicle files that script does not cover. Patch copies of the run's files, never
+# the files themselves.
+#
+# 2026-12-27: 22 of the 25 files were installed. From the "vehicles" step, patched with
+# import_cdn_vehicles.patch_glb, all but car_jixieguofengtk. From the "apk" step, unpatched (the
+# live files carry no patch), ship, ship_kuaiting_01, npc_boss_1, npc_boss_1_posun and
+# npc_wuzhuangzhishengji_1. Left on the old files:
+# - car_jixieguofengtk: glbcmp.py fails on non-white COLOR_0. The mesh is Sphere001, which no
+#   node draws after the patch, but the script counts every mesh.
+# - huracanchemo_01: glbcmp.py fails on a lost node, "GameObject (1)".
+# - npc_wuzhuangzhishengji_1_posun: now _URP/SimpleLit with occlusion from the albedo alpha
+#   (mean 0.11), which was not looked at on screen.
+
+shaders:
+  # Blinn-Phong: _SpecColor, the _NSMap normal map, smoothness and occlusion in texture alpha.
+  simple_lit: [_URP/SimpleLit, _URP/Rock.SimpleLit]
+  # No specular highlights.
+  diffuse: [_URP/Foliage/Tree.VertexLit, _URP/LambertLit]
+  # Splat terrain: the _Splat<i> layers each shader reads.
+  terrain:
+    layers:
+      "_URP/TerrainMeshBase/4 Textures": 4
+      "_URP/TerrainMeshBase/3 Textures": 3
+      "_URP/TerrainMeshBase/2 Textures": 2
+      "_URP/TerrainMeshBase/1 Textures": 1
+      "_URP/TerrainMeshBase/1 Texture": 1
+    family: TerrainMeshBase
+    # Bundles taken without their shader bundle do not name it.
+    assumed: "_URP/TerrainMeshBase/{layers} Textures"
+
+steps:
+  - name: vehicles
+    input: ../../test/cdn-2026-12-25/lite/model
+    bundles:
+      - hanma.ab
+      - car_jiaoche_1.ab
+      - car_lianfahuojianche_01.ab
+      - car_huracanpaoche_01_haiwai.ab
+      - car_huracanpaoche_02.ab
+      - car_huracanpaoche_03_haiwai.ab
+      - car_xingkongpaoche_1.ab
+      - car_dianjingkuanghuansuv_01.ab
+      - car_kuanglongtk_01.ab
+      - car_legaotk_01.ab
+      - car_baihutank_01.ab
+      - car_jixieguofengtk.ab
+      - car_jixiegongditanke_01.ab
+      - car_longaojiuzhoutanke_01.ab
+      - car_shuangshengsonggetanke_01.ab
+      - plane_wuzhuangzsj_01.ab
+      - plane_xiaoniaozsj_01.ab
+      - moto_saiche.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 1024}
+  - name: apk
+    input: ../../test/lite4.0.apk
+    bundles:
+      - assets/model/ship.ab
+      - assets/model/ship_kuaiting_01.ab
+      - assets/model/npc_boss_1.ab
+      - assets/model/npc_boss_1_posun.ab
+      - assets/model/npc_wuzhuangzhishengji_1.ab
+      - assets/model/npc_wuzhuangzhishengji_1_posun.ab
+      - assets/part/huracanchemo_01.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 1024}
