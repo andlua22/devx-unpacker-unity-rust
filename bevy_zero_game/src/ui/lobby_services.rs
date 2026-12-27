@@ -11,7 +11,7 @@ use crate::config::{
 use crate::net::transport::NetClientState;
 use crate::role_mgr::RoleMgr;
 use crate::store_mgr::{ShopSubTab, ShopTopTab, StoreMgr};
-use crate::ui::panel_loader::AspectFitIcon;
+use crate::ui::panel_loader::{AspectFitIcon, empty_progress_bars, set_slider_value};
 
 struct LobbySvcView<'a> {
     configs: &'a GameConfigs,
@@ -36,14 +36,8 @@ fn set_text_color_matching(node: &mut UiPanelNodeDto, target: &str, rgba: [f32; 
 }
 
 fn set_slider_fill_amount(node: &mut UiPanelNodeDto, target: &str, frac: f32) {
-    if let Some(slider) = find_panel_node_mut(node, target)
-        && let Some(fill) = find_panel_node_mut(slider, "Fill")
-        && let Some(UiPanelGraphicDto::Image {
-            ref mut fill_amount,
-            ..
-        }) = fill.graphic
-    {
-        *fill_amount = frac.clamp(0.0, 1.0);
+    if let Some(slider) = find_panel_node_mut(node, target) {
+        set_slider_value(slider, frac);
     }
 }
 
@@ -2978,6 +2972,7 @@ pub(super) fn spawn_configured_native_panel(
     font: &FontSource,
 ) -> Option<()> {
     let mut doc = load_ui_panel_doc(&format!("ui_panels/{}.json", panel.name())).ok()?;
+    empty_progress_bars(&mut doc.root);
     let mut shop_cells: Vec<(String, i32)> = Vec::new();
     let mut selected_shop_id: i32 = 5;
     let mut ach_cells: Vec<(String, i32)> = Vec::new();

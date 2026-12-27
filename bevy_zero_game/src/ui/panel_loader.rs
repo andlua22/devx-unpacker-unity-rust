@@ -621,6 +621,87 @@ pub fn find_panel_node_mut<'a>(
         .find_map(|ch| find_panel_node_mut(ch, target))
 }
 
+/// Sets the value (`0..=1`) of the Unity `Slider` on `slider` as `Slider.UpdateVisuals` draws it:
+/// a `Filled` fill image gets `fill_amount`, any other fill gets its anchors moved.
+pub fn set_slider_value(slider: &mut UiPanelNodeDto, value: f32) {
+    if slider.widget_kind.as_deref() != Some("Slider") {
+        return;
+    }
+    let Some(props) = slider.widget_props.as_ref() else {
+        return;
+    };
+    let Some(fill_ref) = props.slider_fill_ref else {
+        return;
+    };
+    let direction = props.slider_direction.unwrap_or(0);
+    let value = value.clamp(0.0, 1.0);
+    // `area` is the solved rect the fill's anchors are fractions of: its parent's.
+    let mut pending = vec![slider];
+    while let Some(parent) = pending.pop() {
+        let area = parent.canvas_rect;
+        for child in &mut parent.children {
+            if child.go_ref == Some(fill_ref) {
+                move_slider_fill(child, area, direction, value);
+                return;
+            }
+            pending.push(child);
+        }
+    }
+}
+
+fn move_slider_fill(fill: &mut UiPanelNodeDto, area: [f32; 4], direction: u8, value: f32) {
+    if let Some(UiPanelGraphicDto::Image {
+        image_type: UiImageType::Filled,
+        fill_amount,
+        ..
+    }) = &mut fill.graphic
+    {
+        *fill_amount = value;
+        return;
+    }
+    let (Some(min), Some(max)) = (fill.anchor_min, fill.anchor_max) else {
+        return;
+    };
+    // `Slider.Direction`: left to right, right to left, bottom to top, top to bottom.
+    let axis = usize::from(direction >= 2);
+    let (mut new_min, mut new_max) = (min, max);
+    if direction % 2 == 1 {
+        (new_min[axis], new_max[axis]) = (1.0 - value, 1.0);
+    } else {
+        (new_min[axis], new_max[axis]) = (0.0, value);
+    }
+    // Canvas rects grow downwards, Unity anchors upwards.
+    let left = (new_min[0] - min[0]) * area[2];
+    let right = (new_max[0] - max[0]) * area[2];
+    let top = (max[1] - new_max[1]) * area[3];
+    let bottom = (min[1] - new_min[1]) * area[3];
+    let rects = [Some(&mut fill.canvas_rect), fill.canvas_render_rect.as_mut()];
+    for rect in rects.into_iter().flatten() {
+        rect[0] += left;
+        rect[1] += top;
+        rect[2] = (rect[2] + right - left).max(0.0);
+        rect[3] = (rect[3] + bottom - top).max(0.0);
+    }
+    fill.anchor_min = Some(new_min);
+    fill.anchor_max = Some(new_max);
+}
+
+/// Empties every progress bar (a `Slider` without a handle). A panel JSON draws the value stored in
+/// the prefab, which the original game replaces from its data before anyone sees it: call this
+/// first, then [`set_slider_value`] for the bars the game tracks.
+pub fn empty_progress_bars(node: &mut UiPanelNodeDto) {
+    if node
+        .widget_props
+        .as_ref()
+        .is_some_and(|p| p.slider_handle_ref.is_none())
+    {
+        set_slider_value(node, 0.0);
+    }
+    for child in &mut node.children {
+        empty_progress_bars(child);
+    }
+}
+
 /// Translates `node` and all descendants by `(dx, dy)` in solved canvas coordinates.
 pub fn shift_node_subtree(node: &mut UiPanelNodeDto, dx: f32, dy: f32) {
     if dx.abs() < 1e-5 && dy.abs() < 1e-5 {
@@ -2903,6 +2984,27 @@ mod tests {
         assert_eq!(bound.game_object_slot(0), bound.first("m_hero_tex"));
         assert_eq!(bound.game_object_slot(1), bound.first("inp_inputName"));
         assert_eq!(bound.slots["GameObjects"].len(), 25);
+    }
+
+    #[test]
+    fn progress_bars_load_empty_and_take_the_tracked_value() {
+        let mut doc = load_ui_panel_doc("ui_panels/AchievementPanel.json").unwrap();
+        fn fill(doc: &UiPanelDoc) -> (f32, f32) {
+            let slider = find_panel_node_dto(&doc.root, "m_task_sld").unwrap();
+            let area = find_panel_node_dto(slider, "Fill Area").unwrap();
+            let fill = find_panel_node_dto(area, "Fill").unwrap();
+            (fill.canvas_rect[2], area.canvas_rect[2])
+        }
+
+        empty_progress_bars(&mut doc.root);
+        assert!(fill(&doc).0 < 1.0, "an untracked bar draws nothing");
+
+        set_slider_value(
+            find_panel_node_mut(&mut doc.root, "m_task_sld").unwrap(),
+            0.25,
+        );
+        let (width, area) = fill(&doc);
+        assert!((width - area * 0.25).abs() < 0.5, "{width} of {area}");
     }
 
     #[test]

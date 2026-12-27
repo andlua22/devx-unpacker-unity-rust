@@ -216,6 +216,7 @@ pub(super) fn cell_controller(
 }
 
 fn prepare_panel(mut doc: UiPanelDoc, catalog: &CraftCatalog) -> Result<PreparedPanel, String> {
+    crate::ui::panel_loader::empty_progress_bars(&mut doc.root);
     let page_controller = controller_ref(&doc, PAGE_CONTROLLER)?;
     let root_controller = cell_controller(
         &doc,
