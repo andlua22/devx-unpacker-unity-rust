@@ -1,0 +1,12 @@
+# Category 2 of the step 6 plan:
+#   devx_cli pipeline run --profile port/step6/sounds.yaml --out <new dir>
+#
+# 32 of the 1110 clips are Vorbis banks whose setup header fsbex does not know; losses.json
+# lists them. Before `stage.py --new`, drop audio/Bgm_loading.wav from the exported manifest:
+# the game indexes by lowercase stem and already has bgm_loading.wav with the same samples.
+
+steps:
+  - name: sounds
+    input: ../../test/lite4.0.apk
+    bundles: [assets/sound/]
+    bevy: {disable: [scenes, chars, props, fonts, ui_sprites, ui_panels]}
