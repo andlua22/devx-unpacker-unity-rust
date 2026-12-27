@@ -391,7 +391,7 @@ fn sync_lobby_stage_target(
                         let scene_rot = if glb_path.contains("project_tanke_01") {
                             Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
                         } else {
-                            Quat::IDENTITY
+                            crate::actor_rig::weapon_showcase_rotation(glb_path)
                         };
                         parent
                             .spawn((

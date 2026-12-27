@@ -712,22 +712,26 @@ pub fn select_character_trousers(
 
 /// Returns the hand-socket (`wuqi_guadian`) mounting transform that zeroes out any leftover Unity
 /// prefab root scene-placement offset on exported `wq_*` weapon GLBs so the weapon grip sits at
-/// `[0, 0, 0]` inside `Bip001 R Hand -> wuqi_guadian` with standard `-90deg X` orientation.
+/// `[0, 0, 0]` inside `Bip001 R Hand -> wuqi_guadian`. A skinned gun exported without a root
+/// rotation is already in the socket's frame (barrel +X, sight +Z) and needs none.
 pub fn weapon_hand_socket_transform(weapon_name: &str) -> Transform {
     match weapon_name.to_ascii_lowercase().as_str() {
-        "wq_bq_1" => {
-            let rot = Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2);
-            let child_t = Vec3::new(-0.368, 0.0, 0.394);
-            Transform {
-                translation: -(rot * child_t),
-                rotation: rot,
-                scale: Vec3::ONE,
-            }
-        }
         "wq_mg4_1" => Transform::from_xyz(-0.255, 0.0, -0.343),
         "wq_qbu97_1" => Transform::from_xyz(-0.150_647_34, 0.0, -0.054_567_203),
         "wq_c4" => Transform::from_xyz(-1.421_822_3, -1.314_408_4, -0.412_792_12),
         _ => Transform::IDENTITY,
+    }
+}
+
+/// Turns a gun from the hand socket's frame (barrel +X, sight +Z) upright for a model showcase,
+/// whose up is +Y. Listed: the guns whose model was moved into that frame and checked in the
+/// showcase. Any other model keeps the orientation it has.
+pub fn weapon_showcase_rotation(glb_path: &str) -> Quat {
+    match glb_path.strip_prefix("models/").and_then(|p| p.strip_suffix(".glb")) {
+        Some("wq_m4_1" | "wq_bq_1" | "wq_cfq_1" | "wq_sdq_2" | "wq_vss_1_10001") => {
+            Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)
+        }
+        _ => Quat::IDENTITY,
     }
 }
 
@@ -2454,6 +2458,15 @@ mod tests {
                 app.update();
             }
         }
+    }
+
+    #[test]
+    fn showcase_stands_a_socket_framed_gun_up_and_leaves_other_models_alone() {
+        let turn = weapon_showcase_rotation("models/wq_m4_1.glb");
+        assert!((turn * Vec3::Z).abs_diff_eq(Vec3::Y, 1e-6), "the sight points up");
+        assert!((turn * Vec3::X).abs_diff_eq(Vec3::X, 1e-6), "the barrel stays");
+        assert_eq!(weapon_showcase_rotation("models/hanma.glb"), Quat::IDENTITY);
+        assert_eq!(weapon_showcase_rotation("models/wq_mg4_1.glb"), Quat::IDENTITY);
     }
 
     #[test]
