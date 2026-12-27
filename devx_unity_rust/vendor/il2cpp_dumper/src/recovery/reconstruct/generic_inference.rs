@@ -124,95 +124,16 @@ fn match_generic_object_call(name: &str) -> Option<&str> {
     None
 }
 
-/// Convert a field name to a likely type name using C# naming conventions.
-///
-/// `_damageAmplifierController` → `DamageAmplifierController`
-/// `goldEffect` → `GoldEffect`
-/// `m_weaponEffect` → `WeaponEffect`
-/// `_goFireIns` → `GoFireIns`
-fn field_name_to_type_name(field_name: &str) -> Option<String> {
-    // Strip common prefixes (order matters: longer prefixes first)
-    let stripped = field_name
-        .strip_prefix("__")
-        .or_else(|| field_name.strip_prefix("m_"))
-        .or_else(|| field_name.strip_prefix('_'))
-        .unwrap_or(field_name);
-
-    if stripped.is_empty() {
-        return None;
-    }
-
-    // The type name is the field name with the first letter capitalized
-    let mut chars = stripped.chars();
-    let first = chars.next()?;
-    let capitalized = first.to_uppercase().to_string();
-    let rest: String = chars.collect();
-    let type_name = format!("{capitalized}{rest}");
-
-    // Reject names that are clearly not types (all lowercase, too short, etc.)
-    if type_name.len() < 2 {
-        return None;
-    }
-
-    // Reject common non-type field names
-    let lower = type_name.to_lowercase();
-    if matches!(
-        lower.as_str(),
-        "value" | "result" | "ret" | "tmp" | "temp" | "data" | "info" | "item" | "obj"
-    ) {
-        return None;
-    }
-
-    Some(type_name)
-}
-
-/// Extract the field name from an assignment target like "this.fieldName" or
-/// just "fieldName".
-fn extract_field_name(target: &str) -> Option<&str> {
-    if let Some(rest) = target.strip_prefix("this.") {
-        Some(rest)
-    } else if target.contains('.') {
-        // Could be "obj.field" — take the last segment
-        target.rsplit('.').next()
-    } else {
-        // Plain variable name — not a field
-        None
-    }
-}
-
-/// Extract the variable name from an assignment target (for local variable
-/// tracking).
-fn extract_var_name(target: &str) -> &str {
-    if let Some(rest) = target.strip_prefix("this.") {
-        rest
-    } else if target.contains('.') {
-        target.rsplit('.').next().unwrap_or(target)
-    } else {
-        target
-    }
-}
-
 /// 8A: Generic parameter inference pass.
 ///
-/// Walks the statement tree looking for calls like `GetComponent<object>()`
-/// and tries to infer the real type parameter from the assignment context:
-///
-/// 1. **Direct field assignment**: `this._ctrl = GetComponent<object>()` →
-///    infer `DamageAmplifierController` from `_ctrl` field name.
-/// 2. **Variable later used in typed context**: `var x = GetComponent<object>();
-///    this.field = x;` → infer from `field` name.
-/// 3. **Variable used as typed argument**: `var x = GetComponent<object>();
-///    SomeMethod(x)` where `SomeMethod` expects a specific type → deferred
-///    (requires cross-method analysis, not implemented here).
+/// Rewrites `GetComponent<object>()` and its like where the variable that takes
+/// or holds the value has a declared type. Where nothing declares one, the
+/// call stays `<object>`.
 pub fn apply_generic_inference(stmts: &mut Vec<Stmt>) -> usize {
     let mut count = 0;
 
-    // First pass: collect variable → inferred type mappings from field
-    // assignments. This lets us resolve `var x = GetComponent<object>()` when
-    // `x` is later assigned to a typed field.
+    // First pass: the declared types of the variables.
     let mut var_types: HashMap<String, String> = HashMap::new();
-
-    // Collect field-assigned types first (forward declaration pass).
     collect_field_type_hints(stmts, &mut var_types);
 
     // Second pass: rewrite generic calls.
@@ -224,11 +145,10 @@ pub fn apply_generic_inference(stmts: &mut Vec<Stmt>) -> usize {
     count
 }
 
-/// Collect type hints from field assignments in the statement tree.
+/// Collect the types that the statement tree declares for its variables.
 ///
-/// Scans for patterns like `this._fieldName = <some typed expression>` and
-/// records the inferred type for `_fieldName`. Also scans for field
-/// declarations (comments with type info) and parameter types.
+/// A field's name is not such a declaration: it says what the source calls the
+/// value, not what type it has.
 fn collect_field_type_hints(stmts: &[Stmt], var_types: &mut HashMap<String, String>) {
     for stmt in stmts {
         match stmt {
@@ -241,15 +161,6 @@ fn collect_field_type_hints(stmts: &[Stmt], var_types: &mut HashMap<String, Stri
                         var_types
                             .entry(target.clone())
                             .or_insert_with(|| td.clone());
-                    }
-                }
-                // Also try to infer from field name conventions
-                if let Some(field_name) = extract_field_name(target) {
-                    if let Some(type_name) = field_name_to_type_name(field_name) {
-                        // Only insert if not already present (first writer wins)
-                        var_types
-                            .entry(target.to_string())
-                            .or_insert(type_name);
                     }
                 }
             }
@@ -305,16 +216,7 @@ fn rewrite_generic_calls(
             // Pattern 1: `this.field = Method<object>(args)` → `this.field = Method<InferredType>(args)`
             Stmt::Assign(target, _, Expr::Call { name, args, recv }) => {
                 if let Some(_base_method) = match_generic_object_call(name) {
-                    // Try to infer type from the assignment target
-                    let inferred = if let Some(field_name) = extract_field_name(target) {
-                        field_name_to_type_name(field_name)
-                    } else {
-                        // Check if the target variable has a known type
-                        let var = extract_var_name(target);
-                        var_types.get(var).cloned()
-                    };
-
-                    if let Some(type_name) = inferred {
+                    if let Some(type_name) = var_types.get(target.as_str()).cloned() {
                         // Replace <object> with the inferred type
                         let new_name = name.replace("<object>", &format!("<{type_name}>"));
                         *name = new_name;
@@ -404,9 +306,6 @@ fn rewrite_expr_generic(
     match expr {
         Expr::Call { name, args, recv } => {
             if let Some(_base_method) = match_generic_object_call(name) {
-                // For expressions, we can try to infer from the receiver
-                // e.g., `this.goldEffect.GetComponentInChildren<object>()`
-                // → infer from `goldEffect` field name
                 if let Some(r) = recv.as_ref() {
                     if let Some(type_name) = infer_type_from_expr(r, var_types) {
                         let new_name = name.replace("<object>", &format!("<{type_name}>"));
@@ -422,10 +321,8 @@ fn rewrite_expr_generic(
                 count += rewrite_expr_generic(arg, var_types);
             }
         }
-        Expr::Field(recv, name) => {
+        Expr::Field(recv, _) => {
             count += rewrite_expr_generic(recv, var_types);
-            // The field name itself could be a type hint for parent expressions
-            let _ = name; // used by infer_type_from_expr
         }
         Expr::Bin(_, a, b) | Expr::Cmp(_, a, b) => {
             count += rewrite_expr_generic(a, var_types);
@@ -479,26 +376,13 @@ fn rewrite_expr_generic(
     count
 }
 
-/// Try to infer a type name from an expression (for generic parameter inference).
-///
-/// Looks at field accesses (`this.goldEffect` → `GoldEffect`) and variable
-/// references with known types.
+/// The declared type of a receiver that is a variable.
 fn infer_type_from_expr(
     expr: &Expr,
     var_types: &HashMap<String, String>,
 ) -> Option<String> {
     match expr {
-        // `this.fieldName` → infer from field name
-        Expr::Field(inner, field_name) => {
-            if matches!(inner.as_ref(), Expr::This) {
-                return field_name_to_type_name(field_name);
-            }
-            // `obj.fieldName` — the field name might hint at the type
-            field_name_to_type_name(field_name)
-        }
-        // `varName` → look up in var_types
         Expr::Var(name) => var_types.get(name).cloned(),
-        // `*(nint*)(base + offset)` — no type info available
         _ => None,
     }
 }
@@ -512,8 +396,7 @@ fn infer_type_from_expr(
 /// When IL2CPP compiles a generic method like `GetComponent<T>()`, it creates
 /// concrete instantiations (e.g., `GetComponent<Rigidbody>()`) recorded in
 /// MethodSpec tables. This structure indexes those instantiations so the
-/// AST-level pass can resolve `<object>` back to the real type without
-/// relying on naming heuristics.
+/// AST-level pass can resolve `<object>` back to the real type.
 #[derive(Default, Clone)]
 pub struct GenericInstantiationMap {
     /// Maps a generic method's base name (e.g., "GetComponent") to the set of
@@ -662,24 +545,21 @@ fn is_inferrable_method(name: &str) -> bool {
 /// 8A-metadata: Metadata-aware generic parameter inference.
 ///
 /// Uses IL2CPP metadata (via `GenericInstantiationMap`) to resolve `<object>`
-/// type parameters to their concrete types. This is more reliable than naming
-/// heuristics because it uses the actual generic instantiation data from the
-/// compiled binary.
+/// type parameters to their concrete types.
 ///
-/// Falls back to naming heuristics when metadata does not contain a unique
-/// instantiation for the method.
+/// Where metadata holds no unique instantiation, only a declared type names
+/// the argument.
 pub fn apply_generic_inference_with_metadata(
     stmts: &mut Vec<Stmt>,
     gim: &GenericInstantiationMap,
 ) -> usize {
     let mut count = 0;
 
-    // First pass: collect variable → inferred type mappings from field
-    // assignments (same as heuristic pass).
+    // First pass: the declared types of the variables.
     let mut var_types: HashMap<String, String> = HashMap::new();
     collect_field_type_hints(stmts, &mut var_types);
 
-    // Second pass: rewrite generic calls using metadata first, then heuristics.
+    // Second pass: rewrite generic calls using metadata first, then those.
     walk_mut(stmts, &mut |list| {
         count += rewrite_generic_calls_with_metadata(list, &var_types, gim);
     });
@@ -688,8 +568,7 @@ pub fn apply_generic_inference_with_metadata(
     count
 }
 
-/// Rewrite generic `<object>` calls using metadata first, falling back to
-/// naming heuristics.
+/// Rewrite generic `<object>` calls using metadata first, then a declared type.
 fn rewrite_generic_calls_with_metadata(
     stmts: &mut [Stmt],
     var_types: &HashMap<String, String>,
@@ -705,15 +584,8 @@ fn rewrite_generic_calls_with_metadata(
                     let declaring_type = recv.as_ref().and_then(|r| extract_declaring_type_from_expr(r));
                     let metadata_type = gim.resolve(base_method, declaring_type.as_deref());
 
-                    let inferred = if let Some(meta_type) = metadata_type {
-                        Some(meta_type)
-                    } else if let Some(field_name) = extract_field_name(target) {
-                        // Fall back to heuristic
-                        field_name_to_type_name(field_name)
-                    } else {
-                        let var = extract_var_name(target);
-                        var_types.get(var).cloned()
-                    };
+                    let inferred =
+                        metadata_type.or_else(|| var_types.get(target.as_str()).cloned());
 
                     if let Some(type_name) = inferred {
                         let new_name = name.replace("<object>", &format!("<{type_name}>"));
@@ -814,7 +686,6 @@ fn rewrite_expr_generic_with_metadata(
                     *name = new_name;
                     count += 1;
                 } else if let Some(r) = recv.as_ref() {
-                    // Fall back to heuristic
                     if let Some(type_name) = infer_type_from_expr(r, var_types) {
                         let new_name = name.replace("<object>", &format!("<{type_name}>"));
                         *name = new_name;
@@ -829,9 +700,8 @@ fn rewrite_expr_generic_with_metadata(
                 count += rewrite_expr_generic_with_metadata(arg, var_types, gim);
             }
         }
-        Expr::Field(recv, name) => {
+        Expr::Field(recv, _) => {
             count += rewrite_expr_generic_with_metadata(recv, var_types, gim);
-            let _ = name;
         }
         Expr::Bin(_, a, b) | Expr::Cmp(_, a, b) => {
             count += rewrite_expr_generic_with_metadata(a, var_types, gim);
@@ -1836,8 +1706,8 @@ pub fn apply_with_metadata(
 /// It builds a `GenericInstantiationMap` from the IL2CPP metadata and uses it
 /// to resolve `<object>` type parameters to their concrete types.
 ///
-/// Falls back to naming heuristics when metadata does not contain a unique
-/// instantiation for the method.
+/// Where metadata holds no unique instantiation, only a declared type names
+/// the argument.
 pub fn apply_with_resolve_maps(
     stmts: &mut Vec<Stmt>,
     maps: &ResolveMaps,
@@ -1972,35 +1842,6 @@ mod tests {
     // -----------------------------------------------------------------------
 
     #[test]
-    fn field_name_to_type_basic() {
-        assert_eq!(
-            field_name_to_type_name("_damageAmplifierController"),
-            Some("DamageAmplifierController".to_string())
-        );
-        assert_eq!(
-            field_name_to_type_name("goldEffect"),
-            Some("GoldEffect".to_string())
-        );
-        assert_eq!(
-            field_name_to_type_name("m_weaponEffect"),
-            Some("WeaponEffect".to_string())
-        );
-        assert_eq!(
-            field_name_to_type_name("_goFireIns"),
-            Some("GoFireIns".to_string())
-        );
-    }
-
-    #[test]
-    fn field_name_to_type_rejects_non_types() {
-        assert_eq!(field_name_to_type_name("_value"), None);
-        assert_eq!(field_name_to_type_name("_tmp"), None);
-        assert_eq!(field_name_to_type_name("_obj"), None);
-        assert_eq!(field_name_to_type_name(""), None);
-        assert_eq!(field_name_to_type_name("_"), None);
-    }
-
-    #[test]
     fn match_generic_object_call_basic() {
         assert!(match_generic_object_call("GetComponent<object>").is_some());
         assert!(match_generic_object_call("GetComponentInChildren<object>").is_some());
@@ -2018,53 +1859,33 @@ mod tests {
         assert!(match_generic_object_call("Console.WriteLine").is_none());
     }
 
+    /// The name of the field a result is stored in, or of the field the call is
+    /// made on, says nothing about the type argument.
     #[test]
-    fn generic_inference_field_assignment() {
-        reset_counters();
-        // this._goldEffect = GetComponentInChildren<object>();
-        let mut stmts = vec![Stmt::Assign(
-            "this._goldEffect".into(),
-            None,
-            Expr::Call {
-                recv: Some(Box::new(Expr::Field(
-                    Box::new(Expr::This),
-                    "goldEffect".into(),
-                ))),
-                name: "GetComponentInChildren<object>".into(),
-                args: vec![],
-            },
-        )];
-        let n = apply_generic_inference(&mut stmts);
-        assert_eq!(n, 1, "should infer GoldEffect from _goldEffect field");
-        match &stmts[0] {
-            Stmt::Assign(_, _, Expr::Call { name, .. }) => {
-                assert_eq!(name, "GetComponentInChildren<GoldEffect>");
-            }
-            other => panic!("expected Assign with Call, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn generic_inference_receiver_field() {
-        reset_counters();
-        // this.goldEffect.GetComponentInChildren<object>()
-        // The receiver's field name hints at the type
-        let mut stmts = vec![Stmt::Eval(Expr::Call {
-            recv: Some(Box::new(Expr::Field(
-                Box::new(Expr::This),
-                "goldEffect".into(),
-            ))),
-            name: "GetComponentInChildren<object>".into(),
+    fn a_field_name_names_no_type_argument() {
+        let call = |recv: Expr| Expr::Call {
+            recv: Some(Box::new(recv)),
+            name: "GetComponent<object>".into(),
             args: vec![],
-        })];
-        let n = apply_generic_inference(&mut stmts);
-        assert_eq!(n, 1, "should infer GoldEffect from receiver field");
-        match &stmts[0] {
-            Stmt::Eval(Expr::Call { name, .. }) => {
-                assert_eq!(name, "GetComponentInChildren<GoldEffect>");
-            }
-            other => panic!("expected Eval(Call), got {other:?}"),
-        }
+        };
+        let field = || Expr::Field(Box::new(Expr::This), "goldEffect".into());
+        let mut stmts = vec![
+            Stmt::Assign("this.goldEffect".into(), None, call(Expr::This)),
+            Stmt::Eval(call(field())),
+            Stmt::If {
+                cond: Expr::Bool(true),
+                then_body: vec![Stmt::Assign("this.goldEffect".into(), None, call(field()))],
+                else_body: vec![],
+            },
+        ];
+        let before = format!("{stmts:?}");
+
+        assert_eq!(apply_generic_inference(&mut stmts), 0);
+        assert_eq!(
+            apply_generic_inference_with_metadata(&mut stmts, &GenericInstantiationMap::default()),
+            0
+        );
+        assert_eq!(format!("{stmts:?}"), before);
     }
 
     #[test]
@@ -2088,26 +1909,6 @@ mod tests {
             }
             other => panic!("expected Assign(Call), got {other:?}"),
         }
-    }
-
-    #[test]
-    fn generic_inference_nested_in_if() {
-        reset_counters();
-        let mut stmts = vec![Stmt::If {
-            cond: Expr::Bool(true),
-            then_body: vec![Stmt::Assign(
-                "this._weaponEffect".into(),
-                None,
-                Expr::Call {
-                    recv: Some(Box::new(Expr::This)),
-                    name: "GetComponentInChildren<object>".into(),
-                    args: vec![],
-                },
-            )],
-            else_body: vec![],
-        }];
-        let n = apply_generic_inference(&mut stmts);
-        assert_eq!(n, 1, "should find and rewrite inside if body");
     }
 
     // -----------------------------------------------------------------------
@@ -2222,15 +2023,7 @@ mod tests {
         reset_counters();
         let mut stmts = vec![
             // Generic inference target
-            Stmt::Assign(
-                "this._goldEffect".into(),
-                None,
-                Expr::Call {
-                    recv: Some(Box::new(Expr::This)),
-                    name: "GetComponentInChildren<object>".into(),
-                    args: vec![],
-                },
-            ),
+            declared("effect", "GoldEffect", "GetComponentInChildren<object>", vec![]),
             // String literal pattern
             Stmt::Eval(Expr::Call {
                 recv: None,
@@ -2260,14 +2053,11 @@ mod tests {
     #[test]
     fn report_nonzero_after_rewrites() {
         reset_counters();
-        let mut stmts = vec![Stmt::Assign(
-            "this._goldEffect".into(),
-            None,
-            Expr::Call {
-                recv: Some(Box::new(Expr::This)),
-                name: "GetComponentInChildren<object>".into(),
-                args: vec![],
-            },
+        let mut stmts = vec![declared(
+            "effect",
+            "GoldEffect",
+            "GetComponentInChildren<object>",
+            vec![],
         )];
         apply(&mut stmts);
         let r = report();
@@ -2281,20 +2071,17 @@ mod tests {
     #[test]
     fn generic_inference_renders_correctly() {
         reset_counters();
-        let mut stmts = vec![Stmt::Assign(
-            "this._damageAmplifierController".into(),
-            None,
-            Expr::Call {
-                recv: Some(Box::new(Expr::This)),
-                name: "GetComponent<object>".into(),
-                args: vec![],
-            },
+        let mut stmts = vec![declared(
+            "controller",
+            "DamageAmplifierController",
+            "GetComponent<object>",
+            vec![],
         )];
         apply_generic_inference(&mut stmts);
         let output = render_stmts(&stmts);
         assert!(
             output.contains("GetComponent<DamageAmplifierController>"),
-            "rendered output should contain the inferred type:\n{output}"
+            "rendered output should contain the declared type:\n{output}"
         );
     }
 
@@ -2335,23 +2122,17 @@ mod tests {
     #[test]
     fn generic_inference_with_args_preserves_them() {
         reset_counters();
-        // GetComponentInChildren<object>(1) should keep the argument
-        let mut stmts = vec![Stmt::Assign(
-            "this._weaponEffect".into(),
-            None,
-            Expr::Call {
-                recv: Some(Box::new(Expr::This)),
-                name: "GetComponentInChildren<object>".into(),
-                args: vec![Expr::Int(1)],
-            },
+        let mut stmts = vec![declared(
+            "effect",
+            "WeaponEffect",
+            "GetComponentInChildren<object>",
+            vec![Expr::Int(1)],
         )];
-        let n = apply_generic_inference(&mut stmts);
-        assert_eq!(n, 1);
+        assert_eq!(apply_generic_inference(&mut stmts), 1);
         match &stmts[0] {
             Stmt::Assign(_, _, Expr::Call { name, args, .. }) => {
                 assert_eq!(name, "GetComponentInChildren<WeaponEffect>");
-                assert_eq!(args.len(), 1, "arguments must be preserved");
-                assert!(matches!(&args[0], Expr::Int(1)));
+                assert!(matches!(args.as_slice(), [Expr::Int(1)]));
             }
             other => panic!("expected Assign(Call), got {other:?}"),
         }
@@ -2360,21 +2141,16 @@ mod tests {
     #[test]
     fn generic_inference_qualified_method_name() {
         reset_counters();
-        // Object.Instantiate<object> should also be matched
-        let mut stmts = vec![Stmt::Assign(
-            "this._prefabInstance".into(),
-            None,
-            Expr::Call {
-                recv: None,
-                name: "Object.Instantiate<object>".into(),
-                args: vec![Expr::Var("prefab".into())],
-            },
+        let mut stmts = vec![declared(
+            "instance",
+            "Enemy",
+            "Object.Instantiate<object>",
+            vec![Expr::Var("prefab".into())],
         )];
-        let n = apply_generic_inference(&mut stmts);
-        assert_eq!(n, 1);
+        assert_eq!(apply_generic_inference(&mut stmts), 1);
         match &stmts[0] {
             Stmt::Assign(_, _, Expr::Call { name, .. }) => {
-                assert_eq!(name, "Object.Instantiate<PrefabInstance>");
+                assert_eq!(name, "Object.Instantiate<Enemy>");
             }
             other => panic!("expected Assign(Call), got {other:?}"),
         }
@@ -2457,46 +2233,26 @@ mod tests {
     }
 
     #[test]
-    fn field_name_to_type_strips_m_prefix() {
-        assert_eq!(
-            field_name_to_type_name("m_healthBar"),
-            Some("HealthBar".to_string())
-        );
-    }
-
-    #[test]
-    fn field_name_to_type_strips_double_underscore() {
-        assert_eq!(
-            field_name_to_type_name("__state"),
-            Some("State".to_string())
-        );
-    }
-
-    #[test]
     fn generic_inference_multiple_calls_in_same_list() {
         reset_counters();
         let mut stmts = vec![
-            Stmt::Assign(
-                "this._goldEffect".into(),
-                None,
-                Expr::Call {
-                    recv: Some(Box::new(Expr::This)),
-                    name: "GetComponentInChildren<object>".into(),
-                    args: vec![],
-                },
-            ),
-            Stmt::Assign(
-                "this._weaponEffect".into(),
-                None,
-                Expr::Call {
-                    recv: Some(Box::new(Expr::This)),
-                    name: "GetComponentInChildren<object>".into(),
-                    args: vec![],
-                },
-            ),
+            declared("a", "GoldEffect", "GetComponentInChildren<object>", vec![]),
+            declared("b", "WeaponEffect", "GetComponentInChildren<object>", vec![]),
         ];
-        let n = apply_generic_inference(&mut stmts);
-        assert_eq!(n, 2, "both calls should be inferred");
+        assert_eq!(apply_generic_inference(&mut stmts), 2);
+    }
+
+    /// `Ty name = Method<object>(args)`.
+    fn declared(name: &str, ty: &str, method: &str, args: Vec<Expr>) -> Stmt {
+        Stmt::Assign(
+            name.into(),
+            Some(ty.into()),
+            Expr::Call {
+                recv: None,
+                name: method.into(),
+                args,
+            },
+        )
     }
 
     // -----------------------------------------------------------------------
@@ -2624,33 +2380,8 @@ mod tests {
     }
 
     #[test]
-    fn metadata_falls_back_to_heuristic_when_no_metadata() {
+    fn metadata_that_is_ambiguous_leaves_the_call() {
         reset_counters();
-        // Empty metadata — should fall back to naming heuristic
-        let gim = GenericInstantiationMap::default();
-        let mut stmts = vec![Stmt::Assign(
-            "this._goldEffect".into(),
-            None,
-            Expr::Call {
-                recv: Some(Box::new(Expr::This)),
-                name: "GetComponentInChildren<object>".into(),
-                args: vec![],
-            },
-        )];
-        let n = apply_generic_inference_with_metadata(&mut stmts, &gim);
-        assert_eq!(n, 1, "should fall back to heuristic when no metadata");
-        match &stmts[0] {
-            Stmt::Assign(_, _, Expr::Call { name, .. }) => {
-                assert_eq!(name, "GetComponentInChildren<GoldEffect>");
-            }
-            other => panic!("expected Assign(Call), got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn metadata_ambiguous_falls_back_to_heuristic() {
-        reset_counters();
-        // Multiple type arguments in metadata — ambiguous, fall back to heuristic
         let gim = gim_ambiguous("GetComponent", &["Rigidbody", "Transform", "Collider"]);
         let mut stmts = vec![Stmt::Assign(
             "this._playerBody".into(),
@@ -2661,14 +2392,7 @@ mod tests {
                 args: vec![],
             },
         )];
-        let n = apply_generic_inference_with_metadata(&mut stmts, &gim);
-        assert_eq!(n, 1, "should fall back to heuristic when metadata is ambiguous");
-        match &stmts[0] {
-            Stmt::Assign(_, _, Expr::Call { name, .. }) => {
-                assert_eq!(name, "GetComponent<PlayerBody>");
-            }
-            other => panic!("expected Assign(Call), got {other:?}"),
-        }
+        assert_eq!(apply_generic_inference_with_metadata(&mut stmts, &gim), 0);
     }
 
     #[test]
