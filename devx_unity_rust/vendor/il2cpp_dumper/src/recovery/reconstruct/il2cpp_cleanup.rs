@@ -722,13 +722,56 @@ fn stmt_is_fallback_null_throw(s: &Stmt) -> bool {
 /// `if (X != 0) { … uses X …; return }`, possibly nested, and the raise is what
 /// follows it. Every other raise stays.
 pub(crate) fn finalize_raise_throws(stmts: &mut Vec<Stmt>) -> usize {
+    let mut count = 0;
     let mut referenced = std::collections::HashSet::new();
     collect_goto_targets(stmts, &mut referenced);
-    let mut count = 0;
     walk_mut(stmts, &mut |list| {
         count += finalize_raise_list(list, &referenced);
     });
     count
+}
+
+/// Method calls behind a raise, after an `if` whose then arm leaves and with no
+/// label between: compiled code holds nothing that cannot run, so it is the
+/// arm not taken that runs them, and the sweep that drops what follows a raise
+/// took them (0x1E6CC48 lost `GetIVehicle`). The raise goes instead.
+pub(super) fn drop_misplaced_raises(list: &mut Vec<Stmt>) -> usize {
+    let mut count = 0;
+    for s in list.iter_mut() {
+        for k in super::children_mut(s) {
+            count += drop_misplaced_raises(k);
+        }
+    }
+    let mut calls_behind = false;
+    for i in (0..list.len()).rev() {
+        if matches!(list[i], Stmt::Label(_)) || opens_repair_tail(&list[i..]) {
+            calls_behind = false;
+        } else if stmt_is_fallback_null_throw(&list[i]) {
+            let guard = list[..i].iter().rfind(|s| !stmt_is_fallback_null_throw(s));
+            if calls_behind && guard.is_some_and(leaves_only_when_taken) {
+                list.remove(i);
+                count += 1;
+            }
+        } else {
+            calls_behind |= stmt_calls_method(&list[i]);
+        }
+    }
+    count
+}
+
+/// An `if` that leaves when taken and goes on when not.
+fn leaves_only_when_taken(s: &Stmt) -> bool {
+    matches!(s, Stmt::If { then_body, else_body, .. }
+        if then_body.last().is_some_and(stmt_ends_control_flow)
+            && !else_body.last().is_some_and(stmt_ends_control_flow))
+}
+
+fn stmt_calls_method(s: &Stmt) -> bool {
+    let mut found = false;
+    for_each_own_expr(s, &mut |e| found |= expr_calls_method(e));
+    let mut kids = Vec::new();
+    super::children(s, &mut kids);
+    found || kids.iter().any(|k| k.iter().any(stmt_calls_method))
 }
 
 fn finalize_raise_list(
@@ -1026,11 +1069,16 @@ fn classify_null_raise_guard(stmt: &Stmt) -> Option<Vec<Stmt>> {
         b[raise_pos + 1..].iter().all(|s| !stmt_has_label(s))
     };
     // Statements before the raise must be Assign only (SSA temp assignments
-    // feeding the raise's arguments). Collect the assigned names for liveness check.
+    // feeding the raise's arguments), and none may call a method: an inliner can
+    // leave a call of the live path in here, and deleting the arm would take it.
+    // Collect the assigned names for liveness check.
     let prelude_is_assigns_only = |b: &[Stmt], raise_pos: usize| -> Option<Vec<String>> {
         let mut names = Vec::new();
         for s in &b[..raise_pos] {
-            if let Stmt::Assign(name, _, _) = s {
+            if let Stmt::Assign(name, _, rhs) = s {
+                if expr_calls_method(rhs) {
+                    return None;
+                }
                 names.push(name.clone());
             } else {
                 return None;
@@ -1163,7 +1211,7 @@ fn is_constant_condition(cond: &Expr) -> bool {
 /// throw, or an `if` whose every arm ends control flow? Used to prove the
 /// statement after a split guard's keep arm is reachable only on the null
 /// path.
-fn stmt_ends_control_flow(s: &Stmt) -> bool {
+pub(super) fn stmt_ends_control_flow(s: &Stmt) -> bool {
     match s {
         Stmt::Goto(_)
         | Stmt::GotoCase(_)
@@ -1188,6 +1236,11 @@ fn stmt_ends_control_flow(s: &Stmt) -> bool {
         Stmt::Comment(t) => t.starts_with("goto ") && t.ends_with("(target not emitted)"),
         _ => false,
     }
+}
+
+/// Does `e` call a method, anywhere inside it?
+pub(crate) fn expr_calls_method(e: &Expr) -> bool {
+    matches!(e, Expr::Call { name, .. } if !name.starts_with("IL2CPP_")) || expr_children(e).into_iter().any(expr_calls_method)
 }
 
 /// Has the global helper classifier proven `addr` to be a noreturn raise
@@ -4971,6 +5024,20 @@ fn inline_temp_vars_list(
                     }
                 };
 
+                // A read inside a block of that statement runs only when the
+                // block does: moving the call there drops it from every other
+                // path (`DoorInfo.OpenRealityDoorNoAnim` @0x1A71F74).
+                let mut blocks = Vec::new();
+                super::children(&stmts[read_idx], &mut blocks);
+                if blocks
+                    .iter()
+                    .any(|b| count_reads_in_range(b, 0, b.len(), &var_name) > 0)
+                {
+                    if dbg_hit {
+                        eprintln!("[tempdbg] {var_name}: rejected: impure, read in a nested block");
+                    }
+                    continue;
+                }
 
                 let lo = i.min(read_idx) + 1;
                 let hi = i.max(read_idx);
@@ -9022,6 +9089,35 @@ mod tests {
     }
 
     #[test]
+    fn calls_behind_a_raise_after_a_leaving_guard_stay() {
+        let call = |n: &str| {
+            Stmt::Eval(Expr::Call {
+                recv: None,
+                name: n.into(),
+                args: vec![],
+            })
+        };
+        let guard = Stmt::If {
+            cond: v("c"),
+            then_body: vec![Stmt::Return(None)],
+            else_body: vec![],
+        };
+        let mut stmts = vec![guard, fallback_nre_throw(), call("Live")];
+        crate::recovery::reconstruct::dead_tail::apply(&mut stmts);
+        assert!(
+            matches!(stmts[..], [Stmt::If { .. }, Stmt::Eval(_)]),
+            "{stmts:?}"
+        );
+        // Behind a plain statement the call is a pad's or a copy's.
+        let mut stmts = vec![call("Before"), fallback_nre_throw(), call("Pad")];
+        crate::recovery::reconstruct::dead_tail::apply(&mut stmts);
+        assert!(
+            matches!(stmts[..], [Stmt::Eval(_), Stmt::Throw(_)]),
+            "{stmts:?}"
+        );
+    }
+
+    #[test]
     fn statements_behind_a_raise_go_up_to_a_label_or_the_repair_tail() {
         let mut stmts = vec![
             fallback_nre_throw(),
@@ -9035,6 +9131,75 @@ mod tests {
             matches!(stmts[..], [Stmt::Throw(_), Stmt::Comment(_), Stmt::Eval(_)]),
             "{stmts:?}"
         );
+    }
+
+    /// `DoorInfo.OpenRealityDoorNoAnim` @0x1A71F74: the second `IsOpen_1` call
+    /// was moved into one arm of the test behind it, and then left with it.
+    #[test]
+    fn a_call_is_not_moved_into_an_arm() {
+        let call = Expr::Call {
+            recv: None,
+            name: "IsOpen".into(),
+            args: vec![],
+        };
+        let mut stmts = vec![
+            Stmt::Assign("v319".into(), None, call),
+            Stmt::If {
+                cond: v("c"),
+                then_body: vec![Stmt::Return(None)],
+                else_body: vec![Stmt::Eval(field(v("v319"), "x"))],
+            },
+        ];
+        inline_temp_variables(&mut stmts);
+        assert!(matches!(stmts[0], Stmt::Assign(..)), "{stmts:?}");
+    }
+
+    /// A call that stands in front of a raise ran on the live path too.
+    #[test]
+    fn a_raise_arm_with_a_call_in_front_is_not_stripped() {
+        let guard = Stmt::If {
+            cond: Expr::Cmp(CmpKind::Eq, Box::new(v("p")), Box::new(Expr::Int(0))),
+            then_body: vec![
+                Stmt::Assign(
+                    "v7".into(),
+                    None,
+                    Expr::Call {
+                        recv: None,
+                        name: "Count".into(),
+                        args: vec![],
+                    },
+                ),
+                fallback_nre_throw(),
+            ],
+            else_body: vec![Stmt::Eval(field(v("p"), "x"))],
+        };
+        assert!(classify_null_raise_guard(&guard).is_none());
+    }
+
+    /// The guard of a loop that ends in a jump: the dead-code pass must leave
+    /// its raise to the splice, also while the test is still `!(p == 0)`.
+    #[test]
+    fn a_guard_whose_arm_jumps_out_goes_with_its_raise() {
+        let cond = Expr::Not(Box::new(Expr::Cmp(
+            CmpKind::Eq,
+            Box::new(v("p")),
+            Box::new(Expr::Int(0)),
+        )));
+        let mut stmts = vec![
+            Stmt::If {
+                cond,
+                then_body: vec![Stmt::Eval(field(v("p"), "x")), Stmt::Goto("L3".into())],
+                else_body: vec![],
+            },
+            fallback_nre_throw(),
+        ];
+        let referenced = std::collections::HashSet::from(["L3".to_string()]);
+        drop_dead_code_after_terminal_list(&mut stmts, &referenced);
+        assert!(
+            stmts.iter().any(|s| matches!(s, Stmt::Throw(_))),
+            "raise deleted, guard left: {stmts:?}"
+        );
+        assert!(classify_split_null_raise_guard(&stmts, 0).is_some());
     }
 
     #[test]

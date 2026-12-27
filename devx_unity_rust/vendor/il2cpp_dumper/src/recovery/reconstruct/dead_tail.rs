@@ -34,7 +34,9 @@
 
 use super::super::csharp::Stmt;
 use super::{children, children_mut};
-use super::il2cpp_cleanup::{collect_goto_targets, defines_referenced_label};
+use super::il2cpp_cleanup::{
+    collect_goto_targets, defines_referenced_label, drop_misplaced_raises,
+};
 use std::collections::HashSet;
 
 fn is_terminator(s: &Stmt) -> bool {
@@ -121,6 +123,7 @@ fn sweep(stmts: &mut Vec<Stmt>, targets: &HashSet<String>) -> usize {
 }
 
 pub fn apply(stmts: &mut Vec<Stmt>) -> usize {
+    let raises = drop_misplaced_raises(stmts);
     // A dead region is kept only for a jump that stays and finds its label
     // nowhere else: a dead copy of a tail holds jumps to its own labels, and
     // copies of labels that live code defines too. So the targets start empty
@@ -143,7 +146,7 @@ pub fn apply(stmts: &mut Vec<Stmt>) -> usize {
     if n > 0 && std::env::var("ILR_DEADTAIL").is_ok() {
         eprintln!("[deadtail] dropped {n}");
     }
-    n
+    n + raises
 }
 
 #[cfg(test)]

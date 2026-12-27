@@ -26,6 +26,7 @@
 use std::collections::HashSet;
 
 use crate::recovery::csharp::{self, Stmt};
+use super::il2cpp_cleanup::stmt_ends_control_flow;
 
 pub fn apply(stmts: &mut Vec<Stmt>) -> usize {
     let mut n = 0usize;
@@ -102,7 +103,15 @@ fn inject_tail_region(s: &mut Stmt, label: &str, region: Vec<Stmt>) -> bool {
             continue;
         }
         let tail = &then_body[j + 1..];
-        if tail.iter().any(|s| matches!(s, Stmt::Label(_))) {
+        // Behind a tail that leaves (a `throw` on the path that does not jump)
+        // the region would be unreachable, and the next sweep would take it.
+        let buries = !region.iter().all(is_noise)
+            && tail
+                .iter()
+                .rev()
+                .find(|s| !is_noise(s))
+                .is_some_and(stmt_ends_control_flow);
+        if buries || tail.iter().any(|s| matches!(s, Stmt::Label(_))) {
             continue;
         }
         let mut inner = tail.to_vec();
@@ -344,6 +353,34 @@ mod tests {
         };
         assert_eq!(then_body.len(), 1);
         assert!(else_body.is_empty());
+    }
+
+    #[test]
+    fn a_region_does_not_go_behind_a_raise() {
+        use crate::recovery::csharp::Expr;
+        let cond = |c: &str| Expr::Var(c.into());
+        let call = |n: &str| Stmt::Eval(Expr::Var(n.into()));
+        let mut stmts = vec![
+            Stmt::If {
+                cond: cond("c"),
+                then_body: vec![
+                    Stmt::If {
+                        cond: cond("d"),
+                        then_body: vec![call("y"), goto("L")],
+                        else_body: vec![],
+                    },
+                    Stmt::Throw(Expr::Var("e".into())),
+                ],
+                else_body: vec![],
+            },
+            call("region"),
+            label("L"),
+        ];
+        apply(&mut stmts);
+        assert!(
+            matches!(&stmts[1], Stmt::Eval(Expr::Var(n)) if n == "region"),
+            "{stmts:?}"
+        );
     }
 
     #[test]

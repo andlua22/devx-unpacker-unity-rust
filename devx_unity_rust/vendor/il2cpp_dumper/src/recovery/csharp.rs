@@ -1706,6 +1706,8 @@ impl Renderer {
                         // still target. Returning outright deleted those
                         // definitions and emitted `goto L<missing>` (the
                         // dangling-jump-target class). Emit the labels alone.
+                        // A call in the condition still runs: it stays.
+                        self.condition_calls(cond);
                         self.labels_only(then_body);
                         self.labels_only(else_body);
                         return;
@@ -2097,6 +2099,22 @@ impl Renderer {
     /// A bare `Lx:` is a no-op that makes the *following* statement the jump
     /// target, which is exactly the shared-tail merge the label stands for.
     /// Recursive because a discarded arm's nested labels are discarded too.
+    /// The statement an `if` leaves behind when neither arm prints anything:
+    /// its condition, where that calls something.
+    fn condition_calls(&mut self, cond: &Expr) {
+        if !super::reconstruct::il2cpp_cleanup::expr_calls_method(cond) {
+            return;
+        }
+        let e = condition_operand(cond);
+        let mut buf = String::new();
+        e.render(&mut buf);
+        if matches!(e, Expr::Call { .. }) {
+            self.line(format!("{buf};"));
+        } else {
+            self.line(format!("_ = {buf};"));
+        }
+    }
+
     fn labels_only(&mut self, body: &[Stmt]) {
         for s in body {
             match s {
@@ -2136,6 +2154,17 @@ impl Renderer {
 /// statement. A trailing `;` makes the arm's extent obvious, so the braced
 /// and braceless forms mean the same program. Anything else keeps braces —
 /// consistency matters less than never changing which statements are guarded.
+/// `cond` without the negations and literal comparisons around it.
+fn condition_operand(mut cond: &Expr) -> &Expr {
+    loop {
+        cond = match cond {
+            Expr::Not(x) => x,
+            Expr::Cmp(_, a, b) if matches!(**b, Expr::Int(_) | Expr::Null | Expr::Bool(_)) => a,
+            _ => return cond,
+        };
+    }
+}
+
 fn braceless_body(body: &[Stmt]) -> bool {
     body.len()
         == 1
@@ -12515,7 +12544,13 @@ fn sanitize_stmts(stmts: &mut Vec<Stmt>) {
                         || (then_body.iter().all(is_noise_stmt)
                             && else_body.iter().all(is_noise_stmt))) =>
             {
-                *stmt = Stmt::Comment("\u{0}removed".into());
+                // A method call in the condition still runs. Where it cannot
+                // stand alone the shell stays and prints it.
+                if !super::reconstruct::il2cpp_cleanup::expr_calls_method(cond) {
+                    *stmt = Stmt::Comment("\u{0}removed".into());
+                } else if let call @ Expr::Call { .. } = condition_operand(cond) {
+                    *stmt = Stmt::Eval(call.clone());
+                }
             }
             Stmt::Eval(e) if is_artifact_ctor(e) => {
                 *stmt = Stmt::Comment("\u{0}removed".into());
@@ -14642,11 +14677,16 @@ fn is_noise_stmt(s: &Stmt) -> bool {
         Stmt::Label(_) | Stmt::Comment(_) | Stmt::Attribute { .. } => true,
         Stmt::Assign(t, _, Expr::Var(src)) if t == src => true,
         Stmt::Eval(e) => is_artifact_ctor(e),
+        // A method call in the condition is no noise: it runs.
         Stmt::If {
+            cond,
             then_body,
             else_body,
-            ..
-        } => then_body.iter().all(is_noise_stmt) && else_body.iter().all(is_noise_stmt),
+        } => {
+            then_body.iter().all(is_noise_stmt)
+                && else_body.iter().all(is_noise_stmt)
+                && !super::reconstruct::il2cpp_cleanup::expr_calls_method(cond)
+        }
         _ => false,
     }
 }
@@ -17309,6 +17349,48 @@ pub(crate) fn render_stmts(stmts: &[Stmt]) -> String {
         r.stmt(s);
     }
     r.out
+}
+
+#[cfg(test)]
+mod condition_call_tests {
+    use super::*;
+
+    fn call_test() -> Stmt {
+        Stmt::If {
+            cond: Expr::Cmp(
+                CmpKind::Eq,
+                Box::new(Expr::Call {
+                    recv: None,
+                    name: "Cfg.Get".into(),
+                    args: vec![],
+                }),
+                Box::new(Expr::Int(0)),
+            ),
+            then_body: vec![],
+            else_body: vec![],
+        }
+    }
+
+    /// Both arms can end up empty once a jump to the next statement is gone.
+    /// The test still calls.
+    #[test]
+    fn a_test_with_no_arm_left_still_prints_its_call() {
+        assert_eq!(render_stmts(&[call_test()]).trim(), "Cfg.Get();");
+    }
+
+    /// `MainTimeMallShowPanel.ShowHeroSkin` @0x1AF5E34: the sweep took the
+    /// inner test for noise, and the outer one with it.
+    #[test]
+    fn the_sweep_keeps_a_call_in_a_nested_test() {
+        let mut stmts = vec![Stmt::If {
+            cond: Expr::Var("c".into()),
+            then_body: vec![],
+            else_body: vec![call_test()],
+        }];
+        sanitize_stmts(&mut stmts);
+        let out = render_stmts(&stmts);
+        assert!(out.contains("Cfg.Get();"), "{out}");
+    }
 }
 
 /// Decompile a recovered method body to C# text.
