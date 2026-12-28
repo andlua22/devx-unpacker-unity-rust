@@ -2627,11 +2627,11 @@ mod tests {
         let (mut world, address, pid) = world_with_player();
         let player = world.players.get_mut(&pid).unwrap();
         player.grant(&world.craft_catalog, &[(55102, 1)]);
-        player.hp = player.max_hp - 60;
+        player.hp = player.max_hp - 80;
         let (hp, kits) = (player.hp, player.inventory.amount(55102));
         let drops = world.loot_drops.len();
         world.apply_world_op(&address, OP_BAG_ACTION, 55102, BagAction::Use as u8, 1, [0.0; 3]);
-        assert_eq!(world.players[&pid].hp, hp + 45);
+        assert_eq!(world.players[&pid].hp, hp + 65);
         assert_eq!(world.players[&pid].inventory.amount(55102), kits - 1);
         assert_eq!(world.loot_drops.len(), drops);
         // The old quick-slot code must no longer cost the player an item.
@@ -2644,13 +2644,63 @@ mod tests {
     #[test]
     fn a_supply_without_an_effect_is_not_spent() {
         let (mut world, address, pid) = world_with_player();
-        assert!(world.craft_catalog.item(55103).is_some_and(|item| item.can_use));
+        assert!(world.craft_catalog.item(55105).is_some_and(|item| item.can_use));
         let player = world.players.get_mut(&pid).unwrap();
-        player.grant(&world.craft_catalog, &[(55103, 1)]);
+        player.grant(&world.craft_catalog, &[(55105, 1)]);
         player.hp = 1;
         let before = player.inventory.clone();
-        world.apply_world_op(&address, OP_BAG_ACTION, 55103, BagAction::Use as u8, 1, [0.0; 3]);
+        world.apply_world_op(&address, OP_BAG_ACTION, 55105, BagAction::Use as u8, 1, [0.0; 3]);
         assert_eq!(world.players[&pid].inventory, before);
+    }
+
+    #[test]
+    fn medicine_heals_by_cfg_from_both_paths() {
+        let (mut world, address, pid) = world_with_player();
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(55101, 2), (55102, 1), (55103, 2), (55104, 1)]);
+        let bandages = player.inventory.amount(55101);
+        let bag = |world: &mut ServerWorld, item: u32| {
+            world.apply_world_op(&address, OP_BAG_ACTION, item, BagAction::Use as u8, 1, [0.0; 3]);
+            world.players[&pid].hp
+        };
+        let set_hp = |world: &mut ServerWorld, hp: u16, max_hp: u16| {
+            let player = world.players.get_mut(&pid).unwrap();
+            (player.hp, player.max_hp) = (hp, max_hp);
+        };
+        // The bandage gives 20 from the quick key and from the bag.
+        set_hp(&mut world, 1, 100);
+        world.apply_world_op(&address, crate::net::protocol::OP_CONSUME_BANDAGE, 0, 0, 0, [0.0; 3]);
+        assert_eq!(world.players[&pid].hp, 21);
+        assert_eq!(bag(&mut world, 55101), 41);
+        assert_eq!(world.players[&pid].inventory.amount(55101), bandages - 2);
+        for (item, healed) in [(55102, 66), (55103, 100), (55104, 66)] {
+            set_hp(&mut world, 1, 100);
+            assert_eq!(bag(&mut world, item), healed, "item {item}");
+        }
+        // The percentage is of the player's own maximum.
+        set_hp(&mut world, 1, 200);
+        assert_eq!(bag(&mut world, 55103), 171);
+    }
+
+    #[test]
+    fn food_changes_hp_hunger_and_water_by_cfg() {
+        let (mut world, address, pid) = world_with_player();
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(55207, 1), (55209, 1), (55212, 1)]);
+        let mut eat = |item: u32, hp: u16, hunger: f32, thirst: f32| {
+            let player = world.players.get_mut(&pid).unwrap();
+            (player.hp, player.hunger, player.thirst) = (hp, hunger, thirst);
+            world.apply_world_op(&address, OP_BAG_ACTION, item, BagAction::Use as u8, 1, [0.0; 3]);
+            let player = &world.players[&pid];
+            assert_eq!(player.inventory.amount(item as i32), 0, "item {item}");
+            (player.hp, player.hunger, player.thirst)
+        };
+        // Meat can: 5 HP, 200 hunger up to the cap, 10 water.
+        assert_eq!(eat(55207, 50, 10.0, 10.0), (55, 100.0, 20.0));
+        // Jerky takes water away.
+        assert_eq!(eat(55209, 50, 10.0, 10.0), (51, 40.0, 5.0));
+        // A bad dish only takes away, and never the last HP.
+        assert_eq!(eat(55212, 5, 50.0, 50.0), (1, 40.0, 20.0));
     }
 
     #[test]

@@ -73,7 +73,8 @@ impl ServerWorld {
             protocol::OP_TOGGLE_DOOR => self.op_toggle_door(target_id),
             // Native production uses the signed 32-bit CraftRequest message.
             protocol::OP_CRAFT_RECIPE => (),
-            protocol::OP_CONSUME_BANDAGE => self.op_consume_bandage(pid),
+            // The quick key uses a bandage by the same rule as the bag.
+            protocol::OP_CONSUME_BANDAGE => self.bag_use(pid, crate::sim::BANDAGE_ITEM_ID),
             protocol::OP_SPEND_AMMO => self.op_spend_ammo(pid, target_id),
             protocol::OP_HIT_ENEMY => self.op_hit_enemy(pid, target_id, param_a, pos, vehicle_damage),
             protocol::OP_DETONATE => self.op_detonate(pid, pos),

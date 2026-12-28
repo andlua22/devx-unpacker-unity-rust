@@ -51,7 +51,7 @@ pub struct BagItem {
 /// Outcome reported when activating/using an item in [`BagMgr::use_selected`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BagUseOutcome {
-    Healed { item_id: i32, amount: u16 },
+    Healed { item_id: i32 },
     LearnedDrawing { drawing_id: i32 },
     Consumed { item_id: i32 },
     EquippedOptic { item_id: i32 },
@@ -744,20 +744,13 @@ impl BagMgr {
                 slot,
             });
         }
-        if cur.item_id == 55101 || cur.item_id == 55102 {
-            let heal = configs
-                .item_cfgs
-                .iter()
-                .find(|i| i.id == cur.item_id)
-                .and_then(|i| i.extras.first().copied())
-                .filter(|v| v.is_finite() && *v > 0.0)
-                .unwrap_or(if cur.item_id == 55102 { 45.0 } else { 25.0 }) as u16;
+        let item_cfg = configs.item_cfgs.iter().find(|i| i.id == cur.item_id);
+        // The server works out the amount from the player's own maximum HP.
+        if item_cfg.and_then(|item| crate::settings::medicine_heal(item, 100)).is_some() {
             return Some(BagUseOutcome::Healed {
                 item_id: cur.item_id,
-                amount: heal,
             });
         }
-        let item_cfg = configs.item_cfgs.iter().find(|i| i.id == cur.item_id);
         if item_cfg.and_then(crate::settings::nutrition).is_some() {
             return Some(BagUseOutcome::Consumed {
                 item_id: cur.item_id,

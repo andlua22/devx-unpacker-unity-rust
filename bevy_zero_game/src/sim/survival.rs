@@ -1,7 +1,7 @@
 //! Player needs and consumables: hunger and thirst, healing, food and drawings.
 
 use crate::net::transport::ServerWorld;
-use crate::sim::BANDAGE_ITEM_ID;
+use crate::settings::{medicine_heal, nutrition};
 
 impl ServerWorld {
     pub(crate) fn step_needs(&mut self, dt: f32) {
@@ -10,26 +10,6 @@ impl ServerWorld {
                 player.hunger = (player.hunger - dt * 0.04).max(0.);
                 player.thirst = (player.thirst - dt * 0.06).max(0.);
             }
-        }
-    }
-
-    pub(crate) fn op_consume_bandage(&mut self, pid: u16) {
-        let Some(p) = self.players.get_mut(&pid) else {
-            return;
-        };
-        let healing = self
-            .craft_catalog
-            .item(BANDAGE_ITEM_ID)
-            .and_then(|item| item.extras.first())
-            .copied()
-            .filter(|value| value.is_finite() && *value > 0.0)
-            .unwrap_or(0.0) as u16;
-        if p.bandages() > 0 && p.hp < p.max_hp {
-            if !p.spend(&[(BANDAGE_ITEM_ID, 1)]) {
-                return;
-            }
-            p.hp = p.hp.saturating_add(healing).min(p.max_hp);
-            self.world_rev = self.world_rev.wrapping_add(1);
         }
     }
 
@@ -53,19 +33,24 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        if item_id == BANDAGE_ITEM_ID || item_id == 55102 {
-            let heal = if item_id == 55102 { 45 } else { 25 };
-            if p.inventory.amount(item_id) >= 1
-                && p.hp < p.max_hp
-                && p.spend(&[(item_id, 1)])
-            {
+        let item = self.craft_catalog.item(item_id);
+        if let Some(heal) = item.and_then(|item| medicine_heal(item, p.max_hp)) {
+            if p.hp < p.max_hp && p.spend(&[(item_id, 1)]) {
                 p.hp = p.hp.saturating_add(heal).min(p.max_hp);
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
-        } else if let Some((food, water)) = self.craft_catalog.item(item_id).and_then(crate::settings::nutrition) {
-            if (food > 0. && p.hunger < 100. || water > 0. && p.thirst < 100.) && p.spend(&[(item_id, 1)]) {
-                p.hunger = (p.hunger + food).min(100.);
-                p.thirst = (p.thirst + water).min(100.);
+        } else if let Some(supply) = item.and_then(nutrition) {
+            let wanted = supply.hp > 0. && p.hp < p.max_hp
+                || supply.food > 0. && p.hunger < 100.
+                || supply.water > 0. && p.thirst < 100.;
+            // A dish that only takes away can be eaten at any time.
+            let harmful = supply.hp <= 0. && supply.food <= 0. && supply.water <= 0.;
+            if (wanted || harmful) && p.spend(&[(item_id, 1)]) {
+                p.hunger = (p.hunger + supply.food).clamp(0., 100.);
+                p.thirst = (p.thirst + supply.water).clamp(0., 100.);
+                // [DESIGNED] a bad dish never kills: at least 1 HP stays.
+                let hp = i32::from(p.hp) + supply.hp as i32;
+                p.hp = hp.clamp(1, i32::from(p.max_hp).max(1)) as u16;
                 self.world_rev = self.world_rev.wrapping_add(1);
             }
         } else if self.craft_catalog.drawing(item_id).is_some()

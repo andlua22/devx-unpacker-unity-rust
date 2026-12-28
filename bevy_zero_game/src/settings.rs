@@ -144,17 +144,38 @@ pub fn playable_action(id: i32) -> bool {
     matches!(id, 1..=4 | 6..=11 | 20..=24 | 305 | 500 | 501 | 508 | 600..=608 | 700..=716 | 718..=721 | 800 | 802..=805 | 900..=904)
 }
 
-pub fn nutrition(item: &crate::config::ItemCfgEntry) -> Option<(f32, f32)> {
+/// cfg.ItemCfg `type` of the medicines.
+const MEDICINE_ITEM_TYPE: i32 = 32;
+
+/// The HP a medicine gives to a player of `max_hp`: cfg.ItemCfg extras[0] plus
+/// extras[3] per cent of the maximum. `None` for anything that heals nothing.
+pub fn medicine_heal(item: &crate::config::ItemCfgEntry, max_hp: u16) -> Option<u16> {
+    if !item.can_use || item.item_type != MEDICINE_ITEM_TYPE { return None; }
+    let value = |index: usize| item.extras.get(index).copied().filter(|v| v.is_finite()).unwrap_or(0.);
+    let heal = value(0) + value(3) * f32::from(max_hp) / 100.;
+    (heal >= 1.).then_some(heal as u16)
+}
+
+/// What a food or drink changes: cfg.ItemCfg extras[0] HP, extras[1] hunger,
+/// extras[7] water. Some dishes take away.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Nutrition {
+    pub hp: f32,
+    pub food: f32,
+    pub water: f32,
+}
+
+pub fn nutrition(item: &crate::config::ItemCfgEntry) -> Option<Nutrition> {
     if !item.can_use || item.item_type != 124 { return None; }
-    let food = item.extras.get(1).copied().unwrap_or_default().clamp(0., 100.);
-    let water = item.extras.get(7).copied().unwrap_or_default().clamp(0., 100.);
-    (food > 0. || water > 0.).then_some((food, water))
+    let value = |index: usize| item.extras.get(index).copied().filter(|v| v.is_finite()).unwrap_or(0.);
+    let nutrition = Nutrition { hp: value(0), food: value(1), water: value(7) };
+    [nutrition.hp, nutrition.food, nutrition.water].iter().any(|v| *v != 0.).then_some(nutrition)
 }
 
 pub fn quick_supply(configs: &GameConfigs, inventory: &std::collections::BTreeMap<i32, i32>, water: bool) -> Option<i32> {
     inventory.iter().filter(|(_, count)| **count > 0).filter_map(|(id, _)| {
-        let (food, drink) = nutrition(configs.item_cfgs.iter().find(|item| item.id == *id)?)?;
-        let gain = if water { drink } else { food };
+        let supply = nutrition(configs.item_cfgs.iter().find(|item| item.id == *id)?)?;
+        let gain = if water { supply.water } else { supply.food };
         (gain > 0.).then_some((*id, gain))
     }).max_by(|left, right| left.1.total_cmp(&right.1)).map(|(id, _)| id)
 }

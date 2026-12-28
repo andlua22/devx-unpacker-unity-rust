@@ -1508,12 +1508,7 @@ fn handle_native_battle_panel_clicks(
                     && let Some(outcome) = bag.use_quick_slot(idx, &ctx.configs, &ctx.craft_catalog.catalog)
                 {
                     match outcome {
-                        BagUseOutcome::Healed { item_id, amount } => {
-                            ctx.client.send_bag_action(item_id, BagAction::Use, 1);
-                            ctx.survival.status_banner = format!("Used quick-slot supply (+{amount} HP)");
-                            ctx.survival.status_banner_secs = 2.5;
-                        }
-                        BagUseOutcome::Consumed { item_id } => {
+                        BagUseOutcome::Healed { item_id } | BagUseOutcome::Consumed { item_id } => {
                             ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                             ctx.survival.status_banner = "Used quick-slot supply".to_owned();
                             ctx.survival.status_banner_secs = 2.5;
@@ -1851,10 +1846,9 @@ fn on_ingame_hud_action(
                 return;
             };
             match bag.use_selected(&ctx.configs, &ctx.craft_catalog.catalog) {
-                Some(BagUseOutcome::Healed { item_id, amount }) => {
-                    ctx.client
-                        .send_bag_action(item_id, BagAction::Use, amount.min(u16::from(u8::MAX)) as u8);
-                    ctx.survival.status_banner = format!("Used medical item (+{amount} HP)");
+                Some(BagUseOutcome::Healed { item_id }) => {
+                    ctx.client.send_bag_action(item_id, BagAction::Use, 1);
+                    ctx.survival.status_banner = "Used medical item".to_owned();
                     ctx.survival.status_banner_secs = 3.0;
                 }
                 Some(BagUseOutcome::LearnedDrawing { drawing_id }) => {
