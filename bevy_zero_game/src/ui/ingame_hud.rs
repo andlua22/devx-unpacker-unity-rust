@@ -415,13 +415,59 @@ fn set_node_text(node: &mut UiPanelNodeDto, target: &str, value: &str) {
     }
 }
 
+/// How the battle HUD spawns `BattlePanel`: only the named nodes take a click.
+pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions {
+    let whitelist = HashSet::from([
+        "btn_zhizao".to_owned(),
+        "btn_pack".to_owned(),
+        "btn_changeButton".to_owned(),
+        "btn_freeBuildModel".to_owned(),
+        "btn_kaijing".to_owned(),
+        "btn_setting".to_owned(),
+        "m_Item1".to_owned(),
+        "m_Item2".to_owned(),
+        "m_Item3".to_owned(),
+        "m_Item4".to_owned(),
+        "m_Item5".to_owned(),
+        "m_Item6".to_owned(),
+        "m_Item7".to_owned(),
+        "btn_fundation".to_owned(),
+        "btn_wall".to_owned(),
+        "btn_floor".to_owned(),
+        "btn_stair".to_owned(),
+        "btn_window".to_owned(),
+        "btn_null".to_owned(),
+        "btn_opUp".to_owned(),
+        "btn_opRotate".to_owned(),
+        "btn_opDestory".to_owned(),
+        "btn_opRepair".to_owned(),
+        "btn_opChangeSkin".to_owned(),
+        "btn_opRecycle".to_owned(),
+        "btn_chat".to_owned(),
+        "btn_quckChat".to_owned(),
+    ]);
+    UiRetainedOptions {
+        fullscreen: true,
+        viewport_size: Some(win_size),
+        fit_scale,
+        localize_text: false,
+        preview_mode: false,
+        hide_offscreen_nodes: true,
+        interactive_whitelist: Some(whitelist),
+        ..default()
+    }
+}
+
 /// Prepares `BattlePanel.json` for clean PC desktop gameplay: hides `BlackBase`, mobile touch
 /// virtual joysticks/buttons (`m_TouchPad`, `yaogan`, `Shoot`, `m_swimPanel`, etc.), damage flashes,
 /// inactive status banners, and initializes hotbar slots `m_Item1..m_Item7` + vitals sliders.
 pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
-    if let Some(gear) = find_panel_node_mut(&mut doc.root, "btn_setting") {
-        gear.is_interactive = true;
-        gear.widget_kind = Some("Button".into());
+    // These take their click on a child image, which the whitelist does not name.
+    for name in ["btn_setting", "btn_quckChat"] {
+        if let Some(button) = find_panel_node_mut(&mut doc.root, name) {
+            button.is_interactive = true;
+            button.widget_kind = Some("Button".into());
+        }
     }
     for hide_name in [
         "BlackBase",
@@ -724,45 +770,7 @@ fn spawn_ingame_hud(
             if let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattlePanel.json") {
                 prepare_battle_panel_doc(&mut doc);
                 let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
-                let whitelist = HashSet::from([
-                    "btn_zhizao".to_owned(),
-                    "btn_pack".to_owned(),
-                    "btn_changeButton".to_owned(),
-                    "btn_freeBuildModel".to_owned(),
-                    "btn_kaijing".to_owned(),
-                    "btn_setting".to_owned(),
-                    "m_Item1".to_owned(),
-                    "m_Item2".to_owned(),
-                    "m_Item3".to_owned(),
-                    "m_Item4".to_owned(),
-                    "m_Item5".to_owned(),
-                    "m_Item6".to_owned(),
-                    "m_Item7".to_owned(),
-                    "btn_fundation".to_owned(),
-                    "btn_wall".to_owned(),
-                    "btn_floor".to_owned(),
-                    "btn_stair".to_owned(),
-                    "btn_window".to_owned(),
-                    "btn_null".to_owned(),
-                    "btn_opUp".to_owned(),
-                    "btn_opRotate".to_owned(),
-                    "btn_opDestory".to_owned(),
-                    "btn_opRepair".to_owned(),
-                    "btn_opChangeSkin".to_owned(),
-                    "btn_opRecycle".to_owned(),
-                    "btn_chat".to_owned(),
-                    "btn_quckChat".to_owned(),
-                ]);
-                let opts = UiRetainedOptions {
-                    fullscreen: true,
-                    viewport_size: Some(win_size),
-                    fit_scale: metrics.scale,
-                    localize_text: false,
-                    preview_mode: false,
-                    hide_offscreen_nodes: true,
-                    interactive_whitelist: Some(whitelist),
-                    ..default()
-                };
+                let opts = battle_panel_options(win_size, metrics.scale);
 
                 outer
                     .spawn((

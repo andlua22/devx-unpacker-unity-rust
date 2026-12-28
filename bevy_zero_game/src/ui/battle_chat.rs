@@ -290,6 +290,9 @@ mod tests {
             .init_resource::<ChatMgr>()
             .init_resource::<AlertMgr>()
             .init_resource::<InputFocus>()
+            .init_resource::<crate::ui::panel_loader::UiPreviewInteractionState>()
+            .add_plugins(AssetPlugin::default())
+            .init_asset::<Image>()
             .add_message::<BoundUiClick>()
             .add_message::<UiTextInputChanged>()
             .add_systems(Update, handle_text_input_typing)
@@ -398,5 +401,41 @@ mod tests {
             .get_string(apps[1].world().resource::<LocalizationDb>(), 632, &["Ann:/c 1"]);
         assert_eq!(preview(&apps[1]), expected);
         assert!(expected.contains("Ann:/c 1"), "{expected}");
+    }
+
+    #[test]
+    fn the_quick_chat_button_of_the_real_panel_says_it_is_not_open() {
+        use crate::ui::panel_loader::{BoundNodeButtonMeta, load_ui_panel_doc, spawn_retained_panel_into};
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut app = app();
+        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+        crate::ui::ingame_hud::prepare_battle_panel_doc(&mut doc);
+        app.world_mut()
+            .run_system_once(move |mut commands: Commands, assets: Res<AssetServer>| {
+                let opts = crate::ui::ingame_hud::battle_panel_options(Vec2::new(1920.0, 1080.0), 1.0);
+                commands.spawn(Node::default()).with_children(|frame| {
+                    spawn_retained_panel_into(frame, &doc, &assets, None, &FontSource::sans_serif(), &opts);
+                });
+            })
+            .unwrap();
+        app.update();
+
+        let mut buttons = app.world_mut().query::<(Entity, &BoundNodeButtonMeta)>();
+        let quick: Vec<_> = buttons
+            .iter(app.world())
+            .filter(|(_, meta)| meta.node_name == "btn_quckChat")
+            .map(|(entity, _)| entity)
+            .collect();
+        assert!(!quick.is_empty(), "the quick-chat button takes no click");
+        for entity in quick {
+            app.world_mut().resource_mut::<AlertMgr>().clear();
+            app.world_mut().trigger(bevy::ui_widgets::Activate { entity });
+            app.update();
+            let expected = app.world().resource::<GameConfigs>()
+                .get_string(app.world().resource::<LocalizationDb>(), NOT_OPEN_STRING, &[]);
+            assert!(!expected.is_empty());
+            assert_eq!(app.world().resource::<AlertMgr>().active_text(), Some(expected.as_str()));
+        }
     }
 }
