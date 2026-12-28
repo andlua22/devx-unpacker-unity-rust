@@ -797,7 +797,7 @@ impl Copier<'_, '_> {
                 &copy,
                 &self.assets,
                 self.l10n.as_deref(),
-                &FontSource::default(),
+                &FontSource::sans_serif(),
                 &options,
             );
         });

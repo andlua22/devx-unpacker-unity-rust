@@ -157,71 +157,71 @@
       "command": "validate",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "6f30656174ce05c7543d6d785d9eb502753dc0469fb3ef1ca095f749e592a93b",
+        "bevy_zero_game/src/ported/mail_panel.rs": "803b8894f8e6148980cab2351f4e11ec1b3fd6e12df70a618aef9472b300e594",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
         "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 316,
+      "duration_ms": 1670,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798121766
+      "at": 1798419701
     },
     {
       "name": "clippy",
       "command": "cargo clippy --all-targets --message-format=short",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "6f30656174ce05c7543d6d785d9eb502753dc0469fb3ef1ca095f749e592a93b",
+        "bevy_zero_game/src/ported/mail_panel.rs": "803b8894f8e6148980cab2351f4e11ec1b3fd6e12df70a618aef9472b300e594",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
         "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 18295,
+      "duration_ms": 235,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798121784
+      "at": 1798419701
     },
     {
       "name": "test",
       "command": "cargo test ported::",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "6f30656174ce05c7543d6d785d9eb502753dc0469fb3ef1ca095f749e592a93b",
+        "bevy_zero_game/src/ported/mail_panel.rs": "803b8894f8e6148980cab2351f4e11ec1b3fd6e12df70a618aef9472b300e594",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
         "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 1147,
+      "duration_ms": 555,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798121785
+      "at": 1798419702
     },
     {
       "name": "scenario",
       "command": "cargo run -- --smoke-scenario port/scenarios/MailPanel.json --out port/.verify/MailPanel --no-audio",
       "exit": 0,
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "6f30656174ce05c7543d6d785d9eb502753dc0469fb3ef1ca095f749e592a93b",
+        "bevy_zero_game/src/ported/mail_panel.rs": "803b8894f8e6148980cab2351f4e11ec1b3fd6e12df70a618aef9472b300e594",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
         "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 47092,
+      "duration_ms": 8532,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798121832
+      "at": 1798419710
     },
     {
       "name": "screenshot",
       "command": "screenshot",
       "exit": 2,
-      "artifact_sha256": "7d0a7d5ba5296ae943f31fcc3daa9fd7a668630c36031126f0f665cdfe998703",
+      "artifact_sha256": "68d5e6ddc079744452407195a25a611bc8a6714e1557e236aae05353bb10b0ad",
       "inputs": {
-        "bevy_zero_game/assets/ui_panels/MailPanel.json": "84e8a881b348053f7c5e6ca8ec36fa529d7f7f0d06304c49be38264e265fb782",
-        "bevy_zero_game/src/ported/mail_panel.rs": "02f882d9b755457db84fa8ca680215fb2b42c53608a6aaff16f37637c8ed3ff4",
+        "bevy_zero_game/assets/ui_panels/MailPanel.json": "6f30656174ce05c7543d6d785d9eb502753dc0469fb3ef1ca095f749e592a93b",
+        "bevy_zero_game/src/ported/mail_panel.rs": "803b8894f8e6148980cab2351f4e11ec1b3fd6e12df70a618aef9472b300e594",
         "bevy_zero_game/src/ported/mail_panel_gen.rs": "334133594d86893c6b52ca452c4f70044d2c30480c0962dcd2c13f8fc12e8690",
         "port/scenarios/MailPanel.json": "4c9484cb7995dceac386503d8909a187a23295e4f77eb8748aef8ca55ef71528"
       },
-      "duration_ms": 5,
+      "duration_ms": 3,
       "source_sha256": "c79c2cab8abe52b2e1479ca95e8bf058a1f02d8bf6f1d849be9fa0dc2dda4695",
-      "at": 1798121886
+      "at": 1798419710
     }
   ],
   "unknowns": [

@@ -209,7 +209,7 @@ fn spawn_battle_car_panel(
         interactive_whitelist: Some(whitelist),
         ..default()
     };
-    let font_source = FontSource::default();
+    let font_source = FontSource::sans_serif();
 
     let mut holder_opt: Option<BattleCarPanelHolder> = None;
     let outer_e = commands

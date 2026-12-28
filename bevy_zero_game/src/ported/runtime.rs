@@ -155,7 +155,8 @@ fn open_panels(
                 &doc,
                 &assets,
                 l10n.as_deref(),
-                &FontSource::default(),
+                // The game's own screens' font, not the monospace default.
+                &FontSource::sans_serif(),
                 scale,
                 &options,
             )
@@ -243,6 +244,23 @@ pub fn assert_opens_and_closes(plugin: impl Plugin, name: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ported_panel_is_written_in_the_game_font() {
+        let mut app = headless(crate::ported::PortedPlugin);
+        app.world_mut().write_message(OpenPorted("AnnouncePanel"));
+        app.world_mut().write_message(OpenPorted("MailPanel"));
+        app.update();
+        let mut fonts = app.world_mut().query::<&TextFont>();
+        let game = FontSource::sans_serif();
+        let (mut texts, mut others) = (0, 0);
+        for font in fonts.iter(app.world()) {
+            texts += 1;
+            others += u32::from(font.font != game);
+        }
+        assert!(texts > 0, "neither panel has a text");
+        assert_eq!(others, 0, "{others} of {texts} texts use another font");
+    }
 
     #[test]
     fn every_registered_panel_opens_and_closes() {
