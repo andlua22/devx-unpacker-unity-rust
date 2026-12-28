@@ -582,15 +582,20 @@ pub(super) fn arrange_main_panel(doc: &mut UiPanelDoc) {
         }
     }
     // Platform buttons that share a place or are parked off screen go into the
-    // free band under the currencies.
-    for (name, x, y) in [
-        ("btn_Shoujihyz", 1000.0, 62.0),
-        ("btn_cj", 753.0, 54.0),
-        ("btn_huya", 876.0, 54.0),
+    // free band under the currencies. They hang on the same corner as the
+    // currency bar, so that no window shape moves them onto it.
+    for (name, x) in [
+        ("btn_Shoujihyz", 1000.0),
+        ("btn_cj", 753.0),
+        ("btn_huya", 876.0),
     ] {
         if let Some(mut button) = take(&mut doc.root, name) {
-            place(&mut button, x, y);
-            doc.root.children.push(button);
+            place(&mut button, x, 62.0);
+            if let Some(corner) = find_panel_node_mut(&mut doc.root, "m_ding")
+                .and_then(|bar| bar.children.iter_mut().find(|child| child.name == "zuo"))
+            {
+                corner.children.push(button);
+            }
         }
     }
     // The trade house button goes into the empty first place of the row of

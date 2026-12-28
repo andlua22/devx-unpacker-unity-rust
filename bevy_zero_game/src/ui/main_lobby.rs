@@ -5434,6 +5434,27 @@ mod footer_tests {
     }
 
     #[test]
+    fn the_platform_buttons_stay_under_the_currency_bar() {
+        let mut doc = load_ui_panel_doc("ui_panels/MainPanel.json").unwrap();
+        lobby_panels::arrange_main_panel(&mut doc);
+        let rect = |name: &str| find_panel_node_dto(&doc.root, name).unwrap().canvas_rect;
+        let bar = ["btn_myq", "btn_coupons", "btn_gold"]
+            .map(|name| rect(name)[1] + rect(name)[3])
+            .into_iter()
+            .fold(0.0, f32::max);
+        let corner = find_panel_node_dto(&doc.root, "m_ding")
+            .unwrap()
+            .children
+            .iter()
+            .find(|child| child.name == "zuo")
+            .unwrap();
+        for name in ["btn_Shoujihyz", "btn_cj", "btn_huya"] {
+            assert!(rect(name)[1] > bar, "{name} {:?} under {bar}", rect(name));
+            assert!(corner.children.iter().any(|child| child.name == name), "{name}");
+        }
+    }
+
+    #[test]
     fn main_panel_collapsed_reflow_keeps_btn_skinupgrade_clear_of_btn_hide() {
         let mut doc = load_ui_panel_doc("ui_panels/MainPanel.json").unwrap();
         let opts = UiRetainedOptions {
