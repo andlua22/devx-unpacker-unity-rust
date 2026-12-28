@@ -19,6 +19,10 @@ use super::native_crafting::{
 };
 use super::{CraftUiCatalog, InGameHudAction, on_ingame_hud_action};
 
+/// The button that merges stacks. The prefab's 合成 reads "Craft", which this
+/// does not do; the original hides the button on an item. [DESIGNED]
+const STACK_ALL: &str = "Stack All";
+
 const BAG_PAGE_CONTROLLER: i64 = 5_461_538_358_005_607_355;
 const SHORTCUT_LIST_CONTROLLER: i64 = -8_992_502_069_975_731_674;
 
@@ -344,11 +348,15 @@ pub(super) fn prepare_bag_page(doc: &mut UiPanelDoc) -> Result<PreparedBagPage, 
                     // Replace negative Unity VerticalLayoutGroup container bounds with onscreen column bounds.
                     child.canvas_rect = [1471.0, 150.0, 200.0, 820.0];
                     child.canvas_render_rect = None;
-                    // The buttons keep the prefab's own labels, which are localized.
+                    // The buttons keep the prefab's own labels, which are
+                    // localized, but for the one that merges stacks.
                     for btn in &mut child.children {
                         let dy = 150.0 - btn.canvas_rect[1];
                         if dy.abs() > 0.1 {
                             shift_node_subtree(btn, 0.0, dy);
+                        }
+                        if btn.name == "btn_combination" {
+                            set_node_label_direct(btn, STACK_ALL);
                         }
                     }
                 }
@@ -1109,5 +1117,25 @@ pub(super) fn update_bag_panel(
                 client.bandages,
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::panel_loader::load_ui_panel_doc;
+
+    #[test]
+    fn the_merge_button_does_not_read_craft() {
+        let mut doc = load_ui_panel_doc("ui_panels/BagAndBuildPanel.json").unwrap();
+        prepare_bag_page(&mut doc).unwrap();
+        // The item popup the port shows.
+        let popup = find_panel_node_mut(&mut doc.root, "m_desc").unwrap();
+        let button = find_panel_node_mut(popup, "btn_combination").unwrap();
+        let label = find_panel_node_mut(button, "Text").unwrap();
+        let Some(UiPanelGraphicDto::Text { text, .. }) = &label.graphic else {
+            panic!("the button has no label");
+        };
+        assert_eq!(text, STACK_ALL);
     }
 }
