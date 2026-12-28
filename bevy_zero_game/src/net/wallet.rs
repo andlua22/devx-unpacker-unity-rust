@@ -22,6 +22,8 @@ pub const DISMANTLE_COUPONS: u32 = 10;
 pub const BLUEPRINT_EXPAND_GOLD: u64 = 200;
 /// The talent reset price when `cfg.TalentResetCfg` is empty. [designed]
 const TALENT_RESET_FALLBACK: u64 = 500;
+/// How many answered requests are kept per account, to answer a repeat. [designed]
+const ANSWERS_KEPT: usize = 32;
 /// The days of the sign-in panel.
 const SIGN_IN_DAYS: std::ops::RangeInclusive<i32> = 1..=7;
 
@@ -82,6 +84,37 @@ impl Balance {
         self.coupons = self.coupons.saturating_add(other.coupons);
         self.diamond = self.diamond.saturating_add(other.diamond);
     }
+}
+
+/// The `text` of a numbered request: the client's balance, then the number.
+pub fn request_text(balance: Balance, seq: u64) -> String {
+    format!("{};{seq}", balance.encode())
+}
+
+/// The balance and the number in a request's `text`.
+fn split_request(text: &str) -> (&str, Option<u64>) {
+    match text.split_once(';') {
+        Some((balance, seq)) => (balance, seq.parse().ok()),
+        None => (text, None),
+    }
+}
+
+/// A reply's message with the number of the request it answers: the response
+/// packet has no field for it.
+pub fn numbered_reply(text: &str, message: String) -> String {
+    match split_request(text).1 {
+        Some(seq) => format!("#{seq}|{message}"),
+        None => message,
+    }
+}
+
+/// The number on a reply's message, and the message without it.
+pub fn split_reply(message: &str) -> (Option<u64>, &str) {
+    message
+        .strip_prefix('#')
+        .and_then(|rest| rest.split_once('|'))
+        .and_then(|(seq, rest)| Some((Some(seq.parse().ok()?), rest)))
+        .unwrap_or((None, message))
 }
 
 /// One thing the client asked for and has not been answered about.
@@ -226,6 +259,19 @@ fn capped(value: u32, price: u64) -> u32 {
 struct Account {
     balance: Balance,
     claimed: BTreeSet<String>,
+    /// The last numbered requests answered, oldest first.
+    #[serde(default)]
+    answers: Vec<Answer>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Answer {
+    seq: u64,
+    op: u8,
+    target_id: i32,
+    param: i32,
+    done: bool,
+    message: String,
 }
 
 /// The accounts of one server.
@@ -290,7 +336,9 @@ impl WalletBook {
 
     /// Answers one wallet request: whether it was done, the balance after it,
     /// and what to tell the player. An account not stored yet starts with the
-    /// balance the client sends in `text`, once. A refusal changes nothing.
+    /// balance the client sends in `text`, once. A refusal changes nothing. A
+    /// number answered before is answered the same way and not applied again,
+    /// with the balance of now.
     pub fn apply(
         &mut self,
         name: &str,
@@ -299,10 +347,20 @@ impl WalletBook {
         param: i32,
         text: &str,
     ) -> (bool, Balance, String) {
+        let (text, seq) = split_request(text);
+        // Asking for the balance again does no harm, so it takes no place.
+        let seq = seq.filter(|_| op != LOBBY_OP_SYNC_WALLET);
         if self.unreadable {
             return (false, Balance::decode(text).unwrap_or_default(), "The server cannot read its wallet file.".to_owned());
         }
         let stored = self.accounts.get(name);
+        if let Some(account) = stored
+            && let Some(old) = account.answers.iter().find(|a| {
+                Some(a.seq) == seq && (a.op, a.target_id, a.param) == (op, target_id, param)
+            })
+        {
+            return (old.done, account.balance, old.message.clone());
+        }
         let Some(mut account) = stored
             .cloned()
             .or_else(|| Balance::decode(text).map(|balance| Account { balance, ..default() }))
@@ -321,7 +379,13 @@ impl WalletBook {
                 (before, message)
             }
         };
-        if done || adopted {
+        if let Some(seq) = seq {
+            let message = message.clone();
+            account.answers.push(Answer { seq, op, target_id, param, done, message });
+            let old = account.answers.len().saturating_sub(ANSWERS_KEPT);
+            account.answers.drain(..old);
+        }
+        if done || adopted || seq.is_some() {
             let old = self.accounts.insert(name.to_owned(), account);
             if let Err(error) = self.save() {
                 warn!("GS wallet save: {error}");
@@ -625,6 +689,32 @@ mod tests {
         // An item only ever given keeps the flat values; no item brings nothing.
         assert_eq!(book.apply("new", LOBBY_OP_SELL, 1, 999_999_999, "0,0,0").1.gold, SELL_GOLD);
         assert!(!book.apply("new", LOBBY_OP_SELL, 1, 0, "0,0,0").0);
+    }
+
+    #[test]
+    fn a_repeated_number_is_answered_and_not_applied_again() {
+        let rules = WalletRules::from_configs(&load_small_configs_for_tests());
+        let (shop_id, price) = gold_offer(&rules);
+        let have = Balance::decode(HAVE).unwrap();
+        let path = file("repeat");
+        let mut book = WalletBook::new(rules.clone(), Some(path.clone()));
+        let first = book.apply("A", LOBBY_OP_SHOP_BUY, shop_id, 1, &request_text(have, 7));
+        assert!(first.0, "{}", first.2);
+        let poor = request_text(Balance::default(), 8);
+        let refused = book.apply("B", LOBBY_OP_SHOP_BUY, shop_id, 1, &poor);
+        assert!(!refused.0);
+        drop(book);
+        // The answers are in the file, so a restart changes nothing.
+        let mut book = WalletBook::new(rules, Some(path.clone()));
+        assert_eq!(book.apply("A", LOBBY_OP_SHOP_BUY, shop_id, 1, &request_text(have, 7)), first);
+        assert_eq!(book.apply("B", LOBBY_OP_SHOP_BUY, shop_id, 1, &poor), refused);
+        // A new number is a new purchase.
+        let (_, after, _) = book.apply("A", LOBBY_OP_SELL, 1, 999_999_999, &request_text(have, 9));
+        assert_eq!(after.gold, have.gold - price + SELL_GOLD);
+        // A repeat shows the balance of now, not the one of then.
+        let (_, repeat, _) = book.apply("A", LOBBY_OP_SHOP_BUY, shop_id, 1, &request_text(have, 7));
+        assert_eq!(repeat, after);
+        std::fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
     #[test]

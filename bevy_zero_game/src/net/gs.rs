@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
@@ -19,10 +19,14 @@ use crate::config::{
 use crate::crafting::CraftMode;
 use crate::states::AppState;
 
-use super::wallet::{Balance, WalletBook, WalletReply, WalletRequest, WalletRules, is_wallet_op};
+use super::wallet::{
+    Balance, WalletBook, WalletReply, WalletRequest, WalletRules, is_wallet_op, numbered_reply,
+    request_text, split_reply,
+};
 use super::protocol::{
     BsServerInfoDto, GsToBsHandoffDto, LOBBY_OP_CREATE_OR_JOIN_LEGION,
-    LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_SYNC_WALLET, LOBBY_OP_UPGRADE_TALENT, MAX_BS_PAGE_ITEMS, PacketEnvelope, PacketKind,
+    LOBBY_OP_FRIEND_ACTION, LOBBY_OP_GM_SET_WALLET, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_SYNC_WALLET,
+    LOBBY_OP_UPGRADE_TALENT, MAX_BS_PAGE_ITEMS, PacketEnvelope, PacketKind,
     ServerRealm, decode_packet, encode_packet, version_reject,
 };
 
@@ -784,7 +788,7 @@ impl GlobalServerHandle {
                             let message;
                             (accepted, wallet, message) =
                                 self.book.apply(&account, op, target_id, param, &text);
-                            message
+                            numbered_reply(&text, message)
                         }
                         _ => {
                             if text.is_empty() {
@@ -848,8 +852,20 @@ impl GlobalServerHandle {
     }
 }
 
-/// How long a wallet request waits before the same one is sent again. [designed]
-const WALLET_PATIENCE: Duration = Duration::from_secs(5);
+/// How long an unanswered wallet request waits before it is sent again. [designed]
+const WALLET_RETRY: Duration = Duration::from_secs(1);
+
+/// A wallet request the server has not answered. It keeps its number, so that
+/// sending it again cannot do it twice.
+struct PendingWallet {
+    seq: u64,
+    account: String,
+    server_id: u32,
+    /// The `text` it is sent with every time.
+    text: String,
+    sent: Instant,
+    request: WalletRequest,
+}
 
 /// Client-side `Client2Gs` UDP connection for GlobalServer Lobby, Directory, and Handoff RPCs.
 #[derive(Resource)]
@@ -879,8 +895,9 @@ pub struct Client2Gs {
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
     /// The account the last Hello signed in.
     pub account: String,
-    /// Asked and not yet answered, with when.
-    pending_wallet: Vec<(Instant, WalletRequest)>,
+    /// Asked and not yet answered. It outlives the connection.
+    pending_wallet: Vec<PendingWallet>,
+    last_wallet_seq: u64,
     /// Answers waiting for `ui::wallet` to take them over.
     pub wallet_replies: Vec<WalletReply>,
     /// Whether this connection has brought the server's balance once.
@@ -917,6 +934,7 @@ impl Default for Client2Gs {
             last_lobby_response: None,
             account: String::new(),
             pending_wallet: Vec::new(),
+            last_wallet_seq: 0,
             wallet_replies: Vec::new(),
             wallet_synced: false,
             rejected_reason: None,
@@ -1161,8 +1179,8 @@ impl Client2Gs {
             .or_else(|| self.bs_directory_page.first())
     }
 
+    /// Drops what was answered for the last sign-in. What was not answered stays.
     fn forget_wallet(&mut self) {
-        self.pending_wallet.clear();
         self.wallet_replies.clear();
         self.wallet_synced = false;
     }
@@ -1178,25 +1196,65 @@ impl Client2Gs {
                 .is_none_or(|key| key.server_id == self.gs_server_id)
     }
 
+    /// Whether `pending` was asked by the account and server signed in now.
+    fn is_own(&self, pending: &PendingWallet) -> bool {
+        pending.account == self.account && pending.server_id == self.gs_server_id
+    }
+
+    /// Sends again what of this sign-in has waited for `age` or longer.
+    fn send_pending(&mut self, age: Duration) {
+        let mut due = Vec::new();
+        for i in 0..self.pending_wallet.len() {
+            let pending = &self.pending_wallet[i];
+            if !self.is_own(pending) || pending.sent.elapsed() < age {
+                continue;
+            }
+            let request = &pending.request;
+            due.push((request.op, request.target_id, request.param, pending.text.clone()));
+            self.pending_wallet[i].sent = Instant::now();
+        }
+        for (op, target_id, param, text) in due {
+            self.send_lobby_op(op, target_id, param, &text);
+        }
+    }
+
     /// Asks the server to move money. Nothing of `profile` changes until the
     /// answer; `false` means there is no server to ask.
     pub fn request_wallet(&mut self, profile: &PlayerProfileSave, request: WalletRequest) -> bool {
         if !self.serves(profile) {
             return false;
         }
-        // A lost packet must not block the same request for good.
-        self.pending_wallet
-            .retain(|(sent, _)| sent.elapsed() < WALLET_PATIENCE);
-        if self.pending_wallet.iter().any(|(_, p)| p.repeats(&request)) {
+        // Of several GM balances only the last one may still arrive.
+        if request.op == LOBBY_OP_GM_SET_WALLET {
+            let (account, server_id) = (self.account.clone(), self.gs_server_id);
+            self.pending_wallet.retain(|p| {
+                p.request.op != request.op || p.account != account || p.server_id != server_id
+            });
+        }
+        // It is already on its way, and is sent again until it is answered.
+        if self
+            .pending_wallet
+            .iter()
+            .any(|p| self.is_own(p) && p.request.repeats(&request))
+        {
             return true;
         }
-        self.send_lobby_op(
-            request.op,
-            request.target_id,
-            request.param,
-            &Balance::of(profile).encode(),
-        );
-        self.pending_wallet.push((Instant::now(), request));
+        // From the clock, so that a restart does not use a number again.
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_micros() as u64);
+        let seq = now.max(self.last_wallet_seq + 1);
+        self.last_wallet_seq = seq;
+        let text = request_text(Balance::of(profile), seq);
+        self.send_lobby_op(request.op, request.target_id, request.param, &text);
+        self.pending_wallet.push(PendingWallet {
+            seq,
+            account: self.account.clone(),
+            server_id: self.gs_server_id,
+            text,
+            sent: Instant::now(),
+            request,
+        });
         true
     }
 
@@ -1213,7 +1271,24 @@ impl Client2Gs {
     /// What waits for an answer, for tests that play the server.
     #[cfg(test)]
     pub(crate) fn asked(&self) -> Vec<WalletRequest> {
-        self.pending_wallet.iter().map(|(_, r)| r.clone()).collect()
+        self.pending_wallet.iter().map(|p| p.request.clone()).collect()
+    }
+
+    /// Throws away what has arrived, as a lossy network would.
+    #[cfg(test)]
+    pub(crate) fn drop_incoming(&mut self) {
+        let mut buf = [0u8; 2048];
+        if let Some(socket) = &self.socket {
+            while socket.recv_from(&mut buf).is_ok() {}
+        }
+    }
+
+    /// Lets `by` pass for what waits for an answer.
+    #[cfg(test)]
+    pub(crate) fn age_pending(&mut self, by: Duration) {
+        for pending in &mut self.pending_wallet {
+            pending.sent = pending.sent.checked_sub(by).unwrap_or(pending.sent);
+        }
     }
 
     /// Takes the server's answer to a wallet request, if one asked for it.
@@ -1225,20 +1300,23 @@ impl Client2Gs {
         balance: Balance,
         message: String,
     ) {
-        let Some(at) = self
-            .pending_wallet
-            .iter()
-            .position(|(_, p)| p.op == op && p.target_id == target_id)
-        else {
+        let (seq, message) = split_reply(&message);
+        // A second answer to a number already answered finds nothing here.
+        let Some(at) = self.pending_wallet.iter().position(|p| {
+            self.is_own(p)
+                && p.request.op == op
+                && p.request.target_id == target_id
+                && seq.is_none_or(|seq| seq == p.seq)
+        }) else {
             return;
         };
-        let (_, request) = self.pending_wallet.remove(at);
+        let request = self.pending_wallet.remove(at).request;
         self.wallet_synced |= op == LOBBY_OP_SYNC_WALLET;
         self.wallet_replies.push(WalletReply {
             request,
             accepted,
             balance,
-            message,
+            message: message.to_owned(),
         });
     }
 
@@ -1273,6 +1351,7 @@ impl Client2Gs {
             }
         }
         let mut send_initial_dir = false;
+        let mut signed_in = false;
         for env in received {
             match env.kind {
                 PacketKind::Welcome {
@@ -1281,6 +1360,7 @@ impl Client2Gs {
                     ..
                 } => {
                     self.connected = true;
+                    signed_in = true;
                     self.player_id = player_id;
                     self.gs_server_name = server_name.clone();
                     self.status_text = format!("GS Connected: {server_name}");
@@ -1322,6 +1402,11 @@ impl Client2Gs {
                 } => {
                     let balance = Balance { gold, coupons, diamond };
                     self.answer_wallet(op, target_id, accepted, balance, message.clone());
+                    let message = if is_wallet_op(op) {
+                        split_reply(&message).1.to_owned()
+                    } else {
+                        message
+                    };
                     self.last_lobby_sync_msg = message.clone();
                     self.last_lobby_response = Some((op, target_id, accepted, message));
                 }
@@ -1349,6 +1434,10 @@ impl Client2Gs {
                 self.bs_page.max(1),
                 &self.bs_filter_search.clone(),
             );
+        }
+        if self.connected {
+            // Right after a sign-in everything that waits goes out again.
+            self.send_pending(if signed_in { Duration::ZERO } else { WALLET_RETRY });
         }
     }
 }
@@ -1441,6 +1530,8 @@ pub fn run_headless_gs(bind_addr: &str, configs: &GameConfigs) -> Result<(), Str
 mod tests {
     use super::*;
     use crate::config::{ServerModeType, ServerStatus, load_small_configs_from_dir, resolve_assets_root};
+    use crate::net::protocol::LOBBY_OP_SHOP_BUY;
+    use crate::store_mgr::StoreMgr;
 
     #[test]
     fn bs_catalog_covers_all_official_and_community_modes() {
@@ -1613,6 +1704,84 @@ mod tests {
         assert_eq!(ticket.role_name, "Sniper_UA");
         assert_eq!(ticket.talent_physique_lv, 4);
         assert_eq!(ticket.unlocked_talent_count, 3);
+    }
+
+    /// A server and a client signed in, and a lobby offer paid in gold.
+    fn wallet_pair() -> (GlobalServerHandle, Client2Gs, PlayerProfileSave, (i32, u32)) {
+        let configs = crate::config::load_small_configs_for_tests();
+        let offer = configs
+            .shop_cfgs
+            .iter()
+            .filter_map(|s| Some((s.shop_id, StoreMgr::offer_price(s.shop_id, &configs)?)))
+            .filter(|(_, offer)| offer.money_type == 1 && offer.limit >= 2)
+            .min_by_key(|(id, _)| *id)
+            .map(|(id, offer)| (id, u32::try_from(offer.unit_price).unwrap()))
+            .expect("a gold offer");
+        let mut server =
+            GlobalServerHandle::bind("127.0.0.1:0", 1, "GS".to_owned(), &configs, 7777)
+                .expect("bind");
+        let profile = PlayerProfileSave { gold: 1_000_000, ..default() };
+        let mut client = Client2Gs::default();
+        sign_in(&mut client, server.local_addr, &profile.account_name);
+        exchange(&mut server, &mut client);
+        assert!(client.connected);
+        (server, client, profile, offer)
+    }
+
+    fn sign_in(client: &mut Client2Gs, addr: SocketAddr, account: &str) {
+        client
+            .connect_direct_addr(addr, 1, "GS".to_owned(), "3.14.0.0", account, 0)
+            .expect("connect");
+    }
+
+    /// Loopback packets arrive at once, so a few rounds settle everything.
+    fn exchange(server: &mut GlobalServerHandle, client: &mut Client2Gs) {
+        for _ in 0..4 {
+            server.poll_and_step();
+            client.poll_receive();
+        }
+    }
+
+    #[test]
+    fn a_lost_reply_is_asked_again_and_charged_once() {
+        let (mut server, mut client, profile, (shop_id, price)) = wallet_pair();
+        let buy = WalletRequest::new(LOBBY_OP_SHOP_BUY, shop_id, 1);
+        assert!(client.request_wallet(&profile, buy.clone()));
+        server.poll_and_step();
+        client.drop_incoming();
+        // A second click long after asks for nothing new.
+        client.age_pending(Duration::from_secs(60));
+        assert!(client.request_wallet(&profile, buy.clone()));
+        assert_eq!(client.asked().len(), 1);
+        exchange(&mut server, &mut client);
+        assert_eq!(client.wallet_replies.len(), 1);
+        let reply = client.wallet_replies.remove(0);
+        assert!(reply.accepted, "{}", reply.message);
+        assert!(!reply.message.starts_with('#'), "{}", reply.message);
+        assert_eq!(reply.balance.gold, 1_000_000 - price);
+        assert!(client.asked().is_empty());
+        // Answered, so the next click is a purchase of its own.
+        assert!(client.request_wallet(&profile, buy));
+        exchange(&mut server, &mut client);
+        assert_eq!(client.wallet_replies.len(), 1);
+        assert_eq!(client.wallet_replies[0].balance.gold, 1_000_000 - 2 * price);
+    }
+
+    #[test]
+    fn an_unanswered_request_is_kept_across_reconnects() {
+        let (mut server, mut client, profile, (shop_id, price)) = wallet_pair();
+        let addr = server.local_addr;
+        assert!(client.request_wallet(&profile, WalletRequest::new(LOBBY_OP_SHOP_BUY, shop_id, 1)));
+        // Another account signs in before the answer: it gets nothing of this.
+        sign_in(&mut client, addr, "Other");
+        exchange(&mut server, &mut client);
+        assert!(client.connected && client.wallet_replies.is_empty());
+        assert_eq!(client.asked().len(), 1);
+        sign_in(&mut client, addr, &profile.account_name);
+        exchange(&mut server, &mut client);
+        assert_eq!(client.wallet_replies.len(), 1);
+        assert!(client.asked().is_empty());
+        assert_eq!(client.wallet_replies[0].balance.gold, 1_000_000 - price);
     }
 
     #[test]
