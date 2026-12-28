@@ -3369,6 +3369,43 @@ mod tests {
         assert_eq!(throttle(&app), 0.0);
     }
 
+    /// As over a demolish confirmation: the key that answers the box must not
+    /// also close the panel under it or reach the settings menu.
+    #[test]
+    fn esc_on_a_confirm_box_over_a_modal_panel_only_closes_the_box() {
+        use crate::ui::alert_box::{MessageBoxResult, add_message_box_key_system};
+
+        let mut app = modal_app();
+        app.init_resource::<MessageBoxState>();
+        add_message_box_key_system(&mut app);
+        app.world_mut()
+            .write_message(crate::ported::runtime::OpenPorted("MailPanel"));
+        frame(&mut app, &[], &[]);
+
+        for (key, confirmed) in [(KeyCode::Escape, false), (KeyCode::Enter, true)] {
+            app.world_mut()
+                .resource_mut::<MessageBoxState>()
+                .show_yes_no("", "", "demolish");
+            frame(&mut app, &[], &[]);
+            frame(&mut app, &[key], &[]);
+            assert!(!app.world().resource::<MessageBoxState>().open);
+            assert!(app.world().resource::<Modals>().is_open("MailPanel"));
+            // Nothing after the box sees the key, the settings menu among it.
+            assert!(!app.world().resource::<ButtonInput<KeyCode>>().just_pressed(key));
+            let results: Vec<_> = app
+                .world_mut()
+                .resource_mut::<Messages<MessageBoxResult>>()
+                .drain()
+                .collect();
+            assert_eq!(results, [MessageBoxResult { tag: "demolish".to_owned(), confirmed }]);
+            frame(&mut app, &[], &[key]);
+        }
+
+        // With the box gone the key is the panel's again.
+        frame(&mut app, &[KeyCode::Escape], &[]);
+        assert!(!app.world().resource::<Modals>().is_open("MailPanel"));
+    }
+
     // Two loads of one GLB replace its scene, and Bevy then respawns what was spawned from it. A
     // monster's animation is bound once, so it stayed on a despawned skeleton.
     #[test]

@@ -411,8 +411,9 @@ impl Plugin for AlertBoxPlugin {
             .init_resource::<AlertBoxTwoMgr>()
             .init_resource::<MessageBoxState>()
             .init_resource::<WorldAlertTracker>()
-            .add_message::<MessageBoxResult>()
-            .add_systems(
+            .add_message::<MessageBoxResult>();
+        add_message_box_key_system(app);
+        app.add_systems(
                 Update,
                 (
                     announce_world_events_via_alert_box_two,
@@ -425,6 +426,18 @@ impl Plugin for AlertBoxPlugin {
                     .chain(),
             );
     }
+}
+
+/// The confirm box answers its keys before any screen under it reads them.
+pub(crate) fn add_message_box_key_system(app: &mut App) {
+    app.add_message::<MessageBoxResult>().add_systems(
+        PreUpdate,
+        answer_message_box_with_keys
+            .after(bevy::input::InputSystems)
+            .after(crate::smoke_scenario::ScenarioInput)
+            .before(crate::settings::sample_actions)
+            .before(crate::ported::runtime::PortedSystems),
+    );
 }
 
 fn localize_reminder_content(reminder_id: i32, raw: &str, l10n: &LocalizationDb) -> String {
@@ -993,8 +1006,44 @@ fn sync_message_box_ui(
         .insert((MessageBoxOverlayRoot, bound));
 }
 
+/// Esc says no and Enter says yes, and the key is used up. The reward popup and
+/// the GM panel lie above the box and keep their keys.
+fn answer_message_box_with_keys(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut msg_box: ResMut<MessageBoxState>,
+    rewards: Option<Res<crate::ui::reward_panel::RewardShowMgr>>,
+    gm: Option<Res<crate::ui::gm_panel::GmPanelState>>,
+    mut results: MessageWriter<MessageBoxResult>,
+    mut audio: Option<ResMut<crate::audio_mgr::AudioManager>>,
+) {
+    if !msg_box.open
+        || rewards.is_some_and(|rewards| rewards.is_open())
+        || gm.is_some_and(|gm| gm.open)
+    {
+        return;
+    }
+    let confirmed = if keys.just_pressed(KeyCode::Escape) {
+        false
+    } else if keys.just_pressed(KeyCode::Enter) {
+        true
+    } else {
+        return;
+    };
+    keys.clear_just_pressed(KeyCode::Escape);
+    keys.clear_just_pressed(KeyCode::Enter);
+    let tag = msg_box.tag.clone();
+    msg_box.close();
+    results.write(MessageBoxResult { tag, confirmed });
+    if let Some(ref mut au) = audio {
+        if confirmed {
+            crate::audio_mgr::SoundEffectMgr::play_common_btn(au);
+        } else {
+            crate::audio_mgr::SoundEffectMgr::play_close_btn(au);
+        }
+    }
+}
+
 fn handle_alert_and_message_box_clicks(
-    keys: Res<ButtonInput<KeyCode>>,
     mut clicks: MessageReader<BoundUiClick>,
     mut alert_mgr: ResMut<AlertMgr>,
     mut alert_two: ResMut<AlertBoxTwoMgr>,
@@ -1002,28 +1051,6 @@ fn handle_alert_and_message_box_clicks(
     mut results: MessageWriter<MessageBoxResult>,
     mut audio: Option<ResMut<crate::audio_mgr::AudioManager>>,
 ) {
-    if msg_box.open && keys.just_pressed(KeyCode::Escape) {
-        let tag = msg_box.tag.clone();
-        msg_box.close();
-        results.write(MessageBoxResult {
-            tag,
-            confirmed: false,
-        });
-        if let Some(ref mut au) = audio {
-            crate::audio_mgr::SoundEffectMgr::play_close_btn(au);
-        }
-    } else if msg_box.open && keys.just_pressed(KeyCode::Enter) {
-        let tag = msg_box.tag.clone();
-        msg_box.close();
-        results.write(MessageBoxResult {
-            tag,
-            confirmed: true,
-        });
-        if let Some(ref mut au) = audio {
-            crate::audio_mgr::SoundEffectMgr::play_common_btn(au);
-        }
-    }
-
     for ev in clicks.read() {
         match (ev.panel_name.as_str(), ev.node_name.as_str()) {
             ("AlertBox", "m_alert") => {
