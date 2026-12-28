@@ -36,7 +36,7 @@ use crate::ui::battle_map::{BattleMapState, active_compass_marker_bearing};
 use crate::ui::panel_loader::{
     AspectFitIcon, BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelDoc, UiPanelGraphicDto,
     UiPanelNodeDto, UiRetainedOptions, apply_panel_default_view_rules, compute_panel_canvas_metrics,
-    compute_panel_fit_scale, find_panel_node_mut, load_ui_panel_doc,
+    compute_panel_fit_scale, find_panel_node_mut, load_ui_panel_doc, shift_node_subtree,
     spawn_fullscreen_backdrop, spawn_retained_panel_into, spawn_retained_panel_stage,
     strip_rich_text_tags,
 };
@@ -695,6 +695,16 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         }
     }
     set_node_text(&mut doc.root, "txt_pack_rate", "Bag");
+
+    // The chat line crosses the build counts where the panel puts them, so they
+    // sit above it [DESIGNED].
+    if let Some(chat_top) = find_panel_node_mut(&mut doc.root, "btn_chat").map(|chat| chat.canvas_rect[1])
+        && let Some(limit) = find_panel_node_mut(&mut doc.root, "m_build_limit")
+        && let Some(bottom) = find_panel_node_mut(limit, "txt_part_num")
+            .map(|text| text.canvas_rect[1] + text.canvas_rect[3])
+    {
+        shift_node_subtree(limit, 0.0, chat_top - bottom);
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -3254,6 +3264,27 @@ mod prompt_tests {
             "Driving X | [W/S] Drive [A/D] Steer [Mouse 1] Cannon [Space] MG [F] Exit");
         assert_eq!(line(VehicleKind::HuracanSportsCar, true),
             "Driving X | [W/S] Drive [A/D] Steer [Shift] Nitro [Mouse 1] Horn [K] Skin [F] Exit");
+    }
+
+    /// On the panel as shipped, and reflowed to other window shapes.
+    #[test]
+    fn the_build_counts_do_not_cross_the_chat_line() {
+        use crate::ui::panel_loader::{find_panel_node_dto, reflow_panel_doc};
+
+        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+        prepare_battle_panel_doc(&mut doc);
+        for window in [Vec2::new(1920.0, 1080.0), Vec2::new(1920.0, 1005.0), Vec2::new(1280.0, 1024.0), Vec2::new(2560.0, 1080.0)] {
+            let canvas = compute_panel_canvas_metrics(&doc, window, true).canvas_size;
+            let shown = reflow_panel_doc(&doc, canvas);
+            let rect = |name| find_panel_node_dto(&shown.root, name).unwrap().canvas_rect;
+            let [chat, icon] = [rect("btn_chat"), rect("txt_chat")];
+            let chat_top = chat[1].min(icon[1]);
+            for count in ["txt_root_num", "txt_part_num"] {
+                let [_, y, _, height] = rect(count);
+                assert!(y + height <= chat_top + 0.5, "{window}: {count} ends at {} below {chat_top}", y + height);
+                assert!(y >= 0.0);
+            }
+        }
     }
 
     #[test]
