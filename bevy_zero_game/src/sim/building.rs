@@ -492,6 +492,9 @@ impl ServerWorld {
     /// A session off the base map may share the base's file. It then writes only the player's
     /// part, and the file keeps the buildings of the base.
     pub(crate) fn save_base_to(&self, owner_id: u16, path: &std::path::Path) -> Result<usize, String> {
+        if self.base_restore_failed {
+            return Err("The saved base was not restored, so its file is kept".to_owned());
+        }
         let mut save = self.export_saved_base(owner_id);
         if self.terrain.map_id != BASE_MAP_ID
             && let Some(base) = crate::config::BaseSaveData::load_from_disk(path)
@@ -506,12 +509,59 @@ impl ServerWorld {
     }
 
     pub fn saved_base_path(&self, owner_id: u16) -> std::path::PathBuf {
-        crate::config::BaseSaveData::resolve_role_save_path(
+        self.account_save_path(
             self.players
                 .get(&owner_id)
                 .map_or("", |player| player.account_name.as_str()),
-            self.storage_server_id,
         )
+    }
+
+    fn account_save_path(&self, account: &str) -> std::path::PathBuf {
+        crate::config::BaseSaveData::role_save_path_in(&self.data_dir, account, self.storage_server_id)
+    }
+
+    /// Loads the base file of `account` into a new session, or puts up the starter
+    /// homestead, and returns the line to show and its seconds. This runs while the
+    /// scene loads, before the server has heard the client's Hello, so the file is
+    /// found by the session's account: there is no player yet.
+    pub fn restore_saved_base(&mut self, account: &str, owner_id: u16) -> Option<(String, f32)> {
+        if !self.structures.is_empty() {
+            return None;
+        }
+        let mut banner = None;
+        let saved = crate::config::BaseSaveData::load_from_disk(&self.account_save_path(account));
+        let has_base = saved.as_ref().is_some_and(|saved| saved.map_id == BASE_MAP_ID);
+        if let Some(saved) = saved {
+            let expected_owner = crate::config::LocalRoleKey {
+                account_name: account.to_owned(),
+                server_id: self.storage_server_id,
+            };
+            let line = if saved.owner_key.as_ref() != Some(&expected_owner) {
+                self.base_restore_failed = true;
+                "Saved base owner does not match the active account/server".to_owned()
+            } else {
+                match self.import_saved_base(&saved) {
+                    Ok(()) if saved.map_id == self.terrain.map_id => {
+                        format!("Restored saved base ({} buildings)", saved.structures.len())
+                    }
+                    // The buildings are another map's: only the bag and the queue came back.
+                    Ok(()) => String::new(),
+                    Err(error) => {
+                        self.base_restore_failed = true;
+                        format!("Base restore failed: {error}")
+                    }
+                }
+            };
+            banner = Some((line, 4.0));
+        }
+        // Until the file holds a base, the starter homestead goes up [designed].
+        if !has_base && self.terrain.map_id == BASE_MAP_ID {
+            self.seed_base_homestead(owner_id);
+            if banner.as_ref().is_none_or(|(line, _)| line.is_empty()) {
+                banner = Some(("Welcome to your base!".to_owned(), 4.5));
+            }
+        }
+        banner
     }
 
     /// Restores the saved bag and craft queue into the authoritative `ServerWorld`, and the

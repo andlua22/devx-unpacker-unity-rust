@@ -32,7 +32,7 @@ use crate::builder_manager::{
     BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement,
 };
 use crate::config::{
-    AssetManifest, BaseSaveData, GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave,
+    AssetManifest, GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave,
 };
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
@@ -417,40 +417,11 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             );
         }
         let local_owner_id = ctx.client.local_player_id.unwrap_or(1);
-        if srv.world.structures.is_empty() {
-            let saved = BaseSaveData::load_from_disk(&srv.world.saved_base_path(local_owner_id));
-            let has_base = saved.as_ref().is_some_and(|saved| saved.map_id == BASE_MAP_ID);
-            if let Some(saved) = saved {
-                let expected_owner = crate::config::LocalRoleKey {
-                    account_name: ctx.profile.account_name.clone(),
-                    server_id: srv.world.storage_server_id,
-                };
-                if saved.owner_key.as_ref() != Some(&expected_owner) {
-                    ctx.survival.status_banner =
-                        "Saved base owner does not match the active account/server".to_owned();
-                } else {
-                    match srv.world.import_saved_base(&saved) {
-                        Ok(()) if saved.map_id == srv.world.terrain.map_id => {
-                            ctx.survival.status_banner =
-                                format!("Restored saved base ({} buildings)", saved.structures.len());
-                        }
-                        // The buildings are another map's: only the bag and the queue came back.
-                        Ok(()) => {}
-                        Err(error) => {
-                            ctx.survival.status_banner = format!("Base restore failed: {error}");
-                        }
-                    }
-                }
-                ctx.survival.status_banner_secs = 4.0;
-            }
-            // Until the file holds a base, the starter homestead goes up [designed].
-            if !has_base && map_spec.map_id == BASE_MAP_ID {
-                srv.world.seed_base_homestead(local_owner_id);
-                if ctx.survival.status_banner.is_empty() {
-                    ctx.survival.status_banner = "Welcome to your base!".to_owned();
-                    ctx.survival.status_banner_secs = 4.5;
-                }
-            }
+        if let Some((line, secs)) =
+            srv.world.restore_saved_base(&ctx.profile.account_name, local_owner_id)
+        {
+            ctx.survival.status_banner = line;
+            ctx.survival.status_banner_secs = secs;
         }
     }
     let terrain = TerrainColliderGrid::load_for_map(map_spec.map_id);

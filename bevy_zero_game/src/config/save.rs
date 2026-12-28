@@ -202,15 +202,18 @@ impl Default for BaseSaveData {
 
 impl BaseSaveData {
     /// Local replacement storage uses the same account/server identity as role snapshots.
+    #[cfg(test)]
     pub fn resolve_role_save_path(account: &str, server_id: u32) -> PathBuf {
+        Self::role_save_path_in(&PlayerProfileSave::resolve_data_dir(), account, server_id)
+    }
+    /// The path of [`Self::resolve_role_save_path`] under another data directory.
+    pub fn role_save_path_in(data_dir: &Path, account: &str, server_id: u32) -> PathBuf {
         // Fixed FNV-1a filename; the embedded full owner key is also checked before overwriting.
         let mut hash = 0xcbf29ce484222325_u64;
         for byte in account.as_bytes() {
             hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
         }
-        PlayerProfileSave::resolve_save_path()
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
+        data_dir
             .join("bases")
             .join(server_id.to_string())
             .join(format!("{hash:016x}.json"))
@@ -656,6 +659,11 @@ impl PlayerProfileSave {
             return PathBuf::from(home).join(".local/share/bevy_zero_game/profile.json");
         }
         std::env::temp_dir().join("bevy_zero_game_profile.json")
+    }
+
+    /// The directory of the profile and of the base saves.
+    pub fn resolve_data_dir() -> PathBuf {
+        Self::resolve_save_path().parent().unwrap_or_else(|| Path::new(".")).to_path_buf()
     }
 
     /// Reads `profile.json` from `path`, gracefully falling back to [`Default::default()`].

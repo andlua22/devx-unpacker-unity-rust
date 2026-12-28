@@ -193,6 +193,10 @@ pub struct ServerWorld {
     pub(crate) players: HashMap<u16, ServerPlayer>,
     pub craft_catalog: CraftCatalog,
     pub storage_server_id: u32,
+    /// Where the base saves are.
+    pub(crate) data_dir: std::path::PathBuf,
+    /// The base file of this session could not be restored, so it is not written over.
+    pub(crate) base_restore_failed: bool,
     battle_craft_mode: CraftMode,
     battle_mode: i32,
     pub battle_rules: BattleModeRules,
@@ -288,6 +292,8 @@ impl ServerWorld {
             vehicle_combat,
             combat_consts,
             storage_server_id: 0,
+            data_dir: crate::config::PlayerProfileSave::resolve_data_dir(),
+            base_restore_failed: false,
             battle_craft_mode: CraftMode::Island,
             battle_mode: 0,
             battle_rules: BattleModeRules::default(),
@@ -3603,6 +3609,72 @@ mod tests {
         restored.import_saved_base(&saved).unwrap();
         assert_eq!(restored.structures.len(), 1);
         assert_eq!((restored.structures[0].pos, restored.structures[0].owner_id), (pos, pid));
+    }
+
+    /// What the client does when it enters its base: the saved base is loaded first,
+    /// and only then does the local server hear the Hello.
+    fn enter_base(dir: &std::path::Path) -> (ServerWorld, u16, String) {
+        let mut world = ServerWorld::new("Entering the base");
+        world.data_dir = dir.to_owned();
+        world.storage_server_id = 12;
+        world.configure_battle_session(BASE_MAP_ID, BattleModeRules::from_mode(9, None));
+        let banner = world.restore_saved_base("Account_A", 1).map_or_else(String::new, |(line, _)| line);
+        let address = "127.0.0.1:31043".parse().unwrap();
+        let player_id = world.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        (world, player_id, banner)
+    }
+
+    /// A base with 999 wood and one piece more than the homestead, saved under `dir`.
+    fn left_base(dir: &std::path::Path) -> (std::path::PathBuf, usize) {
+        let _ = std::fs::remove_dir_all(dir);
+        let (mut world, pid) = session_on(BASE_MAP_ID);
+        world.data_dir = dir.to_owned();
+        world.seed_base_homestead(pid);
+        world.structures.push(structure(90, pid, BuildPieceKind::Foundation, 1, world.structures[0].pos + Vec3::X * 8.4));
+        set_items(&mut world, pid, WOOD_ITEM_ID, 999);
+        let built = world.save_base(pid).unwrap();
+        (world.saved_base_path(pid), built)
+    }
+
+    #[test]
+    fn a_base_entered_before_hello_is_restored_and_kept() {
+        let dir = save_file("before_hello").with_extension("d");
+        let (path, built) = left_base(&dir);
+
+        let (world, pid, banner) = enter_base(&dir);
+        assert_eq!(banner, format!("Restored saved base ({built} buildings)"));
+        assert_eq!(world.structures.len(), built);
+        assert!(world.structures.iter().all(|piece| piece.owner_id == pid));
+        assert_eq!(world.players[&pid].inventory.amount(WOOD_ITEM_ID), 999);
+        assert_eq!(world.save_base(pid), Ok(built));
+        let kept = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!((kept.structures.len(), kept.wood), (built, 999));
+    }
+
+    #[test]
+    fn a_base_that_was_not_restored_is_not_written_over() {
+        let dir = save_file("not_restored").with_extension("d");
+        let (path, _) = left_base(&dir);
+        // A queue longer than the server takes, so that the restore fails.
+        let mut saved = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        let entry = crate::crafting::CraftQueueEntry {
+            drawing_id: 0,
+            remaining_count: 1,
+            remaining_seconds: 1.0,
+            batch_seconds: 1.0,
+            facility_id: 0,
+        };
+        saved.craft_queue.entries = std::iter::repeat_n(entry, 6).collect();
+        saved.save_atomic(&path).unwrap();
+        let before = std::fs::read(&path).unwrap();
+
+        let (world, pid, banner) = enter_base(&dir);
+        assert!(banner.starts_with("Base restore failed"), "{banner}");
+        assert!(world.save_base(pid).is_err());
+        let after = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(after, before);
     }
 
     fn structure(id: u32, owner_id: u16, kind: BuildPieceKind, tier: u8, pos: Vec3) -> ReplicatedStructure {
