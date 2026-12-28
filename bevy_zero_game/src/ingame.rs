@@ -1023,6 +1023,7 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.survival.base_power_pct = ctx.client.base_power_pct;
     ctx.survival.aimed_health = None;
     ctx.survival.action_prompt = false;
+    ctx.survival.tap_structure_id = None;
     ctx.survival.gather_target = None;
     ctx.survival.hunger = f32::from(ctx.client.battle_status.hunger);
     ctx.survival.thirst = f32::from(ctx.client.battle_status.thirst);
@@ -1595,6 +1596,9 @@ fn handle_ingame_hotkeys_and_actions(
                 matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
             })
         });
+        ctx.survival.tap_structure_id = door
+            .or_else(|| near_gen.as_ref().map(|generator| generator.id))
+            .filter(|_| !someone_first);
         match press {
             Some(Press::Hold) => {
                 if let Some(sid) = menu {
@@ -3550,6 +3554,8 @@ mod tests {
         frame(&mut app, &[], &[]);
         let aimed = app.world().resource::<SurvivalSessionState>().aimed_structure_id;
         assert_eq!(aimed, Some(7), "the door is in the sights");
+        let taps = |app: &App| app.world().resource::<SurvivalSessionState>().tap_structure_id;
+        assert_eq!(taps(&app), Some(7));
 
         // What the frames since the last call did: sounds played, menus asked.
         let done = |app: &mut App| {
@@ -3605,6 +3611,7 @@ mod tests {
             .vehicles
             .insert(1, car);
         frame(&mut app, &[], &[]);
+        assert_eq!(taps(&app), None, "the car takes the tap");
         done(&mut app);
         frame(&mut app, &[KeyCode::KeyF], &[]);
         frame(&mut app, &[], &[KeyCode::KeyF]);

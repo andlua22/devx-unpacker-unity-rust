@@ -200,7 +200,10 @@ pub(super) fn update_object_menu(
         };
         let mut value = names.label(row, &l10n);
         // The key that does it without the menu.
-        if menu.open_on.is_none() && row.on_tap() {
+        if menu.open_on.is_none()
+            && row.on_tap()
+            && survival.tap_structure_id == part.map(|part| part.id)
+        {
             let key = crate::settings::action_label(&configs, &profile, 11);
             value = format!("{value} [{key}]");
         }
@@ -475,6 +478,29 @@ mod tests {
             .collect();
         assert_eq!(asked, [DemolishAsked(1)]);
         assert_eq!(app.world().resource::<ObjectMenu>().open_on, None);
+    }
+
+    #[test]
+    fn a_row_names_the_key_only_while_a_tap_would_do_it() {
+        let mut app = column_app(&[part(BuildPieceKind::Door, 1, false)]);
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .aimed_structure_id = Some(1);
+        let mut first_label = |tap: Option<u32>| {
+            app.world_mut()
+                .resource_mut::<SurvivalSessionState>()
+                .tap_structure_id = tap;
+            app.update();
+            let mut columns = app.world_mut().query::<&OperatesPanel>();
+            let column = columns.single(app.world()).unwrap();
+            let label = column.object.rows[0].1;
+            app.world().get::<Text>(label).unwrap().0.clone()
+        };
+        let named = first_label(Some(1));
+        // A vehicle or a drop in reach, or the car driven, takes the tap.
+        let unnamed = first_label(None);
+        assert_eq!(unnamed, "开门");
+        assert!(named.starts_with("开门 ["), "{named}");
     }
 
     #[test]

@@ -103,6 +103,9 @@ pub struct SurvivalSessionState {
     pub hovered_prompt: String,
     /// `hovered_prompt` names something the interact key does now, so the pill shows it.
     pub action_prompt: bool,
+    /// The structure a tap of the interact key acts on now. A vehicle or a drop
+    /// in reach, or the car being driven, takes the tap first.
+    pub tap_structure_id: Option<u32>,
     pub aimed_health: Option<(&'static str, u32, u32)>,
     pub active_chunk: String,
     pub attack_cooldown: f32,
@@ -171,6 +174,7 @@ impl Default for SurvivalSessionState {
             craft_use_item: None,
             hovered_prompt: String::new(),
             action_prompt: false,
+            tap_structure_id: None,
             active_chunk: "A-57".to_owned(),
             aimed_health: None,
             attack_cooldown: 0.0,
