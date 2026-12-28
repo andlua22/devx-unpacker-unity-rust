@@ -632,6 +632,12 @@ mod smoke_pose;
 mod smoke_scenario;
 mod smoke_terrain;
 
+/// The reporting rule of the patched ALSA worker (vendor/cpal/PATCH.md), tested here
+/// because a patched dependency's own tests are not part of the game's run.
+#[cfg(test)]
+#[path = "../vendor/cpal/src/host/alsa/recovery.rs"]
+mod cpal_alsa_recovery;
+
 #[cfg(test)]
 mod test_app {
     use bevy::app::PluginGroupBuilder;

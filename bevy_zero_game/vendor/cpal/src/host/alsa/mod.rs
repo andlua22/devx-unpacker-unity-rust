@@ -31,6 +31,13 @@ use crate::{
 };
 
 mod enumerate;
+// PATCH(devx): see PATCH.md.
+mod recovery;
+
+use self::recovery::Failures;
+
+// PATCH(devx): the sleep between two attempts that moved no audio.
+const RETRY_DELAY_MS: libc::c_int = 100;
 
 // ALSA Buffer Size Behavior
 // =========================
@@ -792,10 +799,12 @@ fn input_stream_worker(
     boost_current_thread_priority(stream.conf.buffer_size, stream.conf.sample_rate);
 
     let mut ctxt = StreamWorkerContext::new(&timeout, stream, &rx);
+    // PATCH(devx): every failure goes through `fail`, so it can not spin the thread.
+    let mut failures = Failures::default();
     loop {
         let flow =
             poll_descriptors_and_prepare_buffer(&rx, stream, &mut ctxt).unwrap_or_else(|err| {
-                error_callback(err.into());
+                fail(&mut failures, &ctxt, error_callback, err.into());
                 PollDescriptorsFlow::Continue
             });
 
@@ -804,27 +813,26 @@ fn input_stream_worker(
                 continue;
             }
             PollDescriptorsFlow::XRun => {
-                error_callback(StreamError::BufferUnderrun);
-                if let Err(err) = stream.channel.prepare() {
-                    error_callback(err.into());
-                }
+                recover_from_xrun(stream, true, &mut failures, &ctxt, error_callback);
                 continue;
             }
             PollDescriptorsFlow::Return => return,
             PollDescriptorsFlow::Ready {
                 status,
                 delay_frames,
-            } => {
-                if let Err(err) = process_input(
-                    stream,
-                    &mut ctxt.transfer_buffer,
-                    status,
-                    delay_frames,
-                    data_callback,
-                ) {
-                    error_callback(err.into());
+            } => match process_input(
+                stream,
+                &mut ctxt.transfer_buffer,
+                status,
+                delay_frames,
+                data_callback,
+            ) {
+                Ok(()) => failures.moved(),
+                Err(_) if recoverable_state(stream).is_some() => {
+                    recover_from_xrun(stream, true, &mut failures, &ctxt, error_callback);
                 }
-            }
+                Err(err) => fail(&mut failures, &ctxt, error_callback, err.into()),
+            },
         }
     }
 }
@@ -839,41 +847,105 @@ fn output_stream_worker(
     boost_current_thread_priority(stream.conf.buffer_size, stream.conf.sample_rate);
 
     let mut ctxt = StreamWorkerContext::new(&timeout, stream, &rx);
+    // PATCH(devx): every failure goes through `fail`, so it can not spin the thread.
+    let mut failures = Failures::default();
 
     loop {
         let flow =
             poll_descriptors_and_prepare_buffer(&rx, stream, &mut ctxt).unwrap_or_else(|err| {
-                error_callback(err.into());
+                fail(&mut failures, &ctxt, error_callback, err.into());
                 PollDescriptorsFlow::Continue
             });
 
         match flow {
             PollDescriptorsFlow::Continue => continue,
             PollDescriptorsFlow::XRun => {
-                error_callback(StreamError::BufferUnderrun);
-                if let Err(err) = stream.channel.prepare() {
-                    error_callback(err.into());
-                }
+                recover_from_xrun(stream, false, &mut failures, &ctxt, error_callback);
                 continue;
             }
             PollDescriptorsFlow::Return => return,
             PollDescriptorsFlow::Ready {
                 status,
                 delay_frames,
-            } => {
-                if let Err(err) = process_output(
-                    stream,
-                    &mut ctxt.transfer_buffer,
-                    status,
-                    delay_frames,
-                    data_callback,
-                    error_callback,
-                ) {
-                    error_callback(err.into());
+            } => match process_output(
+                stream,
+                &mut ctxt.transfer_buffer,
+                status,
+                delay_frames,
+                data_callback,
+            ) {
+                Ok(()) => failures.moved(),
+                Err(_) if recoverable_state(stream).is_some() => {
+                    recover_from_xrun(stream, false, &mut failures, &ctxt, error_callback);
                 }
-            }
+                Err(err) => fail(&mut failures, &ctxt, error_callback, err.into()),
+            },
         }
     }
+}
+
+// PATCH(devx): reports a failure once and, unless it is the first since audio moved, sleeps.
+fn fail(
+    failures: &mut Failures,
+    ctxt: &StreamWorkerContext,
+    error_callback: &mut (dyn FnMut(StreamError) + Send + 'static),
+    err: StreamError,
+) {
+    let answer = failures.failed(err.to_string());
+    if answer.report {
+        error_callback(err);
+    }
+    if answer.wait {
+        // Sleeps on the self-pipe alone, so that dropping the stream ends the wait.
+        let mut wake = ctxt.descriptors[0];
+        unsafe { libc::poll(&mut wake, 1, RETRY_DELAY_MS) };
+    }
+}
+
+// PATCH(devx): the PCM state, if it is one the worker can recover from.
+fn recoverable_state(stream: &StreamInner) -> Option<alsa::pcm::State> {
+    use alsa::pcm::State;
+    // Not `PCM::state`, which panics on a value it does not know.
+    let raw = stream.channel.state_raw();
+    [State::XRun, State::Suspended]
+        .into_iter()
+        .find(|&state| state as libc::c_int == raw)
+}
+
+// PATCH(devx): reports one underrun and brings the PCM back after an xrun or a suspend.
+fn recover_from_xrun(
+    stream: &StreamInner,
+    capture: bool,
+    failures: &mut Failures,
+    ctxt: &StreamWorkerContext,
+    error_callback: &mut (dyn FnMut(StreamError) + Send + 'static),
+) {
+    fail(failures, ctxt, error_callback, StreamError::BufferUnderrun);
+    if let Err(err) = recover(stream, capture) {
+        fail(failures, ctxt, error_callback, err.into());
+    }
+}
+
+// PATCH(devx)
+fn recover(stream: &StreamInner, capture: bool) -> Result<(), alsa::Error> {
+    if recoverable_state(stream) == Some(alsa::pcm::State::Suspended) {
+        match stream.channel.resume() {
+            // Still suspended: the next round waits, then asks again.
+            Err(err) if err.errno() == libc::EAGAIN => return Ok(()),
+            // Running again where it stopped.
+            Ok(()) if stream.channel.state_raw() == alsa::pcm::State::Running as libc::c_int => {
+                return Ok(())
+            }
+            // No hardware resume, or it left the PCM stopped: start over.
+            _ => {}
+        }
+    }
+    stream.channel.prepare()?;
+    // A prepared capture stream delivers nothing before `start`.
+    if capture {
+        stream.channel.start()?;
+    }
+    Ok(())
 }
 
 #[cfg(feature = "audio_thread_priority")]
@@ -936,8 +1008,16 @@ fn poll_descriptors_and_prepare_buffer(
     }
 
     let revents = stream.channel.revents(&descriptors[1..])?;
-    if revents.contains(alsa::poll::Flags::ERR) {
-        let description = String::from("`alsa::poll()` returned POLLERR");
+    // PATCH(devx): POLLERR is how an xrun or a suspend shows; only the rest is an error.
+    let failed = alsa::poll::Flags::ERR | alsa::poll::Flags::HUP | alsa::poll::Flags::NVAL;
+    if revents.intersects(failed) {
+        if recoverable_state(stream).is_some() {
+            return Ok(PollDescriptorsFlow::XRun);
+        }
+        let description = format!(
+            "`alsa::poll()` returned POLLERR (PCM state {})",
+            stream.channel.state_raw()
+        );
         return Err(BackendSpecificError { description });
     }
 
@@ -949,7 +1029,10 @@ fn poll_descriptors_and_prepare_buffer(
 
     let status = stream.channel.status()?;
     let avail_frames = match stream.channel.avail() {
-        Err(err) if err.errno() == libc::EPIPE => return Ok(PollDescriptorsFlow::XRun),
+        // PATCH(devx): ESTRPIPE (suspended) recovers the same way.
+        Err(err) if matches!(err.errno(), libc::EPIPE | libc::ESTRPIPE) => {
+            return Ok(PollDescriptorsFlow::XRun)
+        }
         res => res,
     }? as usize;
     let delay_frames = match status.get_delay() {
@@ -1011,7 +1094,6 @@ fn process_output(
     status: alsa::pcm::Status,
     delay_frames: usize,
     data_callback: &mut (dyn FnMut(&mut Data, &OutputCallbackInfo) + Send + 'static),
-    error_callback: &mut dyn FnMut(StreamError),
 ) -> Result<(), BackendSpecificError> {
     // Buffer is always pre-filled with equilibrium, user overwrites what they want
     buffer.copy_from_slice(&stream.silence_template);
@@ -1035,35 +1117,15 @@ fn process_output(
         data_callback(&mut data, &info);
     }
 
-    loop {
-        match stream.channel.io_bytes().writei(buffer) {
-            Err(err) if err.errno() == libc::EPIPE => {
-                // ALSA underrun or overrun.
-                // See https://github.com/alsa-project/alsa-lib/blob/b154d9145f0e17b9650e4584ddfdf14580b4e0d7/src/pcm/pcm.c#L8767-L8770
-                // Even if these recover successfully, they still may cause audible glitches.
-
-                error_callback(StreamError::BufferUnderrun);
-                if let Err(recover_err) = stream.channel.try_recover(err, true) {
-                    error_callback(recover_err.into());
-                }
-            }
-            Err(err) => {
-                error_callback(err.into());
-                continue;
-            }
-            Ok(result) if result != stream.period_frames => {
-                let description = format!(
-                    "unexpected number of frames written: expected {}, \
-                        result {result} (this should never happen)",
-                    stream.period_frames
-                );
-                error_callback(BackendSpecificError { description }.into());
-                continue;
-            }
-            _ => {
-                break;
-            }
-        }
+    // PATCH(devx): one write and no loop. The worker recovers an underrun and waits on errors.
+    let written = stream.channel.io_bytes().writei(buffer)?;
+    if written != stream.period_frames {
+        let description = format!(
+            "unexpected number of frames written: expected {}, \
+            result {written} (this should never happen)",
+            stream.period_frames
+        );
+        return Err(BackendSpecificError { description });
     }
     Ok(())
 }
