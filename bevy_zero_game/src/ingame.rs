@@ -1173,15 +1173,17 @@ fn handle_ingame_hotkeys_and_actions(
     }
     let auto_use = |key, slider, current| crate::settings::setting_value(&ctx.profile, key) > 0.5
         && current < 100. * crate::settings::setting_value(&ctx.profile, slider);
-    let auto_med = auto_use("AutoMedicine", "m_hp_slider", f32::from(ctx.client.hp));
+    // The medicine settings are shares of the player's maximum HP.
+    let max_hp = ctx.client.max_hp();
+    let auto_med = auto_use("AutoMedicine", "m_hp_slider", 100. * f32::from(ctx.client.hp) / f32::from(max_hp));
     let use_food = ctx.actions.down(803) || auto_use("AutoFood", "m_food_slider", ctx.survival.hunger);
     let use_water = ctx.actions.down(804) || ctx.actions.down(20) || auto_use("AutoDrink", "m_water_slider", ctx.survival.thirst);
     let use_supply = !modal_open && ctx.client.hp > 0 && ctx.survival.supply_cooldown <= 0.;
-    if use_supply && ctx.client.bandages > 0 && ctx.client.hp < 100 && (ctx.actions.down(802) || auto_med) {
+    if use_supply && ctx.client.bandages > 0 && ctx.client.hp < max_hp && (ctx.actions.down(802) || auto_med) {
         ctx.survival.supply_cooldown = 1.5;
         ctx.client
             .send_world_op(OP_CONSUME_BANDAGE, 0, 0, 0, Vec3::ZERO);
-        if ctx.client.bandages > 0 && ctx.client.hp < 100 {
+        if ctx.client.bandages > 0 && ctx.client.hp < max_hp {
             ctx.audio.play_2d("bag_yaoping", 0.85);
             let cur_p = ctx
                 .client
@@ -3422,6 +3424,40 @@ mod tests {
         let mut cursors = app.world_mut().query::<&bevy::window::CursorOptions>();
         let cursor = cursors.single(app.world()).unwrap();
         cursor.grab_mode == bevy::window::CursorGrabMode::Locked
+    }
+
+    #[test]
+    fn the_quick_medicine_works_up_to_the_players_maximum_hp() {
+        let mut app = modal_app();
+        // Heal by itself below the full bar, so that no key binding is needed.
+        let mut profile = app.world_mut().resource_mut::<PlayerProfileSave>();
+        crate::settings::set_slider(&mut profile, "m_hp_slider", 1.0);
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        // Physique level 2: 110 HP.
+        client.active_handoff = Some(crate::net::protocol::GsToBsHandoffDto {
+            ticket_id: 1,
+            bs_id: 1,
+            game_mode: 1,
+            map_id: 1,
+            region_id: 1,
+            account_name: "Test".into(),
+            role_name: "Test".into(),
+            sex_male: true,
+            role_preset_id: 1,
+            talent_physique_lv: 2,
+            talent_mental_lv: 1,
+            unlocked_talent_count: 0,
+            blueprint_count: 0,
+            bs_ip: "127.0.0.1".into(),
+            bs_port: 1,
+        });
+        (client.hp, client.bandages) = (110, 1);
+        frame(&mut app, &[], &[]);
+        let used = |app: &App| app.world().resource::<SurvivalSessionState>().supply_cooldown > 0.0;
+        assert!(!used(&app), "nothing to heal");
+        app.world_mut().resource_mut::<NetClientState>().hp = 105;
+        frame(&mut app, &[], &[]);
+        assert!(used(&app), "105 of 110 HP");
     }
 
     #[test]

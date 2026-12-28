@@ -697,8 +697,7 @@ impl ServerWorld {
             p.unlocked_talent_count = dto.unlocked_talent_count;
             p.blueprint_count = dto.blueprint_count;
             p.ticket_id = dto.ticket_id;
-            let scaled_max_hp =
-                100_u16.saturating_add(u16::from(dto.talent_physique_lv.saturating_sub(1)) * 10);
+            let scaled_max_hp = max_hp_for_physique(dto.talent_physique_lv);
             p.max_hp = scaled_max_hp;
             p.hp = scaled_max_hp;
         }
@@ -1688,6 +1687,11 @@ impl NetClientState {
         Ok(())
     }
 
+    /// The HP this player is healed up to on the server.
+    pub fn max_hp(&self) -> u16 {
+        self.active_handoff.as_ref().map_or(100, |handoff| max_hp_for_physique(handoff.talent_physique_lv))
+    }
+
     pub fn disconnect(&mut self) {
         if self.phase != ClientLinkPhase::Disconnected {
             self.send_kind(PacketKind::Disconnect);
@@ -1845,6 +1849,9 @@ impl NetClientState {
                 .ok_or_else(|| format!("Resolved 0 addresses for {}:{}", srv.gate_url, srv.port))?
         };
         self.server_name = srv.name.clone();
+        // A server entry carries no handoff, so none of an earlier join applies.
+        self.active_handoff = None;
+        self.pending_handoff_login = None;
         if let Err(err) = self.connect(target_addr, client_version, account_name, desired_lang) {
             self.phase = ClientLinkPhase::Failed(err.clone());
             return Err(err);
@@ -2458,6 +2465,11 @@ pub fn step_embedded_server_system(
     if let Some(mut server) = server_opt {
         server.poll_and_step(time.delta_secs());
     }
+}
+
+/// The maximum HP of a player with this physique talent; 100 without a handoff.
+fn max_hp_for_physique(level: u8) -> u16 {
+    100_u16.saturating_add(u16::from(level.saturating_sub(1)) * 10)
 }
 
 fn clamp_utf8(s: &str, max_bytes: usize) -> String {
