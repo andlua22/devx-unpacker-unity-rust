@@ -280,6 +280,7 @@ fn add_modal_systems(app: &mut App) {
 impl Plugin for InGamePlugin {
     fn build(&self, app: &mut App) {
         add_modal_systems(app);
+        add_interact_key(app);
         app.add_message::<DemolishAsked>()
             .add_message::<ObjectMenuAsked>()
             .init_resource::<SurvivalSessionState>()
@@ -887,6 +888,7 @@ struct InGameInputCtx<'w> {
     vehicle_combat_opt: Option<Res<'w, VehicleCombatTable>>,
     demolish: MessageWriter<'w, DemolishAsked>,
     object_menu: MessageWriter<'w, ObjectMenuAsked>,
+    interact: ResMut<'w, InteractKey>,
 }
 
 type LocalAvatarQuery<'w, 's> = Query<
@@ -959,9 +961,20 @@ enum Press {
     Hold,
 }
 
-/// The interact key between its press and what it did.
-#[derive(Default)]
+/// The interact key between its press and what it did. The input system takes
+/// it at the start of a frame, so a frame that does not read the key forgets it.
+#[derive(Resource, Default)]
 struct InteractKey(Option<f32>);
+
+fn forget_interact_press(mut interact: ResMut<InteractKey>) {
+    *interact = InteractKey::default();
+}
+
+/// The press of the interact key, which no battle takes into the next one.
+fn add_interact_key(app: &mut App) {
+    app.init_resource::<InteractKey>()
+        .add_systems(OnEnter(AppState::InGame), forget_interact_press);
+}
 
 impl InteractKey {
     /// One frame of the key. A key that nothing can be held for stays a tap
@@ -989,7 +1002,6 @@ impl InteractKey {
 fn handle_ingame_hotkeys_and_actions(
     mut commands: Commands,
     mut ctx: InGameInputCtx,
-    mut interact: Local<InteractKey>,
     cam_q: Query<&Transform, With<ArenaFollowCamera>>,
     avatar_q: LocalAvatarQuery,
     ui_hovered_q: Query<&Hovered, With<Button>>,
@@ -998,6 +1010,7 @@ fn handle_ingame_hotkeys_and_actions(
     vehicle_names_q: Query<&Name>,
     vehicle_global_q: Query<&GlobalTransform>,
 ) {
+    let mut interact = std::mem::take(&mut *ctx.interact);
     let dt = ctx.time.delta_secs();
     ctx.survival.attack_cooldown = (ctx.survival.attack_cooldown - dt).max(0.0);
     ctx.survival.hit_marker_secs = (ctx.survival.hit_marker_secs - dt).max(0.0);
@@ -1567,9 +1580,7 @@ fn handle_ingame_hotkeys_and_actions(
 
     // The interact key: a tap acts when the key is let go, a hold opens the
     // aimed structure's menu. What comes first wins. [DESIGNED]
-    if modal_open || ctx.survival.build_mode {
-        *interact = InteractKey::default();
-    } else {
+    if !modal_open && !ctx.survival.build_mode {
         let someone_first = driving_v.is_some() || near_vehicle.is_some() || near_drop.is_some();
         let menu = ctx.survival.aimed_structure_id.filter(|_| !someone_first);
         let press = interact.step(
@@ -1578,6 +1589,7 @@ fn handle_ingame_hotkeys_and_actions(
             dt,
             menu.is_some(),
         );
+        *ctx.interact = interact;
         let door = ctx.survival.aimed_structure_id.filter(|id| {
             ctx.client.structures.get(id).is_some_and(|s| {
                 matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
@@ -3287,6 +3299,7 @@ fn _max_players_ref() -> usize {
 /// camera behind it looking level, and no screen open.
 #[cfg(test)]
 pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
+    add_interact_key(app);
     app.insert_resource(crate::config::load_small_configs_for_tests())
         .init_resource::<Time>()
         .init_resource::<ButtonInput<KeyCode>>()
@@ -3601,6 +3614,71 @@ mod tests {
             !sounds.iter().any(|sound| sound == "sheshi_chuwuxiang_kai"),
             "{sounds:?}"
         );
+    }
+
+    #[test]
+    fn a_press_that_was_not_read_is_forgotten() {
+        let mut app = modal_app();
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.vehicles.clear();
+        client.structures.insert(
+            7,
+            crate::world_physics::ReplicatedStructure {
+                id: 7,
+                owner_id: 1,
+                kind: BuildPieceKind::Door,
+                tier: 1,
+                is_open: false,
+                pos: Vec3::new(0.0, 200.5, -2.0),
+                rot_steps: 0,
+                hp: 100,
+                max_hp: 100,
+            },
+        );
+        frame(&mut app, &[], &[]);
+        let toggled = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<crate::audio_mgr::AudioManager>()
+                .pending
+                .drain(..)
+                .any(|command| {
+                    matches!(command, crate::audio_mgr::AudioCommand::Play2d { clip_name, .. }
+                        if clip_name == "sheshi_chuwuxiang_kai")
+                })
+        };
+        let settings = |app: &mut App, open: bool| {
+            app.world_mut()
+                .resource_mut::<SurvivalSessionState>()
+                .settings_open = open;
+        };
+        toggled(&mut app);
+
+        // The key is let go over the settings menu.
+        frame(&mut app, &[KeyCode::KeyF], &[]);
+        settings(&mut app, true);
+        frame(&mut app, &[], &[]);
+        frame(&mut app, &[], &[KeyCode::KeyF]);
+        settings(&mut app, false);
+        frame(&mut app, &[], &[]);
+        assert!(!toggled(&mut app));
+
+        // The battle is left with the key down, and another one begins.
+        frame(&mut app, &[KeyCode::KeyF], &[]);
+        for (state, release) in [
+            (AppState::MainLobby, &[][..]),
+            (AppState::InGame, &[KeyCode::KeyF][..]),
+        ] {
+            app.world_mut()
+                .resource_mut::<NextState<AppState>>()
+                .set(state);
+            frame(&mut app, &[], release);
+        }
+        assert!(!toggled(&mut app));
+
+        // A press that is read still works.
+        frame(&mut app, &[KeyCode::KeyF], &[]);
+        frame(&mut app, &[], &[KeyCode::KeyF]);
+        assert!(toggled(&mut app));
     }
 
     /// As over a demolish confirmation: the key that answers the box must not
