@@ -1,12 +1,11 @@
 //! Infantry combat: shots, ammo and reload, melee, and hits on players and monsters.
 
-use std::net::SocketAddr;
-
 use bevy::prelude::*;
 
-use crate::combat_consts::{HIT_FLAG_SPLASH, HitZone};
+use crate::combat_consts::{HIT_FLAG_SPLASH, HitZone, melee_zone_factor};
+use crate::gun_stats::scaled_damage;
 use crate::net::protocol::{
-    self, NetEffectBroadcast, NetSoundBroadcast, PLAYER_ANIM_RELOAD, PLAYER_ANIM_SWIM_IDLE,
+    NetEffectBroadcast, NetSoundBroadcast, PLAYER_ANIM_RELOAD, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, TICK_HZ,
 };
 use crate::net::transport::{ServerShot, ServerWorld};
@@ -151,7 +150,9 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn resolve_melee(&mut self, addr: &SocketAddr, pid: u16, tool: u8, direction: Vec3) {
+    /// The server's own path of a swing: it damages what the ray meets and never
+    /// goes through the shot operations.
+    pub(crate) fn resolve_melee(&mut self, pid: u16, tool: u8, direction: Vec3) {
         let Some(player) = self.players.get_mut(&pid) else { return; };
         let Some(aim) = Dir3::new(direction).ok() else { return; };
         if player.hp == 0 || self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH
@@ -159,8 +160,8 @@ impl ServerWorld {
             || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
         let (reach, damage) = match tool {
             0 => (1.65, 12),
-            1 if player.inventory.amount(51011) > 0 => (2.35, self.hand_tools.axe_damage.min(85) as u8),
-            2 if player.inventory.amount(51015) > 0 => (1.95, self.hand_tools.knife_damage.min(85) as u8),
+            1 if player.inventory.amount(51011) > 0 => (2.35, self.hand_tools.axe_damage),
+            2 if player.inventory.amount(51015) > 0 => (1.95, self.hand_tools.knife_damage),
             _ => return,
         };
         player.last_swing_tick = Some(self.tick);
@@ -216,14 +217,17 @@ impl ServerWorld {
             return;
         };
         use crate::world_physics::WorldHitTarget;
-        let (op, id) = match hit.target {
-            WorldHitTarget::ResourceNode(id) => (protocol::OP_HARVEST_NODE, id),
-            WorldHitTarget::Enemy(id) => (protocol::OP_HIT_ENEMY, id),
-            WorldHitTarget::Vehicle(id) => (protocol::OP_HIT_VEHICLE, id),
-            WorldHitTarget::Player(id) if self.battle_rules.pvp_enabled => (protocol::OP_HIT_PLAYER, id),
+        match hit.target {
+            WorldHitTarget::ResourceNode(id) => self.op_harvest_node(pid, u32::from(id), tool),
+            WorldHitTarget::Enemy(id) => self.hit_enemy(pid, id, damage),
+            WorldHitTarget::Vehicle(id) => self.damage_vehicle(pid, id, damage),
+            WorldHitTarget::Player(id) if self.battle_rules.pvp_enabled => {
+                let Some(victim) = peers.iter().find(|peer| peer.id == id) else { return; };
+                let zone = HitZone::from_body_fraction(victim.body_fraction(hit.point));
+                self.damage_player(pid, id, scaled_damage(damage, 1.0, melee_zone_factor(zone)));
+            }
             _ => return,
-        };
-        self.apply_world_op(addr, op, u32::from(id), tool, damage, hit.point.to_array());
+        }
         self.pending_effects.push(NetEffectBroadcast { effect_id: 4, pos: hit.point.to_array(), yaw: 0.0, target_player_id: 0 });
     }
 
@@ -277,24 +281,31 @@ impl ServerWorld {
         if let Some(attacker) = self.players.get_mut(&pid) {
             attacker.pending_shot_hits = attacker.pending_shot_hits.saturating_sub(1);
         }
-        if let Some(victim) = self.players.get_mut(&victim_id) {
-            victim.hp = victim.hp.saturating_sub(dmg);
-            if victim.hp == 0 {
-                for v in &mut self.vehicles {
-                    if v.driver_id == victim_id {
-                        v.driver_id = 0;
-                    }
-                }
-                let max_hp = victim.max_hp;
-                self.respawn(victim_id, crate::sim::MAX_RESPAWN_RADIUS, max_hp, true, true);
-                if let Some(attacker) = self.players.get_mut(&pid) {
-                    attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
-                    attacker.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 15)]);
-                    attacker.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 10)]);
+        self.damage_player(pid, victim_id, dmg);
+    }
+
+    /// Takes `dmg` from a player on behalf of `pid`; a kill respawns the victim
+    /// and pays the attacker.
+    fn damage_player(&mut self, pid: u16, victim_id: u16, dmg: u16) {
+        let Some(victim) = self.players.get_mut(&victim_id) else {
+            return;
+        };
+        victim.hp = victim.hp.saturating_sub(dmg);
+        if victim.hp == 0 {
+            for v in &mut self.vehicles {
+                if v.driver_id == victim_id {
+                    v.driver_id = 0;
                 }
             }
-            self.world_rev = self.world_rev.wrapping_add(1);
+            let max_hp = victim.max_hp;
+            self.respawn(victim_id, crate::sim::MAX_RESPAWN_RADIUS, max_hp, true, true);
+            if let Some(attacker) = self.players.get_mut(&pid) {
+                attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
+                attacker.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 15)]);
+                attacker.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 10)]);
+            }
         }
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     pub(crate) fn op_spend_ammo(&mut self, pid: u16, target_id: u32) {
@@ -307,6 +318,11 @@ impl ServerWorld {
     pub(crate) fn op_hit_enemy(&mut self, pid: u16, target_id: u32, param_b: u8, vehicle_damage: Option<u16>) {
         let enemy_id = target_id as u16;
         let dmg = vehicle_damage.unwrap_or_else(|| u16::from(param_b.clamp(5, 85)));
+        self.hit_enemy(pid, enemy_id, dmg);
+    }
+
+    /// Damages a monster for `pid` and pays the kill.
+    fn hit_enemy(&mut self, pid: u16, enemy_id: u16, dmg: u16) {
         if let Some((killed_kind, drop_pos)) = self.damage_enemy(enemy_id, dmg) {
             if let Some(attacker) = self.players.get_mut(&pid) {
                 let mult = if killed_kind.is_world_boss() { 4 } else { 1 };

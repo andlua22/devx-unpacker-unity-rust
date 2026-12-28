@@ -27,6 +27,7 @@ pub struct WorldOpRequest {
 
 impl ServerWorld {
     /// [`Self::apply_world_request`] for the operations that carry no `arg`.
+    #[cfg(test)]
     pub fn apply_world_op(
         &mut self,
         addr: &SocketAddr,
@@ -62,7 +63,7 @@ impl ServerWorld {
             return;
         }
         match op {
-            protocol::OP_MELEE_SWING => self.resolve_melee(addr, pid, param_a, Vec3::from_array(pos)),
+            protocol::OP_MELEE_SWING => self.resolve_melee(pid, param_a, Vec3::from_array(pos)),
             protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, param_a),
             protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, param_a, pos),
             protocol::OP_HIT_VEHICLE => self.op_hit_vehicle(pid, target_id, param_b, vehicle_damage),

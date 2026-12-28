@@ -153,8 +153,12 @@ impl ServerWorld {
     }
 
     pub(crate) fn op_hit_vehicle(&mut self, pid: u16, target_id: u32, param_b: u8, vehicle_damage: Option<u16>) {
-        let veh_id = target_id as u16;
         let dmg = vehicle_damage.unwrap_or_else(|| u16::from(param_b.clamp(4, 180)));
+        self.damage_vehicle(pid, target_id as u16, dmg);
+    }
+
+    /// Damages a vehicle for `pid`; its wreck costs the driver 65 HP.
+    pub(crate) fn damage_vehicle(&mut self, pid: u16, veh_id: u16, dmg: u16) {
         let mut blast_victim: Option<(u16, Vec3)> = None;
         if let Some(v) = self
             .vehicles

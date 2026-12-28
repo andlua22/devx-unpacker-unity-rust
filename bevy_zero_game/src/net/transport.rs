@@ -2713,6 +2713,60 @@ mod tests {
     }
 
     #[test]
+    fn melee_hurts_a_player_without_a_gun_shot() {
+        use crate::net::protocol::OP_MELEE_SWING;
+        let (mut world, address, pid) = world_with_player();
+        let victim_address = "127.0.0.1:31043".parse().unwrap();
+        let victim_id = world
+            .accept_or_reject_client(victim_address, "Account_B".to_owned())
+            .unwrap();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        world.vehicles.clear();
+        world.nodes.clear();
+        world.battle_rules.pvp_enabled = true;
+        let feet = Vec3::Y * 20.0;
+        lone_enemy(&mut world, EnemyKind::Infected, feet + Vec3::X * 200.0, 200);
+        world.players.get_mut(&pid).unwrap().pos = feet;
+        world.players.get_mut(&victim_id).unwrap().pos = feet + Vec3::Z * 1.5;
+        let swing = |world: &mut ServerWorld, tool: u8, direction: Vec3| {
+            world.tick += 16;
+            world.apply_world_op(&address, OP_MELEE_SWING, 0, tool, 0, direction.to_array());
+        };
+        let victim_hp = |world: &mut ServerWorld, tool: u8, direction: Vec3| {
+            world.players.get_mut(&victim_id).unwrap().hp = 100;
+            swing(world, tool, direction);
+            world.players[&victim_id].hp
+        };
+
+        let ammo = world.players[&pid].ammo();
+        // Fist and hammer at chest height, then the fist at the head and a leg.
+        assert_eq!(victim_hp(&mut world, 0, Vec3::Z), 88);
+        assert_eq!(victim_hp(&mut world, 1, Vec3::Z), 80);
+        assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, 0.35, 1.2)), 82);
+        assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, -0.95, 1.2)), 92);
+        assert_eq!(world.players[&pid].ammo(), ammo);
+        // The knife's 120 kills, and the kill pays.
+        let wood = held(&world, pid, WOOD_ITEM_ID);
+        victim_hp(&mut world, 2, Vec3::Z);
+        assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + 25);
+
+        world.battle_rules.pvp_enabled = false;
+        world.players.get_mut(&victim_id).unwrap().pos = feet + Vec3::Z * 1.5;
+        assert_eq!(victim_hp(&mut world, 2, Vec3::Z), 100);
+
+        world.players.get_mut(&victim_id).unwrap().pos = feet + Vec3::X * 50.0;
+        world.enemies[0].pos = feet + Vec3::Z * 1.5;
+        let (wood, iron) = (held(&world, pid, WOOD_ITEM_ID), held(&world, pid, IRON_ITEM_ID));
+        swing(&mut world, 2, Vec3::Z);
+        assert_eq!(world.enemies[0].hp, 80);
+        swing(&mut world, 2, Vec3::Z);
+        assert_eq!(world.enemies[0].hp, 0);
+        assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + 15);
+        assert_eq!(held(&world, pid, IRON_ITEM_ID), iron + 8);
+    }
+
+    #[test]
     fn firearm_hits_use_cfg_damage_ammo_and_fire_interval() {
         let (mut world, address, pid) = world_with_player();
         let victim_address = "127.0.0.1:31043".parse().unwrap();

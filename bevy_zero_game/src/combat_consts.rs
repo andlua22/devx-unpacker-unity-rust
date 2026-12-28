@@ -13,6 +13,21 @@ use crate::config::DecodedOcFile;
 /// Bit set in `WorldOp::param_a` when the hit came from an explosive splash.
 pub const HIT_FLAG_SPLASH: u8 = 0x80;
 
+/// [designed] Body-zone factors of a melee hit on a player. `ConstsBs` has no
+/// melee zone key, so these copy the `Bullet*DamageFactor` values; tune them here.
+pub const MELEE_HEAD_FACTOR: f32 = 1.5;
+pub const MELEE_BODY_FACTOR: f32 = 1.0;
+pub const MELEE_LEG_FACTOR: f32 = 0.7;
+
+/// The melee factor of a zone; an arm counts as the body, a lower leg as a leg.
+pub fn melee_zone_factor(zone: HitZone) -> f32 {
+    match zone {
+        HitZone::Head => MELEE_HEAD_FACTOR,
+        HitZone::Leg | HitZone::LowLeg => MELEE_LEG_FACTOR,
+        HitZone::Torso | HitZone::Arm | HitZone::LowArm | HitZone::Shield => MELEE_BODY_FACTOR,
+    }
+}
+
 /// Body zones used by `Bullet*DamageFactor` constants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]

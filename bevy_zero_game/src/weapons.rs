@@ -622,7 +622,7 @@ impl HandAttackController {
         let knife_damage = list
             .iter()
             .find(|c| c.id == 51015)
-            .map(|c| c.base_damage.clamp(25, 85) as u16)
+            .map(|c| c.base_damage.max(25) as u16)
             .unwrap_or(36);
         Self {
             pending_hit_secs: 0.0,
@@ -1927,7 +1927,7 @@ mod tests {
         let mut ha = HandAttackController::from_close_weapons(&close.records);
         ha.trigger_swing(2);
         assert_eq!(ha.active_tool_code, 2);
-        assert_eq!(ha.active_damage, 85);
+        assert_eq!(ha.active_damage, 120);
         ha.trigger_swing(1);
         assert_eq!(ha.active_tool_code, 1);
         assert_eq!(ha.active_damage, 20);
