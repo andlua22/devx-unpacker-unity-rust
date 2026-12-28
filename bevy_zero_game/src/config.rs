@@ -888,10 +888,18 @@ pub fn load_small_configs_for_tests() -> GameConfigs {
     configs
 }
 
+/// `cfg.ItemCfg`, which boot otherwise streams in: a headless GlobalServer
+/// needs it to know which offers the lobby sells.
+pub fn load_item_cfgs(configs: &mut GameConfigs) {
+    let cfg_dir = resolve_assets_root().join("config");
+    configs.item_cfgs =
+        build_weapon_catalog_from_dir(&cfg_dir, &configs.guns, &configs.close_weapons, &[]).0;
+}
+
 #[cfg(test)]
 pub fn load_item_configs_for_tests() -> GameConfigs {
     let mut configs = load_small_configs_for_tests();
-    configs.item_cfgs = build_weapon_catalog_from_dir(&resolve_assets_root().join("config"), &configs.guns, &configs.close_weapons, &[]).0;
+    load_item_cfgs(&mut configs);
     assert!(!configs.item_cfgs.is_empty());
     configs
 }

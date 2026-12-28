@@ -300,6 +300,15 @@ impl Default for StoreMgr {
     }
 }
 
+/// One lobby offer as the cfg prices it.
+#[derive(Debug, Clone, Copy)]
+pub struct OfferPrice {
+    pub item_id: i32,
+    pub unit_price: u64,
+    pub money_type: i32,
+    pub limit: i32,
+}
+
 impl StoreMgr {
     pub fn discounted_unit_price(entry: &ShopCfgEntry) -> i32 {
         let base = entry.price.max(1);
@@ -1814,52 +1823,42 @@ impl StoreMgr {
         StoreCategory::Goods
     }
 
-    pub fn purchase_shop_offer(
+    /// What the cfg asks for one lobby offer; client and server read the same.
+    pub fn offer_price(shop_id: i32, configs: &GameConfigs) -> Option<OfferPrice> {
+        let s = configs
+            .shop_cfgs
+            .iter()
+            .find(|s| s.shop_id == shop_id)
+            .filter(|s| Self::is_lobby_offer(s, configs))?;
+        Some(OfferPrice {
+            item_id: s.shop_to_item_id,
+            unit_price: Self::discounted_unit_price(s).max(1) as u64,
+            money_type: if s.money_type == 0 { 1 } else { s.money_type },
+            limit: if s.buy_num_limit <= 0 { 99 } else { s.buy_num_limit },
+        })
+    }
+
+    /// Whether `qty` more of the offer may be asked for. The server takes the money.
+    pub fn check_purchase(&self, shop_id: i32, qty: u32, configs: &GameConfigs) -> Result<(), String> {
+        let offer = Self::offer_price(shop_id, configs)
+            .ok_or_else(|| "Not a lobby shop offer.".to_owned())?;
+        let bought = self.bought_counts.get(&shop_id).copied().unwrap_or(0);
+        if bought + (qty.clamp(1, 99) as i32) > offer.limit {
+            return Err(format!("Purchase limit reached ({} max).", offer.limit));
+        }
+        Ok(())
+    }
+
+    /// Puts a paid offer into the depot and returns the item.
+    pub fn deliver_purchase(
         &mut self,
         shop_id: i32,
         qty: u32,
         configs: &GameConfigs,
         profile: &mut PlayerProfileSave,
-    ) -> Result<(i32, u64, String), String> {
-        let qty = qty.clamp(1, 99);
-        let entry = configs.shop_cfgs.iter().find(|s| s.shop_id == shop_id);
-        let (item_id, unit_price, money_type, limit) = match entry {
-            Some(s) if Self::is_lobby_offer(s, configs) => (
-                s.shop_to_item_id,
-                Self::discounted_unit_price(s).max(1) as u64,
-                if s.money_type == 0 { 1 } else { s.money_type },
-                if s.buy_num_limit <= 0 { 99 } else { s.buy_num_limit },
-            ),
-            _ => return Err("Not a lobby shop offer.".to_owned()),
-        };
-        let bought = self.bought_counts.get(&shop_id).copied().unwrap_or(0);
-        if bought + (qty as i32) > limit {
-            return Err(format!("Purchase limit reached ({limit} max)."));
-        }
-        let total_cost = unit_price.saturating_mul(u64::from(qty));
-        let paid = match money_type {
-            1 if profile.gold >= total_cost => {
-                profile.gold -= total_cost;
-                true
-            }
-            3 if profile.coupons >= total_cost => {
-                profile.coupons -= total_cost;
-                true
-            }
-            2 if profile.diamond >= total_cost => {
-                profile.diamond -= total_cost;
-                true
-            }
-            _ => false,
-        };
-        if !paid {
-            return Err(format!(
-                "Insufficient {} (need {}).",
-                Self::money_label(money_type),
-                total_cost
-            ));
-        }
-
+    ) -> Option<i32> {
+        let qty = qty.clamp(1, 99) as i32;
+        let item_id = Self::offer_price(shop_id, configs)?.item_id;
         let next_inst = profile
             .lobby_store_items
             .iter()
@@ -1872,20 +1871,16 @@ impl StoreMgr {
             .iter_mut()
             .find(|i| i.item_id == item_id)
         {
-            item.count += qty as i32;
+            item.count += qty;
         } else {
             profile.lobby_store_items.push(LobbyStoreItemSave {
                 instance_id: next_inst,
                 item_id,
-                count: qty as i32,
+                count: qty,
             });
         }
-        *self.bought_counts.entry(shop_id).or_insert(0) += qty as i32;
-        Ok((
-            item_id,
-            total_cost,
-            format!("Purchased x{qty} item #{item_id}!"),
-        ))
+        *self.bought_counts.entry(shop_id).or_insert(0) += qty;
+        Some(item_id)
     }
 
     pub fn equip_or_use_item(
@@ -1911,68 +1906,50 @@ impl StoreMgr {
         Ok((item.action_id, format!("Equipped {}!", item.name)))
     }
 
-    pub fn sell_selected_item(
-        &mut self,
+    /// The selected depot item, if it may be sold or dismantled: its instance
+    /// and item ids.
+    pub fn removable_item(
+        &self,
         configs: &GameConfigs,
-        profile: &mut PlayerProfileSave,
-    ) -> Result<String, String> {
+        profile: &PlayerProfileSave,
+        verb: &str,
+    ) -> Result<(i32, i32), String> {
         let inst = self
             .selected_instance_id
-            .ok_or_else(|| "Select an item to sell.".to_owned())?;
+            .ok_or_else(|| format!("Select an item to {verb}."))?;
         if inst <= 0 {
-            return Err("Starter preset items cannot be sold.".to_owned());
+            return Err("Starter preset items cannot be sold or dismantled.".to_owned());
         }
-        let Some(pos) = profile
+        let item = profile
             .lobby_store_items
             .iter()
-            .position(|i| i.instance_id == inst && i.count > 0)
-        else {
-            return Err("Item is no longer in your depot.".to_owned());
-        };
-        if !Self::is_depot_item(profile.lobby_store_items[pos].item_id, configs) { return Err("Not a depot item.".to_owned()); }
-        let gold_gain = 120_u64;
-        profile.lobby_store_items[pos].count -= 1;
-        if profile.lobby_store_items[pos].count == 0 {
-            profile.lobby_store_items.remove(pos);
-            if profile.lobby_equipped_instance_id == Some(inst) {
-                profile.lobby_equipped_instance_id = None;
-            }
-            self.selected_instance_id = None;
+            .find(|i| i.instance_id == inst && i.count > 0)
+            .ok_or_else(|| "Item is no longer in your depot.".to_owned())?;
+        if !Self::is_depot_item(item.item_id, configs) {
+            return Err("Not a depot item.".to_owned());
         }
-        profile.gold += gold_gain;
-        Ok(format!("Sold item for +{gold_gain} Gold!"))
+        Ok((inst, item.item_id))
     }
 
-    pub fn dismantle_selected_item(
-        &mut self,
-        configs: &GameConfigs,
-        profile: &mut PlayerProfileSave,
-    ) -> Result<String, String> {
-        let inst = self
-            .selected_instance_id
-            .ok_or_else(|| "Select an item to dismantle.".to_owned())?;
-        if inst <= 0 {
-            return Err("Starter preset items cannot be dismantled.".to_owned());
-        }
+    /// Takes one of an instance out of the depot, once the server has paid for it.
+    pub fn remove_one(&mut self, inst: i32, profile: &mut PlayerProfileSave) {
         let Some(pos) = profile
             .lobby_store_items
             .iter()
             .position(|i| i.instance_id == inst && i.count > 0)
         else {
-            return Err("Item is no longer in your depot.".to_owned());
+            return;
         };
-        if !Self::is_depot_item(profile.lobby_store_items[pos].item_id, configs) { return Err("Not a depot item.".to_owned()); }
-        let coupon_gain = 10_u64;
         profile.lobby_store_items[pos].count -= 1;
         if profile.lobby_store_items[pos].count == 0 {
             profile.lobby_store_items.remove(pos);
             if profile.lobby_equipped_instance_id == Some(inst) {
                 profile.lobby_equipped_instance_id = None;
             }
-            self.selected_instance_id = None;
+            if self.selected_instance_id == Some(inst) {
+                self.selected_instance_id = None;
+            }
         }
-        profile.coupons += coupon_gain;
-        Ok(format!("Dismantled item for +{coupon_gain} Coupons!"))
     }
 }
 
@@ -2009,18 +1986,18 @@ mod tests {
         let mut profile = PlayerProfileSave::default();
         let start_gold = profile.gold;
 
-        let (_, cost, _) = mgr
-            .purchase_shop_offer(990_001, 2, &configs, &mut profile)
-            .unwrap();
-        assert_eq!(cost, 200);
-        assert_eq!(profile.gold, start_gold - 200);
+        assert_eq!(StoreMgr::offer_price(990_001, &configs).unwrap().unit_price, 100);
+        mgr.check_purchase(990_001, 2, &configs).unwrap();
+        mgr.deliver_purchase(990_001, 2, &configs, &mut profile).unwrap();
+        assert_eq!(profile.gold, start_gold, "the server takes the money");
         assert_eq!(profile.lobby_store_items.len(), 1);
         assert_eq!(profile.lobby_store_items[0].count, 2);
+        assert!(mgr.check_purchase(990_001, 4, &configs).is_err(), "over the limit");
 
         // Selecting and selling 1 decrements cleanly without removing last copy
         mgr.selected_instance_id = Some(profile.lobby_store_items[0].instance_id);
-        let sold = mgr.sell_selected_item(&configs, &mut profile).unwrap();
-        assert!(sold.contains("+120 Gold"));
+        let (inst, _) = mgr.removable_item(&configs, &profile, "sell").unwrap();
+        mgr.remove_one(inst, &mut profile);
         assert_eq!(profile.lobby_store_items[0].count, 1);
     }
 
@@ -2031,11 +2008,12 @@ mod tests {
         let mut profile = PlayerProfileSave { gold: 1_000_000, diamond: 1_000_000, coupons: 1_000_000, ..default() };
         for id in [50001, 55101, 52221] { assert!(!StoreMgr::is_depot_item(id, &configs)); }
         let rifle = configs.shop_cfgs.iter().find(|shop| shop.shop_to_item_id == 52221).unwrap();
-        assert!(store.purchase_shop_offer(rifle.shop_id, 1, &configs, &mut profile).is_err());
+        assert!(store.check_purchase(rifle.shop_id, 1, &configs).is_err());
+        assert!(store.deliver_purchase(rifle.shop_id, 1, &configs, &mut profile).is_none());
         assert!(profile.lobby_store_items.is_empty());
         let recipe = configs.shop_cfgs.iter().find(|shop| shop.shop_to_item_id == 57557 && shop.is_gs_shop).unwrap();
-        let (id, cost, _) = store.purchase_shop_offer(recipe.shop_id, 1, &configs, &mut profile).unwrap();
-        assert!(cost > 0 && id == 57557 && profile.lobby_store_items[0].item_id == id);
+        let id = store.deliver_purchase(recipe.shop_id, 1, &configs, &mut profile).unwrap();
+        assert!(id == 57557 && profile.lobby_store_items[0].item_id == id);
     }
 
     #[test]
@@ -2057,8 +2035,8 @@ mod tests {
         mgr.equip_or_use_item(7777, &configs, &mut profile).unwrap();
         assert_eq!(profile.lobby_equipped_instance_id, Some(7777));
 
-        let msg = mgr.dismantle_selected_item(&configs, &mut profile).unwrap();
-        assert!(msg.contains("+10 Coupons"));
+        let (inst, _) = mgr.removable_item(&configs, &profile, "dismantle").unwrap();
+        mgr.remove_one(inst, &mut profile);
         assert!(profile.lobby_store_items.is_empty());
     }
 

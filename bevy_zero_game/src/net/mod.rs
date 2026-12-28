@@ -1,6 +1,7 @@
 //! Pure-Bevy 100-player networking & spatial replication plugin.
 
 pub mod gs;
+pub mod wallet;
 pub mod interest;
 mod inventory;
 pub mod protocol;

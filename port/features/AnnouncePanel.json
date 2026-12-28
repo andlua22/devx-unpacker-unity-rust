@@ -143,9 +143,9 @@
         "bevy_zero_game/src/ui/panel_loader.rs": "160bcffafaad2cd631e9d23e7af2e64d1fa1a5e994d1df897c526715298cdc14",
         "port/scenarios/AnnouncePanel.json": "162ba2771aa2fb6ba9a6e836f989ade3a430d8a10e6806a02c335b668f5957e8"
       },
-      "duration_ms": 48934,
+      "duration_ms": 5353,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798446398
+      "at": 1798448934
     },
     {
       "name": "screenshot",
@@ -162,7 +162,7 @@
       },
       "duration_ms": 2,
       "source_sha256": "3f002766359ef56b427adabf291064aee297cbc1102949c7c7d42dee3a49fb13",
-      "at": 1798446398
+      "at": 1798448934
     }
   ],
   "unknowns": [

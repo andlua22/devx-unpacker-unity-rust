@@ -402,6 +402,17 @@ pub const LOBBY_OP_UPGRADE_TALENT: u8 = 4;
 pub const LOBBY_OP_CREATE_OR_JOIN_LEGION: u8 = 5;
 pub const LOBBY_OP_FRIEND_ACTION: u8 = 6;
 pub const LOBBY_OP_QUERY_LEADERBOARD: u8 = 7;
+// The wallet, which the GlobalServer owns (`net::wallet`). [designed]
+pub const LOBBY_OP_SYNC_WALLET: u8 = 8;
+pub const LOBBY_OP_SELL: u8 = 9;
+pub const LOBBY_OP_DISMANTLE: u8 = 10;
+pub const LOBBY_OP_CLAIM_SIGNIN: u8 = 11;
+pub const LOBBY_OP_CLAIM_ACTIVITY: u8 = 12;
+pub const LOBBY_OP_CLAIM_MAIL: u8 = 13;
+pub const LOBBY_OP_RESET_TALENT: u8 = 14;
+pub const LOBBY_OP_REMODEL_ROLE: u8 = 15;
+pub const LOBBY_OP_EXPAND_BLUEPRINT: u8 = 16;
+pub const LOBBY_OP_GM_SET_WALLET: u8 = 17;
 
 /// Framed UDP packet header + variant payload.
 #[derive(Debug, Clone, PartialEq)]

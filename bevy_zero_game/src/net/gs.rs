@@ -19,10 +19,10 @@ use crate::config::{
 use crate::crafting::CraftMode;
 use crate::states::AppState;
 
+use super::wallet::{Balance, WalletBook, WalletReply, WalletRequest, WalletRules, is_wallet_op};
 use super::protocol::{
-    BsServerInfoDto, GsToBsHandoffDto, LOBBY_OP_CLAIM_ACHIEVEMENT,
-    LOBBY_OP_CREATE_OR_JOIN_LEGION, LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD,
-    LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT, MAX_BS_PAGE_ITEMS, PacketEnvelope, PacketKind,
+    BsServerInfoDto, GsToBsHandoffDto, LOBBY_OP_CREATE_OR_JOIN_LEGION,
+    LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_SYNC_WALLET, LOBBY_OP_UPGRADE_TALENT, MAX_BS_PAGE_ITEMS, PacketEnvelope, PacketKind,
     ServerRealm, decode_packet, encode_packet, version_reject,
 };
 
@@ -446,7 +446,7 @@ pub struct GlobalServerHandle {
     next_ticket_id: u64,
     next_seq: u32,
     sessions: HashMap<SocketAddr, (u16, String)>,
-    wallets: HashMap<String, (u32, u32, u32)>,
+    pub book: WalletBook,
     pub legions: Vec<(u32, String, u16)>,
     pub chat_log: Vec<(u8, u16, String, String)>,
     pub bs_catalog: Vec<BsServerInfoDto>,
@@ -482,7 +482,10 @@ impl GlobalServerHandle {
             next_ticket_id: 10_000,
             next_seq: 1,
             sessions: HashMap::new(),
-            wallets: HashMap::new(),
+            book: WalletBook::new(
+                WalletRules::from_configs(configs),
+                WalletBook::default_path(server_id),
+            ),
             legions: Vec::new(),
             chat_log: Vec::new(),
             bs_catalog: build_bs_catalog(configs, default_bs_port),
@@ -615,15 +618,14 @@ impl GlobalServerHandle {
                     account_name,
                     desired_lang: _,
                 } => {
-                    let player_id = if let Some((id, _)) = self.sessions.get(&src) {
+                    // A second Hello from one address changes its account.
+                    let player_id = if let Some((id, account)) = self.sessions.get_mut(&src) {
+                        *account = account_name;
                         *id
                     } else {
                         let id = self.next_player_id.max(1);
                         self.next_player_id = self.next_player_id.wrapping_add(1).max(1);
-                        self.sessions.insert(src, (id, account_name.clone()));
-                        self.wallets
-                            .entry(account_name)
-                            .or_insert((7500, 380, 50));
+                        self.sessions.insert(src, (id, account_name));
                         id
                     };
                     let active = self.sessions.len().min(u8::MAX as usize) as u8;
@@ -748,29 +750,15 @@ impl GlobalServerHandle {
                     param,
                     text,
                 } => {
-                    let account = self
-                        .sessions
-                        .get(&src)
-                        .map(|(_, a)| a.clone())
-                        .unwrap_or_else(|| "Survivor".to_owned());
-                    let wallet = self.wallets.entry(account.clone()).or_insert((7500, 380, 50));
+                    let session = self.sessions.get(&src).map(|(_, a)| a.clone());
+                    // Money belongs to a signed-in account.
+                    if session.is_none() && is_wallet_op(op) {
+                        continue;
+                    }
+                    let account = session.unwrap_or_else(|| "Survivor".to_owned());
                     let mut accepted = true;
+                    let mut wallet = Balance::default();
                     let msg = match op {
-                        LOBBY_OP_SHOP_BUY => {
-                            let price = u32::try_from(param.max(0)).unwrap_or(0);
-                            if wallet.0 >= price {
-                                wallet.0 -= price;
-                                format!("GS purchased shop #{target_id}")
-                            } else {
-                                accepted = false;
-                                "Insufficient gold".to_owned()
-                            }
-                        }
-                        LOBBY_OP_CLAIM_ACHIEVEMENT => {
-                            wallet.0 = wallet.0.saturating_add(250);
-                            wallet.1 = wallet.1.saturating_add(15);
-                            format!("GS claimed achievement #{target_id}")
-                        }
                         LOBBY_OP_UPGRADE_TALENT => {
                             format!("GS talent #{target_id} Lv.{}", param.max(1))
                         }
@@ -792,6 +780,12 @@ impl GlobalServerHandle {
                             let online = self.sessions.len();
                             format!("GS Leaderboard: #1 {account} ({online}/100 online)")
                         }
+                        _ if is_wallet_op(op) => {
+                            let message;
+                            (accepted, wallet, message) =
+                                self.book.apply(&account, op, target_id, param, &text);
+                            message
+                        }
                         _ => {
                             if text.is_empty() {
                                 format!("GS synced op#{op} target={target_id}")
@@ -800,7 +794,7 @@ impl GlobalServerHandle {
                             }
                         }
                     };
-                    let (gold, coupons, diamond) = *wallet;
+                    let Balance { gold, coupons, diamond } = wallet;
                     self.send_to(
                         src,
                         PacketKind::LobbySyncResponse {
@@ -854,6 +848,9 @@ impl GlobalServerHandle {
     }
 }
 
+/// How long a wallet request waits before the same one is sent again. [designed]
+const WALLET_PATIENCE: Duration = Duration::from_secs(5);
+
 /// Client-side `Client2Gs` UDP connection for GlobalServer Lobby, Directory, and Handoff RPCs.
 #[derive(Resource)]
 pub struct Client2Gs {
@@ -880,6 +877,14 @@ pub struct Client2Gs {
     pub recent_chat: Vec<(u8, u16, String, String)>,
     pub last_lobby_sync_msg: String,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
+    /// The account the last Hello signed in.
+    pub account: String,
+    /// Asked and not yet answered, with when.
+    pending_wallet: Vec<(Instant, WalletRequest)>,
+    /// Answers waiting for `ui::wallet` to take them over.
+    pub wallet_replies: Vec<WalletReply>,
+    /// Whether this connection has brought the server's balance once.
+    pub wallet_synced: bool,
     pub rejected_reason: Option<String>,
     pending_dir_on_welcome: bool,
 }
@@ -910,6 +915,10 @@ impl Default for Client2Gs {
             recent_chat: Vec::new(),
             last_lobby_sync_msg: String::new(),
             last_lobby_response: None,
+            account: String::new(),
+            pending_wallet: Vec::new(),
+            wallet_replies: Vec::new(),
+            wallet_synced: false,
             rejected_reason: None,
             pending_dir_on_welcome: false,
         }
@@ -928,7 +937,19 @@ impl Client2Gs {
         account_name: &str,
         desired_lang: i32,
     ) -> Result<(), String> {
+        let account_name = account_name.trim();
         if (self.connected || self.socket.is_some()) && self.gs_server_id == gs_entry.id {
+            // The same server under another account: sign in again on this socket.
+            if self.account != account_name {
+                self.account = account_name.to_owned();
+                self.connected = false;
+                self.forget_wallet();
+                self.send_kind(PacketKind::Hello {
+                    client_version: client_version.to_owned(),
+                    account_name: account_name.to_owned(),
+                    desired_lang,
+                });
+            }
             return Ok(());
         }
         self.disconnect();
@@ -938,13 +959,15 @@ impl Client2Gs {
             #[cfg(not(test))]
             {
                 let preferred = format!("{}:{}", gs_entry.gate_url, gs_entry.port);
-                if let Ok(gs) = GlobalServerHandle::bind(
+                if let Ok(mut gs) = GlobalServerHandle::bind(
                     &preferred,
                     gs_entry.id,
                     gs_entry.name.clone(),
                     configs,
                     DEFAULT_BS_PORT,
                 ) {
+                    // This process is the player's own server.
+                    gs.book.allow_gm = true;
                     let addr = gs.local_addr;
                     commands.insert_resource(gs);
                     addr
@@ -989,6 +1012,7 @@ impl Client2Gs {
         self.status_text = format!("Connecting GS {} ({target_addr})...", gs_entry.name);
         self.rejected_reason = None;
         self.pending_dir_on_welcome = true;
+        self.account = account_name.to_owned();
 
         self.send_kind(PacketKind::Hello {
             client_version: client_version.to_owned(),
@@ -1033,6 +1057,7 @@ impl Client2Gs {
         self.gs_server_name = server_name;
         self.status_text = format!("Connecting GS {addr}...");
         self.pending_dir_on_welcome = true;
+        self.account = account_name.to_owned();
         self.send_kind(PacketKind::Hello {
             client_version: client_version.to_owned(),
             account_name: account_name.to_owned(),
@@ -1050,6 +1075,7 @@ impl Client2Gs {
         self.connected = false;
         self.player_id = 0;
         self.pending_handoff = None;
+        self.forget_wallet();
         self.status_text = "GS Disconnected".to_owned();
     }
 
@@ -1135,6 +1161,87 @@ impl Client2Gs {
             .or_else(|| self.bs_directory_page.first())
     }
 
+    fn forget_wallet(&mut self) {
+        self.pending_wallet.clear();
+        self.wallet_replies.clear();
+        self.wallet_synced = false;
+    }
+
+    /// Whether the server can be asked about `profile`'s money: connected,
+    /// signed in as its account, and the server of its role.
+    pub fn serves(&self, profile: &PlayerProfileSave) -> bool {
+        self.connected
+            && self.account == profile.account_name
+            && profile
+                .active_role_key
+                .as_ref()
+                .is_none_or(|key| key.server_id == self.gs_server_id)
+    }
+
+    /// Asks the server to move money. Nothing of `profile` changes until the
+    /// answer; `false` means there is no server to ask.
+    pub fn request_wallet(&mut self, profile: &PlayerProfileSave, request: WalletRequest) -> bool {
+        if !self.serves(profile) {
+            return false;
+        }
+        // A lost packet must not block the same request for good.
+        self.pending_wallet
+            .retain(|(sent, _)| sent.elapsed() < WALLET_PATIENCE);
+        if self.pending_wallet.iter().any(|(_, p)| p.repeats(&request)) {
+            return true;
+        }
+        self.send_lobby_op(
+            request.op,
+            request.target_id,
+            request.param,
+            &Balance::of(profile).encode(),
+        );
+        self.pending_wallet.push((Instant::now(), request));
+        true
+    }
+
+    /// A connection without a socket, for tests that play the server.
+    #[cfg(test)]
+    pub(crate) fn connected_as(account: &str) -> Self {
+        Self {
+            connected: true,
+            account: account.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    /// What waits for an answer, for tests that play the server.
+    #[cfg(test)]
+    pub(crate) fn asked(&self) -> Vec<WalletRequest> {
+        self.pending_wallet.iter().map(|(_, r)| r.clone()).collect()
+    }
+
+    /// Takes the server's answer to a wallet request, if one asked for it.
+    pub(crate) fn answer_wallet(
+        &mut self,
+        op: u8,
+        target_id: i32,
+        accepted: bool,
+        balance: Balance,
+        message: String,
+    ) {
+        let Some(at) = self
+            .pending_wallet
+            .iter()
+            .position(|(_, p)| p.op == op && p.target_id == target_id)
+        else {
+            return;
+        };
+        let (_, request) = self.pending_wallet.remove(at);
+        self.wallet_synced |= op == LOBBY_OP_SYNC_WALLET;
+        self.wallet_replies.push(WalletReply {
+            request,
+            accepted,
+            balance,
+            message,
+        });
+    }
+
     pub fn send_lobby_op(&mut self, op: u8, target_id: i32, param: i32, text: &str) {
         self.send_kind(PacketKind::LobbySyncRequest {
             op,
@@ -1208,9 +1315,13 @@ impl Client2Gs {
                     op,
                     target_id,
                     accepted,
+                    gold,
+                    coupons,
+                    diamond,
                     message,
-                    ..
                 } => {
+                    let balance = Balance { gold, coupons, diamond };
+                    self.answer_wallet(op, target_id, accepted, balance, message.clone());
                     self.last_lobby_sync_msg = message.clone();
                     self.last_lobby_response = Some((op, target_id, accepted, message));
                 }
@@ -1253,14 +1364,16 @@ pub fn sync_server_mgr_system(
     mut client_gs: ResMut<Client2Gs>,
 ) {
     mgr.sync_from_configs(&configs, prefs.selected_server_idx);
-    if matches!(
-        *state.get(),
-        AppState::MainLobby | AppState::WarChoice | AppState::LoginLobby
-    ) && let Some(gs) = mgr
-        .get_current_server_cfg()
-        .cloned()
-        .or_else(|| mgr.servers.first().cloned())
-        && (client_gs.socket.is_none() || client_gs.gs_server_id != gs.id)
+    let in_lobby = matches!(*state.get(), AppState::MainLobby | AppState::WarChoice);
+    if (in_lobby || *state.get() == AppState::LoginLobby)
+        && let Some(gs) = mgr
+            .get_current_server_cfg()
+            .cloned()
+            .or_else(|| mgr.servers.first().cloned())
+        // On the login screen the account is still being typed.
+        && (client_gs.socket.is_none()
+            || client_gs.gs_server_id != gs.id
+            || (in_lobby && client_gs.account != prefs.account_name.trim()))
     {
         let ver = if configs.version.str_v.is_empty() {
             "3.14.0.0"

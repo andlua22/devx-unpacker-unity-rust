@@ -15,6 +15,7 @@ pub mod panel_loader;
 pub mod panel_report;
 pub mod reward_panel;
 pub mod vehicle_hud;
+pub mod wallet;
 pub mod widgets;
 pub(crate) mod retained_cells;
 

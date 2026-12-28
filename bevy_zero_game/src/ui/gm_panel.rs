@@ -11,14 +11,17 @@ use bevy::ui_widgets::{Activate, Button, observe};
 
 use crate::bag_mgr::BagMgr;
 use crate::config::{GameConfigs, LocalizationDb, PlayerProfileSave, resolve_ui_icon_path};
+use crate::net::gs::Client2Gs;
+use crate::net::protocol::LOBBY_OP_GM_SET_WALLET;
 use crate::net::transport::{NetClientState, NetServerHandle};
+use crate::net::wallet::{Balance, WalletRequest};
 use crate::states::AppState;
 use crate::survival::SurvivalSessionState;
 use crate::ui::alert_box::AlertMgr;
 use crate::ui::panel_loader::strip_rich_text_tags;
 use crate::ui::reward_panel::{
     RewardItemGrant, RewardShowMgr, apply_grants_to_profile, grant_from_drop_fields,
-    resolve_drop_id_rewards,
+    currency_of, resolve_drop_id_rewards,
 };
 use crate::ui::widgets::{UiTextInput, UiTextInputChanged, attach_text_input_observers};
 use crate::weapons::ActiveGunController;
@@ -131,6 +134,27 @@ fn grant_items(ctx: &mut GmCmdCtx<'_>, grants: &[RewardItemGrant]) {
         } else if ctx.configs.item_cfgs.iter().any(|item| item.id == grant.item_id) {
             ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem { item_id: grant.item_id, num: grant.count.min(i32::MAX as u64) as i32 });
         }
+    }
+}
+
+/// Gives a GM's drop, money included; a player's money comes from the server.
+fn grant_with_money(ctx: &mut GmCmdCtx<'_>, grants: &[RewardItemGrant]) {
+    apply_grants_to_profile(ctx.profile, grants, ctx.configs);
+    let money = currency_of(grants);
+    ctx.profile.gold = ctx.profile.gold.saturating_add(money.gold.into());
+    ctx.profile.coupons = ctx.profile.coupons.saturating_add(money.coupons.into());
+    ctx.profile.diamond = ctx.profile.diamond.saturating_add(money.diamond.into());
+}
+
+/// Runs one command and tells the server about any money it gave, which the
+/// player's own server keeps. [designed]
+fn run_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>, client_gs: Option<&mut Client2Gs>) {
+    let before = Balance::of(ctx.profile);
+    let _ = execute_gm_command(raw, ctx);
+    if Balance::of(ctx.profile) != before
+        && let Some(gs) = client_gs
+    {
+        gs.request_wallet(ctx.profile, WalletRequest::new(LOBBY_OP_GM_SET_WALLET, 0, 0));
     }
 }
 
@@ -263,7 +287,7 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
             .into_iter()
             .flatten()
             .collect::<Vec<_>>();
-            apply_grants_to_profile(ctx.profile, &grants, ctx.configs);
+            grant_with_money(ctx, &grants);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM All Currencies", grants);
             }
@@ -412,7 +436,7 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                         .unwrap_or_else(|| make_item_grant(ctx.configs, ctx.l10n, 50010, 100)),
                 ];
             }
-            apply_grants_to_profile(ctx.profile, &grants, ctx.configs);
+            grant_with_money(ctx, &grants);
             let n = grants.len();
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards(format!("GM Drop #{drop_id}"), grants);
@@ -457,6 +481,7 @@ fn handle_gm_hotkeys(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn handle_gm_text_inputs(
     mut inputs: MessageReader<UiTextInputChanged>,
     mut gm: ResMut<GmPanelState>,
@@ -465,6 +490,7 @@ fn handle_gm_text_inputs(
     mut profile: ResMut<PlayerProfileSave>,
     mut reward_mgr: Option<ResMut<RewardShowMgr>>,
     mut alert_mgr: Option<ResMut<AlertMgr>>,
+    mut client_gs: Option<ResMut<Client2Gs>>,
 ) {
     let mut submit_text: Option<String> = None;
     for ev in inputs.read() {
@@ -484,7 +510,7 @@ fn handle_gm_text_inputs(
             alert_mgr: alert_mgr.as_deref_mut(),
             gm: &mut gm,
         };
-        let _ = execute_gm_command(&raw, &mut ctx);
+        run_gm_command(&raw, &mut ctx, client_gs.as_deref_mut());
     }
 }
 
@@ -607,7 +633,8 @@ fn gm_action_button(
                  l10n: Res<LocalizationDb>,
                  mut profile: ResMut<PlayerProfileSave>,
                  mut reward_mgr: Option<ResMut<RewardShowMgr>>,
-                 mut alert_mgr: Option<ResMut<AlertMgr>>| {
+                 mut alert_mgr: Option<ResMut<AlertMgr>>,
+                 mut client_gs: Option<ResMut<Client2Gs>>| {
                     let Ok(&act) = btns.get(activate.entity) else {
                         return;
                     };
@@ -626,7 +653,7 @@ fn gm_action_button(
                                 alert_mgr: alert_mgr.as_deref_mut(),
                                 gm: &mut gm,
                             };
-                            let _ = execute_gm_command(&raw, &mut ctx);
+                            run_gm_command(&raw, &mut ctx, client_gs.as_deref_mut());
                         }
                         GmUiButton::Exec(cmd_str) => {
                             let mut ctx = GmCmdCtx {
@@ -637,7 +664,7 @@ fn gm_action_button(
                                 alert_mgr: alert_mgr.as_deref_mut(),
                                 gm: &mut gm,
                             };
-                            let _ = execute_gm_command(cmd_str, &mut ctx);
+                            run_gm_command(cmd_str, &mut ctx, client_gs.as_deref_mut());
                         }
                     }
                 },

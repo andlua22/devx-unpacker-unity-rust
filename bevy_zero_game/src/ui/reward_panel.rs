@@ -11,6 +11,7 @@ use crate::audio_mgr::AudioManager;
 use crate::config::{
     GameConfigs, LobbyStoreItemSave, LocalizationDb, PlayerProfileSave, resolve_ui_icon_path,
 };
+use crate::net::wallet::Balance;
 use crate::states::AppState;
 use crate::store_mgr::StoreMgr;
 use crate::ui::panel_loader::{
@@ -285,7 +286,68 @@ pub fn format_reward_summary(grants: &[RewardItemGrant]) -> String {
         .join(", ")
 }
 
+/// Gold alone, for a reward whose cfg drop resolves to nothing. [designed]
+pub fn gold_grant(count: u64) -> Vec<RewardItemGrant> {
+    vec![RewardItemGrant {
+        drop_type: 0,
+        item_id: 1,
+        count,
+        is_binding: false,
+        name: "Gold".to_owned(),
+        icon_path: resolve_ui_icon_path("tubiao/tb_jb"),
+        quality: 3,
+    }]
+}
+
+pub fn achievement_grants(configs: &GameConfigs, l10n: &LocalizationDb, id: i32) -> Vec<RewardItemGrant> {
+    let grants = configs
+        .achievement_tasks
+        .iter()
+        .find(|a| a.id == id)
+        .and_then(|a| a.task_ids.first().copied())
+        .map(|task| resolve_task_rewards(configs, l10n, task))
+        .unwrap_or_default();
+    if grants.is_empty() { gold_grant(250) } else { grants }
+}
+
+pub fn sign_in_grants(configs: &GameConfigs, l10n: &LocalizationDb, day: u32) -> Vec<RewardItemGrant> {
+    let grants = configs
+        .seven_day_signins
+        .iter()
+        .find(|d| d.id as u32 == day)
+        .map(|d| resolve_drop_id_rewards(configs, l10n, d.drop_id))
+        .unwrap_or_default();
+    if grants.is_empty() { gold_grant(150) } else { grants }
+}
+
+pub fn activity_grants(configs: &GameConfigs, l10n: &LocalizationDb, id: i32) -> Vec<RewardItemGrant> {
+    let grants = configs
+        .activity_tasks
+        .iter()
+        .find(|a| a.id == id)
+        .and_then(|a| a.task_ids.first().copied())
+        .map(|task| resolve_task_rewards(configs, l10n, task))
+        .unwrap_or_default();
+    if grants.is_empty() { gold_grant(200) } else { grants }
+}
+
+/// The money among `grants`, which only the server may add to a wallet.
+pub fn currency_of(grants: &[RewardItemGrant]) -> Balance {
+    let sum = |types: &[i32]| {
+        grants
+            .iter()
+            .filter(|g| types.contains(&g.drop_type))
+            .fold(0_u32, |total, g| total.saturating_add(u32::try_from(g.count).unwrap_or(u32::MAX)))
+    };
+    Balance {
+        gold: sum(&[0]),
+        coupons: sum(&[19, 21, 26]),
+        diamond: sum(&[2]),
+    }
+}
+
 /// Applies resolved [`RewardItemGrant`] entries cleanly to the player's persistent profile.
+/// Money is left out: the server's answer carries the new balance (`ui::wallet`).
 pub fn apply_grants_to_profile(profile: &mut PlayerProfileSave, grants: &[RewardItemGrant], configs: &GameConfigs) {
     let mut next_inst = profile
         .lobby_store_items
@@ -297,9 +359,7 @@ pub fn apply_grants_to_profile(profile: &mut PlayerProfileSave, grants: &[Reward
 
     for grant in grants {
         match grant.drop_type {
-            0 => profile.gold = profile.gold.saturating_add(grant.count),
-            2 => profile.diamond = profile.diamond.saturating_add(grant.count),
-            19 | 21 | 26 => profile.coupons = profile.coupons.saturating_add(grant.count),
+            0 | 2 | 19 | 21 | 26 => {}
             20 => {
                 profile.lobby_meta.talent_points = profile
                     .lobby_meta

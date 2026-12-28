@@ -160,6 +160,7 @@ fn main() {
         let bundle = crate::config::load_small_configs_from_dir(&resolve_assets_root().join("config"));
         let mut cfgs = GameConfigs::default();
         crate::config::apply_small_config_bundle(&mut cfgs, None, bundle);
+        crate::config::load_item_cfgs(&mut cfgs);
         if let Err(err) = crate::net::gs::run_headless_gs(bind_addr, &cfgs) {
             eprintln!("[GS] Failed to start GlobalServer on {bind_addr}: {err}");
             std::process::exit(1);

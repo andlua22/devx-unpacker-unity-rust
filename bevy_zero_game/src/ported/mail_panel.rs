@@ -18,6 +18,9 @@ use crate::config::{
     GameConfigs, LobbyMetaSave, LocalizationDb, PlayerProfileSave, PlayerProfileStorage,
     resolve_assets_root, resolve_ui_icon_path,
 };
+use crate::net::gs::Client2Gs;
+use crate::net::protocol::LOBBY_OP_CLAIM_MAIL;
+use crate::net::wallet::{WalletReply, WalletRequest};
 use crate::states::AppState;
 use crate::store_mgr::StoreMgr;
 use crate::ui::alert_box::AlertMgr;
@@ -27,6 +30,7 @@ use crate::ui::panel_loader::{
     compute_panel_canvas_metrics, load_ui_panel_doc, shift_node_subtree, spawn_retained_panel_into,
 };
 use crate::ui::reward_panel::{RewardItemGrant, RewardShowMgr, apply_grants_to_profile};
+use crate::ui::wallet::OFFLINE_NOTICE;
 
 const ALERT_BAG_FULL: i32 = 26; // [ARM64 0x17DA0E0, 0x17DA2FC] [cfg.Strings]
 const ALERT_CANNOT_DELETE: i32 = 300; // [ARM64 0x17D9E2C] [cfg.Strings]
@@ -259,60 +263,81 @@ fn send_mail_list(
     }
 }
 
+/// What the stand-in's mail `id` holds, for the server that pays it out.
+pub(crate) fn stand_in_mail_gold(id: i32) -> Option<u32> {
+    STAND_IN_MAILS
+        .iter()
+        .find(|(mail, ..)| *mail == id)
+        .and_then(|&(.., gold)| u32::try_from(gold).ok())
+}
+
+/// The mails of one "get all" that the server has not answered for yet, and
+/// those it has paid.
+#[derive(Resource, Default)]
+struct ClaimAll {
+    waiting: Vec<i32>,
+    paid: Vec<i32>,
+}
+
+fn remember(ids: &mut Vec<u32>, id: i32) {
+    if !ids.contains(&(id as u32)) {
+        ids.push(id as u32);
+    }
+}
+
 /// What a real server would have to do for each request: remember what was
-/// read, hand out each reward once, drop the mails asked for, and answer.
-/// Which mails it may delete and which it reports as read are unknown; both
-/// follow the client's own rules here. [DESIGNED]
+/// read, drop the mails asked for, and answer. A reward is asked of the
+/// GlobalServer first, which owns the wallet. Which mails it may delete and
+/// which it reports as read are unknown; both follow the client's own rules
+/// here. [DESIGNED]
+#[allow(clippy::too_many_arguments)]
 fn stand_in_server(
     mut requests: MessageReader<MailRequest>,
     mut replies: MessageWriter<MailReply>,
     mut server: ResMut<MailServer>,
+    mut all: ResMut<ClaimAll>,
     profile: Option<ResMut<PlayerProfileSave>>,
     storage: Option<Res<PlayerProfileStorage>>,
-    configs: Option<Res<GameConfigs>>,
+    mut client_gs: Option<ResMut<Client2Gs>>,
+    mut lobby: Option<ResMut<MainLobbyUiState>>,
 ) {
     if requests.is_empty() {
         return;
     }
-    let (Some(mut profile), Some(configs)) = (profile, configs) else {
+    let Some(mut profile) = profile else {
         requests.clear();
         return;
     };
-    fn remember(ids: &mut Vec<u32>, id: i32) {
-        if !ids.contains(&(id as u32)) {
-            ids.push(id as u32);
+    let mut ask = |profile: &PlayerProfileSave, id: i32| {
+        let asked = client_gs.as_mut().is_some_and(|gs| {
+            gs.request_wallet(profile, WalletRequest::new(LOBBY_OP_CLAIM_MAIL, id, 0))
+        });
+        if !asked && let Some(lobby) = &mut lobby {
+            lobby.status_toast = OFFLINE_NOTICE.to_owned();
         }
-    }
-    fn claim(mail: &mut MailInfo, profile: &mut PlayerProfileSave, configs: &GameConfigs) {
-        mail.is_read = true;
-        mail.can_get_reward = false;
-        remember(&mut profile.lobby_meta.read_mail_ids, mail.id);
-        remember(&mut profile.lobby_meta.claimed_mail_ids, mail.id);
-        apply_grants_to_profile(profile, &mail.drop_detail, configs);
-    }
+        asked
+    };
+    let mut changed = false;
     for &request in requests.read() {
         match request {
             MailRequest::ReadMail(id) => {
                 if let Some(mail) = server.0.iter_mut().find(|m| m.id == id) {
                     mail.is_read = true;
                     remember(&mut profile.lobby_meta.read_mail_ids, id);
+                    changed = true;
                 }
             }
             MailRequest::GetMailReward(id) => {
-                if let Some(mail) = server.0.iter_mut().find(|m| m.id == id)
-                    && mail.can_get_reward
-                {
-                    claim(mail, &mut profile, &configs);
-                    replies.write(MailReply::GetMailReward(id));
+                if server.0.iter().any(|m| m.id == id && m.can_get_reward) {
+                    ask(&profile, id);
                 }
             }
             MailRequest::GetAllMailReward => {
-                let mut is_reads = Vec::new();
-                for mail in server.0.iter_mut().filter(|m| m.can_get_reward) {
-                    claim(mail, &mut profile, &configs);
-                    is_reads.push(mail.id);
+                for mail in server.0.iter().filter(|m| m.can_get_reward) {
+                    if ask(&profile, mail.id) && !all.waiting.contains(&mail.id) {
+                        all.waiting.push(mail.id);
+                    }
                 }
-                replies.write(MailReply::GetAllMailReward { is_reads });
             }
             MailRequest::DeletaAllReaded => {
                 let ids: Vec<i32> = server
@@ -325,14 +350,67 @@ fn stand_in_server(
                 for &id in &ids {
                     remember(&mut profile.lobby_meta.deleted_mail_ids, id);
                 }
+                changed = true;
                 replies.write(MailReply::DeletaAllReaded(ids));
             }
         }
     }
-    if let Some(storage) = storage
+    if changed
+        && let Some(storage) = storage
         && let Err(error) = profile.save_to_disk(&storage.0)
     {
         warn!("MailPanel: {error}");
+    }
+}
+
+/// Hands out a reward once the GlobalServer has paid its money.
+fn take_claim_replies(
+    mut wallet: MessageReader<WalletReply>,
+    mut replies: MessageWriter<MailReply>,
+    mut server: ResMut<MailServer>,
+    mut all: ResMut<ClaimAll>,
+    profile: Option<ResMut<PlayerProfileSave>>,
+    storage: Option<Res<PlayerProfileStorage>>,
+    configs: Option<Res<GameConfigs>>,
+) {
+    if wallet.is_empty() {
+        return;
+    }
+    let (Some(mut profile), Some(configs)) = (profile, configs) else {
+        wallet.clear();
+        return;
+    };
+    for reply in wallet.read() {
+        if reply.request.op != LOBBY_OP_CLAIM_MAIL {
+            continue;
+        }
+        let id = reply.request.target_id;
+        let of_all = all.waiting.contains(&id);
+        all.waiting.retain(|&w| w != id);
+        if reply.accepted
+            && let Some(mail) = server.0.iter_mut().find(|m| m.id == id)
+            && mail.can_get_reward
+        {
+            mail.is_read = true;
+            mail.can_get_reward = false;
+            remember(&mut profile.lobby_meta.read_mail_ids, id);
+            remember(&mut profile.lobby_meta.claimed_mail_ids, id);
+            apply_grants_to_profile(&mut profile, &mail.drop_detail, &configs);
+            if of_all {
+                all.paid.push(id);
+            } else {
+                replies.write(MailReply::GetMailReward(id));
+            }
+            if let Some(storage) = &storage
+                && let Err(error) = profile.save_to_disk(&storage.0)
+            {
+                warn!("MailPanel: {error}");
+            }
+        }
+        if all.waiting.is_empty() && !all.paid.is_empty() {
+            let is_reads = std::mem::take(&mut all.paid);
+            replies.write(MailReply::GetAllMailReward { is_reads });
+        }
     }
 }
 
@@ -402,6 +480,8 @@ impl Plugin for MailPanelPlugin {
         app.init_resource::<State>()
             .init_resource::<MailMgr>()
             .init_resource::<MailServer>()
+            .init_resource::<ClaimAll>()
+            .add_message::<WalletReply>()
             .init_resource::<DepotCapacity>()
             .init_resource::<MaxMailKeep>()
             .add_message::<MailRequest>()
@@ -415,6 +495,7 @@ impl Plugin for MailPanelPlugin {
                     on_open,
                     on_click,
                     stand_in_server,
+                    take_claim_replies,
                     on_reply,
                     fill_mail_list,
                     fill_mail_info,
@@ -1150,11 +1231,33 @@ mod tests {
 
     use super::*;
     use crate::audio_mgr::AudioCommand;
+    use crate::net::wallet::Balance;
+    use crate::ui::reward_panel::currency_of;
+    use crate::ui::wallet::apply_wallet_replies;
     use crate::ported::runtime::{OpenPorted, PortedRuntimePlugin};
     use crate::ui::widgets::UiScrollArea;
 
     /// 2026-12-24 09:05:00 UTC.
     const THEN: i64 = 1_798_103_100;
+
+    /// A GlobalServer that pays each claim with the gold of the delivered
+    /// mail. The real prices are tested in `net::wallet`.
+    fn pay_claims(
+        mut gs: ResMut<Client2Gs>,
+        server: Res<MailServer>,
+        profile: Res<PlayerProfileSave>,
+    ) {
+        let mut balance = Balance::of(&profile);
+        for asked in gs.asked() {
+            let gold = server
+                .0
+                .iter()
+                .find(|m| m.id == asked.target_id)
+                .map_or(0, |m| currency_of(&m.drop_detail).gold);
+            balance.gold += gold;
+            gs.answer_wallet(asked.op, asked.target_id, true, balance, String::new());
+        }
+    }
 
     fn app() -> App {
         let mut configs = GameConfigs::default();
@@ -1182,6 +1285,12 @@ mod tests {
                 30,
             )))
             .add_plugins((PortedRuntimePlugin, MailPanelPlugin));
+        // Claims go to the GlobalServer and come back.
+        let profile = app.world().resource::<PlayerProfileSave>().account_name.clone();
+        let file = format!("devx-mail-{}.json", std::process::id());
+        app.insert_resource(Client2Gs::connected_as(&profile))
+            .insert_resource(PlayerProfileStorage(std::env::temp_dir().join(file)))
+            .add_systems(Update, (pay_claims, apply_wallet_replies).chain());
         app
     }
 
@@ -1223,7 +1332,7 @@ mod tests {
 
     /// Frames enough for a request, its answer and the refill.
     fn settle(app: &mut App) {
-        for _ in 0..3 {
+        for _ in 0..5 {
             app.update();
         }
     }

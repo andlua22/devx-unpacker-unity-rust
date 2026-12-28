@@ -19,10 +19,13 @@ use crate::config::{
 };
 use crate::lobby::{LobbyHeroPortraitRt, MainLobbyStageState};
 use crate::net::protocol::{
-    LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CREATE_OR_JOIN_LEGION,
-    LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT,
+    LOBBY_OP_CLAIM_ACHIEVEMENT, LOBBY_OP_CLAIM_ACTIVITY, LOBBY_OP_CLAIM_SIGNIN,
+    LOBBY_OP_CREATE_OR_JOIN_LEGION, LOBBY_OP_DISMANTLE, LOBBY_OP_EXPAND_BLUEPRINT,
+    LOBBY_OP_FRIEND_ACTION, LOBBY_OP_QUERY_LEADERBOARD, LOBBY_OP_REMODEL_ROLE,
+    LOBBY_OP_RESET_TALENT, LOBBY_OP_SELL, LOBBY_OP_SHOP_BUY, LOBBY_OP_UPGRADE_TALENT,
 };
 use crate::net::transport::NetClientState;
+use crate::net::wallet::{WalletReply, WalletRequest};
 use crate::states::AppState;
 use crate::ui::panel_loader::{
     BoundUiClick, BoundUiPanel, UiPanelAnimator, UiPanelDoc, UiPanelFrame, UiPanelGraphicDto,
@@ -58,7 +61,7 @@ pub(crate) struct MainLobbyUiState {
     /// `EstablishPanel` opened with `type = 1` (mandatory post-login character creation).
     pub(crate) force_create: bool,
     pub(crate) dirty: bool,
-    status_toast: String,
+    pub(crate) status_toast: String,
     pub(crate) settings_subtab: u8,
     pub(crate) language_modal_open: bool,
     pub(crate) native_panel_page: i32,
@@ -112,9 +115,6 @@ impl EstablishProfilePreview {
         profile.hair_color_id = saved.hair_color_id;
         profile.head_item_id = saved.head_item_id;
         profile.face_item_id = saved.face_item_id;
-        profile.gold = saved.gold;
-        profile.diamond = saved.diamond;
-        profile.coupons = saved.coupons;
         true
     }
 }
@@ -188,6 +188,17 @@ impl MainLobbyUiState {
             self.establish_preview = Some(EstablishProfilePreview {
                 committed: profile.clone(),
             });
+        }
+    }
+
+    /// Forgets the preview without putting the old look back. The name stays
+    /// the committed one: a remodel carries appearance only.
+    pub(crate) fn end_establish_preview(&mut self, profile: &mut PlayerProfileSave) {
+        self.role_color_cache.clear();
+        if let Some(preview) = self.establish_preview.take()
+            && preview.owns(profile)
+        {
+            profile.role_name = preview.committed.role_name;
         }
     }
 
@@ -449,6 +460,11 @@ impl Plugin for MainLobbyUiPlugin {
                 lobby_panels::sync_native_settings.run_if(battle_settings_open),
                 bridge_lobby_toast_to_alert_box,
             ).chain().in_set(BattleSettingsSet).run_if(in_state(AppState::InGame)))
+            .add_message::<WalletReply>()
+            .add_systems(
+                Update,
+                (crate::ui::wallet::sync_wallet, crate::ui::wallet::apply_wallet_replies),
+            )
             .add_systems(OnEnter(AppState::MainLobby), mark_main_lobby_dirty)
             .add_systems(OnExit(AppState::MainLobby), cancel_establish_on_exit)
             .add_systems(
@@ -2223,13 +2239,19 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             }
             return;
         }
-        LobbyAction::StoreSellSelected => {
+        LobbyAction::StoreSellSelected | LobbyAction::StoreDismantleSelected => {
+            let (op, verb) = if matches!(act, LobbyAction::StoreSellSelected) {
+                (LOBBY_OP_SELL, "sell")
+            } else {
+                (LOBBY_OP_DISMANTLE, "dismantle")
+            };
             let cat = crate::store_mgr::StoreCategory::from_page(ctx.ui_state.native_panel_page);
             let sub = ctx
                 .store_mgr
                 .as_deref()
                 .map(|sm| sm.store_sub_tab)
                 .unwrap_or(0);
+            let mut chosen = None;
             if let Some(ref mut sm) = ctx.store_mgr {
                 if sm.selected_instance_id.is_none() {
                     sm.selected_instance_id = ctx.ui_state.store_selected_instance.or_else(|| {
@@ -2238,48 +2260,14 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                             .map(|it| it.instance_id)
                     });
                 }
-                match sm.sell_selected_item(&ctx.configs, &mut ctx.profile) {
-                    Ok(msg) => {
-                        ctx.ui_state.store_selected_instance = sm.selected_instance_id;
-                        persist_profile_with_toast(
-                            &ctx.profile,
-                            &ctx.profile_storage.0,
-                            &mut ctx.ui_state,
-                            &msg,
-                        );
-                    }
-                    Err(err) => ctx.ui_state.status_toast = err,
-                }
+                chosen = Some(sm.removable_item(&ctx.configs, &ctx.profile, verb));
             }
-            return;
-        }
-        LobbyAction::StoreDismantleSelected => {
-            let cat = crate::store_mgr::StoreCategory::from_page(ctx.ui_state.native_panel_page);
-            let sub = ctx
-                .store_mgr
-                .as_deref()
-                .map(|sm| sm.store_sub_tab)
-                .unwrap_or(0);
-            if let Some(ref mut sm) = ctx.store_mgr {
-                if sm.selected_instance_id.is_none() {
-                    sm.selected_instance_id = ctx.ui_state.store_selected_instance.or_else(|| {
-                        sm.store_items_for_category_filtered(cat, sub, &ctx.configs, &ctx.profile)
-                            .first()
-                            .map(|it| it.instance_id)
-                    });
+            match chosen {
+                Some(Ok((inst, item_id))) => {
+                    ask_wallet(ctx, WalletRequest::new(op, inst, item_id));
                 }
-                match sm.dismantle_selected_item(&ctx.configs, &mut ctx.profile) {
-                    Ok(msg) => {
-                        ctx.ui_state.store_selected_instance = sm.selected_instance_id;
-                        persist_profile_with_toast(
-                            &ctx.profile,
-                            &ctx.profile_storage.0,
-                            &mut ctx.ui_state,
-                            &msg,
-                        );
-                    }
-                    Err(err) => ctx.ui_state.status_toast = err,
-                }
+                Some(Err(err)) => ctx.ui_state.status_toast = err,
+                None => {}
             }
             return;
         }
@@ -2515,25 +2503,10 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             if ctx.profile.gold < cost {
                 ctx.ui_state.status_toast = ctx.configs.get_string(&ctx.l10n, 155, &[]);
             } else {
-                if let Some(preview) = ctx.ui_state.establish_preview.take()
-                    && preview.owns(&ctx.profile)
-                {
-                    // Native CReCreateRole carries appearance only, never a nickname.
-                    ctx.profile.role_name = preview.committed.role_name;
-                }
-                ctx.profile.gold -= cost;
-                if let Some(key) = ctx.profile.active_role_key.clone() {
-                    ctx.profile
-                        .complete_role_creation(&key.account_name, key.server_id);
-                }
-                ctx.stage_state.hero_dirty = true;
-                ctx.ui_state.active_tab = LobbyTab::Overview;
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    "Appearance remodeled & saved.",
-                );
+                // Native CReCreateRole carries appearance only, never a nickname.
+                let mut asked = WalletRequest::new(LOBBY_OP_REMODEL_ROLE, 0, 0);
+                asked.appearance = Some(Box::new(ctx.profile.clone()));
+                ask_wallet(ctx, asked);
             }
         }
         LobbyAction::CloseEstablishPanel => {
@@ -2899,20 +2872,14 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 .as_deref()
                 .map(|sm| sm.shop_qty)
                 .unwrap_or(1);
-            let res = if let Some(ref mut sm) = ctx.store_mgr {
-                sm.purchase_shop_offer(shop_id, qty, &ctx.configs, &mut ctx.profile)
-            } else {
-                crate::store_mgr::StoreMgr::default().purchase_shop_offer(shop_id, qty, &ctx.configs, &mut ctx.profile)
+            let checked = match &ctx.store_mgr {
+                Some(sm) => sm.check_purchase(shop_id, qty, &ctx.configs),
+                None => crate::store_mgr::StoreMgr::default().check_purchase(shop_id, qty, &ctx.configs),
             };
-            match res {
-                Ok((_item_id, total_cost, msg)) => {
-                    dispatch_lobby_op(ctx, LOBBY_OP_SHOP_BUY, shop_id, total_cost as i32, "");
-                    persist_profile_with_toast(
-                        &ctx.profile,
-                        &ctx.profile_storage.0,
-                        &mut ctx.ui_state,
-                        &msg,
-                    );
+            match checked {
+                Ok(()) => {
+                    let asked = WalletRequest::new(LOBBY_OP_SHOP_BUY, shop_id, qty as i32);
+                    ask_wallet(ctx, asked);
                 }
                 Err(err) => ctx.ui_state.status_toast = err,
             }
@@ -3250,50 +3217,19 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             ctx.ui_state.status_toast.clear();
         }
         LobbyAction::ConfirmResetTalents(use_coupons) => {
-            let cost = ctx
-                .configs
-                .talent_reset_cfgs
-                .first()
-                .map(|c| c.cost_monty_num.max(0) as u64)
-                .unwrap_or(500);
-            if use_coupons && ctx.profile.coupons < cost && ctx.profile.gold < cost {
-                ctx.ui_state.status_toast = "Insufficient currency to reset talents.".to_owned();
-                return;
-            }
-            if use_coupons {
-                if ctx.profile.coupons >= cost {
-                    ctx.profile.coupons -= cost;
-                } else {
-                    ctx.profile.gold = ctx.profile.gold.saturating_sub(cost);
-                }
-            }
-            let refunded = ctx.profile.lobby_meta.talent_physique_lv
-                + ctx.profile.lobby_meta.talent_mental_lv
-                + ctx.profile.lobby_meta.unlocked_talent_ids.len() as u32
-                + ctx
-                    .profile
-                    .lobby_meta
-                    .talent_levels
-                    .values()
-                    .map(|&v| u32::from(v))
-                    .sum::<u32>();
-            ctx.profile.lobby_meta.talent_physique_lv = 1;
-            ctx.profile.lobby_meta.talent_mental_lv = 1;
-            ctx.profile.lobby_meta.unlocked_talent_ids.clear();
-            ctx.profile.lobby_meta.equipped_talent_ids.clear();
-            ctx.profile.lobby_meta.talent_levels.clear();
-            for s in &mut ctx.profile.lobby_meta.talent_schemes {
-                s.clear();
-            }
-            ctx.profile.lobby_meta.talent_points =
-                (ctx.profile.lobby_meta.talent_points + refunded).max(50);
             ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::Talent);
-            persist_profile_with_toast(
-                &ctx.profile,
-                &ctx.profile_storage.0,
-                &mut ctx.ui_state,
-                "Reset all talents and refunded points!",
-            );
+            // Only the paid reset costs anything.
+            if use_coupons {
+                ask_wallet(ctx, WalletRequest::new(LOBBY_OP_RESET_TALENT, 0, 0));
+            } else {
+                let done = reset_talents(&mut ctx.profile);
+                persist_profile_with_toast(
+                    &ctx.profile,
+                    &ctx.profile_storage.0,
+                    &mut ctx.ui_state,
+                    &done,
+                );
+            }
         }
         LobbyAction::OpenTalentGet => {
             ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::TalentGet);
@@ -3381,20 +3317,8 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             }
         }
         LobbyAction::UpgradeBlueprintSlot => {
-            if ctx.profile.gold >= 200 && !ctx.profile.lobby_meta.saved_blueprints.is_empty() {
-                ctx.profile.gold -= 200;
-                if let Some(first) = ctx.profile.lobby_meta.saved_blueprints.first_mut() {
-                    first.part_count += 4;
-                    first.floor_count += 1;
-                }
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    "Expanded blueprint capacity!",
-                );
-            } else {
-                ctx.ui_state.status_toast = "Need 200 Gold to upgrade blueprint.".to_owned();
+            if !ctx.profile.lobby_meta.saved_blueprints.is_empty() {
+                ask_wallet(ctx, WalletRequest::new(LOBBY_OP_EXPAND_BLUEPRINT, 0, 0));
             }
         }
         LobbyAction::ClaimAchievementReward => {
@@ -3403,58 +3327,18 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 .achievement_tasks
                 .iter()
                 .map(|a| a.id)
-                .find(|id| !ctx.profile.lobby_meta.claimed_achievement_ids.contains(id))
-                .unwrap_or(1);
-            if !ctx
-                .profile
-                .lobby_meta
-                .claimed_achievement_ids
-                .contains(&next_id)
-            {
-                ctx.profile
-                    .lobby_meta
-                    .claimed_achievement_ids
-                    .push(next_id);
-                let (title, grants) = resolve_achievement_reward(&ctx.configs, &ctx.l10n, next_id);
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
-                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
-                if let Some(ref mut rm) = ctx.reward_mgr {
-                    rm.show_rewards(&title, grants);
-                }
-                dispatch_lobby_op(ctx, LOBBY_OP_CLAIM_ACHIEVEMENT, next_id, 0, "");
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    &format!("Claimed {title} ({summary})!"),
-                );
+                .find(|id| !ctx.profile.lobby_meta.claimed_achievement_ids.contains(id));
+            if let Some(id) = next_id {
+                ask_wallet(ctx, WalletRequest::new(LOBBY_OP_CLAIM_ACHIEVEMENT, id, 0));
             } else {
                 ctx.ui_state.status_toast = "Achievement rewards already claimed.".to_owned();
             }
         }
         LobbyAction::ClaimAchievementById(ach_id) => {
-            if !ctx
-                .profile
-                .lobby_meta
-                .claimed_achievement_ids
-                .contains(&ach_id)
-            {
-                ctx.profile.lobby_meta.claimed_achievement_ids.push(ach_id);
-                let (title, grants) = resolve_achievement_reward(&ctx.configs, &ctx.l10n, ach_id);
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
-                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
-                if let Some(ref mut rm) = ctx.reward_mgr {
-                    rm.show_rewards(&title, grants);
-                }
-                dispatch_lobby_op(ctx, LOBBY_OP_CLAIM_ACHIEVEMENT, ach_id, 0, "");
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    &format!("Claimed {title} ({summary})!"),
-                );
-            } else {
+            if ctx.profile.lobby_meta.claimed_achievement_ids.contains(&ach_id) {
                 ctx.ui_state.status_toast = format!("Achievement #{ach_id} already claimed.");
+            } else {
+                ask_wallet(ctx, WalletRequest::new(LOBBY_OP_CLAIM_ACHIEVEMENT, ach_id, 0));
             }
         }
         LobbyAction::OpenMail => {
@@ -3852,32 +3736,10 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             }
         }
         LobbyAction::ClaimActivityById(act_id) => {
-            if !ctx.profile.lobby_meta.claimed_activity_ids.contains(&act_id) {
-                ctx.profile.lobby_meta.claimed_activity_ids.push(act_id);
-                let grants = ctx
-                    .configs
-                    .activity_tasks
-                    .iter()
-                    .find(|a| a.id == act_id)
-                    .and_then(|a| a.task_ids.first().copied())
-                    .map(|tid| {
-                        crate::ui::reward_panel::resolve_task_rewards(&ctx.configs, &ctx.l10n, tid)
-                    })
-                    .filter(|g| !g.is_empty())
-                    .unwrap_or_else(|| fallback_gold_grant(200));
-                crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
-                let summary = crate::ui::reward_panel::format_reward_summary(&grants);
-                if let Some(ref mut rm) = ctx.reward_mgr {
-                    rm.show_rewards(format!("Event Task #{act_id}"), grants);
-                }
-                persist_profile_with_toast(
-                    &ctx.profile,
-                    &ctx.profile_storage.0,
-                    &mut ctx.ui_state,
-                    &format!("Claimed Event #{act_id} ({summary})!"),
-                );
-            } else {
+            if ctx.profile.lobby_meta.claimed_activity_ids.contains(&act_id) {
                 ctx.ui_state.status_toast = format!("Event #{act_id} already claimed.");
+            } else {
+                ask_wallet(ctx, WalletRequest::new(LOBBY_OP_CLAIM_ACTIVITY, act_id, 0));
             }
         }
         LobbyAction::CycleLobbyTitleOrBg => {
@@ -3918,67 +3780,63 @@ fn on_lobby_action(
     execute_lobby_action(act, &mut commands, &mut ctx);
 }
 
-fn fallback_gold_grant(count: u64) -> Vec<crate::ui::reward_panel::RewardItemGrant> {
-    vec![crate::ui::reward_panel::RewardItemGrant {
-        drop_type: 0,
-        item_id: 1,
-        count,
-        is_binding: false,
-        name: "Gold".to_owned(),
-        icon_path: crate::config::resolve_ui_icon_path("tubiao/tb_jb"),
-        quality: 3,
-    }]
-}
-
-fn resolve_achievement_reward(
-    configs: &GameConfigs,
-    l10n: &LocalizationDb,
-    ach_id: i32,
-) -> (String, Vec<crate::ui::reward_panel::RewardItemGrant>) {
-    if let Some(ach) = configs.achievement_tasks.iter().find(|a| a.id == ach_id) {
-        let title_raw = crate::ui::panel_loader::strip_rich_text_tags(l10n.tr(&ach.name));
-        let title = if title_raw.trim().is_empty() {
-            format!("Achievement #{ach_id}")
-        } else {
-            format!("Achievement: {}", title_raw.trim())
-        };
-        if let Some(tid) = ach.task_ids.first().copied() {
-            let grants = crate::ui::reward_panel::resolve_task_rewards(configs, l10n, tid);
-            if !grants.is_empty() {
-                return (title, grants);
-            }
-        }
-        return (title, fallback_gold_grant(250));
+pub(crate) fn achievement_title(configs: &GameConfigs, l10n: &LocalizationDb, ach_id: i32) -> String {
+    let title = configs
+        .achievement_tasks
+        .iter()
+        .find(|a| a.id == ach_id)
+        .map(|a| crate::ui::panel_loader::strip_rich_text_tags(l10n.tr(&a.name)))
+        .unwrap_or_default();
+    if title.trim().is_empty() {
+        format!("Achievement #{ach_id}")
+    } else {
+        format!("Achievement: {}", title.trim())
     }
-    (format!("Achievement #{ach_id}"), fallback_gold_grant(250))
 }
 
 fn claim_signin_day(day: u32, ctx: &mut LobbyActionCtx) {
-    ctx.profile.lobby_meta.signed_in_days.push(day);
-    let mut grants = ctx
-        .configs
-        .seven_day_signins
-        .iter()
-        .find(|d| d.id as u32 == day)
-        .map(|d| crate::ui::reward_panel::resolve_drop_id_rewards(&ctx.configs, &ctx.l10n, d.drop_id))
-        .unwrap_or_default();
-    if grants.is_empty() {
-        grants = fallback_gold_grant(150);
-    }
-    crate::ui::reward_panel::apply_grants_to_profile(&mut ctx.profile, &grants, &ctx.configs);
-    let summary = crate::ui::reward_panel::format_reward_summary(&grants);
-    if let Some(ref mut rm) = ctx.reward_mgr {
-        rm.show_rewards(format!("7-Day Sign-In: Day {day}"), grants);
-    }
-    persist_profile_with_toast(
-        &ctx.profile,
-        &ctx.profile_storage.0,
-        &mut ctx.ui_state,
-        &format!("Checked in Day {day} ({summary})!"),
-    );
+    ask_wallet(ctx, WalletRequest::new(LOBBY_OP_CLAIM_SIGNIN, day as i32, 0));
 }
 
-fn persist_profile_with_toast(
+/// Asks the server to move money; without a server nothing changes.
+fn ask_wallet(ctx: &mut LobbyActionCtx, request: WalletRequest) {
+    let asked = ctx
+        .client_gs
+        .as_mut()
+        .is_some_and(|gs| gs.request_wallet(&ctx.profile, request));
+    if !asked {
+        ctx.ui_state.status_toast = crate::ui::wallet::OFFLINE_NOTICE.to_owned();
+    }
+}
+
+/// Takes every talent back and returns the points.
+pub(crate) fn reset_talents(profile: &mut PlayerProfileSave) -> String {
+    let meta = &mut profile.lobby_meta;
+    let refunded = meta.talent_physique_lv
+        + meta.talent_mental_lv
+        + meta.unlocked_talent_ids.len() as u32
+        + meta.talent_levels.values().map(|&v| u32::from(v)).sum::<u32>();
+    meta.talent_physique_lv = 1;
+    meta.talent_mental_lv = 1;
+    meta.unlocked_talent_ids.clear();
+    meta.equipped_talent_ids.clear();
+    meta.talent_levels.clear();
+    for s in &mut meta.talent_schemes {
+        s.clear();
+    }
+    meta.talent_points = (meta.talent_points + refunded).max(50);
+    "Reset all talents and refunded points!".to_owned()
+}
+
+/// Gives `profile` the look chosen in the appearance editor.
+pub(crate) fn take_appearance(chosen: &PlayerProfileSave, profile: &mut PlayerProfileSave) {
+    let chosen = EstablishProfilePreview { committed: chosen.clone() };
+    let name = std::mem::take(&mut profile.role_name);
+    chosen.restore(profile);
+    profile.role_name = name;
+}
+
+pub(crate) fn persist_profile_with_toast(
     profile: &PlayerProfileSave,
     path: &std::path::Path,
     ui_state: &mut MainLobbyUiState,
@@ -4047,6 +3905,7 @@ mod battle_settings_tests {
 mod establish_tests {
     use crate::config::{ServerEntry, ServerModeType, ServerStatus};
     use crate::ui::panel_loader::UiPanelNodeDto;
+    use crate::ui::wallet::test_server;
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
@@ -4642,6 +4501,7 @@ mod establish_tests {
         let path =
             std::env::temp_dir().join(format!("devx-remodel-accepted-{}.json", std::process::id()));
         let (mut app, committed) = owned_remodel_app(path.clone());
+        test_server::connect(&mut app);
         for _ in 0..2 {
             app.world_mut().write_message(BoundUiClick {
                 panel_name: "EstablishPanel".into(),
@@ -4650,6 +4510,9 @@ mod establish_tests {
             });
         }
         app.update();
+        // Nothing is charged before the server answers.
+        assert_eq!(app.world().resource::<PlayerProfileSave>().gold, committed.gold);
+        test_server::answer(&mut app);
         let profile = app.world().resource::<PlayerProfileSave>();
         assert_eq!(profile.gold, committed.gold - 3_000);
         assert_eq!(profile.role_name, committed.role_name);
@@ -4755,12 +4618,14 @@ mod establish_tests {
         );
         assert!(!path.exists());
         app.world_mut().resource_mut::<PlayerProfileSave>().gold = 3_000;
+        test_server::connect(&mut app);
         app.world_mut().write_message(BoundUiClick {
             panel_name: "EstablishPanel".into(),
             node_name: "btn_reset_role".into(),
             entity: Entity::PLACEHOLDER,
         });
         app.update();
+        test_server::answer(&mut app);
         assert_eq!(app.world().resource::<PlayerProfileSave>().gold, 0);
         assert_eq!(
             app.world().resource::<MainLobbyUiState>().active_tab,
@@ -5507,6 +5372,18 @@ mod footer_tests {
             profile.complete_role_creation("LobbyTestAcc", 10);
         }
 
+        // Without a server nothing is bought or claimed.
+        let offline = app.world().resource::<PlayerProfileSave>().clone();
+        act(&mut app, LobbyAction::ShopBuyItem(shop_id));
+        act(&mut app, LobbyAction::ClaimAchievementReward);
+        act(&mut app, LobbyAction::ClaimDailySignIn);
+        assert_eq!(app.world().resource::<PlayerProfileSave>(), &offline);
+        assert_eq!(
+            app.world().resource::<MainLobbyUiState>().status_toast,
+            crate::ui::wallet::OFFLINE_NOTICE
+        );
+        crate::ui::wallet::test_server::connect(&mut app);
+
         act(&mut app, LobbyAction::ShopBuyItem(shop_id));
         act(&mut app, LobbyAction::UpgradeTalentTier(0));
         act(&mut app, LobbyAction::UnlockNextTalent(0));
@@ -5517,6 +5394,7 @@ mod footer_tests {
         act(&mut app, LobbyAction::SendChatQuickMessage);
         act(&mut app, LobbyAction::ClaimDailySignIn);
         act(&mut app, LobbyAction::CycleLobbyTitleOrBg);
+        crate::ui::wallet::test_server::answer(&mut app);
 
         let before = app.world().resource::<PlayerProfileSave>().clone();
         assert!(!before.lobby_store_items.is_empty(), "ShopBuyItem should grant item");
