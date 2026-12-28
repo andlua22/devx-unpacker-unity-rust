@@ -23,12 +23,13 @@ const ACCOUNT_ITEM_TYPES: [i32; 28] = [
 
 /// The ids under 100 are currencies, points, cards and horns, except the two
 /// defibrillators a downed player uses in a match. [designed]
-///
-/// Open: item 4 (重启徽章) is refused with the rest, though its description also
-/// says it is spent in a match, and two battle vending shops take it as their price
-/// (ShopCfg 20043 and 20062). Which container holds it is unknown, so decide before
-/// vending machines are ported.
 const DEFIBRILLATOR_IDS: [i32; 2] = [8, 99];
+
+/// Item 4 (重启徽章) is the medal given at the end of a wipe for living through it.
+/// The account holds it, as the lobby mall takes it, and so does the battle bag, as
+/// vending shops 20043 and 20062 take it, so it is not refused (user, 28.12).
+/// Nothing moves it from the account into a bag, and the reward is not built yet.
+const WIPE_MEDAL_ID: i32 = 4;
 
 /// The ItemCfg rows named 兑换券 that no type, depot or shop row marks: the vouchers
 /// of the lobby mall (82000, 83000) and of exchanges that give only account goods.
@@ -37,11 +38,21 @@ const DEFIBRILLATOR_IDS: [i32; 2] = [8, 99];
 const LOBBY_VOUCHER_IDS: [i32; 11] =
     [70066, 70067, 70068, 70069, 70077, 70256, 70271, 70353, 70379, 82000, 83000];
 
+/// Event tokens: ExchangeItemCfg prices that buy only account goods and that no
+/// match harvests or takes. Tokens that plants give or a battle shop takes stay.
+/// [designed]
+const EVENT_TOKEN_IDS: [i32; 33] = [
+    70029, 70045, 70076, 70098, 70099, 70121, 70200, 70203, 70206, 70242, 70320, 70323, 70332,
+    70333, 70344, 70351, 70367, 70371, 70373, 70391, 70419, 70420, 70426, 70427, 70432, 70510,
+    70511, 71060, 71061, 71062, 71063, 71067, 71068,
+];
+
 /// The items that belong to the account (the lobby's StoreMgr) and never enter a
 /// battle bag (BagMgr). The original keeps the two containers apart; which ItemCfg
 /// rows fall on each side is not in its client, so this rule is [designed]: what
 /// the depot holds, what the lobby shop takes as a price, the lobby goods by type,
-/// the lobby vouchers, and the ids under 100 but the defibrillators.
+/// the lobby vouchers, the event tokens, and the ids under 100 but the
+/// defibrillators. The wipe medal is left out.
 pub fn account_item_ids(configs: &GameConfigs) -> BTreeSet<i32> {
     // The depot's sources, as in StoreMgr::is_depot_item.
     let depot = configs.item_cfgs.iter().filter(|item| item.sell_scene == 1).map(|item| item.id)
@@ -69,8 +80,9 @@ pub fn account_item_ids(configs: &GameConfigs) -> BTreeSet<i32> {
         .chain(lobby_shop)
         .chain(by_type)
         .chain(LOBBY_VOUCHER_IDS)
+        .chain(EVENT_TOKEN_IDS)
         .chain(under_100)
-        .filter(|&id| id > 0)
+        .filter(|&id| id > 0 && id != WIPE_MEDAL_ID)
         .collect()
 }
 
@@ -933,8 +945,8 @@ mod tests {
                 assert!(catalog.is_account_item(item.id), "depot item {}", item.id);
             }
         }
-        // Gold, the badge, a horn, a price of the lobby shop, an avatar, a pass box.
-        for id in [1, 4, 6, 70035, 900_000_000, 31101] {
+        // Gold, a horn, a price of the lobby shop, an avatar, a pass box.
+        for id in [1, 6, 70035, 900_000_000, 31101] {
             assert!(catalog.is_account_item(id), "account item {id}");
         }
         let vouchers = configs.item_cfgs.iter().filter(|item| item.name.contains("兑换券"));
@@ -954,6 +966,56 @@ mod tests {
             for material in &drawing.material {
                 assert!(!catalog.is_account_item(material.item_id), "drawing {}", drawing.id);
             }
+        }
+    }
+
+    #[test]
+    fn the_wipe_medal_enters_a_battle_bag() {
+        let catalog = catalog();
+        let mut bag = ItemInventory::default();
+        bag.add(catalog, WIPE_MEDAL_ID, 2).unwrap();
+        assert_eq!(bag.amount(WIPE_MEDAL_ID), 2);
+    }
+
+    #[test]
+    fn event_tokens_buy_only_account_goods_and_are_refused() {
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Reward {
+            reward_id: i32,
+        }
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Offer {
+            need_item_and_num: BTreeMap<String, i32>,
+            reward_info: Vec<Reward>,
+        }
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Exchange {
+            exchange_info: BTreeMap<String, Offer>,
+        }
+        let directory = resolve_assets_root().join("config");
+        let rows: Vec<Exchange> = read_rows(&directory, "cfg.ExchangeItemCfg.json").unwrap();
+        let catalog = catalog();
+        for token in EVENT_TOKEN_IDS {
+            assert!(catalog.item(token).is_some(), "ItemCfg row {token}");
+            assert!(catalog.is_account_item(token), "token {token}");
+            let rewards: Vec<i32> = rows
+                .iter()
+                .flat_map(|row| row.exchange_info.values())
+                .filter(|offer| offer.need_item_and_num.contains_key(&token.to_string()))
+                .flat_map(|offer| offer.reward_info.iter().map(|reward| reward.reward_id))
+                .collect();
+            assert!(!rewards.is_empty(), "no price {token}");
+            for reward in rewards {
+                assert!(catalog.is_account_item(reward), "token {token} buys {reward}");
+            }
+        }
+        // Prices that stay: copper ore, egg coins that plants give, and the tokens
+        // that a battle or base shop takes.
+        for id in [70074, 70059, 70380, 50097, 56010, 56020, 56032, 70357, 58025] {
+            assert!(!catalog.is_account_item(id), "battle item {id}");
         }
     }
 

@@ -1054,11 +1054,14 @@ mod tests {
         let alerts = ctx.alert_mgr.as_ref().unwrap();
         assert!(alerts.active_text().is_some() || alerts.queued_len() > 0);
 
-        // A range keeps what may be granted: the defibrillator 8 to the bag, the
-        // horn 5 and the card 7 to the depot, the rest refused.
+        // A range keeps what may be granted: the wipe medal 4 and the defibrillator
+        // 8 to the bag, the horn 5 and the card 7 to the depot, the rest refused.
         let answer = execute_gm_command("additemregion 1 10", &mut ctx);
         assert!(answer.contains("account items cannot go into the battle bag"), "{answer}");
-        assert_eq!(ctx.gm.pending_world_cmds, [GmWorldCmd::GrantBagItem { item_id: 8, num: 1 }]);
+        assert_eq!(
+            ctx.gm.pending_world_cmds,
+            [4, 8].map(|item_id| GmWorldCmd::GrantBagItem { item_id, num: 1 })
+        );
         assert!(ctx.profile.lobby_store_items.iter().all(|item| [5, 7].contains(&item.item_id)));
 
         // Every account item that the depot does not take, at once.
