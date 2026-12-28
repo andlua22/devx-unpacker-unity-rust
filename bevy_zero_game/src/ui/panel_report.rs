@@ -152,8 +152,9 @@ pub fn unbound_controls(registry: &PanelRegistry) -> Result<BTreeMap<String, Vec
     Ok(report)
 }
 
-/// The same for the buttons of the panels that are open now, which include those
-/// that code made clickable.
+/// The same for the buttons on screen now, which include those that code made
+/// clickable. They are grouped by the panel each one names: a HUD or lobby
+/// screen keeps its `BoundUiPanel` inside a component of its own.
 pub fn unbound_open_controls(world: &mut World) -> Result<BTreeMap<String, Vec<String>>, String> {
     let sources = ClientSources::read()?;
     let open: Vec<BoundUiPanel> = world
@@ -167,24 +168,33 @@ pub fn unbound_open_controls(world: &mut World) -> Result<BTreeMap<String, Vec<S
         .map(|(e, meta)| (e, meta.panel_name.clone(), meta.node_name.clone()))
         .collect();
     let registry = world.get_resource::<PanelRegistry>();
-    let mut report = BTreeMap::new();
-    for panel in open {
-        let entry = registry.and_then(|registry| {
-            let asset = format!("ui_panels/{}.json", panel.panel_name);
-            registry.0.iter().find(|entry| entry.asset == asset)
-        });
-        let listened: Option<Vec<Entity>> = entry.map(|entry| {
-            entry
-                .clicks
-                .iter()
-                .filter_map(|&slot| panel.game_object_slot(slot))
-                .flat_map(|entity| panel.subtree_entities(entity))
-                .collect()
-        });
-        let files = sources.loading(&panel.panel_name);
-        let unbound: &mut Vec<String> = report.entry(panel.panel_name.clone()).or_default();
+    let mut report: BTreeMap<String, Vec<String>> = open
+        .iter()
+        .map(|panel| (panel.panel_name.clone(), Vec::new()))
+        .collect();
+    for (_, of, _) in &buttons {
+        report.entry(of.clone()).or_default();
+    }
+    for (name, unbound) in &mut report {
+        let asset = format!("ui_panels/{name}.json");
+        // A ported panel is always a component: its slots say what it listens on.
+        let listened: Option<Vec<Entity>> = registry
+            .and_then(|registry| registry.0.iter().find(|entry| entry.asset == asset))
+            .map(|entry| {
+                open.iter()
+                    .filter(|panel| panel.panel_name == *name)
+                    .flat_map(|panel| {
+                        entry
+                            .clicks
+                            .iter()
+                            .filter_map(|&slot| panel.game_object_slot(slot))
+                            .flat_map(|entity| panel.subtree_entities(entity))
+                    })
+                    .collect()
+            });
+        let files = sources.loading(name);
         for (entity, of, node) in &buttons {
-            if *of != panel.panel_name {
+            if of != name {
                 continue;
             }
             let bound = match &listened {
@@ -300,5 +310,19 @@ mod tests {
             "controls with no action rose above port/controls-baseline.json:\n{}",
             risen.join("\n")
         );
+    }
+
+    #[test]
+    fn open_buttons_are_listed_when_their_panel_sits_in_a_holder() {
+        let mut world = World::new();
+        for node_name in ["btn_setting", "btn_nobody_reads_this"] {
+            world.spawn(BoundNodeButtonMeta {
+                panel_name: "BattlePanel".to_owned(),
+                node_name: node_name.to_owned(),
+                preview_mode: false,
+            });
+        }
+        let report = unbound_open_controls(&mut world).unwrap();
+        assert_eq!(report["BattlePanel"], ["btn_nobody_reads_this"]);
     }
 }
