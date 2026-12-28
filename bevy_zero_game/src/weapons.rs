@@ -8,7 +8,6 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
 use crate::audio_mgr::AudioManager;
-use crate::combat_consts::HitZone;
 use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs};
 use crate::effect_mgr::EffectMgr;
 use crate::gun_stats::{GunStats, GunStatsTable};
@@ -1456,28 +1455,19 @@ fn step_bullets_system(
                 } else if let Some(target) = hit_target {
                     match target {
                         WorldHitTarget::Enemy(eid) => {
-                            let target_y = enemies
-                                .iter()
-                                .find(|e| e.id == eid)
-                                .map(|e| e.pos.y)
-                                .unwrap_or(hp_pt.y);
-                            let fraction = ((hp_pt.y - target_y).max(0.0) / 1.9).clamp(0.0, 1.0);
-                            let zone = HitZone::from_body_fraction(fraction);
                             ctx.fx
                                 .play_effect_at_world_pos(4, hp_pt, 0.0, Some(&ctx.configs));
                             ctx.audio.play_bullet_impact_sfx("flesh", hp_pt);
                             ctx.client
-                                .send_world_op(OP_HIT_ENEMY, u32::from(eid), zone.wire(), 0, hp_pt);
+                                .send_world_op(OP_HIT_ENEMY, u32::from(eid), 0, 0, hp_pt);
                             ctx.survival.hit_marker_secs = 0.14;
                         }
                         WorldHitTarget::Player(pid) => {
-                            let fraction = peers.iter().find(|peer| peer.id == pid).map_or(0.5, |peer| peer.body_fraction(hp_pt));
-                            let zone = HitZone::from_body_fraction(fraction);
                             ctx.fx
                                 .play_effect_at_world_pos(4, hp_pt, 0.0, Some(&ctx.configs));
                             ctx.audio.play_bullet_impact_sfx("flesh", hp_pt);
                             ctx.client
-                                .send_world_op(OP_HIT_PLAYER, u32::from(pid), zone.wire(), 0, hp_pt);
+                                .send_world_op(OP_HIT_PLAYER, u32::from(pid), 0, 0, hp_pt);
                             ctx.survival.hit_marker_secs = 0.14;
                         }
                         WorldHitTarget::ResourceNode(nid) => {

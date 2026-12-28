@@ -639,6 +639,12 @@ impl ReplicatedEnemy {
         (min + max) * 0.5
     }
 
+    /// The height of `point` on the box: 0 at the feet, 1 at the top.
+    pub fn body_fraction(&self, point: Vec3) -> f32 {
+        let (min, max) = self.aabb();
+        (point.y - min.y) / (max.y - min.y)
+    }
+
     pub fn closest_point(&self, point: Vec3) -> Vec3 {
         let (min, max) = self.aabb();
         point.clamp(min, max)

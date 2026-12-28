@@ -25,36 +25,21 @@ pub fn melee_zone_factor(zone: HitZone) -> f32 {
     }
 }
 
-/// Body zones used by `Bullet*DamageFactor` constants.
+/// Body zones used by `Bullet*DamageFactor` constants. The server picks one from the
+/// height of the hit, which yields only the head, the torso and a leg.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
+#[allow(dead_code, reason = "cfg has a factor for the arms and the shield too")]
 pub enum HitZone {
-    Torso = 0,
-    Head = 1,
-    Arm = 2,
-    Leg = 3,
-    LowArm = 4,
-    LowLeg = 5,
-    Shield = 6,
+    Torso,
+    Head,
+    Arm,
+    Leg,
+    LowArm,
+    LowLeg,
+    Shield,
 }
 
 impl HitZone {
-    pub fn wire(self) -> u8 {
-        self as u8
-    }
-
-    pub fn from_wire(raw: u8) -> Self {
-        match raw {
-            1 => Self::Head,
-            2 => Self::Arm,
-            3 => Self::Leg,
-            4 => Self::LowArm,
-            5 => Self::LowLeg,
-            6 => Self::Shield,
-            _ => Self::Torso,
-        }
-    }
-
     /// The local hitbox currently distinguishes head, torso and limbs; limbs use the native leg
     /// factor because it is shared by the original `BulletArmDamageFactor`/`BulletLegDamageFactor`.
     pub fn from_body_fraction(fraction: f32) -> Self {
@@ -230,6 +215,5 @@ mod tests {
         assert_eq!(HitZone::from_body_fraction(0.9), HitZone::Head);
         assert_eq!(HitZone::from_body_fraction(0.5), HitZone::Torso);
         assert_eq!(HitZone::from_body_fraction(0.1), HitZone::Leg);
-        assert_eq!(HitZone::from_wire(HitZone::Head.wire()), HitZone::Head);
     }
 }

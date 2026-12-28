@@ -864,7 +864,7 @@ mod tests {
             &f1,
             protocol::OP_HIT_PLAYER,
             u32::from(f2_id),
-            crate::combat_consts::HitZone::Torso.wire(),
+            0,
             40,
             (victim_pos + Vec3::Y).into(),
         );

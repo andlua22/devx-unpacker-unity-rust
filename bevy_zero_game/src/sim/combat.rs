@@ -275,7 +275,8 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_hit_player(&mut self, pid: u16, target_id: u32, param_a: u8, pos: [f32; 3]) {
+    /// The body zone of the hit comes from where `pos` lies on the target, never from the client.
+    pub(crate) fn op_hit_player(&mut self, pid: u16, target_id: u32, pos: [f32; 3]) {
         if !self.battle_rules.pvp_enabled {
             return;
         }
@@ -306,7 +307,10 @@ impl ServerWorld {
         let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
             return;
         };
-        let zone = HitZone::from_wire(param_a);
+        let Some(hitbox) = self.players.get(&victim_id).and_then(|victim| self.player_hitbox(victim)) else {
+            return;
+        };
+        let zone = HitZone::from_body_fraction(hitbox.body_fraction(point));
         let dmg = self.hit_damage(&shot, self.combat_consts.zone_damage_factor(zone));
         self.spend_hit(pid, index);
         self.damage_player(Self::gun_source(pid, &shot, Some(zone)), victim_id, dmg);
@@ -363,7 +367,7 @@ impl ServerWorld {
     }
 
     /// A monster hit: a vehicle gun's damage, or else that of a queued shot.
-    pub(crate) fn op_hit_enemy(&mut self, pid: u16, target_id: u32, param_a: u8, pos: [f32; 3], vehicle_damage: Option<u16>) {
+    pub(crate) fn op_hit_enemy(&mut self, pid: u16, target_id: u32, pos: [f32; 3], vehicle_damage: Option<u16>) {
         let enemy_id = target_id as u16;
         if let Some(dmg) = vehicle_damage {
             self.hit_enemy(DamageSource::new(DamageKind::VehicleWeapon, pid), enemy_id, dmg);
@@ -373,7 +377,10 @@ impl ServerWorld {
         let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
             return;
         };
-        let zone = HitZone::from_wire(param_a);
+        let Some(fraction) = self.enemies.iter().find(|enemy| enemy.id == enemy_id).map(|enemy| enemy.body_fraction(point)) else {
+            return;
+        };
+        let zone = HitZone::from_body_fraction(fraction);
         let dmg = self.hit_damage(&shot, self.combat_consts.zone_damage_factor(zone));
         self.spend_hit(pid, index);
         self.hit_enemy(Self::gun_source(pid, &shot, Some(zone)), enemy_id, dmg);

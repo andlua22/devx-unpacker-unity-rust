@@ -3003,7 +3003,7 @@ mod tests {
                 &address,
                 super::super::protocol::OP_HIT_PLAYER,
                 u32::from(victim_id),
-                crate::combat_consts::HitZone::Torso.wire(),
+                0,
                 5,
                 hit,
             );
@@ -3916,7 +3916,7 @@ mod tests {
             &address,
             crate::net::protocol::OP_HIT_PLAYER,
             u32::from(victim_id),
-            crate::combat_consts::HitZone::Torso.wire(),
+            0,
             0,
             (victim_pos + Vec3::Y).to_array(),
         );
@@ -4551,18 +4551,19 @@ mod tests {
             let (mut world, address, pid) = gunner_world(AKM);
             let at = world.players[&pid].pos + Vec3::Z * 10.0;
             let id = lone_enemy(&mut world, kind, at, 100);
+            let torso = world.enemies[0].center();
             world.loot_drops.clear();
             let items = [WOOD_ITEM_ID, IRON_ITEM_ID];
             let before = items.map(|item| held(&world, pid, item));
             // An AKM round that counts as 53207: 110 x 0.82.
             fire(&mut world, &address, AKM);
-            hit_enemy(&mut world, &address, id, at + Vec3::Y);
+            hit_enemy(&mut world, &address, id, torso);
             assert_eq!(world.enemies[0].hp, 10);
             assert_eq!(items.map(|item| held(&world, pid, item)), before);
             let battle_exp = world.players[&pid].battle_exp;
 
             fire(&mut world, &address, AKM);
-            hit_enemy(&mut world, &address, id, at + Vec3::Y);
+            hit_enemy(&mut world, &address, id, torso);
             assert_eq!((world.enemies[0].hp, world.enemies[0].respawn_secs), (0, respawn));
             assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 15 * mult);
             assert_eq!(held(&world, pid, IRON_ITEM_ID), before[1] + 8 * mult);
@@ -4597,10 +4598,9 @@ mod tests {
         world.apply_world_op(address, crate::net::protocol::OP_SPEND_AMMO, gun as u32, 0, 0, [0.0; 3]);
     }
 
-    /// A torso hit on a monster, with the largest damage byte a client can claim.
+    /// A hit on a monster at `at`, with the largest damage byte a client can claim.
     fn hit_enemy(world: &mut ServerWorld, address: &SocketAddr, id: u16, at: Vec3) {
-        let torso = crate::combat_consts::HitZone::Torso.wire();
-        world.apply_world_op(address, crate::net::protocol::OP_HIT_ENEMY, u32::from(id), torso, 255, at.to_array());
+        world.apply_world_op(address, crate::net::protocol::OP_HIT_ENEMY, u32::from(id), 0, 255, at.to_array());
     }
 
     fn hit_vehicle(world: &mut ServerWorld, address: &SocketAddr, id: u16, at: Vec3) {
@@ -4622,6 +4622,35 @@ mod tests {
         let id = car.id;
         world.vehicles = vec![car];
         id
+    }
+
+    #[test]
+    fn the_body_zone_comes_from_the_hit_point() {
+        use crate::net::protocol::{OP_HIT_ENEMY, OP_HIT_PLAYER};
+        let (mut world, address, pid) = gunner_world(AKM);
+        world.battle_rules.pvp_enabled = true;
+        let at = world.players[&pid].pos + Vec3::Z * 10.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+        let victim = world.accept_or_reject_client("127.0.0.1:31044".parse().unwrap(), "Account_B".to_owned()).unwrap();
+        let victim_at = at + Vec3::X * 8.0;
+        world.players.get_mut(&victim).unwrap().pos = victim_at;
+        // Every message claims a head hit.
+        let claim = 1;
+        let mut hit = |op: u8, id: u16, point: Vec3| {
+            fire(&mut world, &address, AKM);
+            world.players.get_mut(&victim).unwrap().hp = 1000;
+            world.enemies[0].hp = 1000;
+            world.apply_world_op(&address, op, u32::from(id), claim, 0, point.to_array());
+            let lost = if op == OP_HIT_ENEMY { 1000 - world.enemies[0].hp } else { u32::from(1000 - world.players[&victim].hp) };
+            lost as f32
+        };
+        for (op, id, feet) in [(OP_HIT_ENEMY, enemy, at), (OP_HIT_PLAYER, victim, victim_at)] {
+            let leg = hit(op, id, feet + Vec3::Y * 0.2);
+            let torso = hit(op, id, feet + Vec3::Y);
+            let head = hit(op, id, feet + Vec3::Y * 1.6);
+            assert!(leg > 0.0 && (leg / torso - 0.7).abs() < 0.02, "{op}: {leg} {torso}");
+            assert!((head / torso - 1.5).abs() < 0.02, "{op}: {head} {torso}");
+        }
     }
 
     #[test]

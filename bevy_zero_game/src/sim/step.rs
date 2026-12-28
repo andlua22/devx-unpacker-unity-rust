@@ -71,7 +71,7 @@ impl ServerWorld {
         match op {
             protocol::OP_MELEE_SWING => self.resolve_melee(pid, param_a, Vec3::from_array(pos)),
             protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, param_a),
-            protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, param_a, pos),
+            protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, pos),
             protocol::OP_HIT_VEHICLE => self.op_hit_vehicle(pid, target_id, pos, vehicle_damage),
             protocol::OP_RESET_VEHICLE => self.op_reset_vehicle(pid, target_id),
             protocol::OP_PLACE_BUILD => self.op_place_build(pid, arg, target_id, pos),
@@ -82,7 +82,7 @@ impl ServerWorld {
             // The quick key uses a bandage by the same rule as the bag.
             protocol::OP_CONSUME_BANDAGE => self.bag_use(pid, crate::sim::BANDAGE_ITEM_ID),
             protocol::OP_SPEND_AMMO => self.op_spend_ammo(pid, target_id),
-            protocol::OP_HIT_ENEMY => self.op_hit_enemy(pid, target_id, param_a, pos, vehicle_damage),
+            protocol::OP_HIT_ENEMY => self.op_hit_enemy(pid, target_id, pos, vehicle_damage),
             protocol::OP_DETONATE => self.op_detonate(pid, pos),
             protocol::OP_LOOT_DROP => self.op_loot_drop(pid, target_id),
             protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id, param_a),
