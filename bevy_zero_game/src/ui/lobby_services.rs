@@ -321,33 +321,41 @@ fn fallback_label(src: &str) -> Option<&'static str> {
         "系统" => Some("System"),
         "官方社群" => Some("Official Community"),
         "加入官方社群，获取最新消息" => Some("Pure Bevy 0.20 Survival Community • 100P UDP"),
-        "充值奖励" => Some("Starter Reward Bundle"),
+        "充值奖励" => Some("Recharge Rewards"),
         "活动时间：" => Some("Event Window:"),
         "前往参与" => Some("Select"),
         "购买立即获得：" => Some("Instant Supply Pack:"),
         "今日不再弹出" => Some("Hide Today"),
-        "物品名字物品名字物" => Some("Survival Supply"),
-        "队员名六个字" => Some("Survivor"),
-        "名字最多八个字啊" => Some("Island Survivor"),
-        "(这是我的备注)" => Some("Squad Mate"),
-        "吧啦啦啦一二三" => Some("Rust Vanguard"),
-        "极光工作室" => Some("Rust Vanguard"),
-        "马里奥" => Some("Commander"),
-        "MGFHFG4" | "MGFHFGHF请问请问" | "MGFHFGHF" | "玩家名称" | "玩家名称玩家" => {
-            Some("Survivor")
-        }
-        "我的吗" | "啊啊啊" => Some("Online on Island."),
-        "xxxxxxx" | "测试测试测试测试测试测试" => Some("Starter Supply Crate"),
-        "xxxx/xx/xx-xxxx/xx/xx" => Some("Season 1 Active"),
-        "12345678" | "12345777" | "1234567" | "12345" => Some("0"),
-        "999.999MB" => Some("Ready"),
-        "N折" => Some("VIP"),
-        "实付327" => Some("Included"),
-        "名字阿啊啊啊" | "名字阿" => Some("VIP Supply Crate"),
-        "勇敢的生还者，你今日在线已满30分钟勇敢的生还者，你今日在线已满30分钟" => {
-            Some("Daily survival bonus ready to claim")
-        }
-        "--------------------------" => Some("Survival Squad"),
+        // The prefab's sample content. Nothing stands in for it: a name or a
+        // count made up here would pass for the player's own.
+        "物品名字物品名字物"
+        | "队员名六个字"
+        | "名字最多八个字啊"
+        | "(这是我的备注)"
+        | "吧啦啦啦一二三"
+        | "极光工作室"
+        | "马里奥"
+        | "MGFHFG4"
+        | "MGFHFGHF请问请问"
+        | "MGFHFGHF"
+        | "玩家名称"
+        | "玩家名称玩家"
+        | "我的吗"
+        | "啊啊啊"
+        | "xxxxxxx"
+        | "测试测试测试测试测试测试"
+        | "xxxx/xx/xx-xxxx/xx/xx"
+        | "12345678"
+        | "12345777"
+        | "1234567"
+        | "12345"
+        | "999.999MB"
+        | "N折"
+        | "实付327"
+        | "名字阿啊啊啊"
+        | "名字阿"
+        | "勇敢的生还者，你今日在线已满30分钟勇敢的生还者，你今日在线已满30分钟"
+        | "--------------------------" => Some(""),
         _ => None,
     }
 }
@@ -2903,9 +2911,6 @@ fn prepare_ladder_task_panel_doc(
             "txt_week_progress",
             "txt_season_progress",
             "txt_des",
-            "txt_haveNum",
-            "txt_convertMoneyNum",
-            "txt_LadderCupon",
             "txt_selectGiftBag",
         ],
     );
@@ -2930,8 +2935,18 @@ fn prepare_ladder_task_panel_doc(
         "btn_convert_red",
         "m_week_red",
         "m_season_red",
+        // The season and level badges are pictures of sample digits, and the
+        // "S" before one means nothing without it.
+        "m_left_seasons",
+        "m_FSeasons",
+        "m_SSeasons",
+        "m_level_list",
     ] {
         set_node_active_all(&mut doc.root, sample, false);
+    }
+    // Nothing gives pass coupons or shop money yet, so nobody has any.
+    for count in ["txt_convertMoneyNum", "txt_LadderCupon", "txt_haveNum"] {
+        set_node_text(&mut doc.root, count, "0");
     }
     // Nobody has bought the track: its button lies where "claim all" would.
     if let Some(rewards) = find_panel_node_mut(&mut doc.root, "m_Ladder_page") {
@@ -2998,6 +3013,12 @@ fn prepare_union_info_panel_doc(
         &ctx.profile.lobby_meta.legion_name,
     );
     let info = ui_state.native_panel_page == 1;
+    // The prefab draws a second "battle" heading over the first.
+    if let Some(members) = find_panel_node_mut(&mut doc.root, "m_unionMember")
+        && let Some(heading) = find_panel_node_mut(members, "RawImage")
+    {
+        set_node_active_all(heading, "Text (4)", false);
+    }
     set_btn_toggle_state(&mut doc.root, "btn_UnionMember", !info);
     set_btn_toggle_state(&mut doc.root, "btn_UnionInfo", info);
     set_node_active_all(&mut doc.root, "m_unionMember", !info);
@@ -3036,22 +3057,35 @@ fn prepare_misc_lobby_panel_doc(
             set_node_text(&mut doc.root, "txt_presentPrice", ctx.l10n.tr("购买"));
         }
         NativeLobbyPanel::FirstPunch => {
+            // The season row holds the first charge's drop, and so its window.
             let duration = ctx
                 .configs
                 .season_cfgs
                 .first()
-                .map(|s| s.season_duration.as_str())
-                .filter(|s| !s.is_empty())
-                .unwrap_or("Season 1 Active");
+                .map_or("", |s| s.season_duration.as_str());
             set_node_text(&mut doc.root, "txt_ChargeTime", duration);
-            set_node_text(&mut doc.root, "txt_name", "Starter Weapon Skin");
-            set_node_text(&mut doc.root, "txt_number", "500");
+            // Nothing here reads that drop yet, so the reward places stay empty.
+            for slot in 1..=6 {
+                set_node_active_all(&mut doc.root, &format!("m_reward0{slot}"), false);
+            }
         }
-        NativeLobbyPanel::Privilege | NativeLobbyPanel::BlueDiamond => {
-            // Nobody holds a subscription, so no time of one remains.
-            blank_texts(&mut doc.root, &["txt_remain_time"]);
-            set_node_text(&mut doc.root, "name", "Daily Gold Crate");
-            set_node_text(&mut doc.root, "txt_num", "x1");
+        NativeLobbyPanel::Privilege => {
+            // Nobody holds a subscription, so no time of one remains, and what
+            // one gives or what is on offer today is the server's to say.
+            empty_lists(&mut doc.root, &["scp_everyday", "scp_immediately"]);
+            // "Claimed" lies over the claim button.
+            set_node_active_all(&mut doc.root, "btn_already_got", false);
+            blank_texts(
+                &mut doc.root,
+                &[
+                    "txt_remain_time",
+                    "name",
+                    "num",
+                    "txt_discount",
+                    "txt_full_total",
+                    "txt_real_total",
+                ],
+            );
         }
         NativeLobbyPanel::Face => {
             set_node_text(
@@ -3774,6 +3808,71 @@ mod tests {
         }
         for ch in &node.children {
             collect_texts(ch, out);
+        }
+    }
+
+    #[test]
+    fn server_owned_samples_are_left_empty() {
+        let configs = crate::config::load_small_configs_for_tests();
+        let profile = PlayerProfileSave::default();
+        let l10n = LocalizationDb {
+            selected_lang_index: 0,
+            ..default()
+        };
+        let ctx = LobbySvcView {
+            configs: &configs,
+            l10n: &l10n,
+            profile: &profile,
+            net_client: None,
+            client_gs: None,
+            role_mgr: None,
+            store_mgr: None,
+            chat_mgr: None,
+        };
+        let ui_state = MainLobbyUiState::default();
+        let load = |file: &str| load_ui_panel_doc(&format!("ui_panels/{file}.json")).unwrap();
+        let shown = |doc: &UiPanelDoc| {
+            let mut texts = Vec::new();
+            collect_texts(&doc.root, &mut texts);
+            texts
+        };
+        let numbers = |texts: &[String]| -> Vec<String> {
+            texts
+                .iter()
+                .filter(|t| t.chars().all(|c| c.is_ascii_digit()))
+                .cloned()
+                .collect()
+        };
+
+        for (panel, file) in [
+            (NativeLobbyPanel::FirstPunch, "FirstPunchPanel"),
+            (NativeLobbyPanel::Privilege, "PrivilegePanel"),
+        ] {
+            let mut doc = load(file);
+            prepare_misc_lobby_panel_doc(&mut doc, panel, &ctx);
+            let texts = shown(&doc);
+            for made_up in ["Crate", "Skin", "Bundle", "Included", "VIP", "Season 1"] {
+                assert!(!texts.iter().any(|t| t.contains(made_up)), "{texts:?}");
+            }
+            assert!(numbers(&texts).is_empty(), "{file}: {texts:?}");
+        }
+
+        let mut legion = load("JunTuanInforPanel");
+        prepare_union_info_panel_doc(&mut legion, &ui_state, &ctx);
+        let texts = shown(&legion);
+        assert!(!texts.iter().any(|t| t == "所在战局"), "{texts:?}");
+
+        let mut pass = load("LadderTaskPanel");
+        prepare_ladder_task_panel_doc(&mut pass, &ui_state, &ctx);
+        for count in ["txt_convertMoneyNum", "txt_LadderCupon", "txt_haveNum"] {
+            let node = find_panel_node_dto(&pass.root, count).unwrap();
+            assert!(
+                matches!(&node.graphic, Some(UiPanelGraphicDto::Text { text, .. }) if text == "0"),
+                "{count}"
+            );
+        }
+        for badge in ["m_left_seasons", "m_FSeasons", "m_SSeasons", "m_level_list"] {
+            assert!(!find_panel_node_dto(&pass.root, badge).unwrap().active_self);
         }
     }
 
