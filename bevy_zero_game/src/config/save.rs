@@ -302,6 +302,10 @@ pub struct LobbyMetaSave {
     pub deleted_mail_ids: Vec<u32>,
     pub claimed_achievement_ids: Vec<i32>,
     pub talent_points: u32,
+    /// The points the learned talents were bought with, which a reset returns.
+    /// `None` in a profile saved before this was recorded. [designed]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub talent_points_spent: Option<u32>,
     pub talent_physique_lv: u32,
     pub talent_mental_lv: u32,
     pub unlocked_talent_ids: Vec<i32>,
@@ -343,6 +347,7 @@ impl Default for LobbyMetaSave {
             deleted_mail_ids: Vec::new(),
             claimed_achievement_ids: Vec::new(),
             talent_points: 50,
+            talent_points_spent: None,
             talent_physique_lv: 1,
             talent_mental_lv: 1,
             unlocked_talent_ids: Vec::new(),

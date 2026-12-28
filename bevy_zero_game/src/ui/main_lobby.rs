@@ -357,7 +357,6 @@ pub(crate) enum LobbyAction {
     ShopBuyItem(i32),
     UpgradeTalentTier(u8),
     UnlockNextTalent(i32),
-    ResetTalents,
     OpenTalentOperate(i32),
     LearnOrUpgradeTalent(i32),
     ToggleEquipTalent(i32),
@@ -2888,7 +2887,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             if ctx.profile.lobby_meta.talent_points == 0 {
                 ctx.ui_state.status_toast = "No talent points available.".to_owned();
             } else {
-                ctx.profile.lobby_meta.talent_points -= 1;
+                spend_talent_points(&mut ctx.profile.lobby_meta, &ctx.configs, 1);
                 let lv = if tier == 0 {
                     ctx.profile.lobby_meta.talent_physique_lv += 1;
                     ctx.profile.lobby_meta.talent_physique_lv
@@ -2928,7 +2927,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 if ctx.profile.lobby_meta.talent_points < cost {
                     ctx.ui_state.status_toast = "Not enough talent points.".to_owned();
                 } else {
-                    ctx.profile.lobby_meta.talent_points -= cost;
+                    spend_talent_points(&mut ctx.profile.lobby_meta, &ctx.configs, cost);
                     ctx.profile.lobby_meta.unlocked_talent_ids.push(tid);
                     ctx.profile.lobby_meta.talent_levels.insert(gid, 1);
                     if !ctx.profile.lobby_meta.equipped_talent_ids.contains(&tid) {
@@ -2965,7 +2964,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     if ctx.profile.lobby_meta.talent_points < cost {
                         ctx.ui_state.status_toast = "Not enough talent points.".to_owned();
                     } else {
-                        ctx.profile.lobby_meta.talent_points -= cost;
+                        spend_talent_points(&mut ctx.profile.lobby_meta, &ctx.configs, cost);
                         ctx.profile.lobby_meta.unlocked_talent_ids.push(tid);
                         dispatch_lobby_op(ctx, LOBBY_OP_UPGRADE_TALENT, tid, 1, "");
                         persist_profile_with_toast(
@@ -2979,34 +2978,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     ctx.ui_state.status_toast = "All talents unlocked.".to_owned();
                 }
             }
-        }
-        LobbyAction::ResetTalents => {
-            let refunded = ctx.profile.lobby_meta.talent_physique_lv
-                + ctx.profile.lobby_meta.talent_mental_lv
-                + ctx.profile.lobby_meta.unlocked_talent_ids.len() as u32
-                + ctx
-                    .profile
-                    .lobby_meta
-                    .talent_levels
-                    .values()
-                    .map(|&v| u32::from(v))
-                    .sum::<u32>();
-            ctx.profile.lobby_meta.talent_physique_lv = 1;
-            ctx.profile.lobby_meta.talent_mental_lv = 1;
-            ctx.profile.lobby_meta.unlocked_talent_ids.clear();
-            ctx.profile.lobby_meta.equipped_talent_ids.clear();
-            ctx.profile.lobby_meta.talent_levels.clear();
-            for s in &mut ctx.profile.lobby_meta.talent_schemes {
-                s.clear();
-            }
-            ctx.profile.lobby_meta.talent_points =
-                (ctx.profile.lobby_meta.talent_points + refunded).max(50);
-            persist_profile_with_toast(
-                &ctx.profile,
-                &ctx.profile_storage.0,
-                &mut ctx.ui_state,
-                "Reset talent allocation.",
-            );
         }
         LobbyAction::OpenTalentOperate(gid) => {
             ctx.ui_state.selected_talent_group_id = gid;
@@ -3034,7 +3005,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 if ctx.profile.lobby_meta.talent_points < pt_cost {
                     ctx.ui_state.status_toast = "Insufficient talent points.".to_owned();
                 } else {
-                    ctx.profile.lobby_meta.talent_points -= pt_cost;
+                    spend_talent_points(&mut ctx.profile.lobby_meta, &ctx.configs, pt_cost);
                     ctx.profile
                         .lobby_meta
                         .talent_levels
@@ -3219,10 +3190,12 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
         LobbyAction::ConfirmResetTalents(use_coupons) => {
             ctx.ui_state.active_tab = LobbyTab::Native(NativeLobbyPanel::Talent);
             // Only the paid reset costs anything.
-            if use_coupons {
+            if use_coupons && spent_talent_points(&ctx.profile.lobby_meta, &ctx.configs) == 0 {
+                ctx.ui_state.status_toast = NOTHING_TO_RESET.to_owned();
+            } else if use_coupons {
                 ask_wallet(ctx, WalletRequest::new(LOBBY_OP_RESET_TALENT, 0, 0));
             } else {
-                let done = reset_talents(&mut ctx.profile);
+                let done = reset_talents(&mut ctx.profile, &ctx.configs);
                 persist_profile_with_toast(
                     &ctx.profile,
                     &ctx.profile_storage.0,
@@ -3809,13 +3782,53 @@ fn ask_wallet(ctx: &mut LobbyActionCtx, request: WalletRequest) {
     }
 }
 
-/// Takes every talent back and returns the points.
-pub(crate) fn reset_talents(profile: &mut PlayerProfileSave) -> String {
+/// Said when a reset would return nothing. [designed]
+const NOTHING_TO_RESET: &str = "No spent talent points to return.";
+
+/// What the learned talents of `meta` were bought with. A profile from before
+/// the record is counted at the least cfg asks for what it has, so a reset
+/// never returns more than was paid. [designed]
+fn spent_talent_points(meta: &crate::config::LobbyMetaSave, configs: &GameConfigs) -> u32 {
+    if let Some(spent) = meta.talent_points_spent {
+        return spent;
+    }
+    let tiers = meta.talent_physique_lv.saturating_sub(1) + meta.talent_mental_lv.saturating_sub(1);
+    let stars: u32 = meta
+        .talent_levels
+        .iter()
+        .flat_map(|(&group, &star)| (1..=i32::from(star)).map(move |s| (group, s)))
+        .filter_map(|(group, star)| {
+            let row = configs
+                .talent_cfgs2
+                .iter()
+                .find(|t| !t.is_forbidden && t.group_id == group && t.star == star)?;
+            // The first star is bought from the tree for `cost`.
+            let price = if star == 1 { row.cost } else { row.up_talent_cost.max(row.cost) };
+            Some(price.max(1) as u32)
+        })
+        .sum();
+    let singles: u32 = meta
+        .unlocked_talent_ids
+        .iter()
+        .filter_map(|id| configs.talent_cfgs.iter().find(|t| t.id == *id))
+        .map(|t| t.upgrade_tian_fu_quan.max(1) as u32)
+        .sum();
+    tiers + stars + singles
+}
+
+/// Takes `cost` points and records them, before the talent is learned.
+fn spend_talent_points(meta: &mut crate::config::LobbyMetaSave, configs: &GameConfigs, cost: u32) {
+    meta.talent_points_spent = Some(spent_talent_points(meta, configs).saturating_add(cost));
+    meta.talent_points -= cost;
+}
+
+/// Takes every talent back and returns the points spent on them.
+pub(crate) fn reset_talents(profile: &mut PlayerProfileSave, configs: &GameConfigs) -> String {
     let meta = &mut profile.lobby_meta;
-    let refunded = meta.talent_physique_lv
-        + meta.talent_mental_lv
-        + meta.unlocked_talent_ids.len() as u32
-        + meta.talent_levels.values().map(|&v| u32::from(v)).sum::<u32>();
+    let refunded = spent_talent_points(meta, configs);
+    if refunded == 0 {
+        return NOTHING_TO_RESET.to_owned();
+    }
     meta.talent_physique_lv = 1;
     meta.talent_mental_lv = 1;
     meta.unlocked_talent_ids.clear();
@@ -3824,7 +3837,8 @@ pub(crate) fn reset_talents(profile: &mut PlayerProfileSave) -> String {
     for s in &mut meta.talent_schemes {
         s.clear();
     }
-    meta.talent_points = (meta.talent_points + refunded).max(50);
+    meta.talent_points = meta.talent_points.saturating_add(refunded);
+    meta.talent_points_spent = Some(0);
     "Reset all talents and refunded points!".to_owned()
 }
 
@@ -3985,6 +3999,52 @@ mod establish_tests {
         // So the next claim moves on to the next achievement.
         let next = claim_next(&mut app);
         assert_eq!(next.lobby_meta.claimed_achievement_ids.len(), 2);
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
+    fn a_talent_reset_returns_exactly_what_was_spent() {
+        let file = format!("devx-talent-reset-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        let mut app = character_action_app(path.clone());
+        app.insert_resource(crate::config::load_small_configs_for_tests());
+        let meta = |app: &App| app.world().resource::<PlayerProfileSave>().lobby_meta.clone();
+        let fresh = meta(&app);
+        for _ in 0..100 {
+            act(&mut app, LobbyAction::ConfirmResetTalents(false));
+            act(&mut app, LobbyAction::ConfirmResetTalents(true));
+        }
+        assert_eq!(meta(&app), fresh, "nothing was spent");
+
+        let group = app.world().resource::<GameConfigs>().talent_cfgs2[0].group_id;
+        for _ in 0..2 {
+            act(&mut app, LobbyAction::UpgradeTalentTier(0));
+            act(&mut app, LobbyAction::LearnOrUpgradeTalent(group));
+            act(&mut app, LobbyAction::UnlockNextTalent(1));
+        }
+        let learned = meta(&app);
+        assert!(learned.talent_points < fresh.talent_points);
+        assert_eq!(
+            learned.talent_points + learned.talent_points_spent.unwrap(),
+            fresh.talent_points
+        );
+        for _ in 0..3 {
+            act(&mut app, LobbyAction::ConfirmResetTalents(false));
+            let reset = meta(&app);
+            assert_eq!(reset.talent_points, fresh.talent_points);
+            assert_eq!((reset.talent_physique_lv, reset.talent_mental_lv), (1, 1));
+            assert!(reset.unlocked_talent_ids.is_empty() && reset.talent_levels.is_empty());
+        }
+
+        // A profile from before the record gets no more than cfg asked.
+        let mut profile = PlayerProfileSave {
+            lobby_meta: learned.clone(),
+            ..default()
+        };
+        profile.lobby_meta.talent_points_spent = None;
+        reset_talents(&mut profile, app.world().resource::<GameConfigs>());
+        let returned = profile.lobby_meta.talent_points - learned.talent_points;
+        assert!(returned > 0 && returned <= learned.talent_points_spent.unwrap(), "{returned}");
         std::fs::remove_file(path).ok();
     }
 

@@ -144,7 +144,10 @@ fn deliver(ctx: &mut WalletCtx, request: &WalletRequest) -> Option<String> {
             let summary = hand_over(ctx, &format!("Event Task #{id}"), grants);
             Some(format!("Claimed Event #{id} ({summary})!"))
         }
-        LOBBY_OP_RESET_TALENT => Some(crate::ui::main_lobby::reset_talents(&mut ctx.profile)),
+        LOBBY_OP_RESET_TALENT => Some(crate::ui::main_lobby::reset_talents(
+            &mut ctx.profile,
+            &ctx.configs,
+        )),
         LOBBY_OP_REMODEL_ROLE => {
             let chosen = request.appearance.as_deref()?;
             // The preview is over: the chosen look is the role's now.
