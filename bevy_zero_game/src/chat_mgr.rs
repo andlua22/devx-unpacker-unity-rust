@@ -440,6 +440,27 @@ impl ChatMgr {
         })
     }
 
+    /// The line typed in battle, as it goes to the battle server. A command is the
+    /// server's to read, so it passes as typed; other lines keep the battle
+    /// channel's cooldown, length cap and word list.
+    pub fn prepare_battle_line(
+        &mut self,
+        raw: &str,
+        now_secs: f64,
+        configs: &GameConfigs,
+    ) -> Result<String, ChatSendError> {
+        let line = raw.trim();
+        if line.starts_with('/') {
+            return Ok(line.to_owned());
+        }
+        let selected = std::mem::replace(&mut self.active_channel, ChatChannel::BattleSession);
+        let checked = self.validate_and_prepare_send(line, now_secs, false, configs);
+        self.active_channel = selected;
+        checked?;
+        self.last_sent_at[ChatChannel::BattleSession.as_u8() as usize] = Some(now_secs);
+        Ok(line.to_owned())
+    }
+
     /// Records a sent local message and updates cooldown timestamp.
     #[allow(clippy::too_many_arguments)]
     pub fn record_local_sent(

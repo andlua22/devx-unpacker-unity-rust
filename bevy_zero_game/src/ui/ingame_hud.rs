@@ -203,7 +203,8 @@ pub struct InGameHudPlugin;
 
 impl Plugin for InGameHudPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<LoadingSceneTimer>()
+        app.add_plugins(crate::ui::battle_chat::BattleChatPlugin)
+            .init_resource::<LoadingSceneTimer>()
             .init_resource::<CraftUiCatalog>()
             .add_systems(OnEnter(AppState::LoadingScene), spawn_loading_scene_ui)
             .add_systems(
@@ -461,8 +462,6 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         "btn_seflAim",
         "btn_czwrj",
         "btn_quick_mark",
-        "btn_quckChat",
-        "chat",
         "m_shengyin",
         "m_leftTop",
         "m_kills",
@@ -750,6 +749,8 @@ fn spawn_ingame_hud(
                     "btn_opRepair".to_owned(),
                     "btn_opChangeSkin".to_owned(),
                     "btn_opRecycle".to_owned(),
+                    "btn_chat".to_owned(),
+                    "btn_quckChat".to_owned(),
                 ]);
                 let opts = UiRetainedOptions {
                     fullscreen: true,
@@ -1148,6 +1149,7 @@ fn spawn_ingame_hud(
         });
 
     if let Some(holder) = holder_opt {
+        crate::ui::battle_chat::spawn_battle_chat(&mut commands, &holder.bound, holder.frame_scale);
         let operates = OperatesPanel {
             root: holder.bound.first("m_operatesPanel"),
             upgrade_btn: holder.bound.first("btn_opUp"),
@@ -2134,11 +2136,8 @@ fn update_ingame_survival_widgets(
             .is_some();
     if let Ok(mut pill) = hint_pill_q.single_mut() {
         let show_build_ui = hud.survival.build_mode;
-        pill.bottom = if show_build_ui {
-            Val::Px(312.0 * h_scale)
-        } else {
-            Val::Px(132.0)
-        };
+        // Above the chat line of the panel.
+        pill.bottom = Val::Px(if show_build_ui { 312.0 } else { 240.0 } * h_scale);
         let show = !show_scope_early
             && !hud.survival.craft_menu_open && !hud.survival.map_open
             && (hud.survival.aimed_health.is_some() || hud.survival.action_prompt

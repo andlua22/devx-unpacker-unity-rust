@@ -141,7 +141,7 @@ pub fn action_label(configs: &GameConfigs, profile: &PlayerProfileSave, id: i32)
 }
 
 pub fn playable_action(id: i32) -> bool {
-    matches!(id, 1..=4 | 6..=11 | 20..=24 | 500 | 501 | 508 | 600..=608 | 700..=716 | 718..=721 | 800 | 802..=805 | 900..=904)
+    matches!(id, 1..=4 | 6..=11 | 20..=24 | 305 | 500 | 501 | 508 | 600..=608 | 700..=716 | 718..=721 | 800 | 802..=805 | 900..=904)
 }
 
 pub fn nutrition(item: &crate::config::ItemCfgEntry) -> Option<(f32, f32)> {
@@ -217,7 +217,7 @@ impl GameActions {
     }
 }
 
-fn sample_actions(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, configs: Res<GameConfigs>, profile: Res<PlayerProfileSave>, mut actions: ResMut<GameActions>) {
+pub(crate) fn sample_actions(keys: Res<ButtonInput<KeyCode>>, mouse: Res<ButtonInput<MouseButton>>, configs: Res<GameConfigs>, profile: Res<PlayerProfileSave>, mut actions: ResMut<GameActions>) {
     let held: Vec<_> = keys.get_pressed().copied().filter_map(unity_key).chain(mouse.get_pressed().copied().filter_map(unity_mouse)).collect();
     let down: Vec<_> = keys.get_just_pressed().copied().filter_map(unity_key).chain(mouse.get_just_pressed().copied().filter_map(unity_mouse)).collect();
     actions.sample(&configs, &profile, &held, &down);
