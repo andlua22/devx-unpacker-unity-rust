@@ -535,6 +535,20 @@ impl ServerWorld {
             return Ok(existing_id);
         }
 
+        // A client that crashed, or whose Disconnect was lost, leaves its player behind. It is
+        // put away as a leaving player is, so that this join gets its state. A player that still
+        // speaks is left alone.
+        let silent = self
+            .addr_to_id
+            .iter()
+            .filter_map(|(&old, id)| Some((old, self.players.get(id)?)))
+            .filter(|(_, p)| p.account_name == account_name && self.tick.wrapping_sub(p.last_heard_tick) >= SILENT_PLAYER_TICKS)
+            .max_by_key(|(_, p)| p.last_heard_tick)
+            .map(|(old, _)| old);
+        if let Some(old) = silent {
+            self.remove_addr(&old);
+        }
+
         if self.players.len() >= MAX_PLAYERS {
             // Free a virtual stress-test slot if one exists before rejecting a human connection.
             if let Some(&bot_id) = self
@@ -1463,6 +1477,9 @@ impl NetServerHandle {
                     self.send_to(src, reply);
                 }
                 PacketKind::Ping { client_time_ms } => {
+                    if let Some(player) = self.world.addr_to_id.get(&src).and_then(|id| self.world.players.get_mut(id)) {
+                        player.last_heard_tick = self.world.tick;
+                    }
                     let pong = PacketKind::Pong {
                         client_time_ms,
                         server_tick: self.world.tick,
@@ -1550,6 +1567,9 @@ pub enum ClientLinkPhase {
 
 /// How long a client waits for the first reply of a server.
 const CONNECT_TIMEOUT_MS: u64 = 10_000;
+/// A connected client pings twice a second. After this long without a word from it, a Hello for
+/// its account takes its player over. [designed]
+const SILENT_PLAYER_TICKS: u32 = 3 * TICK_HZ as u32;
 
 pub(crate) fn accept_sequence(previous: &mut Option<u32>, next: u32) -> bool {
     if previous.is_some_and(|last| !super::inventory::revision_is_newer(next, last)) { return false; }
@@ -3841,6 +3861,55 @@ mod tests {
         let client = join(&mut server, &|c| c.local_player_id.is_some() && c.progress.is_some());
         assert_eq!(told(&client), [57008]);
         let player = &server.world.players[&client.local_player_id.unwrap()];
+        assert!(player.craft_context.learned_drawings.contains(&57008));
+        assert_eq!(player.kept, kept);
+    }
+
+    #[test]
+    fn a_rejoin_without_a_disconnect_takes_the_silent_player_over() {
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Lost Disconnect").unwrap();
+        let step = |server: &mut NetServerHandle| {
+            std::thread::sleep(Duration::from_millis(1));
+            server.poll_and_step(0.0);
+        };
+        let join = |server: &mut NetServerHandle| {
+            let mut client = NetClientState::default();
+            client.connect(server.local_addr(), "3.14.0.0", "Account_A", 8).unwrap();
+            let joined = (0..200).any(|_| {
+                step(server);
+                client.poll_receive("Account_A", "3.14.0.0", 8);
+                client.local_player_id.is_some() && client.progress.is_some()
+            });
+            assert!(joined, "the server did not answer");
+            client
+        };
+        let mut first = join(&mut server);
+        let pid = first.local_player_id.unwrap();
+        let player = server.world.players.get_mut(&pid).unwrap();
+        player.craft_context.learned_drawings.insert(57008);
+        player.kept.equipment[0] = 54001;
+        let kept = player.kept.clone();
+
+        // A ping is enough to keep the player: the second client of the account is another one.
+        for _ in 0..SILENT_PLAYER_TICKS {
+            step(&mut server);
+        }
+        first.send_kind(PacketKind::Ping { client_time_ms: 0 });
+        step(&mut server);
+        let mut second = join(&mut server);
+        assert_eq!(server.world.players.len(), 2);
+        second.disconnect();
+        step(&mut server);
+        assert_eq!(server.world.players.len(), 1);
+
+        // The first client is gone without a word.
+        for _ in 0..SILENT_PLAYER_TICKS {
+            step(&mut server);
+        }
+        let third = join(&mut server);
+        assert_eq!(server.world.players.len(), 1);
+        let player = &server.world.players[&third.local_player_id.unwrap()];
+        assert_ne!(player.player_id, pid);
         assert!(player.craft_context.learned_drawings.contains(&57008));
         assert_eq!(player.kept, kept);
     }
