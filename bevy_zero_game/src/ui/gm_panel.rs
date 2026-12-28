@@ -127,14 +127,27 @@ fn make_item_grant(
     }
 }
 
-fn grant_items(ctx: &mut GmCmdCtx<'_>, grants: &[RewardItemGrant]) {
-    for grant in grants {
+/// Gives a depot item to the profile and any other item to the battle bag. An account
+/// item that the depot does not take is given to neither: it leaves `grants`, and
+/// its name goes into `refused`.
+fn grant_items(
+    ctx: &mut GmCmdCtx<'_>,
+    grants: &mut Vec<RewardItemGrant>,
+    refused: &mut Vec<String>,
+) {
+    let account = crate::crafting::account_item_ids(ctx.configs);
+    grants.retain(|grant| {
         if crate::store_mgr::StoreMgr::is_depot_item(grant.item_id, ctx.configs) {
             apply_grants_to_profile(ctx.profile, std::slice::from_ref(grant), ctx.configs);
         } else if ctx.configs.item_cfgs.iter().any(|item| item.id == grant.item_id) {
+            if account.contains(&grant.item_id) {
+                refused.push(format!("{} (#{})", grant.name, grant.item_id));
+                return false;
+            }
             ctx.gm.enqueue_world(GmWorldCmd::GrantBagItem { item_id: grant.item_id, num: grant.count.min(i32::MAX as u64) as i32 });
         }
-    }
+        true
+    });
 }
 
 /// Gives a GM's drop, money included; a player's money comes from the server.
@@ -205,6 +218,7 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
         }
     }
     let args: Vec<&str> = parts.collect();
+    let mut refused = Vec::new();
 
     let summary = match cmd.as_str() {
         "additem" => {
@@ -221,10 +235,12 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                 .and_then(|s| s.parse::<u64>().ok())
                 .unwrap_or(1)
                 .clamp(1, 9999);
-            let grants = vec![make_item_grant(ctx.configs, ctx.l10n, item_id, count)];
+            let mut grants = vec![make_item_grant(ctx.configs, ctx.l10n, item_id, count)];
             let item_label = grants[0].name.clone();
-            grant_items(ctx, &grants);
-            if let Some(ref mut rm) = ctx.reward_mgr {
+            grant_items(ctx, &mut grants, &mut refused);
+            if !grants.is_empty()
+                && let Some(ref mut rm) = ctx.reward_mgr
+            {
                 rm.show_rewards(format!("GM Grant: {item_label}"), grants);
             }
             format!("Granted {item_label} (#{item_id}) x{count}")
@@ -244,12 +260,12 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                     grants.push(make_item_grant(ctx.configs, ctx.l10n, id, count));
                 }
             }
+            grant_items(ctx, &mut grants, &mut refused);
             let n = grants.len();
-            if !grants.is_empty() {
-                grant_items(ctx, &grants);
-                if let Some(ref mut rm) = ctx.reward_mgr {
-                    rm.show_rewards(format!("GM Range {start}..={hi}"), grants);
-                }
+            if !grants.is_empty()
+                && let Some(ref mut rm) = ctx.reward_mgr
+            {
+                rm.show_rewards(format!("GM Range {start}..={hi}"), grants);
             }
             format!("Granted {n} config items across {start}..={hi} x{count}")
         }
@@ -302,11 +318,11 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                 (50047, 150),
                 (56008, 120),
             ];
-            let grants = mats
+            let mut grants = mats
                 .iter()
                 .map(|&(id, qty)| make_item_grant(ctx.configs, ctx.l10n, id, qty))
                 .collect::<Vec<_>>();
-            grant_items(ctx, &grants);
+            grant_items(ctx, &mut grants, &mut refused);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM Crafting Materials", grants);
             }
@@ -314,11 +330,11 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
         }
         "allweapon" => {
             let ids = [52001, 52002, 52003, 52004, 52005, 52006, 52901];
-            let grants = ids
+            let mut grants = ids
                 .iter()
                 .map(|&id| make_item_grant(ctx.configs, ctx.l10n, id, 1))
                 .collect::<Vec<_>>();
-            grant_items(ctx, &grants);
+            grant_items(ctx, &mut grants, &mut refused);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM All Weapons", grants);
             }
@@ -334,11 +350,11 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                     break;
                 }
             }
-            let grants = ids
+            let mut grants = ids
                 .iter()
                 .map(|&id| make_item_grant(ctx.configs, ctx.l10n, id, 1))
                 .collect::<Vec<_>>();
-            grant_items(ctx, &grants);
+            grant_items(ctx, &mut grants, &mut refused);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM All Equipment", grants);
             }
@@ -346,11 +362,11 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
         }
         "all_bullet" => {
             let bullets = [(53501, 300u64), (53502, 300), (53503, 180), (53511, 20), (54001, 250)];
-            let grants = bullets
+            let mut grants = bullets
                 .iter()
                 .map(|&(id, qty)| make_item_grant(ctx.configs, ctx.l10n, id, qty))
                 .collect::<Vec<_>>();
-            grant_items(ctx, &grants);
+            grant_items(ctx, &mut grants, &mut refused);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM Full Ammo Pack", grants);
             }
@@ -358,11 +374,11 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
         }
         "all_part" => {
             let parts = [(50051, 5u64), (50038, 10), (50013, 20)];
-            let grants = parts
+            let mut grants = parts
                 .iter()
                 .map(|&(id, qty)| make_item_grant(ctx.configs, ctx.l10n, id, qty))
                 .collect::<Vec<_>>();
-            grant_items(ctx, &grants);
+            grant_items(ctx, &mut grants, &mut refused);
             if let Some(ref mut rm) = ctx.reward_mgr {
                 rm.show_rewards("GM Vehicle Parts & Medicals", grants);
             }
@@ -460,6 +476,26 @@ pub fn execute_gm_command(raw: &str, ctx: &mut GmCmdCtx<'_>) -> String {
                 a.show(msg.clone());
             }
             msg
+        }
+    };
+
+    let summary = match refused.first() {
+        None => summary,
+        Some(first) => {
+            let notice = if refused.len() == 1 {
+                format!("{first} is an account item; it cannot go into the battle bag")
+            } else {
+                format!("{} account items cannot go into the battle bag, such as {first}", refused.len())
+            };
+            if let Some(ref mut a) = ctx.alert_mgr {
+                a.show(notice.clone());
+            }
+            // A single refused item granted nothing; a range or a pack reports both.
+            if cmd == "additem" {
+                notice
+            } else {
+                format!("{summary}. {notice}")
+            }
         }
     };
 
@@ -979,6 +1015,72 @@ impl Plugin for GmPanelPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gm_and_chat_refuse_account_items_with_a_notice() {
+        let configs = crate::config::load_item_configs_for_tests();
+        let l10n = LocalizationDb::default();
+        let mut profile = PlayerProfileSave::default();
+        let mut reward_mgr = RewardShowMgr::default();
+        let mut alert_mgr = AlertMgr::default();
+        let mut gm = GmPanelState::default();
+        let mut ctx = GmCmdCtx {
+            configs: &configs,
+            l10n: &l10n,
+            profile: &mut profile,
+            reward_mgr: Some(&mut reward_mgr),
+            alert_mgr: Some(&mut alert_mgr),
+            gm: &mut gm,
+        };
+
+        // Gold, an avatar, a price of the lobby shop and a pass box, typed in
+        // the panel or in chat. None is a depot item.
+        for command in ["additem 1", "/gm additem 900000000", "additem 70035 5", "gm additem 31101"] {
+            let answer = execute_gm_command(command, &mut ctx);
+            assert!(answer.contains("cannot go into the battle bag"), "{command}: {answer}");
+            assert!(!answer.contains("Granted"), "{command}: {answer}");
+        }
+        assert!(ctx.gm.pending_world_cmds.is_empty());
+        assert!(ctx.profile.lobby_store_items.is_empty());
+        assert!(ctx.reward_mgr.as_ref().unwrap().active.is_none());
+        let alerts = ctx.alert_mgr.as_ref().unwrap();
+        assert!(alerts.active_text().is_some() || alerts.queued_len() > 0);
+
+        // A range keeps what may be granted: the defibrillator 8 to the bag, the
+        // horn 5 and the card 7 to the depot, the rest refused.
+        let answer = execute_gm_command("additemregion 1 10", &mut ctx);
+        assert!(answer.contains("account items cannot go into the battle bag"), "{answer}");
+        assert_eq!(ctx.gm.pending_world_cmds, [GmWorldCmd::GrantBagItem { item_id: 8, num: 1 }]);
+        assert!(ctx.profile.lobby_store_items.iter().all(|item| [5, 7].contains(&item.item_id)));
+
+        // Every account item that the depot does not take, at once.
+        ctx.gm.pending_world_cmds.clear();
+        let account = crate::crafting::account_item_ids(&configs);
+        let mut grants: Vec<_> = configs
+            .item_cfgs
+            .iter()
+            .filter(|item| {
+                account.contains(&item.id)
+                    && !crate::store_mgr::StoreMgr::is_depot_item(item.id, &configs)
+            })
+            .map(|item| RewardItemGrant {
+                drop_type: 3,
+                item_id: item.id,
+                count: 1,
+                is_binding: false,
+                name: String::new(),
+                icon_path: None,
+                quality: 1,
+            })
+            .collect();
+        let count = grants.len();
+        assert!(count > 1000);
+        let mut refused = Vec::new();
+        grant_items(&mut ctx, &mut grants, &mut refused);
+        assert!(grants.is_empty());
+        assert_eq!(refused.len(), count);
+        assert!(ctx.gm.pending_world_cmds.is_empty());
+    }
 
     #[test]
     fn gm_panel_defaults_closed_and_executes_commands() {

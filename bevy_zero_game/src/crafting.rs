@@ -14,6 +14,64 @@ use crate::config::{
     DecodedOcFile, DrawingCfgEntry, GameConfigs, ItemCfgEntry, resolve_assets_root,
 };
 
+/// ItemCfg types of lobby goods, such as avatars, head frames, skins, coupons, gift
+/// boxes, mecha parts and trial cards. [designed]
+const ACCOUNT_ITEM_TYPES: [i32; 28] = [
+    37, 63, 123, 132, 133, 134, 135, 136, 137, 138, 142, 145, 146, 148, 149, 150, 152, 153, 154,
+    155, 156, 160, 161, 169, 176, 196, 197, 212,
+];
+
+/// The ids under 100 are currencies, points, cards and horns, except the two
+/// defibrillators a downed player uses in a match. [designed]
+const DEFIBRILLATOR_IDS: [i32; 2] = [8, 99];
+
+/// The items that belong to the account (the lobby's StoreMgr) and never enter a
+/// battle bag (BagMgr). The original keeps the two containers apart; which ItemCfg
+/// rows fall on each side is not in its client, so this rule is [designed]: what
+/// the depot holds, what the lobby shop takes as a price, the lobby goods by type,
+/// and the ids under 100 but the defibrillators.
+pub fn account_item_ids(configs: &GameConfigs) -> BTreeSet<i32> {
+    // The depot's sources, as in StoreMgr::is_depot_item.
+    let depot = configs.item_cfgs.iter().filter(|item| item.sell_scene == 1).map(|item| item.id)
+        .chain(configs.gun_skin_cfgs.iter().map(|skin| skin.skin_id))
+        .chain(configs.build_skin_cfgs.iter().map(|skin| skin.skin_id))
+        .chain(configs.equip_skin_cfgs.iter().map(|skin| skin.skin_id))
+        .chain(configs.swim_skin_cfgs.iter().map(|skin| skin.skin_id))
+        .chain(configs.penqi_skin_cfgs.iter().map(|skin| skin.skin_id))
+        .chain(configs.role_suit_skin_cfgs.iter().map(|skin| skin.suit_id))
+        .chain(configs.equip_suit_skin_cfgs.iter().map(|skin| skin.suit_id))
+        .chain(configs.role_fashions.iter().map(|fashion| fashion.fashion_id))
+        .chain(configs.action_cfgs.iter().map(|action| action.id));
+    let lobby_shop = configs
+        .shop_cfgs
+        .iter()
+        .filter(|shop| shop.is_gs_shop)
+        .flat_map(|shop| [shop.shop_to_item_id, shop.cost_item_id]);
+    let by_type = configs
+        .item_cfgs
+        .iter()
+        .filter(|item| ACCOUNT_ITEM_TYPES.contains(&item.item_type))
+        .map(|item| item.id);
+    let under_100 = (1..100).filter(|id| !DEFIBRILLATOR_IDS.contains(id));
+    depot
+        .chain(lobby_shop)
+        .chain(by_type)
+        .chain(under_100)
+        .filter(|&id| id > 0)
+        .collect()
+}
+
+fn read_rows<T: serde::de::DeserializeOwned + Default>(
+    directory: &std::path::Path,
+    file: &str,
+) -> Result<Vec<T>, CraftError> {
+    let error = |message: String| CraftError::Config(format!("{file}: {message}"));
+    let raw = std::fs::read_to_string(directory.join(file)).map_err(|e| error(e.to_string()))?;
+    let decoded: DecodedOcFile<T> =
+        serde_json::from_str(&raw).map_err(|e| error(e.to_string()))?;
+    Ok(decoded.records)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ItemAmount {
     pub item_id: i32,
@@ -69,6 +127,10 @@ impl ItemInventory {
             if catalog.item(item_id).is_none() {
                 return Err(CraftError::UnknownItem(item_id));
             }
+            // Every way into a battle inventory comes through here.
+            if catalog.is_account_item(item_id) {
+                return Err(CraftError::AccountItem(item_id));
+            }
             self.amount(item_id)
                 .checked_add(num)
                 .ok_or(CraftError::QuantityOverflow)?;
@@ -122,6 +184,7 @@ fn aggregate_amounts(amounts: &[ItemAmount]) -> Result<BTreeMap<i32, i32>, Craft
 pub struct CraftCatalog {
     pub items: BTreeMap<i32, ItemCfgEntry>,
     pub drawings: BTreeMap<i32, DrawingCfgEntry>,
+    account_items: BTreeSet<i32>,
 }
 
 impl CraftCatalog {
@@ -139,30 +202,44 @@ impl CraftCatalog {
                 .cloned()
                 .map(|r| (r.id, r))
                 .collect(),
+            account_items: account_item_ids(configs),
         }
+    }
+
+    /// Whether the account owns this item, so that it cannot enter a battle inventory.
+    pub fn is_account_item(&self, item_id: i32) -> bool {
+        self.account_items.contains(&item_id)
     }
 
     pub fn load_default() -> Result<Self, CraftError> {
         let directory = resolve_assets_root().join("config");
-        let item_rows: DecodedOcFile<ItemCfgEntry> = serde_json::from_str(
-            &std::fs::read_to_string(directory.join("cfg.ItemCfg.json"))
-                .map_err(|e| CraftError::Config(e.to_string()))?,
-        )
-        .map_err(|e| CraftError::Config(e.to_string()))?;
-        let drawing_rows: DecodedOcFile<DrawingCfgEntry> = serde_json::from_str(
-            &std::fs::read_to_string(directory.join("cfg.DrawingCfg.json"))
-                .map_err(|e| CraftError::Config(e.to_string()))?,
-        )
-        .map_err(|e| CraftError::Config(e.to_string()))?;
+        let directory = directory.as_path();
+        // Only the tables that the catalog and the account rule read.
+        let configs = GameConfigs {
+            item_cfgs: read_rows(directory, "cfg.ItemCfg.json")?,
+            drawing_cfgs: read_rows(directory, "cfg.DrawingCfg.json")?,
+            shop_cfgs: read_rows(directory, "cfg.ShopCfg.json")?,
+            gun_skin_cfgs: read_rows(directory, "cfg.GunSkinCfg.json")?,
+            build_skin_cfgs: read_rows(directory, "cfg.BuildSkinCfg.json")?,
+            equip_skin_cfgs: read_rows(directory, "cfg.EquipSkinCfg.json")?,
+            swim_skin_cfgs: read_rows(directory, "cfg.SwimSkinCfg.json")?,
+            penqi_skin_cfgs: read_rows(directory, "cfg.PenQiSkinCfg.json")?,
+            role_suit_skin_cfgs: read_rows(directory, "cfg.RoleSuitSkinCfg.json")?,
+            equip_suit_skin_cfgs: read_rows(directory, "cfg.EquipSuitSkinCfg.json")?,
+            role_fashions: read_rows(directory, "cfg.RoleFashionCfg.json")?,
+            action_cfgs: read_rows(directory, "cfg.ActionCfg.json")?,
+            ..Default::default()
+        };
+        let account_items = account_item_ids(&configs);
         let mut items = BTreeMap::new();
-        for item in item_rows.records {
+        for item in configs.item_cfgs {
             if item.id <= 0 || items.contains_key(&item.id) {
                 return Err(CraftError::Config("Invalid or duplicate ItemCfg ID".into()));
             }
             items.insert(item.id, item);
         }
         let mut drawings = BTreeMap::new();
-        for drawing in drawing_rows.records {
+        for drawing in configs.drawing_cfgs {
             if drawing.id <= 0 || drawings.contains_key(&drawing.id) {
                 return Err(CraftError::Config(
                     "Invalid or duplicate DrawingCfg ID".into(),
@@ -170,7 +247,11 @@ impl CraftCatalog {
             }
             drawings.insert(drawing.id, drawing);
         }
-        let catalog = Self { items, drawings };
+        let catalog = Self {
+            items,
+            drawings,
+            account_items,
+        };
         for drawing in catalog.drawings.values() {
             catalog.materials_for(drawing, 1)?;
             catalog.output_for(drawing)?;
@@ -508,6 +589,8 @@ pub fn modified_create_seconds(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CraftError {
     UnknownItem(i32),
+    /// The account owns the item, so no battle inventory takes it.
+    AccountItem(i32),
     UnknownDrawing(i32),
     DuplicateItem(i32),
     InvalidQuantity,
@@ -534,6 +617,9 @@ impl fmt::Display for CraftError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::UnknownItem(id) => write!(formatter, "Unknown item {id}"),
+            Self::AccountItem(id) => {
+                write!(formatter, "Item {id} belongs to the account, not the battle bag")
+            }
             Self::UnknownDrawing(id) => write!(formatter, "Unknown recipe {id}"),
             Self::DuplicateItem(id) => write!(formatter, "Duplicate inventory item {id}"),
             Self::InvalidQuantity => formatter.write_str("Invalid production quantity"),
@@ -794,6 +880,61 @@ mod tests {
             );
         }
         assert!(ItemInventory::from_counts(catalog, [(50001, 1), (50001, 2)]).is_err());
+    }
+
+    #[test]
+    fn no_account_item_enters_an_inventory_by_any_of_its_writers() {
+        let catalog = catalog();
+        let account: Vec<i32> = catalog
+            .items
+            .keys()
+            .copied()
+            .filter(|&id| catalog.is_account_item(id))
+            .collect();
+        assert!(account.len() > 13_000);
+        let mut bag = inventory(&[(50001, 5)]);
+        let before = bag.clone();
+        for id in account {
+            let refused = Err(CraftError::AccountItem(id));
+            assert_eq!(bag.add(catalog, id, 1), refused);
+            // Nothing of a mixed grant goes in.
+            let mixed = [ItemAmount { item_id: 50001, num: 1 }, ItemAmount { item_id: id, num: 1 }];
+            assert_eq!(bag.add_atomic(catalog, &mixed), refused);
+            assert_eq!(
+                ItemInventory::from_counts(catalog, [(id, 1)]).map(|_| ()),
+                refused
+            );
+        }
+        assert_eq!(bag, before);
+    }
+
+    /// The server reads the tables itself and the client hands over its own; both
+    /// must split the items the same way, and leave out nothing the depot takes.
+    #[test]
+    fn the_account_rule_is_one_on_both_sides_and_covers_the_depot() {
+        let catalog = catalog();
+        let configs = crate::config::load_item_configs_for_tests();
+        assert_eq!(catalog.account_items, account_item_ids(&configs));
+        for item in &configs.item_cfgs {
+            if crate::store_mgr::StoreMgr::is_depot_item(item.id, &configs) {
+                assert!(catalog.is_account_item(item.id), "depot item {}", item.id);
+            }
+        }
+        // Gold, the badge, a horn, a price of the lobby shop, an avatar, a pass box.
+        for id in [1, 4, 6, 70035, 900_000_000, 31101] {
+            assert!(catalog.is_account_item(id), "account item {id}");
+        }
+        // The defibrillators, wood, ammunition, a bandage and a craftable vehicle.
+        for id in [8, 99, 50001, 53202, 55101, 86001] {
+            assert!(catalog.item(id).is_some(), "ItemCfg row {id}");
+            assert!(!catalog.is_account_item(id), "battle item {id}");
+        }
+        for drawing in catalog.drawings.values() {
+            assert!(!catalog.is_account_item(drawing.target_item_id), "drawing {}", drawing.id);
+            for material in &drawing.material {
+                assert!(!catalog.is_account_item(material.item_id), "drawing {}", drawing.id);
+            }
+        }
     }
 
     #[test]

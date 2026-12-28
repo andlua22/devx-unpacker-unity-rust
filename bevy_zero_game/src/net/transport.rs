@@ -349,10 +349,10 @@ impl ServerWorld {
     }
 
     pub fn gm_grant_local_item(&mut self, item_id: i32, num: i32) {
-        let catalog = self.craft_catalog.clone();
         for p in self.players.values_mut() {
             if !p.is_bot {
-                let _ = p.inventory.add(&catalog, item_id, num);
+                // An account item is refused here as in every other grant.
+                let _ = p.inventory.add(&self.craft_catalog, item_id, num);
             }
         }
         self.world_rev = self.world_rev.wrapping_add(1);
@@ -2514,6 +2514,91 @@ mod tests {
     }
 
     #[test]
+    fn every_server_grant_path_refuses_an_account_item() {
+        use crate::net::protocol::OP_LOOT_DROP;
+        use crate::world_physics::{LootDropKind, ReplicatedLootDrop};
+        let (mut world, address, pid) = world_with_player();
+        let before = world.players[&pid].inventory.clone();
+        let account: Vec<i32> = world
+            .craft_catalog
+            .items
+            .keys()
+            .copied()
+            .filter(|&id| world.craft_catalog.is_account_item(id))
+            .collect();
+        assert!(account.len() > 13_000);
+        // The GM's grant.
+        for &id in &account {
+            world.gm_grant_local_item(id, 1);
+        }
+        // The grant that gathering, kills, wrecks, electricity and refunds use.
+        let player = world.players.get_mut(&pid).unwrap();
+        for &id in &account {
+            player.grant(&world.craft_catalog, &[(id, 1)]);
+        }
+        assert_eq!(player.inventory, before);
+        // Picking a stack up: it stays on the ground.
+        let pos = player.pos;
+        world.loot_drops = vec![ReplicatedLootDrop {
+            id: 100,
+            kind: LootDropKind::DropSack,
+            pos,
+            ammo_bonus: 0,
+            wood_bonus: 0,
+            stone_bonus: 0,
+            iron_bonus: 0,
+            bandage_bonus: 0,
+            item: Some((31101, 1)),
+            ttl_secs: 240.0,
+        }];
+        world.apply_world_op(&address, OP_LOOT_DROP, 100, 0, 0, [0.0; 3]);
+        assert_eq!(world.loot_drops.len(), 1);
+        assert_eq!(world.players[&pid].inventory, before);
+        // Finished production, were a recipe ever to make one.
+        let drawing = world.craft_catalog.drawings.get_mut(&57100).unwrap();
+        drawing.target_item_id = 31101;
+        let player = world.players.get_mut(&pid).unwrap();
+        player.craft_queue.entries.push_back(crate::crafting::CraftQueueEntry {
+            drawing_id: 57100,
+            remaining_count: 1,
+            remaining_seconds: 1.0,
+            batch_seconds: 1.0,
+            facility_id: -1,
+        });
+        world.step_sim(2.0);
+        assert_eq!(world.players[&pid].inventory, before);
+        assert_eq!(world.players[&pid].craft_queue.entries.len(), 1);
+    }
+
+    #[test]
+    fn every_server_producer_is_admitted_to_the_battle_bag() {
+        let (world, ..) = world_with_player();
+        let catalog = &world.craft_catalog;
+        // The starter bag, which panics on a refused row.
+        let starter = initial_inventory(catalog);
+        let mut produced: Vec<i32> = starter.counts().keys().copied().collect();
+        // Gathering, generated sacks, kills, wrecks and electricity.
+        produced.extend([
+            WOOD_ITEM_ID,
+            CLOTH_ITEM_ID,
+            STONE_ITEM_ID,
+            IRON_ITEM_ID,
+            RIFLE_AMMO_ITEM_ID,
+            BANDAGE_ITEM_ID,
+        ]);
+        // What demolishing and picking up a building give back.
+        for kind in BuildPieceKind::ALL {
+            produced.extend(crate::sim::building::place_cost(&world.tables, kind).map(|cost| cost.0));
+        }
+        // Production.
+        produced.extend(catalog.drawings.values().map(|drawing| drawing.target_item_id));
+        for id in produced {
+            let mut bag = ItemInventory::default();
+            assert_eq!(bag.add(catalog, id, 1), Ok(()), "item {id}");
+        }
+    }
+
+    #[test]
     fn discarded_stacks_come_back_exactly_on_pickup() {
         let (mut world, address, pid) = world_with_player();
         let gun = crate::bag_mgr::STARTER_HAND_ITEMS[0];
@@ -2940,8 +3025,9 @@ mod tests {
             .craft_catalog
             .items
             .keys()
-            .take(300)
             .copied()
+            .filter(|&id| !server.world.craft_catalog.is_account_item(id))
+            .take(300)
             .collect();
         let amounts: Vec<_> = ids
             .iter()
