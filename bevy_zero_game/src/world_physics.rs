@@ -689,6 +689,8 @@ pub enum LootDropKind {
     DropSack = 0,
     NormalCrate = 1,
     SeniorCrate = 2,
+    /// What a dead player carried. Nothing makes one yet.
+    DeathBox = 3,
 }
 
 impl LootDropKind {
@@ -696,6 +698,7 @@ impl LootDropKind {
         match v {
             0 => Self::DropSack,
             1 => Self::NormalCrate,
+            3 => Self::DeathBox,
             _ => Self::SeniorCrate,
         }
     }
@@ -705,12 +708,14 @@ impl LootDropKind {
             Self::DropSack => "Field Loot Bag",
             Self::NormalCrate => "Supply Drop",
             Self::SeniorCrate => "Senior War Crate",
+            Self::DeathBox => "Death Box",
         }
     }
 
     pub fn glb_stem(self) -> &'static str {
         match self {
-            Self::DropSack => "wupin_madai_low",
+            // [DESIGNED] a death box looks like a sack for now.
+            Self::DropSack | Self::DeathBox => "wupin_madai_low",
             Self::NormalCrate => "normalbox",
             Self::SeniorCrate => "seniorbox",
         }

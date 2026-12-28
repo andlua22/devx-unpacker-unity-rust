@@ -81,6 +81,8 @@ impl ServerWorld {
 
     pub(crate) fn spawn_loot_drop(&mut self, kind: LootDropKind, pos: Vec3) {
         let (ammo, wood, stone, iron, bandages) = match kind {
+            // A death box holds what its owner carried, nothing more.
+            LootDropKind::DeathBox => (0, 0, 0, 0, 0),
             LootDropKind::DropSack => (15, 25, 12, 8, 1),
             LootDropKind::NormalCrate => (30, 40, 20, 14, 2),
             LootDropKind::SeniorCrate => (60, 80, 50, 40, 3),

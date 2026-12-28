@@ -1022,7 +1022,7 @@ impl ServerWorld {
         if send_sync {
             self.last_broadcast_rev = self.world_rev;
         }
-        let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 2 } else { 1 });
+        let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 3 } else { 1 });
 
         let shared_effects: Vec<NetEffectBroadcast> = if send_events {
             self.pending_effects
@@ -1133,10 +1133,13 @@ impl ServerWorld {
                         owner_id: s.owner_id,
                         part_id: part_id(s.kind, s.tier),
                         yaw_deg: yaw_deg(s.rot_steps),
-                        is_open: s.is_open,
+                        // Nothing has a lock yet, so anyone may use anything.
+                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE
+                            | if s.is_open { super::protocol::NetStructureDto::FLAG_OPEN } else { 0 },
                         pos: [s.pos.x, s.pos.y, s.pos.z],
                         hp: u32::from(s.hp),
                         max_hp: u32::from(s.max_hp),
+                        store: 0,
                     })
                     .collect();
 
@@ -1146,7 +1149,8 @@ impl ServerWorld {
                     .filter(|n| n.hp < n.max_hp)
                     .map(|n| (n.pos.distance_squared(viewer.pos), n))
                     .collect();
-                near_nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // Destroyed nodes first: a client takes a node it is not told of for a full one.
+                near_nodes.sort_by(|a, b| (a.1.hp > 0).cmp(&(b.1.hp > 0)).then_with(|| a.0.total_cmp(&b.0)));
                 let nodes = near_nodes
                     .into_iter()
                     .take(super::protocol::MAX_SYNC_NODES)
@@ -1199,6 +1203,7 @@ impl ServerWorld {
                             yaw: e.yaw,
                             hp: e.hp,
                             max_hp: e.max_hp,
+                            shield: 0,
                         }
                     })
                     .collect();
@@ -1239,6 +1244,8 @@ impl ServerWorld {
                         velocity_half_mps: v.velocity.to_array().map(|component| (component * 2.0).round() as i8),
                         hp: v.hp,
                         max_hp: v.max_hp,
+                        ammo: 0,
+                        reload_ms: 0,
                     })
                     .collect();
 
@@ -1255,10 +1262,13 @@ impl ServerWorld {
                         bandages: viewer.bandages(),
                         base_power_pct: self.base_power_pct,
                         nodes,
-                        enemies,
                         drops,
                         vehicles,
                     },
+                ));
+                out.push((
+                    addr,
+                    PacketKind::EnemySync { world_rev: self.world_rev, enemies },
                 ));
                 out.push((
                     addr,
@@ -1311,8 +1321,8 @@ impl ServerWorld {
                         server_tick: self.tick,
                         status: NetBattleStatusSync {
                             radiation: viewer.radiation,
-                            hunger: viewer.hunger.round() as u8,
-                            thirst: viewer.thirst.round() as u8,
+                            hunger: viewer.hunger.round() as u16,
+                            thirst: viewer.thirst.round() as u16,
                             battle_level: viewer.battle_level,
                             battle_exp: viewer.battle_exp,
                         },
@@ -1550,6 +1560,8 @@ pub struct NetClientState {
     pub world_sync_seq: Option<u32>,
     /// The sequence of the last applied `StructureSync`.
     structure_sync_seq: Option<u32>,
+    /// The sequence of the last applied `EnemySync`.
+    enemy_sync_seq: Option<u32>,
     pub base_power_pct: u8,
     pub chat_messages: Vec<(u8, u16, String, String)>,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
@@ -1606,6 +1618,7 @@ impl Default for NetClientState {
             vehicles: HashMap::new(),
             world_sync_seq: None,
             structure_sync_seq: None,
+            enemy_sync_seq: None,
             base_power_pct: 0,
             chat_messages: Vec::new(),
             last_lobby_response: None,
@@ -1654,6 +1667,7 @@ impl NetClientState {
         self.vehicles.clear();
         self.world_sync_seq = None;
         self.structure_sync_seq = None;
+        self.enemy_sync_seq = None;
         self.base_power_pct = 0;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
@@ -1709,6 +1723,7 @@ impl NetClientState {
         self.vehicles.clear();
         self.world_sync_seq = None;
         self.structure_sync_seq = None;
+        self.enemy_sync_seq = None;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
         self.incoming_effects.clear();
@@ -2084,7 +2099,6 @@ impl NetClientState {
                     bandages,
                     base_power_pct,
                     nodes,
-                    enemies,
                     drops,
                     vehicles,
                 } => {
@@ -2119,25 +2133,6 @@ impl NetClientState {
                         self.damaged_node_hps.insert(n.id, n.hp);
                     }
                     let tables = GameTables::shared();
-                    self.enemies.clear();
-                    for dto in enemies {
-                        let monster = MonsterRef { table: dto.table, id: dto.cfg_id };
-                        let pos = Vec3::from_array(dto.pos);
-                        let Some(mut enemy) = ReplicatedEnemy::spawn(&tables, dto.id, monster, pos, dto.yaw)
-                        else {
-                            continue;
-                        };
-                        enemy.is_moving = (dto.flags & NetEnemyDto::FLAG_MOVING) != 0;
-                        enemy.is_attacking = (dto.flags & NetEnemyDto::FLAG_ATTACKING) != 0;
-                        enemy.smoke = (dto.flags & NetEnemyDto::FLAG_SMOKE) != 0;
-                        enemy.burning = (dto.flags & NetEnemyDto::FLAG_BURNING) != 0;
-                        enemy.crashed = (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0;
-                        enemy.rocket_salvo = (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0;
-                        enemy.machine_gun_salvo = (dto.flags & NetEnemyDto::FLAG_MACHINE_GUN) != 0;
-                        enemy.hp = dto.hp;
-                        enemy.max_hp = dto.max_hp;
-                        self.enemies.insert(dto.id, enemy);
-                    }
                     self.loot_drops.clear();
                     for dto in drops {
                         self.loot_drops.insert(
@@ -2206,9 +2201,40 @@ impl NetClientState {
                                 rot_steps: rot_steps(dto.yaw_deg),
                                 hp: hp_from_u32(dto.hp),
                                 max_hp: hp_from_u32(dto.max_hp),
-                                is_open: dto.is_open,
+                                is_open: dto.is_open(),
                             },
                         );
+                    }
+                }
+                PacketKind::EnemySync { world_rev, enemies } => {
+                    if self.enemy_sync_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
+                        continue;
+                    }
+                    if world_rev != self.world_rev
+                        && !super::inventory::revision_is_newer(world_rev, self.world_rev)
+                    {
+                        continue;
+                    }
+                    self.enemy_sync_seq = Some(env.seq);
+                    let tables = GameTables::shared();
+                    self.enemies.clear();
+                    for dto in enemies {
+                        let monster = MonsterRef { table: dto.table, id: dto.cfg_id };
+                        let pos = Vec3::from_array(dto.pos);
+                        let Some(mut enemy) = ReplicatedEnemy::spawn(&tables, dto.id, monster, pos, dto.yaw)
+                        else {
+                            continue;
+                        };
+                        enemy.is_moving = (dto.flags & NetEnemyDto::FLAG_MOVING) != 0;
+                        enemy.is_attacking = (dto.flags & NetEnemyDto::FLAG_ATTACKING) != 0;
+                        enemy.smoke = (dto.flags & NetEnemyDto::FLAG_SMOKE) != 0;
+                        enemy.burning = (dto.flags & NetEnemyDto::FLAG_BURNING) != 0;
+                        enemy.crashed = (dto.flags & NetEnemyDto::FLAG_CRASHED) != 0;
+                        enemy.rocket_salvo = (dto.flags & NetEnemyDto::FLAG_ROCKET_SALVO) != 0;
+                        enemy.machine_gun_salvo = (dto.flags & NetEnemyDto::FLAG_MACHINE_GUN) != 0;
+                        enemy.hp = dto.hp;
+                        enemy.max_hp = dto.max_hp;
+                        self.enemies.insert(dto.id, enemy);
                     }
                 }
                 PacketKind::InventorySnapshot {
@@ -5012,6 +5038,45 @@ mod tests {
     }
 
     #[test]
+    fn a_sync_lists_destroyed_nodes_first_and_thirty_monsters_in_their_own_packet() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        // Damaged nodes near the player and one destroyed node far away, more than fit together.
+        let node = world.nodes[0].clone();
+        world.nodes = (1..=60_u16)
+            .map(|id| ReplicatedResourceNode { id, pos: at + Vec3::X * f32::from(id), hp: 1, max_hp: 90, ..node.clone() })
+            .collect();
+        (world.nodes[59].hp, world.nodes[59].respawn_secs) = (0, 60.0);
+        // Forty monsters nearer than the boss.
+        let infected = world.enemies.iter().find(|enemy| !enemy.kind.is_world_boss()).unwrap().clone();
+        let mut boss = world.enemies.iter().find(|enemy| enemy.kind.is_world_boss()).unwrap().clone();
+        (boss.id, boss.pos) = (500, at + Vec3::X * 900.0);
+        world.enemies = (1..=40_u16)
+            .map(|id| {
+                let mut enemy = infected.clone();
+                (enemy.id, enemy.pos) = (id, at + Vec3::Z * (100.0 + f32::from(id)));
+                enemy
+            })
+            .chain([boss])
+            .collect();
+        world.world_rev += 1;
+        let sent = world.step_and_build_snapshots(0.0);
+        let nodes = sent.iter().find_map(|(_, kind)| match kind {
+            PacketKind::WorldStateSync { nodes, .. } => Some(nodes),
+            _ => None,
+        });
+        let nodes = nodes.expect("a world sync");
+        assert_eq!(nodes.len(), 48);
+        assert_eq!((nodes[0].id, nodes[0].hp), (60, 0), "the destroyed node comes first");
+        let enemies = sent.iter().find_map(|(_, kind)| match kind {
+            PacketKind::EnemySync { enemies, .. } => Some(enemies),
+            _ => None,
+        });
+        let ids: Vec<u16> = enemies.expect("an enemy sync").iter().map(|enemy| enemy.id).collect();
+        assert_eq!(ids, [500].into_iter().chain(1..=29).collect::<Vec<_>>());
+    }
+
+    #[test]
     fn a_client_skips_unknown_ids_and_keeps_the_newest_structures() {
         use super::super::protocol::{NetStructureDto, NetVehicleDto};
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -5026,7 +5091,7 @@ mod tests {
         let structures = |world_rev: u32, parts: &[i32]| PacketKind::StructureSync {
             world_rev,
             structures: (1..).zip(parts).map(|(id, &part_id)| NetStructureDto {
-                id, owner_id: 1, part_id, yaw_deg: 270, is_open: false, pos: [0.0; 3], hp: 200_000, max_hp: 200_000,
+                id, owner_id: 1, part_id, yaw_deg: 270, flags: 0, pos: [0.0; 3], hp: 200_000, max_hp: 200_000, store: 0,
             }).collect(),
         };
         let pieces = |client: &NetClientState| client.structures.values()
@@ -5038,18 +5103,24 @@ mod tests {
         assert_eq!(client.world_rev, 0, "only WorldStateSync sets the revision");
 
         let enemy = |id: u16, table: u8, cfg_id: i32| NetEnemyDto {
-            id, table, cfg_id, flags: 0, pos: [0.0; 3], yaw: 0.0, hp: 70_000, max_hp: 100_000,
+            id, table, cfg_id, flags: 0, pos: [0.0; 3], yaw: 0.0, hp: 70_000, max_hp: 100_000, shield: 0,
         };
         let vehicle = |id: u16, cfg_id: i32| NetVehicleDto {
             id, cfg_id, fuel_pct: 50, driver_id: 0, pos: [0.0; 3], heading: 0,
-            velocity_half_mps: [0; 3], attitude: [0; 3], hp: 700, max_hp: 900,
+            velocity_half_mps: [0; 3], attitude: [0; 3], hp: 700, max_hp: 900, ammo: 0, reload_ms: 0,
         };
         send(&mut client, 11, PacketKind::WorldStateSync {
             world_rev: 7, hp: 100, wood: 0, stone: 0, iron: 0, fiber: 0, ammo: 0, bandages: 0,
             base_power_pct: 0, nodes: Vec::new(), drops: Vec::new(),
-            enemies: vec![enemy(1, 0, 1004), enemy(2, 4, 1004), enemy(3, 0, 999_999)],
             vehicles: vec![vehicle(1, 86049), vehicle(2, 86099)],
         });
+        send(&mut client, 11, PacketKind::EnemySync {
+            world_rev: 7,
+            enemies: vec![enemy(1, 0, 1004), enemy(2, 4, 1004), enemy(3, 0, 999_999)],
+        });
+        // An older world revision, then an older sequence number: both are ignored.
+        send(&mut client, 12, PacketKind::EnemySync { world_rev: 6, enemies: Vec::new() });
+        send(&mut client, 9, PacketKind::EnemySync { world_rev: 7, enemies: Vec::new() });
         let enemies: Vec<_> = client.enemies.values().map(|e| (e.id, e.kind, e.hp, e.max_hp)).collect();
         assert_eq!(enemies, [(1, EnemyKind::ArmoredInfected, 70_000, 100_000)]);
         let vehicles: Vec<_> = client.vehicles.values().map(|v| (v.id, v.kind, v.hp, v.max_hp)).collect();

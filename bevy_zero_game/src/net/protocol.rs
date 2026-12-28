@@ -15,11 +15,11 @@ pub const MAX_SNAPSHOT_PEERS: usize = 48;
 /// Maximum replicated buildings serialized inside one MTU-bounded `WorldStateSync` packet.
 pub const MAX_SYNC_STRUCTURES: usize = 18;
 
-/// Maximum replicated resource node HPs inside one `WorldStateSync` packet.
-pub const MAX_SYNC_NODES: usize = 18;
+/// Maximum replicated resource node HPs inside one `WorldStateSync` packet, destroyed nodes first.
+pub const MAX_SYNC_NODES: usize = 48;
 
-/// Maximum replicated AI creatures/bosses inside one MTU-bounded `WorldStateSync` packet.
-pub const MAX_SYNC_ENEMIES: usize = 8;
+/// Maximum replicated AI creatures/bosses inside one MTU-bounded `EnemySync` packet.
+pub const MAX_SYNC_ENEMIES: usize = 30;
 
 /// Maximum replicated loot sacks / air-drop crates inside one `WorldStateSync` packet.
 pub const MAX_SYNC_DROPS: usize = 8;
@@ -36,13 +36,41 @@ pub const MAX_INVENTORY_ITEMS_PER_PAGE: usize = 128;
 /// Local datagram bound for crafting queue replication, not an original gameplay limit.
 pub const MAX_CRAFT_QUEUE_ENTRIES: usize = 32;
 
+// Bounds of the step 9 messages, chosen so that each stays under 1100 bytes. [designed]
+
+/// Longest player or container name on the wire, in bytes.
+pub const MAX_NAME_BYTES: usize = 48;
+/// Longest name a player may give a structure, in characters.
+pub const MAX_STRUCTURE_NAME_CHARS: usize = 12;
+/// Rows of one `ContainerSync` page.
+pub const MAX_CONTAINER_ROWS: usize = 64;
+/// Materials listed by the upkeep block.
+pub const MAX_UPKEEP_ITEMS: usize = 5;
+/// Learned drawings in `ProgressSync`; `cfg.DrawingCfg` has 315 rows.
+pub const MAX_SYNC_DRAWINGS: usize = 320;
+/// Equipment slots: cells 0-6 of `cfg.EquipCfg.cellIndex`, one unused, and the optic in 8.
+pub const EQUIP_SLOTS: usize = 9;
+pub const SAFE_BOX_CELLS: usize = 4;
+pub const MAX_SYNC_WORN: usize = 40;
+pub const MAX_SYNC_CABINETS: usize = 4;
+/// Lost rows of one `DeathInfo` page.
+pub const MAX_DEATH_ROWS: usize = 40;
+pub const MAX_RESPAWN_POINTS: usize = 7;
+pub const MAX_SYNC_DAMAGE_NUMBERS: usize = 32;
+pub const MAX_SYNC_EXPLOSIONS: usize = 8;
+pub const MAX_SYNC_KILLS: usize = 4;
+/// The largest hunger or thirst the decoder accepts.
+pub const MAX_VITAL: u16 = 500;
+
 /// Protocol magic header `"BZNP"` (`Bevy Zero Network Protocol`).
 pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 
 /// Local framing version. 9 names buildings, vehicles and monsters by their cfg ids, carries
 /// entity HP in 32 bits and sends structures in their own `StructureSync` message.
-/// 10 drops the equipped depot item from the battle handoff.
-pub const PROTOCOL_VERSION: u16 = 10;
+/// 10 drops the equipped depot item from the battle handoff. 11 adds the containers, progress, death,
+/// notice and combat messages, sends monsters in their own `EnemySync`, and widens hunger, thirst,
+/// structures and vehicles.
+pub const PROTOCOL_VERSION: u16 = 11;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -117,6 +145,9 @@ pub const BTN_RELOAD: u16 = 1 << 6;
 pub const BTN_HAS_GUN: u16 = 1 << 7;
 #[allow(dead_code)]
 pub const BTN_MELEE: u16 = 1 << 8;
+/// Dodge roll. The server does nothing with it yet.
+#[allow(dead_code)]
+pub const BTN_ROLL: u16 = 1 << 9;
 
 /// Canonical [`NetPlayerState::anim_state`] codes shared between server & `BasePlayerController`.
 pub const PLAYER_ANIM_IDLE: u8 = 0;
@@ -135,6 +166,12 @@ pub const PLAYER_ANIM_AIM_IDLE: u8 = 12;
 pub const PLAYER_ANIM_RELOAD: u8 = 13;
 pub const PLAYER_ANIM_MELEE_ATTACK: u8 = 14;
 pub const PLAYER_ANIM_DEAD: u8 = 15;
+/// Downed and waiting for help. Not sent yet.
+#[allow(dead_code)]
+pub const PLAYER_ANIM_DOWNED: u8 = 16;
+/// The body of a player who quit. Not sent yet.
+#[allow(dead_code)]
+pub const PLAYER_ANIM_SLEEPING: u8 = 17;
 
 /// Wire DTO describing one placed building piece replicated over UDP. `part_id` is the
 /// `cfg.BuildPart` row, which names both the shape and the level.
@@ -144,10 +181,28 @@ pub struct NetStructureDto {
     pub owner_id: u16,
     pub part_id: i32,
     pub yaw_deg: u16,
-    pub is_open: bool,
+    /// `FLAG_*` bits.
+    pub flags: u8,
     pub pos: [f32; 3],
     pub hp: u32,
     pub max_hp: u32,
+    /// By shape: fuel seconds, charge in Wh, rounds, fuse milliseconds or upkeep minutes. 0 until
+    /// those exist.
+    pub store: u32,
+}
+
+impl NetStructureDto {
+    pub const FLAG_OPEN: u8 = 1 << 0;
+    #[allow(dead_code)]
+    pub const FLAG_HAS_LOCK: u8 = 1 << 1;
+    /// The viewer may use it.
+    pub const FLAG_MAY_USE: u8 = 1 << 2;
+    #[allow(dead_code)]
+    pub const FLAG_TURNED_OFF: u8 = 1 << 3;
+
+    pub fn is_open(&self) -> bool {
+        self.flags & Self::FLAG_OPEN != 0
+    }
 }
 
 /// Wire DTO synchronizing remaining HP of a harvestable island node.
@@ -169,6 +224,8 @@ pub struct NetEnemyDto {
     pub yaw: f32,
     pub hp: u32,
     pub max_hp: u32,
+    /// A boss shield; 0 until bosses have one.
+    pub shield: u32,
 }
 
 impl NetEnemyDto {
@@ -181,6 +238,9 @@ impl NetEnemyDto {
     /// The boss machine gun fired this cycle. `FLAG_ROCKET_SALVO` is the
     /// independent bazooka/laser mount, so both can be set in one snapshot.
     pub const FLAG_MACHINE_GUN: u8 = 1 << 6;
+    /// A boss in its second stage. Not sent yet.
+    #[allow(dead_code)]
+    pub const FLAG_SECOND_STAGE: u8 = 1 << 7;
 }
 
 /// Wire DTO synchronizing one Phase 4 loot drop bag / supply crate.
@@ -205,6 +265,9 @@ pub struct NetVehicleDto {
     pub attitude: [i8; 3],
     pub hp: u32,
     pub max_hp: u32,
+    /// Rounds left in the vehicle's weapon and the time left of its reload; 0 until those exist.
+    pub ammo: u16,
+    pub reload_ms: u16,
 }
 
 impl NetVehicleDto {
@@ -314,8 +377,8 @@ pub struct NetBattleStatusSync {
     pub radiation: u16,
     pub battle_level: u8,
     pub battle_exp: u32,
-    pub hunger: u8,
-    pub thirst: u8,
+    pub hunger: u16,
+    pub thirst: u16,
 }
 
 impl Default for NetBattleStatusSync {
@@ -335,6 +398,147 @@ pub struct NetSeatDto {
 pub struct NetPeerSexDto {
     pub player_id: u16,
     pub sex_male: bool,
+}
+
+/// What a `ContainerOpen` or `ContainerMove` is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ContainerKind {
+    Drop = 1,
+    Structure = 2,
+    Body = 3,
+}
+
+impl ContainerKind {
+    pub fn from_wire(code: u8) -> Option<Self> {
+        [Self::Drop, Self::Structure, Self::Body].into_iter().find(|kind| *kind as u8 == code)
+    }
+}
+
+/// One stack in a container, a safe box or a death list. `wear` is the durability left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct NetItemRow {
+    pub item_id: i32,
+    pub amount: i32,
+    pub wear: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetUpkeepItem {
+    pub item_id: i32,
+    pub stored: u32,
+    /// Taken every 30 minutes.
+    pub cost: u32,
+}
+
+/// The upkeep block of a cabinet's `ContainerSync`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetUpkeep {
+    pub minutes_left: u32,
+    pub foundations: u16,
+    pub other_parts: u16,
+    pub items: Vec<NetUpkeepItem>,
+}
+
+/// A worn item and the durability it has left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NetWornItem {
+    pub item_id: i32,
+    pub left: u16,
+}
+
+/// The receiving player's own lasting state.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetProgress {
+    pub learned_drawings: Vec<u16>,
+    /// One item id per equipment slot, 0 = empty.
+    pub equipped: [i32; EQUIP_SLOTS],
+    /// Item id 0 = empty cell.
+    pub safe_box: [NetItemRow; SAFE_BOX_CELLS],
+    pub max_hp: u16,
+    pub lung: u8,
+    /// The item being used, 0 = none.
+    pub use_item: i32,
+    pub use_left_ms: u16,
+    pub use_total_ms: u16,
+    pub downed_left_ms: u16,
+    pub roll_cooldown_ms: u16,
+    /// `u16::MAX` = none on this map.
+    pub next_airdrop_secs: u16,
+    pub next_heli_secs: u16,
+    pub worn: Vec<NetWornItem>,
+    /// The current quest line group and the counts of its lines.
+    pub quest_group: u32,
+    pub quest_counts: [u16; 4],
+    /// Where the player's own cabinets stand, as (x, z).
+    pub cabinets: Vec<[f32; 2]>,
+}
+
+impl Default for NetProgress {
+    fn default() -> Self {
+        Self {
+            learned_drawings: Vec::new(),
+            equipped: [0; EQUIP_SLOTS],
+            safe_box: [NetItemRow::default(); SAFE_BOX_CELLS],
+            max_hp: 100,
+            lung: 100,
+            use_item: 0,
+            use_left_ms: 0,
+            use_total_ms: 0,
+            downed_left_ms: 0,
+            roll_cooldown_ms: 0,
+            next_airdrop_secs: u16::MAX,
+            next_heli_secs: u16::MAX,
+            worn: Vec::new(),
+            quest_group: 0,
+            quest_counts: [0; 4],
+            cabinets: Vec::new(),
+        }
+    }
+}
+
+/// A bag or bed the player may come back at.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetRespawnPoint {
+    pub structure_id: u32,
+    pub part_id: i32,
+    pub pos: [f32; 3],
+    pub ready_secs: u16,
+}
+
+/// What the victim is told; the lost rows come in pages of [`MAX_DEATH_ROWS`].
+#[derive(Debug, Clone, PartialEq)]
+pub struct NetDeathInfo {
+    pub killer_kind: u8,
+    pub killer_name: String,
+    pub level: u8,
+    pub weapon_item: i32,
+    pub body_part: u8,
+    pub page: u8,
+    pub pages: u8,
+    pub lost: Vec<NetItemRow>,
+    pub respawns: Vec<NetRespawnPoint>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetDamageNumber {
+    pub pos: [f32; 3],
+    pub amount: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NetExplosion {
+    pub pos: [f32; 3],
+    pub radius: f32,
+    pub item_id: i32,
+}
+
+/// One line of the kill feed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetKill {
+    pub killer: String,
+    pub victim: String,
+    pub weapon_item: i32,
 }
 
 /// Maximum entries serialized per [`PacketKind::BsDirectoryPage`] (keeps UDP payload < MTU).
@@ -485,7 +689,6 @@ pub enum PacketKind {
         bandages: u16,
         base_power_pct: u8,
         nodes: Vec<NetNodeHpDto>,
-        enemies: Vec<NetEnemyDto>,
         drops: Vec<NetLootDropDto>,
         vehicles: Vec<NetVehicleDto>,
     },
@@ -575,6 +778,56 @@ pub enum PacketKind {
         world_rev: u32,
         structures: Vec<NetStructureDto>,
     },
+    /// Asks for the list of a container; `None` closes it. The server does nothing with it yet.
+    ContainerOpen {
+        kind: Option<ContainerKind>,
+        id: u32,
+    },
+    /// Takes from or puts into a container. `item_id` 0 takes all that fits. The server does nothing
+    /// with it yet.
+    ContainerMove {
+        kind: ContainerKind,
+        id: u32,
+        put: bool,
+        item_id: i32,
+        amount: i32,
+        wear: u16,
+    },
+    /// The server does nothing with it yet.
+    RenameStructure {
+        id: u32,
+        name: String,
+    },
+    /// One page of a container; `None` says it closed [designed].
+    ContainerSync {
+        kind: Option<ContainerKind>,
+        id: u32,
+        name: String,
+        slots: u16,
+        page: u8,
+        pages: u8,
+        rows: Vec<NetItemRow>,
+        upkeep: Option<NetUpkeep>,
+    },
+    /// Sent on change and every 2 s.
+    ProgressSync(Box<NetProgress>),
+    DeathInfo(NetDeathInfo),
+    /// A refusal or a warning, by its code.
+    Notice {
+        code: u8,
+        arg: i32,
+    },
+    CombatEvents {
+        server_tick: u32,
+        damage: Vec<NetDamageNumber>,
+        explosions: Vec<NetExplosion>,
+        kills: Vec<NetKill>,
+    },
+    /// The monsters nearest to one viewer, bosses first, sent with every `WorldStateSync`.
+    EnemySync {
+        world_rev: u32,
+        enemies: Vec<NetEnemyDto>,
+    },
 }
 
 impl PacketKind {
@@ -604,7 +857,16 @@ impl PacketKind {
             | Self::CraftResult { .. }
             | Self::BsSessionLogin(_)
             | Self::BattleEvents { .. }
-            | Self::StructureSync { .. } => ServerRealm::Bs,
+            | Self::StructureSync { .. }
+            | Self::ContainerOpen { .. }
+            | Self::ContainerMove { .. }
+            | Self::RenameStructure { .. }
+            | Self::ContainerSync { .. }
+            | Self::ProgressSync(_)
+            | Self::DeathInfo(_)
+            | Self::Notice { .. }
+            | Self::CombatEvents { .. }
+            | Self::EnemySync { .. } => ServerRealm::Bs,
         }
     }
 }
@@ -730,7 +992,6 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             bandages,
             base_power_pct,
             nodes,
-            enemies,
             drops,
             vehicles,
         } => {
@@ -749,20 +1010,6 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             for n in &nodes[..nc] {
                 out.extend_from_slice(&n.id.to_le_bytes());
                 out.extend_from_slice(&n.hp.to_le_bytes());
-            }
-            let ec = enemies.len().min(MAX_SYNC_ENEMIES);
-            out.push(ec as u8);
-            for e in &enemies[..ec] {
-                out.extend_from_slice(&e.id.to_le_bytes());
-                out.push(e.table);
-                out.extend_from_slice(&e.cfg_id.to_le_bytes());
-                out.push(e.flags);
-                out.extend_from_slice(&e.pos[0].to_le_bytes());
-                out.extend_from_slice(&e.pos[1].to_le_bytes());
-                out.extend_from_slice(&e.pos[2].to_le_bytes());
-                out.extend_from_slice(&e.yaw.to_le_bytes());
-                out.extend_from_slice(&e.hp.to_le_bytes());
-                out.extend_from_slice(&e.max_hp.to_le_bytes());
             }
             let dc = drops.len().min(MAX_SYNC_DROPS);
             out.push(dc as u8);
@@ -788,6 +1035,8 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend(v.attitude.map(|component| component as u8));
                 out.extend_from_slice(&v.hp.to_le_bytes());
                 out.extend_from_slice(&v.max_hp.to_le_bytes());
+                out.extend_from_slice(&v.ammo.to_le_bytes());
+                out.extend_from_slice(&v.reload_ms.to_le_bytes());
             }
         }
         PacketKind::CraftRequest {
@@ -999,7 +1248,8 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.extend_from_slice(&status.radiation.to_le_bytes());
             out.push(status.battle_level);
             out.extend_from_slice(&status.battle_exp.to_le_bytes());
-            out.extend_from_slice(&[status.hunger, status.thirst]);
+            out.extend_from_slice(&status.hunger.to_le_bytes());
+            out.extend_from_slice(&status.thirst.to_le_bytes());
             let ec = effects.len().min(MAX_SYNC_EFFECTS);
             out.push(ec as u8);
             for e in &effects[..ec] {
@@ -1053,16 +1303,234 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&s.owner_id.to_le_bytes());
                 out.extend_from_slice(&s.part_id.to_le_bytes());
                 out.extend_from_slice(&s.yaw_deg.to_le_bytes());
-                out.push(u8::from(s.is_open));
-                out.extend_from_slice(&s.pos[0].to_le_bytes());
-                out.extend_from_slice(&s.pos[1].to_le_bytes());
-                out.extend_from_slice(&s.pos[2].to_le_bytes());
+                out.push(s.flags);
+                write_pos(&mut out, s.pos);
                 out.extend_from_slice(&s.hp.to_le_bytes());
                 out.extend_from_slice(&s.max_hp.to_le_bytes());
+                out.extend_from_slice(&s.store.to_le_bytes());
             }
+        }
+        PacketKind::ContainerOpen { kind, id } => {
+            out.push(25);
+            out.push(kind.map_or(0, |kind| kind as u8));
+            out.extend_from_slice(&id.to_le_bytes());
+        }
+        PacketKind::ContainerMove { kind, id, put, item_id, amount, wear } => {
+            out.push(26);
+            out.push(*kind as u8);
+            out.extend_from_slice(&id.to_le_bytes());
+            out.push(u8::from(*put));
+            out.extend_from_slice(&item_id.to_le_bytes());
+            out.extend_from_slice(&amount.to_le_bytes());
+            out.extend_from_slice(&wear.to_le_bytes());
+        }
+        PacketKind::RenameStructure { id, name } => {
+            assert!(
+                name.chars().count() <= MAX_STRUCTURE_NAME_CHARS,
+                "structure name exceeds {MAX_STRUCTURE_NAME_CHARS} characters"
+            );
+            out.push(27);
+            out.extend_from_slice(&id.to_le_bytes());
+            write_str_exact(&mut out, name);
+        }
+        PacketKind::ContainerSync { kind, id, name, slots, page, pages, rows, upkeep } => {
+            out.push(28);
+            out.push(kind.map_or(0, |kind| kind as u8));
+            out.extend_from_slice(&id.to_le_bytes());
+            write_name(&mut out, name);
+            out.extend_from_slice(&slots.to_le_bytes());
+            out.extend_from_slice(&[*page, *pages]);
+            write_list(&mut out, rows, MAX_CONTAINER_ROWS, write_row);
+            out.push(u8::from(upkeep.is_some()));
+            if let Some(upkeep) = upkeep {
+                out.extend_from_slice(&upkeep.minutes_left.to_le_bytes());
+                out.extend_from_slice(&upkeep.foundations.to_le_bytes());
+                out.extend_from_slice(&upkeep.other_parts.to_le_bytes());
+                write_list(&mut out, &upkeep.items, MAX_UPKEEP_ITEMS, |out, item| {
+                    out.extend_from_slice(&item.item_id.to_le_bytes());
+                    out.extend_from_slice(&item.stored.to_le_bytes());
+                    out.extend_from_slice(&item.cost.to_le_bytes());
+                });
+            }
+        }
+        PacketKind::ProgressSync(progress) => {
+            out.push(29);
+            let count = progress.learned_drawings.len().min(MAX_SYNC_DRAWINGS);
+            out.extend_from_slice(&(count as u16).to_le_bytes());
+            for id in &progress.learned_drawings[..count] {
+                out.extend_from_slice(&id.to_le_bytes());
+            }
+            for item_id in progress.equipped {
+                out.extend_from_slice(&item_id.to_le_bytes());
+            }
+            for cell in &progress.safe_box {
+                write_row(&mut out, cell);
+            }
+            out.extend_from_slice(&progress.max_hp.to_le_bytes());
+            out.push(progress.lung);
+            out.extend_from_slice(&progress.use_item.to_le_bytes());
+            for value in [
+                progress.use_left_ms,
+                progress.use_total_ms,
+                progress.downed_left_ms,
+                progress.roll_cooldown_ms,
+                progress.next_airdrop_secs,
+                progress.next_heli_secs,
+            ] {
+                out.extend_from_slice(&value.to_le_bytes());
+            }
+            write_list(&mut out, &progress.worn, MAX_SYNC_WORN, |out, worn| {
+                out.extend_from_slice(&worn.item_id.to_le_bytes());
+                out.extend_from_slice(&worn.left.to_le_bytes());
+            });
+            out.extend_from_slice(&progress.quest_group.to_le_bytes());
+            for count in progress.quest_counts {
+                out.extend_from_slice(&count.to_le_bytes());
+            }
+            write_list(&mut out, &progress.cabinets, MAX_SYNC_CABINETS, |out, at| {
+                out.extend_from_slice(&at[0].to_le_bytes());
+                out.extend_from_slice(&at[1].to_le_bytes());
+            });
+        }
+        PacketKind::DeathInfo(info) => {
+            out.push(30);
+            out.push(info.killer_kind);
+            write_name(&mut out, &info.killer_name);
+            out.push(info.level);
+            out.extend_from_slice(&info.weapon_item.to_le_bytes());
+            out.extend_from_slice(&[info.body_part, info.page, info.pages]);
+            write_list(&mut out, &info.lost, MAX_DEATH_ROWS, write_row);
+            write_list(&mut out, &info.respawns, MAX_RESPAWN_POINTS, |out, point| {
+                out.extend_from_slice(&point.structure_id.to_le_bytes());
+                out.extend_from_slice(&point.part_id.to_le_bytes());
+                write_pos(out, point.pos);
+                out.extend_from_slice(&point.ready_secs.to_le_bytes());
+            });
+        }
+        PacketKind::Notice { code, arg } => {
+            out.push(31);
+            out.push(*code);
+            out.extend_from_slice(&arg.to_le_bytes());
+        }
+        PacketKind::CombatEvents { server_tick, damage, explosions, kills } => {
+            out.push(32);
+            out.extend_from_slice(&server_tick.to_le_bytes());
+            write_list(&mut out, damage, MAX_SYNC_DAMAGE_NUMBERS, |out, number| {
+                write_pos(out, number.pos);
+                out.extend_from_slice(&number.amount.to_le_bytes());
+            });
+            write_list(&mut out, explosions, MAX_SYNC_EXPLOSIONS, |out, explosion| {
+                write_pos(out, explosion.pos);
+                out.extend_from_slice(&explosion.radius.to_le_bytes());
+                out.extend_from_slice(&explosion.item_id.to_le_bytes());
+            });
+            write_list(&mut out, kills, MAX_SYNC_KILLS, |out, kill| {
+                write_name(out, &kill.killer);
+                write_name(out, &kill.victim);
+                out.extend_from_slice(&kill.weapon_item.to_le_bytes());
+            });
+        }
+        PacketKind::EnemySync { world_rev, enemies } => {
+            out.push(33);
+            out.extend_from_slice(&world_rev.to_le_bytes());
+            write_list(&mut out, enemies, MAX_SYNC_ENEMIES, |out, e| {
+                out.extend_from_slice(&e.id.to_le_bytes());
+                out.push(e.table);
+                out.extend_from_slice(&e.cfg_id.to_le_bytes());
+                out.push(e.flags);
+                write_pos(out, e.pos);
+                out.extend_from_slice(&e.yaw.to_le_bytes());
+                out.extend_from_slice(&e.hp.to_le_bytes());
+                out.extend_from_slice(&e.max_hp.to_le_bytes());
+                out.extend_from_slice(&e.shield.to_le_bytes());
+            });
         }
     }
     out
+}
+
+/// A list of at most `cap` entries behind a count byte; more are left out.
+fn write_list<T>(out: &mut Vec<u8>, list: &[T], cap: usize, write: impl Fn(&mut Vec<u8>, &T)) {
+    let count = list.len().min(cap);
+    out.push(count as u8);
+    for entry in &list[..count] {
+        write(out, entry);
+    }
+}
+
+fn read_list<T>(
+    cur: &mut Cursor<&[u8]>,
+    cap: usize,
+    what: &str,
+    read: impl Fn(&mut Cursor<&[u8]>) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
+    let count = usize::from(read_u8(cur)?);
+    if count > cap {
+        return Err(format!("{what} count {count} exceeds {cap}"));
+    }
+    (0..count).map(|_| read(cur)).collect()
+}
+
+fn write_pos(out: &mut Vec<u8>, pos: [f32; 3]) {
+    for part in pos {
+        out.extend_from_slice(&part.to_le_bytes());
+    }
+}
+
+/// A position or a length of a step 9 message, which must be finite.
+fn read_finite(cur: &mut Cursor<&[u8]>) -> Result<f32, String> {
+    let value = read_f32(cur)?;
+    if value.is_finite() { Ok(value) } else { Err("number is not finite".to_owned()) }
+}
+
+fn read_pos(cur: &mut Cursor<&[u8]>) -> Result<[f32; 3], String> {
+    Ok([read_finite(cur)?, read_finite(cur)?, read_finite(cur)?])
+}
+
+fn write_row(out: &mut Vec<u8>, row: &NetItemRow) {
+    out.extend_from_slice(&row.item_id.to_le_bytes());
+    out.extend_from_slice(&row.amount.to_le_bytes());
+    out.extend_from_slice(&row.wear.to_le_bytes());
+}
+
+/// A row that holds something, or an empty safe box cell when `may_be_empty`.
+fn read_row(cur: &mut Cursor<&[u8]>, may_be_empty: bool) -> Result<NetItemRow, String> {
+    let row = NetItemRow { item_id: read_i32(cur)?, amount: read_i32(cur)?, wear: read_u16(cur)? };
+    let empty = may_be_empty && row == NetItemRow::default();
+    if !empty && (row.item_id <= 0 || row.amount <= 0) {
+        return Err("item IDs and amounts must be positive".to_owned());
+    }
+    Ok(row)
+}
+
+/// A name cut to [`MAX_NAME_BYTES`] at a character boundary.
+fn write_name(out: &mut Vec<u8>, name: &str) {
+    write_str(out, &name[..name.floor_char_boundary(MAX_NAME_BYTES)]);
+}
+
+fn read_name(cur: &mut Cursor<&[u8]>) -> Result<String, String> {
+    let name = read_str(cur)?;
+    if name.len() > MAX_NAME_BYTES {
+        return Err(format!("name of {} bytes exceeds {MAX_NAME_BYTES}", name.len()));
+    }
+    Ok(name)
+}
+
+fn read_container(cur: &mut Cursor<&[u8]>) -> Result<Option<ContainerKind>, String> {
+    let code = read_u8(cur)?;
+    if code == 0 {
+        return Ok(None);
+    }
+    ContainerKind::from_wire(code).map(Some).ok_or_else(|| format!("unknown container kind {code}"))
+}
+
+/// The page number and page count of a paged message.
+fn read_page(cur: &mut Cursor<&[u8]>) -> Result<(u8, u8), String> {
+    let (page, pages) = (read_u8(cur)?, read_u8(cur)?);
+    if page >= pages {
+        return Err(format!("invalid page {page} of {pages}"));
+    }
+    Ok((page, pages))
 }
 
 /// The answer to a datagram of another protocol version: a `Reject` whose header carries the
@@ -1215,27 +1683,6 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                     hp: read_u16(&mut cur)?,
                 });
             }
-            let ec = usize::from(read_u8(&mut cur)?);
-            if ec > MAX_SYNC_ENEMIES {
-                return Err(format!("sync enemy count {ec} exceeds {MAX_SYNC_ENEMIES}"));
-            }
-            let mut enemies = Vec::with_capacity(ec);
-            for _ in 0..ec {
-                enemies.push(NetEnemyDto {
-                    id: read_u16(&mut cur)?,
-                    table: read_u8(&mut cur)?,
-                    cfg_id: read_i32(&mut cur)?,
-                    flags: read_u8(&mut cur)?,
-                    pos: [
-                        read_f32(&mut cur)?,
-                        read_f32(&mut cur)?,
-                        read_f32(&mut cur)?,
-                    ],
-                    yaw: read_f32(&mut cur)?,
-                    hp: read_u32(&mut cur)?,
-                    max_hp: read_u32(&mut cur)?,
-                });
-            }
             let dc = usize::from(read_u8(&mut cur)?);
             if dc > MAX_SYNC_DROPS {
                 return Err(format!("sync drop count {dc} exceeds {MAX_SYNC_DROPS}"));
@@ -1279,6 +1726,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                     attitude: [read_u8(&mut cur)? as i8, read_u8(&mut cur)? as i8, read_u8(&mut cur)? as i8],
                     hp: read_u32(&mut cur)?,
                     max_hp: read_u32(&mut cur)?,
+                    ammo: read_u16(&mut cur)?,
+                    reload_ms: read_u16(&mut cur)?,
                 });
             }
             PacketKind::WorldStateSync {
@@ -1292,7 +1741,6 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                 bandages,
                 base_power_pct,
                 nodes,
-                enemies,
                 drops,
                 vehicles,
             }
@@ -1461,9 +1909,9 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             let radiation = read_u16(&mut cur)?;
             let battle_level = read_u8(&mut cur)?;
             let battle_exp = read_u32(&mut cur)?;
-            let hunger = read_u8(&mut cur)?;
-            let thirst = read_u8(&mut cur)?;
-            if hunger > 100 || thirst > 100 { return Err("Invalid battle vitals".into()); }
+            let hunger = read_u16(&mut cur)?;
+            let thirst = read_u16(&mut cur)?;
+            if hunger > MAX_VITAL || thirst > MAX_VITAL { return Err("Invalid battle vitals".into()); }
             let ec = usize::from(read_u8(&mut cur)?);
             if ec > MAX_SYNC_EFFECTS {
                 return Err(format!("battle effects {ec} exceeds {MAX_SYNC_EFFECTS}"));
@@ -1565,7 +2013,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                     owner_id,
                     part_id,
                     yaw_deg,
-                    is_open: flags & 1 != 0,
+                    flags,
                     pos: [
                         read_f32(&mut cur)?,
                         read_f32(&mut cur)?,
@@ -1573,6 +2021,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                     ],
                     hp: read_u32(&mut cur)?,
                     max_hp: read_u32(&mut cur)?,
+                    store: read_u32(&mut cur)?,
                 });
             }
             PacketKind::StructureSync {
@@ -1580,6 +2029,140 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                 structures,
             }
         }
+        25 => PacketKind::ContainerOpen { kind: read_container(&mut cur)?, id: read_u32(&mut cur)? },
+        26 => {
+            let kind = read_container(&mut cur)?.ok_or("a move needs a container")?;
+            let id = read_u32(&mut cur)?;
+            let put = read_bool(&mut cur)?;
+            let item_id = read_i32(&mut cur)?;
+            let amount = read_i32(&mut cur)?;
+            let wear = read_u16(&mut cur)?;
+            // Item 0 is "all that fits", which only a take can mean.
+            if item_id < 0 || amount < 0 || (item_id == 0 && put) || (item_id > 0 && amount == 0) {
+                return Err(format!("invalid container move of {amount} of item {item_id}"));
+            }
+            PacketKind::ContainerMove { kind, id, put, item_id, amount, wear }
+        }
+        27 => {
+            let id = read_u32(&mut cur)?;
+            let name = read_str(&mut cur)?;
+            if name.chars().count() > MAX_STRUCTURE_NAME_CHARS || name.chars().any(char::is_control) {
+                return Err("invalid structure name".to_owned());
+            }
+            PacketKind::RenameStructure { id, name }
+        }
+        28 => {
+            let kind = read_container(&mut cur)?;
+            let id = read_u32(&mut cur)?;
+            let name = read_name(&mut cur)?;
+            let slots = read_u16(&mut cur)?;
+            let (page, pages) = read_page(&mut cur)?;
+            let rows = read_list(&mut cur, MAX_CONTAINER_ROWS, "container row", |cur| read_row(cur, false))?;
+            let upkeep = if read_bool(&mut cur)? {
+                Some(NetUpkeep {
+                    minutes_left: read_u32(&mut cur)?,
+                    foundations: read_u16(&mut cur)?,
+                    other_parts: read_u16(&mut cur)?,
+                    items: read_list(&mut cur, MAX_UPKEEP_ITEMS, "upkeep item", |cur| {
+                        Ok(NetUpkeepItem { item_id: read_i32(cur)?, stored: read_u32(cur)?, cost: read_u32(cur)? })
+                    })?,
+                })
+            } else {
+                None
+            };
+            PacketKind::ContainerSync { kind, id, name, slots, page, pages, rows, upkeep }
+        }
+        29 => {
+            let count = usize::from(read_u16(&mut cur)?);
+            if count > MAX_SYNC_DRAWINGS {
+                return Err(format!("drawing count {count} exceeds {MAX_SYNC_DRAWINGS}"));
+            }
+            let mut progress = NetProgress {
+                learned_drawings: (0..count).map(|_| read_u16(&mut cur)).collect::<Result<_, _>>()?,
+                ..NetProgress::default()
+            };
+            for item_id in &mut progress.equipped {
+                *item_id = read_i32(&mut cur)?;
+            }
+            for cell in &mut progress.safe_box {
+                *cell = read_row(&mut cur, true)?;
+            }
+            progress.max_hp = read_u16(&mut cur)?;
+            progress.lung = read_u8(&mut cur)?;
+            progress.use_item = read_i32(&mut cur)?;
+            progress.use_left_ms = read_u16(&mut cur)?;
+            progress.use_total_ms = read_u16(&mut cur)?;
+            progress.downed_left_ms = read_u16(&mut cur)?;
+            progress.roll_cooldown_ms = read_u16(&mut cur)?;
+            progress.next_airdrop_secs = read_u16(&mut cur)?;
+            progress.next_heli_secs = read_u16(&mut cur)?;
+            progress.worn = read_list(&mut cur, MAX_SYNC_WORN, "worn item", |cur| {
+                Ok(NetWornItem { item_id: read_i32(cur)?, left: read_u16(cur)? })
+            })?;
+            progress.quest_group = read_u32(&mut cur)?;
+            for count in &mut progress.quest_counts {
+                *count = read_u16(&mut cur)?;
+            }
+            progress.cabinets = read_list(&mut cur, MAX_SYNC_CABINETS, "cabinet", |cur| {
+                Ok([read_finite(cur)?, read_finite(cur)?])
+            })?;
+            PacketKind::ProgressSync(Box::new(progress))
+        }
+        30 => {
+            let killer_kind = read_u8(&mut cur)?;
+            let killer_name = read_name(&mut cur)?;
+            let level = read_u8(&mut cur)?;
+            let weapon_item = read_i32(&mut cur)?;
+            let body_part = read_u8(&mut cur)?;
+            let (page, pages) = read_page(&mut cur)?;
+            PacketKind::DeathInfo(NetDeathInfo {
+                killer_kind,
+                killer_name,
+                level,
+                weapon_item,
+                body_part,
+                page,
+                pages,
+                lost: read_list(&mut cur, MAX_DEATH_ROWS, "lost row", |cur| read_row(cur, false))?,
+                respawns: read_list(&mut cur, MAX_RESPAWN_POINTS, "respawn point", |cur| {
+                    Ok(NetRespawnPoint {
+                        structure_id: read_u32(cur)?,
+                        part_id: read_i32(cur)?,
+                        pos: read_pos(cur)?,
+                        ready_secs: read_u16(cur)?,
+                    })
+                })?,
+            })
+        }
+        31 => PacketKind::Notice { code: read_u8(&mut cur)?, arg: read_i32(&mut cur)? },
+        32 => PacketKind::CombatEvents {
+            server_tick: read_u32(&mut cur)?,
+            damage: read_list(&mut cur, MAX_SYNC_DAMAGE_NUMBERS, "damage number", |cur| {
+                Ok(NetDamageNumber { pos: read_pos(cur)?, amount: read_u16(cur)? })
+            })?,
+            explosions: read_list(&mut cur, MAX_SYNC_EXPLOSIONS, "explosion", |cur| {
+                Ok(NetExplosion { pos: read_pos(cur)?, radius: read_finite(cur)?, item_id: read_i32(cur)? })
+            })?,
+            kills: read_list(&mut cur, MAX_SYNC_KILLS, "kill", |cur| {
+                Ok(NetKill { killer: read_name(cur)?, victim: read_name(cur)?, weapon_item: read_i32(cur)? })
+            })?,
+        },
+        33 => PacketKind::EnemySync {
+            world_rev: read_u32(&mut cur)?,
+            enemies: read_list(&mut cur, MAX_SYNC_ENEMIES, "sync enemy", |cur| {
+                Ok(NetEnemyDto {
+                    id: read_u16(cur)?,
+                    table: read_u8(cur)?,
+                    cfg_id: read_i32(cur)?,
+                    flags: read_u8(cur)?,
+                    pos: [read_f32(cur)?, read_f32(cur)?, read_f32(cur)?],
+                    yaw: read_f32(cur)?,
+                    hp: read_u32(cur)?,
+                    max_hp: read_u32(cur)?,
+                    shield: read_u32(cur)?,
+                })
+            })?,
+        },
         other => return Err(format!("unknown packet tag {other}")),
     };
 
@@ -2061,7 +2644,7 @@ mod tests {
             structure_sync_at_capacity(),
             battle_events(),
         ];
-        for kind in messages {
+        for kind in messages.into_iter().chain(v11_messages()) {
             let valid = encode_packet(&PacketEnvelope { seq: 1, kind });
             for length in 0..valid.len() {
                 assert!(
@@ -2147,6 +2730,178 @@ mod tests {
         }
     }
 
+    /// Every message of v11 at its largest.
+    fn v11_messages() -> Vec<PacketKind> {
+        let name = "Ї".repeat(MAX_NAME_BYTES / 2);
+        let row = NetItemRow { item_id: i32::MAX, amount: i32::MAX, wear: u16::MAX };
+        let pos = [1.5, -2.0, 3000.0];
+        vec![
+            PacketKind::ContainerOpen { kind: None, id: 0 },
+            PacketKind::ContainerOpen { kind: Some(ContainerKind::Body), id: u32::MAX },
+            PacketKind::ContainerMove {
+                kind: ContainerKind::Drop,
+                id: 7,
+                put: false,
+                item_id: 0,
+                amount: 0,
+                wear: 0,
+            },
+            PacketKind::ContainerMove {
+                kind: ContainerKind::Structure,
+                id: 8,
+                put: true,
+                item_id: 53202,
+                amount: i32::MAX,
+                wear: u16::MAX,
+            },
+            PacketKind::RenameStructure { id: 9, name: "Ї".repeat(MAX_STRUCTURE_NAME_CHARS) },
+            PacketKind::ContainerSync {
+                kind: Some(ContainerKind::Structure),
+                id: u32::MAX,
+                name: name.clone(),
+                slots: u16::MAX,
+                page: 254,
+                pages: 255,
+                rows: vec![row; MAX_CONTAINER_ROWS],
+                upkeep: Some(NetUpkeep {
+                    minutes_left: u32::MAX,
+                    foundations: u16::MAX,
+                    other_parts: u16::MAX,
+                    items: vec![NetUpkeepItem { item_id: 50001, stored: u32::MAX, cost: u32::MAX }; MAX_UPKEEP_ITEMS],
+                }),
+            },
+            PacketKind::ProgressSync(Box::new(NetProgress {
+                learned_drawings: (0..MAX_SYNC_DRAWINGS as u16).map(|id| u16::MAX - id).collect(),
+                equipped: [i32::MAX; EQUIP_SLOTS],
+                safe_box: [row, NetItemRow::default(), row, row],
+                max_hp: u16::MAX,
+                lung: u8::MAX,
+                use_item: 55103,
+                use_left_ms: 1,
+                use_total_ms: 8000,
+                downed_left_ms: 2,
+                roll_cooldown_ms: 3,
+                next_airdrop_secs: 4,
+                next_heli_secs: 5,
+                worn: vec![NetWornItem { item_id: i32::MAX, left: u16::MAX }; MAX_SYNC_WORN],
+                quest_group: u32::MAX,
+                quest_counts: [1, 2, 3, u16::MAX],
+                cabinets: vec![[-1200.0, 1300.0]; MAX_SYNC_CABINETS],
+            })),
+            PacketKind::DeathInfo(NetDeathInfo {
+                killer_kind: u8::MAX,
+                killer_name: name.clone(),
+                level: u8::MAX,
+                weapon_item: 52001,
+                body_part: 9,
+                page: 0,
+                pages: 1,
+                lost: vec![row; MAX_DEATH_ROWS],
+                respawns: vec![
+                    NetRespawnPoint { structure_id: u32::MAX, part_id: 505_117, pos, ready_secs: u16::MAX };
+                    MAX_RESPAWN_POINTS
+                ],
+            }),
+            PacketKind::Notice { code: u8::MAX, arg: i32::MIN },
+            PacketKind::CombatEvents {
+                server_tick: u32::MAX,
+                damage: vec![NetDamageNumber { pos, amount: u16::MAX }; MAX_SYNC_DAMAGE_NUMBERS],
+                explosions: vec![NetExplosion { pos, radius: 5.0, item_id: 53501 }; MAX_SYNC_EXPLOSIONS],
+                kills: vec![
+                    NetKill { killer: name.clone(), victim: name, weapon_item: i32::MAX };
+                    MAX_SYNC_KILLS
+                ],
+            },
+            PacketKind::EnemySync {
+                world_rev: u32::MAX,
+                enemies: (0..MAX_SYNC_ENEMIES as u16)
+                    .map(|id| NetEnemyDto {
+                        id: id + 1,
+                        table: 3,
+                        cfg_id: 60_033,
+                        flags: NetEnemyDto::FLAG_MOVING | NetEnemyDto::FLAG_SECOND_STAGE,
+                        pos,
+                        yaw: 0.7,
+                        hp: 110_000,
+                        max_hp: u32::MAX,
+                        shield: 100_000,
+                    })
+                    .collect(),
+            },
+        ]
+    }
+
+    #[test]
+    fn every_v11_message_round_trips_and_fits_1100_bytes() {
+        for kind in v11_messages() {
+            assert_eq!(kind.realm(), ServerRealm::Bs);
+            let packet = PacketEnvelope { seq: 5, kind };
+            let encoded = encode_packet(&packet);
+            assert!(encoded.len() < 1100, "{} bytes: {:?}", encoded.len(), packet.kind);
+            assert_eq!(decode_packet(&encoded).unwrap(), packet);
+        }
+        // The widened vitals, at the largest the decoder takes and one over it.
+        let PacketKind::BattleEvents { mut status, .. } = battle_events() else { unreachable!() };
+        for (vital, accepted) in [(MAX_VITAL, true), (MAX_VITAL + 1, false)] {
+            (status.hunger, status.thirst) = (vital, vital);
+            let mut kind = battle_events();
+            if let PacketKind::BattleEvents { status: sent, .. } = &mut kind {
+                *sent = status;
+            }
+            let decoded = decode_packet(&encode_packet(&PacketEnvelope { seq: 6, kind }));
+            assert_eq!(decoded.is_ok(), accepted, "vital {vital}");
+        }
+        // Every drawing of the table fits the list and its 16 bits.
+        let drawings = crate::crafting::CraftCatalog::load_default().expect("installed cfg").drawings;
+        assert!(drawings.len() <= MAX_SYNC_DRAWINGS);
+        assert!(drawings.keys().all(|&id| u16::try_from(id).is_ok()));
+    }
+
+    #[test]
+    fn a_malformed_container_move_is_dropped() {
+        let valid = encode_packet(&PacketEnvelope {
+            seq: 1,
+            kind: PacketKind::ContainerMove {
+                kind: ContainerKind::Drop,
+                id: 4,
+                put: false,
+                item_id: 50001,
+                amount: 30,
+                wear: 0,
+            },
+        });
+        assert!(decode_packet(&valid).is_ok());
+        // The body is the kind, the id, put, the item, the amount and the wear.
+        let refused = |offset: usize, field: &[u8]| {
+            let mut bad = valid.clone();
+            bad[offset..offset + field.len()].copy_from_slice(field);
+            decode_packet(&bad).is_err()
+        };
+        assert!(refused(11, &[0]), "a move closes nothing");
+        assert!(refused(11, &[4]), "unknown kind");
+        assert!(refused(16, &[2]), "not a boolean");
+        assert!(refused(17, &(-1_i32).to_le_bytes()), "negative item");
+        assert!(refused(21, &(-1_i32).to_le_bytes()), "negative amount");
+        assert!(refused(21, &0_i32.to_le_bytes()), "nothing of an item");
+        let mut put_everything = valid.clone();
+        put_everything[16] = 1;
+        put_everything[17..21].copy_from_slice(&0_i32.to_le_bytes());
+        assert!(decode_packet(&put_everything).is_err(), "only a take can mean all");
+
+        let rename = |name: &str| {
+            let mut raw = encode_packet(&PacketEnvelope {
+                seq: 2,
+                kind: PacketKind::RenameStructure { id: 4, name: String::new() },
+            });
+            raw.truncate(raw.len() - 2);
+            write_str(&mut raw, name);
+            decode_packet(&raw)
+        };
+        assert!(rename("Twelve chars").is_ok());
+        assert!(rename("Thirteen char").is_err());
+        assert!(rename("a\nb").is_err());
+    }
+
     fn structure_sync_at_capacity() -> PacketKind {
         PacketKind::StructureSync {
             world_rev: u32::MAX,
@@ -2156,10 +2911,11 @@ mod tests {
                     owner_id: u16::MAX,
                     part_id: 505_117,
                     yaw_deg: 270,
-                    is_open: id % 2 == 0,
+                    flags: if id % 2 == 0 { NetStructureDto::FLAG_OPEN } else { NetStructureDto::FLAG_MAY_USE },
                     pos: [id as f32 * 4.2, 16.0, -4.2],
                     hp: 200_000,
                     max_hp: u32::MAX,
+                    store: u32::MAX,
                 })
                 .collect(),
         }
@@ -2168,18 +2924,6 @@ mod tests {
     fn world_state_sync_at_capacity() -> PacketKind {
         let nodes: Vec<NetNodeHpDto> = (0..MAX_SYNC_NODES as u16)
             .map(|id| NetNodeHpDto { id: id + 1, hp: 75 })
-            .collect();
-        let enemies: Vec<NetEnemyDto> = (0..MAX_SYNC_ENEMIES as u16)
-            .map(|id| NetEnemyDto {
-                id: id + 1,
-                table: 3,
-                cfg_id: 60_033,
-                flags: NetEnemyDto::FLAG_MOVING,
-                pos: [id as f32 * 5.0, 18.0, 12.0],
-                yaw: 0.7,
-                hp: 110_000,
-                max_hp: u32::MAX,
-            })
             .collect();
         let drops: Vec<NetLootDropDto> = (0..MAX_SYNC_DROPS as u16)
             .map(|id| NetLootDropDto {
@@ -2200,6 +2944,8 @@ mod tests {
                 attitude: [11, -112, 5],
                 hp: 200_000,
                 max_hp: u32::MAX,
+                ammo: 12,
+                reload_ms: u16::MAX,
             })
             .collect();
         PacketKind::WorldStateSync {
@@ -2213,7 +2959,6 @@ mod tests {
             bandages: 3,
             base_power_pct: 92,
             nodes,
-            enemies,
             drops,
             vehicles,
         }
@@ -2221,7 +2966,7 @@ mod tests {
 
     #[test]
     fn both_sync_packets_at_capacity_stay_under_the_mtu() {
-        for (kind, bytes) in [(world_state_sync_at_capacity(), 786), (structure_sync_at_capacity(), 610)] {
+        for (kind, bytes) in [(world_state_sync_at_capacity(), 681), (structure_sync_at_capacity(), 682)] {
             let packet = PacketEnvelope { seq: 12, kind };
             let encoded = encode_packet(&packet);
             assert_eq!(encoded.len(), bytes);
@@ -2240,25 +2985,26 @@ mod tests {
     }
 
     #[test]
-    fn a_datagram_of_the_previous_version_is_refused_and_answered_in_that_version() {
+    fn a_v10_peer_is_refused() {
+        // It is answered in its own version, so that it can read the answer.
         let mut old = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Disconnect });
         assert!(version_reject(&old).is_none(), "this version is not rejected");
-        old[4..6].copy_from_slice(&8_u16.to_le_bytes());
-        assert_eq!(decode_packet(&old).unwrap_err(), "unsupported protocol version 8");
+        old[4..6].copy_from_slice(&10_u16.to_le_bytes());
+        assert_eq!(decode_packet(&old).unwrap_err(), "unsupported protocol version 10");
 
         let mut reply = version_reject(&old).expect("an old peer gets an answer");
         assert_eq!(reply[..4], PROTOCOL_MAGIC);
-        assert_eq!(reply[4..6], 8_u16.to_le_bytes());
-        // Tag and string are those of v8, so only the header has to change to read them here.
+        assert_eq!(reply[4..6], 10_u16.to_le_bytes());
+        // Tag and string are those of v10, so only the header has to change to read them here.
         reply[4..6].copy_from_slice(&PROTOCOL_VERSION.to_le_bytes());
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v10, client v8");
+        assert_eq!(reason, "protocol_version_mismatch: server v11, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });
-        reject[4..6].copy_from_slice(&8_u16.to_le_bytes());
+        reject[4..6].copy_from_slice(&10_u16.to_le_bytes());
         assert!(version_reject(&reject).is_none());
         assert!(version_reject(&old[..10]).is_none());
         old[0] = b'X';
