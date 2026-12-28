@@ -3066,6 +3066,37 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_base_with_an_account_item_restores_without_it() {
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, WOOD_ITEM_ID, 500);
+        let pos = world.players[&pid].pos.to_array();
+        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: 24012, pos };
+        world.apply_world_request(&address, request);
+        assert_eq!(world.structures.len(), 1);
+        let kept = world.players[&pid].inventory.clone();
+        // Gold and a pass box, as a save from before the rule could hold them:
+        // reading a save checks nothing until it is imported.
+        let mut raw = serde_json::to_value(world.export_saved_base(pid)).unwrap();
+        for id in ["1", "31101"] {
+            raw["inventory"][id] = serde_json::json!(3);
+        }
+        let saved: crate::config::BaseSaveData = serde_json::from_value(raw).unwrap();
+        assert_eq!(saved.inventory.as_ref().unwrap().amount(31101), 3);
+
+        // Restored before its owner joins, and with the owner in the world.
+        for join_first in [false, true] {
+            let mut restored = ServerWorld::new("Polluted save");
+            if join_first {
+                restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+            }
+            restored.import_saved_base(&saved).unwrap();
+            let pid = restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+            assert_eq!(restored.structures.len(), 1, "joined first: {join_first}");
+            assert_eq!(restored.players[&pid].inventory, kept, "joined first: {join_first}");
+        }
+    }
+
+    #[test]
     fn production_save_retains_progress_and_isolates_accounts_and_servers() {
         let (mut world, address, player_id) = world_with_player();
         world.storage_server_id = 12;

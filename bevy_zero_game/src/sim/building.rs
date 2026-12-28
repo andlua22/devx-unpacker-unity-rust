@@ -505,11 +505,21 @@ impl ServerWorld {
             if owner.server_id != self.storage_server_id {
                 return Err("Inventory belongs to another server".to_owned());
             }
-            let inventory = ItemInventory::from_counts(
-                &self.craft_catalog,
-                inventory.counts().iter().map(|(&id, &num)| (id, num)),
-            )
-            .map_err(|error| error.to_string())?;
+            // A base saved before account items were refused may hold some. They are
+            // dropped here; failing the restore would take the buildings with them.
+            let counts = inventory
+                .counts()
+                .iter()
+                .map(|(&id, &num)| (id, num))
+                .filter(|&(id, num)| {
+                    let account = self.craft_catalog.is_account_item(id);
+                    if account {
+                        warn!("Base save: dropped {num} of item {id}, which belongs to the account");
+                    }
+                    !account
+                });
+            let inventory = ItemInventory::from_counts(&self.craft_catalog, counts)
+                .map_err(|error| error.to_string())?;
             save.craft_queue
                 .validate(&self.craft_catalog)
                 .map_err(|error| error.to_string())?;
