@@ -13,3 +13,7 @@ serde_json = "1.0"
 
 [profile.dev.package."*"]
 opt-level = 2
+
+# Vendored cpal 0.17.3 with an ALSA recovery fix: see vendor/cpal/PATCH.md.
+[patch.crates-io]
+cpal = { path = "vendor/cpal" }
