@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use super::*;
-use crate::ingame::{DemolishAsked, ObjectMenuAsked};
+use crate::ingame::{DEMOLISH_TAG, DemolishAsked, ObjectMenuAsked};
 use crate::net::protocol::{OP_DEMOLISH_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_TOGGLE_DOOR};
 use crate::ported::runtime::{ClosePorted, Modal, Modals};
 use crate::ui::alert_box::MessageBoxState;
@@ -15,8 +15,6 @@ use crate::world_physics::ReplicatedStructure;
 pub(crate) const OBJECT_MENU: &str = "ObjectMenu";
 /// "Confirm demolition?" [cfg.Strings]
 const CONFIRM_DEMOLISH: i32 = 340;
-/// The message box tag of that question, followed by the structure's id.
-const DEMOLISH_TAG: &str = "demolish:";
 
 /// One row of the menu. Which rows a structure has is not known from the
 /// original, whose server side fills them. [DESIGNED]

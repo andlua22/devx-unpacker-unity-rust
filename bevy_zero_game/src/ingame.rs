@@ -213,12 +213,21 @@ fn sync_modal_state(
             map.close();
         }
     }
-    let confirm = message_box.is_some_and(|message| message.open);
+    let asked = message_box.as_deref().filter(|message| message.open);
+    let confirm = asked.is_some();
     let cursor = confirm || modals.frees_cursor();
     let blocks = confirm || modals.blocks_input();
-    if (survival.modal_cursor, survival.modal_blocks_input) != (cursor, blocks) {
+    let demolish = asked.is_some_and(|message| message.tag.starts_with(DEMOLISH_TAG))
+        && !modals.blocks_input();
+    if (
+        survival.modal_cursor,
+        survival.modal_blocks_input,
+        survival.demolish_question,
+    ) != (cursor, blocks, demolish)
+    {
         survival.modal_cursor = cursor;
         survival.modal_blocks_input = blocks;
+        survival.demolish_question = demolish;
     }
 }
 
@@ -932,6 +941,9 @@ pub(crate) fn driving_prompt(
 /// How long the interact key is held before it opens a menu. [DESIGNED]
 const HOLD_SECS: f32 = 0.4;
 
+/// The message box tag of the demolish question, followed by the structure's id.
+pub(crate) const DEMOLISH_TAG: &str = "demolish:";
+
 /// A structure is to be demolished, once the player has said yes.
 #[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DemolishAsked(pub u32);
@@ -1040,12 +1052,20 @@ fn handle_ingame_hotkeys_and_actions(
     let modal_open = gm_open || ctx.survival.craft_menu_open || ctx.survival.map_open
         || ctx.survival.modal_blocks_input
         || ctx.battle_map_opt.as_deref().is_some_and(|map| map.open);
+    // The demolish question stops the player like any box, but build mode stays
+    // on under it for the next piece. [DESIGNED]
+    let asking_only = ctx.survival.demolish_question
+        && !gm_open
+        && !ctx.survival.craft_menu_open
+        && !ctx.survival.map_open
+        && !ctx.battle_map_opt.as_deref().is_some_and(|map| map.open);
+    let ends_build = modal_open && !asking_only;
     let snapshot = ctx.client.local_player_state().copied();
     ctx.survival.build_posture_blocked = gm_open || ctx.client.hp == 0
         || snapshot.is_some_and(|state| matches!(state.anim_state, crate::net::protocol::PLAYER_ANIM_JUMP | crate::net::protocol::PLAYER_ANIM_DEAD)
             || state.flags & crate::net::protocol::NetPlayerState::FLAG_PRONE != 0)
         || avatar_q.single().is_ok_and(|(_, player)| player.is_some_and(|player| player.prone_toggled));
-    if modal_open || ctx.survival.build_posture_blocked { ctx.survival.exit_build_mode(); }
+    if ends_build || ctx.survival.build_posture_blocked { ctx.survival.exit_build_mode(); }
     if gm_open {
         ctx.client.send_input([0.0; 2], snapshot.map_or(0.0, |state| state.yaw), 0, 0);
         if let Some(pred) = ctx.veh_pred_opt.as_deref_mut() { pred.input = default(); }
@@ -1226,7 +1246,7 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.survival.water_depth = depth;
     ctx.survival.in_water = depth > WATER_SWIM_DEPTH;
     ctx.survival.underwater = depth > WATER_SWIM_DEPTH + 0.55;
-    if ctx.survival.in_water || driving_v.is_some() || ctx.survival.build_posture_blocked || modal_open {
+    if ctx.survival.in_water || driving_v.is_some() || ctx.survival.build_posture_blocked || ends_build {
         ctx.survival.exit_build_mode();
         if let Some(builder) = ctx.builder_opt.as_deref_mut() { builder.build_bar_expanded = false; }
     }
@@ -1529,13 +1549,13 @@ fn handle_ingame_hotkeys_and_actions(
     if let Some(sid) = ctx.survival.aimed_structure_id
         && let Some((st_kind, st_tier, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.tier, s.pos))
     {
-        if ctx.survival.build_mode && ctx.actions.down(716) && next_tier(st_kind, st_tier).is_some() {
+        if ctx.survival.build_mode && !modal_open && ctx.actions.down(716) && next_tier(st_kind, st_tier).is_some() {
             ctx.client
                 .send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
             ctx.audio.play_at_pos(487, st_pos, Some(&ctx.configs));
             ctx.fx
                 .play_effect_at_world_pos(35, st_pos, 0.0, Some(&ctx.configs));
-        } else if ctx.survival.build_mode {
+        } else if ctx.survival.build_mode && !modal_open {
             if ctx.actions.down(718) {
                 ctx.client.send_world_op(crate::net::protocol::OP_REPAIR_BUILD, sid, 0, 0, st_pos);
             }
@@ -3656,6 +3676,61 @@ mod tests {
             .write_message(crate::ported::runtime::OpenPorted("MailPanel"));
         frame(&mut app, &[], &[]);
         assert_eq!(shown(&app), (false, false));
+    }
+
+    #[test]
+    fn the_demolish_question_leaves_build_mode_on() {
+        let mut app = modal_app();
+        app.init_resource::<MessageBoxState>();
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.vehicles.clear();
+        client.structures.insert(
+            7,
+            crate::world_physics::ReplicatedStructure {
+                id: 7,
+                owner_id: 1,
+                kind: BuildPieceKind::Door,
+                tier: 1,
+                is_open: false,
+                pos: Vec3::new(0.0, 200.5, -2.0),
+                rot_steps: 0,
+                hp: 100,
+                max_hp: 100,
+            },
+        );
+        frame(&mut app, &[], &[]);
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .build_mode = true;
+        let asked = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Messages<DemolishAsked>>()
+                .drain()
+                .count()
+        };
+        let building = |app: &App| app.world().resource::<SurvivalSessionState>().build_mode;
+        // The demolish key is J. [cfg.PCKeyCodeCfg]
+        frame(&mut app, &[KeyCode::KeyJ], &[]);
+        assert_eq!(asked(&mut app), 1);
+        frame(&mut app, &[], &[KeyCode::KeyJ]);
+
+        let mut message_box = app.world_mut().resource_mut::<MessageBoxState>();
+        message_box.show_yes_no("", "", format!("{DEMOLISH_TAG}7"));
+        frame(&mut app, &[], &[]);
+        assert!(building(&app));
+        // The keys of build mode wait for the answer.
+        frame(&mut app, &[KeyCode::KeyJ], &[]);
+        assert_eq!(asked(&mut app), 0);
+        frame(&mut app, &[], &[KeyCode::KeyJ]);
+        app.world_mut().resource_mut::<MessageBoxState>().close();
+        frame(&mut app, &[], &[]);
+        assert!(building(&app));
+
+        // Any other question ends it.
+        let mut message_box = app.world_mut().resource_mut::<MessageBoxState>();
+        message_box.show_yes_no("", "", "leave_battle");
+        frame(&mut app, &[], &[]);
+        assert!(!building(&app));
     }
 
     // Two loads of one GLB replace its scene, and Bevy then respawns what was spawned from it. A

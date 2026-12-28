@@ -135,6 +135,8 @@ pub struct SurvivalSessionState {
     /// mirrored from `ported::runtime::Modals` and the confirm box.
     pub modal_cursor: bool,
     pub modal_blocks_input: bool,
+    /// All that stops the player is the question whether to demolish.
+    pub demolish_question: bool,
     pub auto_forward: bool,
     pub auto_gather: bool,
     pub gather_target: Option<crate::world_physics::ResourceNodeKind>,
@@ -199,6 +201,7 @@ impl Default for SurvivalSessionState {
             settings_input_guard: false,
             modal_cursor: false,
             modal_blocks_input: false,
+            demolish_question: false,
             auto_forward: false,
             auto_gather: false,
             gather_target: None,
