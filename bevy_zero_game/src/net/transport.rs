@@ -4625,6 +4625,38 @@ mod tests {
     }
 
     #[test]
+    fn a_driver_hits_only_what_is_at_the_claimed_point() {
+        use crate::net::protocol::{OP_HIT_ENEMY, OP_HIT_VEHICLE};
+        let (mut world, address, pid) = gunner_world(AKM);
+        let feet = world.players[&pid].pos;
+        let far = feet + Vec3::Z * 2000.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, far, 1000);
+        let car = lone_vehicle(&mut world, far + Vec3::X * 20.0);
+        let mut gun = crate::world_physics::ReplicatedVehicle::spawn(&world.tables, car + 1, 86009, feet, 0.0).unwrap();
+        gun.driver_id = pid;
+        world.vehicles.push(gun);
+        let health = |world: &ServerWorld| (world.enemies[0].hp, world.vehicles[0].hp);
+        let shoot = |world: &mut ServerWorld, op: u8, id: u16, at: Vec3| {
+            world.apply_world_op(&address, op, u32::from(id), 0, 0, at.to_array());
+        };
+
+        let whole = health(&world);
+        shoot(&mut world, OP_HIT_ENEMY, enemy, feet);
+        shoot(&mut world, OP_HIT_VEHICLE, car, feet);
+        assert_eq!(health(&world), whole);
+
+        // A refused message does not use up the cooldown of the gun.
+        world.enemies[0].pos = feet + Vec3::Z * 10.0;
+        shoot(&mut world, OP_HIT_ENEMY, enemy, feet + Vec3::Z * 10.0);
+        assert!(world.enemies[0].hp < whole.0);
+        world.tick += 90;
+        world.vehicles[0].pos = feet + Vec3::X * 20.0;
+        let hull = world.vehicles[0].center();
+        shoot(&mut world, OP_HIT_VEHICLE, car, hull);
+        assert!(world.vehicles[0].hp < whole.1);
+    }
+
+    #[test]
     fn a_hit_without_a_shot_is_ignored() {
         let (mut world, address, pid) = gunner_world(AKM);
         let at = world.players[&pid].pos + Vec3::Z * 10.0;

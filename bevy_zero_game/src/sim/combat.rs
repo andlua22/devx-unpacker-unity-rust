@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::combat_consts::{HitZone, melee_zone_factor};
 use crate::gun_stats::{GunStats, scaled_damage};
 use crate::net::protocol::{
-    NetEffectBroadcast, NetSoundBroadcast, PLAYER_ANIM_RELOAD, PLAYER_ANIM_SWIM_IDLE,
+    NetEffectBroadcast, NetSoundBroadcast, OP_HIT_ENEMY, PLAYER_ANIM_RELOAD, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, TICK_HZ,
 };
 use crate::net::transport::{ServerPlayer, ServerShot, ServerWorld};
@@ -351,6 +351,17 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
+    /// Whether the monster or vehicle that `op` names lives and `point` is on
+    /// it or beside it, for the gun of a driver as for any other.
+    pub(crate) fn hit_is_on_target(&self, op: u8, target_id: u16, point: Vec3) -> bool {
+        let nearest = if op == OP_HIT_ENEMY {
+            self.enemies.iter().find(|enemy| enemy.id == target_id && enemy.hp > 0).map(|enemy| enemy.closest_point(point))
+        } else {
+            self.vehicles.iter().find(|vehicle| vehicle.id == target_id && vehicle.hp > 0).map(|vehicle| vehicle.closest_point(point))
+        };
+        nearest.is_some_and(|nearest| nearest.distance(point) <= HIT_RADIUS_M)
+    }
+
     /// A monster hit: a vehicle gun's damage, or else that of a queued shot.
     pub(crate) fn op_hit_enemy(&mut self, pid: u16, target_id: u32, param_a: u8, pos: [f32; 3], vehicle_damage: Option<u16>) {
         let enemy_id = target_id as u16;
@@ -359,12 +370,6 @@ impl ServerWorld {
             return;
         }
         let point = Vec3::from_array(pos);
-        let near = self.enemies.iter().any(|enemy| {
-            enemy.id == enemy_id && enemy.hp > 0 && enemy.closest_point(point).distance(point) <= HIT_RADIUS_M
-        });
-        if !near {
-            return;
-        }
         let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
             return;
         };
@@ -382,12 +387,6 @@ impl ServerWorld {
             return;
         }
         let point = Vec3::from_array(pos);
-        let near = self.vehicles.iter().any(|vehicle| {
-            vehicle.id == veh_id && vehicle.hp > 0 && vehicle.closest_point(point).distance(point) <= HIT_RADIUS_M
-        });
-        if !near {
-            return;
-        }
         let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
             return;
         };

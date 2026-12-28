@@ -51,10 +51,12 @@ impl ServerWorld {
         let Some(&pid) = self.addr_to_id.get(addr) else {
             return;
         };
-        let is_vehicle_shot = matches!(
-            op,
-            protocol::OP_HIT_ENEMY | protocol::OP_HIT_VEHICLE
-        ) && self.vehicles.iter().any(|v| v.driver_id == pid && v.hp > 0);
+        let is_hit = matches!(op, protocol::OP_HIT_ENEMY | protocol::OP_HIT_VEHICLE);
+        // Before the driver's cooldown is used up.
+        if is_hit && !self.hit_is_on_target(op, target_id as u16, Vec3::from_array(pos)) {
+            return;
+        }
+        let is_vehicle_shot = is_hit && self.vehicles.iter().any(|v| v.driver_id == pid && v.hp > 0);
         let vehicle_damage = if is_vehicle_shot {
             self.authorize_vehicle_shot(pid, param_a, Vec3::from_array(pos))
         } else {
