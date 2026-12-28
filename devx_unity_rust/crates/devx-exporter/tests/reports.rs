@@ -465,7 +465,7 @@ fn a_feature_is_not_done_while_a_method_is_todo() {
 const STUB_CARGO: &str = r#"#!/bin/sh
 case "$1" in
   clippy) [ -f fail-clippy ] && echo 'src/ported/canvas.rs:1:1: warning: unused'; exit 0 ;;
-  test) echo 'test ported::canvas::tests::opens ... ok'; exit 0 ;;
+  nextest) echo '        PASS [   0.010s] (1/1) game::bin/game ported::canvas::tests::opens'; exit 0 ;;
   run)
     mkdir -p "$6" && cp capture.png "$6/Canvas.png"
     echo '{"ok": true, "steps": [], "captures": ["Canvas.png"]}' > "$6/result.json"

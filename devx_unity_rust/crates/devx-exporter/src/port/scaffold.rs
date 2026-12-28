@@ -321,6 +321,7 @@ mod tests {
             title: "TestPanel".to_owned(),
             status: Status::Installed,
             priority: 0,
+            wave: None,
             deps: BTreeSet::new(),
             source: Source {
                 apk_sha256: "0123456789abcdef".to_owned(),

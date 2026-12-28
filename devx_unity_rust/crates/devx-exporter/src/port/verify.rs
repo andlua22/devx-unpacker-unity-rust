@@ -74,6 +74,10 @@ impl Paths {
                 .join(format!("{}.json", feature.id)),
             ported.join(format!("{module}.rs")),
             ported.join(format!("{module}_gen.rs")),
+            // Hand-written code every ported panel draws through. Not mod.rs:
+            // each scaffold rewrites it.
+            ported.join("runtime.rs"),
+            self.game.join("src/ui/panel_loader.rs"),
             self.scenario(&feature.id),
         ]
         .into_iter()
@@ -176,13 +180,33 @@ fn clippy(paths: &Paths) -> Found {
     })
 }
 
+/// Whether `cargo nextest run` says a test of the module passed. Its lines read
+/// `PASS [ 0.01s] (1/9) package::bin/name ported::module::tests::name`.
+fn module_test_passed(output: &str, module: &str) -> bool {
+    let own = format!("ported::{module}::");
+    output.lines().map(str::trim_start).any(|line| {
+        // LEAK is a pass that left a process or a pipe behind.
+        (line.starts_with("PASS ") || line.starts_with("LEAK "))
+            && line
+                .split_whitespace()
+                .next_back()
+                .is_some_and(|name| name.starts_with(&own))
+    })
+}
+
 fn tests(paths: &Paths, module: &str) -> Found {
-    let own = format!("test ported::{module}::");
-    from_cargo(paths, &["test", "ported::"], |output| {
-        let ran = output
-            .lines()
-            .any(|l| l.starts_with(&own) && l.ends_with("ok"));
-        (!ran).then(|| format!("no test of ported::{module} ran"))
+    // The flags keep the lines the same whatever the user's settings are.
+    let args = [
+        "nextest",
+        "run",
+        "ported::",
+        "--color=never",
+        "--status-level=pass",
+        "--no-tests=pass",
+    ];
+    from_cargo(paths, &args, |output| {
+        (!module_test_passed(output, module))
+            .then(|| format!("no test of ported::{module} ran"))
     })
 }
 
@@ -418,4 +442,55 @@ pub fn accept(feature: &mut Feature, paths: &Paths) -> Result<Vec<String>, Strin
     check.command = format!("port accept {id}");
     check.at = now();
     Ok(captures)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_change_in_runtime_rs_makes_a_check_stale() {
+        let dir = tempfile::tempdir().unwrap();
+        let (ledger, game) = (dir.path().join("port"), dir.path().join("game"));
+        let ported = game.join("src/ported");
+        std::fs::create_dir_all(&ledger).unwrap();
+        std::fs::create_dir_all(&ported).unwrap();
+        std::fs::create_dir_all(game.join("src/ui")).unwrap();
+        let paths = Paths::new(&ledger, &game).unwrap();
+        for shared in [
+            ported.join("runtime.rs"),
+            game.join("src/ui/panel_loader.rs"),
+        ] {
+            std::fs::write(&shared, "before").unwrap();
+            let mut feature = crate::port::tests::feature("MailPanel", 0);
+            feature.target.module = "ported::mail_panel".to_owned();
+            feature.checks.push(Check {
+                name: "screenshot".to_owned(),
+                command: "port verify".to_owned(),
+                exit: NEEDS_REVIEW,
+                artifact_sha256: None,
+                inputs: paths.inputs(&feature),
+                duration_ms: 0,
+                source_sha256: feature.source_sha256(),
+                at: 1,
+            });
+            assert!(!feature.stale(paths.base()));
+            std::fs::write(&shared, "after").unwrap();
+            assert!(feature.stale(paths.base()), "{}", shared.display());
+        }
+    }
+
+    #[test]
+    fn nextest_output_shows_the_module_test_ran() {
+        // As nextest 0.9 writes them, from a run of the game's tests.
+        let passed = "    Starting 398 tests across 1 binary\n        \
+            PASS [   0.144s] (157/398) bevy_zero_game::bin/bevy_zero_game \
+            ported::announce_panel::tests::a_file_is_read\n";
+        assert!(module_test_passed(passed, "announce_panel"));
+        // Another module's test, or a module whose name only starts alike.
+        assert!(!module_test_passed(passed, "mail_panel"));
+        assert!(!module_test_passed(passed, "announce"));
+        let failed = passed.replace("PASS", "FAIL");
+        assert!(!module_test_passed(&failed, "announce_panel"));
+    }
 }

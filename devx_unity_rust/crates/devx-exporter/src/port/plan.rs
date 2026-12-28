@@ -126,19 +126,12 @@ fn behaviour(index: &ScriptIndex, class: &str) -> Vec<(String, u64)> {
 
 /// Distance in "can open" steps from what the game already has.
 fn depths(features: &BTreeMap<String, Feature>) -> BTreeMap<&str, u32> {
-    let mut roots: Vec<&str> = features
+    let roots: Vec<&str> = features
         .values()
-        .filter(|f| f.status.usable())
+        // The lobby is where the rebuilt game starts, ported or not.
+        .filter(|f| f.status.usable() || f.id == "MainPanel")
         .map(|f| f.id.as_str())
         .collect();
-    if roots.is_empty() {
-        // The lobby is where the rebuilt game starts.
-        roots = features
-            .keys()
-            .map(String::as_str)
-            .filter(|id| *id == "MainPanel")
-            .collect();
-    }
     let mut depth: BTreeMap<&str, u32> = roots.iter().map(|id| (*id, 0)).collect();
     let mut queue: VecDeque<&str> = roots.into();
     while let Some(id) = queue.pop_front() {
@@ -196,6 +189,7 @@ pub fn plan(
                 Status::Todo
             },
             priority: 0,
+            wave: None,
             deps: panel.base.iter().cloned().collect(),
             source: Source::default(),
             cfg_tables: BTreeSet::new(),
@@ -326,6 +320,41 @@ mod tests {
         );
         assert_eq!(moved["MailPanel"].source.methods[0].rva, "0x50");
         assert_eq!(moved["MailPanel"].priority, 1);
+    }
+
+    #[test]
+    fn plan_keeps_the_wave() {
+        let index = ScriptIndex::default();
+        let classes = [panel("MainPanel", true), panel("MailPanel", false)];
+        let mut features = plan(&index, &classes, "apk", BTreeMap::new());
+        assert_eq!(super::super::next(&features).unwrap().id, "MainPanel");
+        features.get_mut("MailPanel").unwrap().wave = Some(1);
+        let again = plan(&index, &classes, "newer", features);
+        assert_eq!(again["MailPanel"].wave, Some(1));
+        assert!(again["MailPanel"].priority > again["MainPanel"].priority);
+        assert_eq!(super::super::next(&again).unwrap().id, "MailPanel");
+    }
+
+    #[test]
+    fn the_lobby_stays_a_root_once_another_panel_is_ported() {
+        let mut index = ScriptIndex {
+            methods: vec![method(0x10, "SC.UI.MainPanel", "onInit")],
+            ..ScriptIndex::default()
+        };
+        index.uses.insert((
+            0x10,
+            UseKind::Method,
+            "ViewMgr.ShowView<StorePanel>".to_owned(),
+        ));
+        let classes = [
+            panel("MainPanel", true),
+            panel("MailPanel", false),
+            panel("StorePanel", false),
+        ];
+        let mut features = plan(&index, &classes, "apk", BTreeMap::new());
+        features.get_mut("MailPanel").unwrap().status = Status::Implemented;
+        let again = plan(&index, &classes, "apk", features);
+        assert_eq!(again["StorePanel"].priority, 1000);
     }
 
     #[test]

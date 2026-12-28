@@ -122,6 +122,10 @@ pub struct Feature {
     pub status: Status,
     /// Lower is sooner.
     pub priority: u32,
+    /// The group of work it was put in by hand. `next` takes the lowest first
+    /// and features without one last; `plan` keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wave: Option<u32>,
     #[serde(default)]
     pub deps: BTreeSet<String>,
     pub source: Source,
@@ -293,14 +297,17 @@ impl Ledger {
     }
 }
 
-/// The feature to work on: the most urgent unfinished one, or the dependency
-/// that has to come before it.
+/// The feature to work on: the most urgent unfinished one of the earliest wave,
+/// or the dependency that has to come before it.
 pub fn next(features: &BTreeMap<String, Feature>) -> Option<&Feature> {
     let mut open: Vec<&Feature> = features
         .values()
         .filter(|f| !f.status.usable() && f.status != Status::Blocked)
         .collect();
-    open.sort_by(|a, b| (a.priority, &a.id).cmp(&(b.priority, &b.id)));
+    open.sort_by(|a, b| {
+        let key = |f: &Feature| (f.wave.unwrap_or(u32::MAX), f.priority);
+        (key(a), &a.id).cmp(&(key(b), &b.id))
+    });
     'candidates: for candidate in open {
         let mut feature = candidate;
         let mut seen = BTreeSet::new();
@@ -332,6 +339,7 @@ mod tests {
             title: id.to_owned(),
             status: Status::Todo,
             priority,
+            wave: None,
             deps: BTreeSet::new(),
             source: Source {
                 apk_sha256: "a".to_owned(),
