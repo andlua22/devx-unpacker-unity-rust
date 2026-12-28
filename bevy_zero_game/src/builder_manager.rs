@@ -1007,7 +1007,7 @@ pub fn evaluate_build_placement(
         snapped_to_socket,
         stability_pct,
         reason: format!(
-            "[LMB] Place {} (-{} {}) | [R] Rotate | {} ({stability_pct}%)",
+            "Place {} (-{} {}) | {} ({stability_pct}%)",
             kind.label(),
             stock.need,
             stock.item_name,

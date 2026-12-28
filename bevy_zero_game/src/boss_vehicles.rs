@@ -651,6 +651,7 @@ struct CustomVehicleInputCtx<'w> {
     actions: Res<'w, crate::settings::GameActions>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     configs: Res<'w, GameConfigs>,
+    profile: Res<'w, crate::config::PlayerProfileSave>,
     audio: ResMut<'w, AudioManager>,
     fx: ResMut<'w, crate::effect_mgr::EffectMgr>,
     client: ResMut<'w, NetClientState>,
@@ -704,10 +705,12 @@ fn handle_custom_tank_and_boat_controls_system(
             ctx.audio.play_2d("vehicle_lanbojini_laba", 0.72);
         }
         if let Some(skin) = ctx.huracans.current().filter(|_| skinned) {
-            ctx.survival.hovered_prompt = format!(
-                "Driving {} [{}] | [W/S] Drive [A/D] Steer [Shift] Nitro [LMB/H] Horn [K] Skin [F] Exit",
-                driving.kind.label(),
-                skin.name
+            ctx.survival.hovered_prompt = crate::ingame::driving_prompt(
+                driving.kind,
+                true,
+                &format!("{} [{}]", driving.kind.label(), skin.name),
+                &ctx.configs,
+                &ctx.profile,
             );
         }
         if ctx.actions.down(501) && *horn_cd <= 0.0 {
@@ -732,10 +735,12 @@ fn handle_custom_tank_and_boat_controls_system(
             ctx.audio.play_2d("vehicle_kuanglongtk_qidong", 0.60);
         }
         if let Some(preset) = ctx.tanks.current() {
-            ctx.survival.hovered_prompt = format!(
-                "Driving {} [{}] | [W/S] Drive [A/D] Steer [LMB] Cannon [Space] MG [K] Skin [F] Exit",
-                driving.kind.label(),
-                preset.name
+            ctx.survival.hovered_prompt = crate::ingame::driving_prompt(
+                driving.kind,
+                true,
+                &format!("{} [{}]", driving.kind.label(), preset.name),
+                &ctx.configs,
+                &ctx.profile,
             );
         }
     } else if driving.kind == VehicleKind::OffroadJeep && skinned {
@@ -748,10 +753,12 @@ fn handle_custom_tank_and_boat_controls_system(
             ctx.audio.play_2d("vehicle_hanma_laba", 0.72);
         }
         if let Some(skin) = ctx.offroads.current() {
-            ctx.survival.hovered_prompt = format!(
-                "Driving {} [{}] | [W/S] Drive [A/D] Steer [Shift] Boost [H] Horn [K] Model [F] Exit",
-                driving.kind.label(),
-                skin.name
+            ctx.survival.hovered_prompt = crate::ingame::driving_prompt(
+                driving.kind,
+                true,
+                &format!("{} [{}]", driving.kind.label(), skin.name),
+                &ctx.configs,
+                &ctx.profile,
             );
         }
     }

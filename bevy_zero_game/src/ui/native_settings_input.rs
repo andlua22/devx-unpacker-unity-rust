@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::config::PcKeyCodeEntry;
-use crate::settings::{bind_chord, chord_for, playable_action, unity_key, unity_mouse};
+use crate::settings::{bind_chord, chord_for, chord_label, playable_action, unity_key, unity_mouse};
 
 pub(super) struct NativeKeyRow {
     cfg: PcKeyCodeEntry,
@@ -79,39 +79,6 @@ pub(super) fn bind_native_keys(
     rows
 }
 
-fn key_label(code: i32) -> String {
-    match code {
-        0 => String::new(),
-        8 => "Backspace".into(),
-        9 => "Tab".into(),
-        13 => "Enter".into(),
-        27 => "Esc".into(),
-        32 => "Space".into(),
-        127 => "Delete".into(),
-        273 => "Up".into(),
-        274 => "Down".into(),
-        275 => "Right".into(),
-        276 => "Left".into(),
-        277 => "Insert".into(),
-        278 => "Home".into(),
-        279 => "End".into(),
-        280 => "Page Up".into(),
-        281 => "Page Down".into(),
-        282..=296 => format!("F{}", code - 281),
-        303 | 304 => "Shift".into(),
-        305 | 306 => "Ctrl".into(),
-        307 | 308 => "Alt".into(),
-        323 => "Mouse 1".into(),
-        324 => "Mouse 2".into(),
-        325..=327 => format!("Mouse {}", code - 322),
-        33..=126 => char::from_u32(code as u32)
-            .unwrap()
-            .to_ascii_uppercase()
-            .to_string(),
-        _ => code.to_string(),
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn sync_native_keys(
     bound: &BoundUiPanel,
@@ -132,12 +99,7 @@ pub(super) fn sync_native_keys(
             } else if editing {
                 "...".into()
             } else {
-                chord_for(profile, &row.cfg, slot)
-                    .iter()
-                    .map(|&code| key_label(code))
-                    .filter(|part| !part.is_empty())
-                    .collect::<Vec<_>>()
-                    .join("+")
+                chord_label(chord_for(profile, &row.cfg, slot))
             };
             bound.set_entity_text(row.labels[slot], &label, texts);
             if let Some(check) = row.checks[slot] {

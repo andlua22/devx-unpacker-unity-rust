@@ -809,6 +809,45 @@ type LocalAvatarQuery<'w, 's> = Query<
     (With<LocalArenaAvatar>, Without<ArenaFollowCamera>),
 >;
 
+/// The control line of a driven vehicle, naming each action's bound key. The skin
+/// key K is read straight from the keyboard and has no cfg.PCKeyCodeCfg row.
+pub(crate) fn driving_prompt(
+    kind: VehicleKind,
+    skinned: bool,
+    name: &str,
+    configs: &GameConfigs,
+    profile: &PlayerProfileSave,
+) -> String {
+    let key = |id| crate::settings::action_label(configs, profile, id);
+    let skins = skinned && matches!(kind, VehicleKind::HuracanSportsCar | VehicleKind::CustomShopTank | VehicleKind::OffroadJeep);
+    let (verb, controls) = if kind.is_aircraft() {
+        ("Flying", format!(
+            "[{}/{}] Thrust [{}/{}] Yaw [{}/{}] Alt [{}] Cannon",
+            key(1), key(2), key(3), key(4), key(900), key(901), key(21),
+        ))
+    } else if kind.is_watercraft() {
+        ("Sailing", format!(
+            "[{}/{}] Throttle [{}/{}] Rudder [{}] Boost [{}] Horn",
+            key(1), key(2), key(3), key(4), key(508), key(501),
+        ))
+    } else {
+        let drive = format!("[{}/{}] Drive [{}/{}] Steer", key(1), key(2), key(3), key(4));
+        let rest = if kind.is_tank() {
+            format!("[{}] Cannon [{}] MG", key(21), key(500))
+        } else {
+            let boost = if kind == VehicleKind::HuracanSportsCar && skinned { "Nitro" } else { "Boost" };
+            format!("[{}] {boost} [{}] Horn", key(508), key(501))
+        };
+        ("Driving", format!("{drive} {rest}"))
+    };
+    let skin = match kind {
+        VehicleKind::OffroadJeep if skins => " [K] Model",
+        _ if skins => " [K] Skin",
+        _ => "",
+    };
+    format!("{verb} {name} | {controls}{skin} [{}] Exit", key(11))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_ingame_hotkeys_and_actions(
     mut commands: Commands,
@@ -832,6 +871,7 @@ fn handle_ingame_hotkeys_and_actions(
     }
     ctx.survival.base_power_pct = ctx.client.base_power_pct;
     ctx.survival.aimed_health = None;
+    ctx.survival.action_prompt = false;
     ctx.survival.gather_target = None;
     ctx.survival.hunger = f32::from(ctx.client.battle_status.hunger);
     ctx.survival.thirst = f32::from(ctx.client.battle_status.thirst);
@@ -1404,38 +1444,7 @@ fn handle_ingame_hotkeys_and_actions(
 
     if let Some(ref dv) = driving_v {
         ctx.survival.ghost_valid = false;
-        let interact_lbl = KeybindProfile::short_label(&ctx.profile.keybinds.interact_key);
-        ctx.survival.hovered_prompt = if dv.kind.is_aircraft() {
-            format!(
-                "Flying {} | [W/S] Thrust [A/D] Yaw [Space/Ctrl] Alt [LMB] Cannon [{interact_lbl}] Exit",
-                dv.kind.label()
-            )
-        } else if dv.kind.is_watercraft() {
-            format!(
-                "Sailing {} | [W/S] Throttle [A/D] Rudder [Shift] Boost [H] Horn [{interact_lbl}] Exit",
-                dv.kind.label()
-            )
-        } else if dv.kind == VehicleKind::HuracanSportsCar && dv.is_chassis_row() {
-            format!(
-                "Driving {} | [W/S] Drive [A/D] Steer [Shift] Nitro [LMB/H] Horn [K] Skin [{interact_lbl}] Exit",
-                dv.kind.label()
-            )
-        } else if dv.kind == VehicleKind::CustomShopTank && dv.is_chassis_row() {
-            format!(
-                "Driving {} | [W/S] Drive [A/D] Steer [LMB] Cannon [Space] MG [K] Skin [{interact_lbl}] Exit",
-                dv.kind.label()
-            )
-        } else if dv.kind == VehicleKind::ArmoredTank {
-            format!(
-                "Driving {} | [W/S] Drive [A/D] Steer [LMB] Cannon [Space] MG [{interact_lbl}] Exit",
-                dv.kind.label()
-            )
-        } else {
-            format!(
-                "Driving {} | [W/S] Drive [A/D] Steer [Shift] Boost [LMB] Horn [{interact_lbl}] Exit",
-                dv.kind.label()
-            )
-        };
+        ctx.survival.hovered_prompt = driving_prompt(dv.kind, dv.is_chassis_row(), dv.kind.label(), &ctx.configs, &ctx.profile);
         if ctx.actions.down(if dv.kind.is_tank() || dv.kind.is_aircraft() { 21 } else { 501 })
             && !ctx.survival.craft_menu_open
             && !any_ui_hovered
@@ -1597,7 +1606,20 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.ghost_pos = snap_pos;
             ctx.survival.ghost_rot_steps = snap_rot;
             ctx.survival.ghost_kind = kind;
-            ctx.survival.hovered_prompt = reason;
+            let key = |id| crate::settings::action_label(&ctx.configs, &ctx.profile, id);
+            let mut prompt = if can_place {
+                format!("[{}] {reason} | [{}] Rotate", key(715), key(719))
+            } else {
+                reason
+            };
+            if let Some(st) = ctx.survival.aimed_structure_id.and_then(|sid| ctx.client.structures.get(&sid)) {
+                prompt.push('\n');
+                if let Some(level) = next_tier(st.kind, st.tier) {
+                    prompt.push_str(&format!("[{}] Upgrade to Lv.{level} | ", key(716)));
+                }
+                prompt.push_str(&format!("[{}] Repair | [{}] Demolish", key(718), key(720)));
+            }
+            ctx.survival.hovered_prompt = prompt;
 
             if can_place
                 && ctx.actions.down(715)
@@ -1622,18 +1644,21 @@ fn handle_ingame_hotkeys_and_actions(
         | HotbarItem::QuickItem(_)
         | HotbarItem::Empty => {
             ctx.survival.ghost_valid = false;
-            let interact_lbl = KeybindProfile::short_label(&ctx.profile.keybinds.interact_key);
+            let key = |id| crate::settings::action_label(&ctx.configs, &ctx.profile, id);
+            let interact = key(11);
+            // Whether the line names something the interact key does right now.
+            let mut action = true;
             ctx.survival.hovered_prompt = if let Some(ref veh) = near_vehicle {
                 format!(
-                    "[{interact_lbl}] Board {} (Fuel {}%)",
+                    "[{interact}] Board {} (Fuel {}%)",
                     veh.kind.label(),
                     veh.fuel_pct()
                 )
             } else if let Some(drop) = near_drop.as_ref() {
-                format!("[{interact_lbl}] Loot {}", drop.kind.label())
+                format!("[{interact}] Loot {}", drop.kind.label())
             } else if let Some(ref gen_st) = near_gen {
                 format!(
-                    "[{interact_lbl}] {} Generator (Grid {}%)",
+                    "[{interact}] {} Generator (Grid {}%)",
                     if gen_st.is_open {
                         "Toggle/Refuel"
                     } else {
@@ -1642,6 +1667,7 @@ fn handle_ingame_hotkeys_and_actions(
                     ctx.client.base_power_pct
                 )
             } else {
+                action = false;
                 match hit.map(|h| (h.dist, h.target)) {
                     Some((d, WorldHitTarget::Vehicle(vid))) if d <= 32.0 => {
                         let v_lbl = ctx
@@ -1650,7 +1676,7 @@ fn handle_ingame_hotkeys_and_actions(
                             .get(&vid)
                             .map(|v| v.kind.label())
                             .unwrap_or("Vehicle");
-                        format!("{v_lbl} ({d:.0}m) - Walk closer & press [{interact_lbl}] to board")
+                        format!("{v_lbl} ({d:.0}m) - Walk closer & press [{interact}] to board")
                     }
                     Some((d, WorldHitTarget::Enemy(eid))) if d <= 85.0 => {
                         let e_lbl = enemies
@@ -1658,7 +1684,7 @@ fn handle_ingame_hotkeys_and_actions(
                             .find(|e| e.id == eid)
                             .map(|e| format!("{} ({} HP)", e.kind.label(), e.hp))
                             .unwrap_or_else(|| format!("Enemy #{eid}"));
-                        format!("[LMB] Attack {e_lbl} ({d:.0}m)")
+                        format!("[{}] Attack {e_lbl} ({d:.0}m)", key(21))
                     }
                     Some((d, WorldHitTarget::ResourceNode(nid))) if d <= 22.0 => {
                         let kind_label = nodes
@@ -1666,38 +1692,33 @@ fn handle_ingame_hotkeys_and_actions(
                             .find(|n| n.id == nid)
                             .map(|n| n.kind.label())
                             .unwrap_or("Node");
-                        format!("[LMB] Harvest {kind_label}")
+                        format!("[{}] Harvest {kind_label}", key(21))
                     }
                     Some((d, WorldHitTarget::Structure(sid))) if d <= 12.0 => {
                         let st = ctx.client.structures.get(&sid);
-                        let next = st.and_then(|s| next_tier(s.kind, s.tier));
+                        // Upgrading takes build mode.
+                        let upgrade = st
+                            .and_then(|s| next_tier(s.kind, s.tier))
+                            .map(|level| format!("[{}] Build Mode to Upgrade to Lv.{level}", key(700)));
                         if st.is_some_and(|s| {
                             matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
                         }) {
-                            if next.is_some() {
-                                "[E] Open/Close Door | [U] Upgrade Tier".to_owned()
-                            } else {
-                                "[E] Open/Close Door".to_owned()
-                            }
+                            action = true;
+                            let door = format!("[{interact}] Open/Close Door");
+                            upgrade.map_or_else(|| door.clone(), |upgrade| format!("{door} | {upgrade}"))
                         } else if st.is_some_and(|s| s.kind == BuildPieceKind::Generator) {
-                            format!(
-                                "[{interact_lbl}] Refuel/Toggle Generator | Grid Power {}%",
-                                ctx.client.base_power_pct
-                            )
-                        } else if let Some(level) = next {
-                            format!("[U] Upgrade to Lv.{level} | Aim Build Piece")
+                            format!("Walk closer to the Generator | Grid Power {}%", ctx.client.base_power_pct)
                         } else {
-                            "Aim Build Piece".to_owned()
+                            upgrade.unwrap_or_else(|| "Aim Build Piece".to_owned())
                         }
                     }
                     Some((d, WorldHitTarget::Player(pid))) if d <= 80.0 && crate::settings::setting_value(&ctx.profile, "OpenNameKey") > 0.5 => {
-                        format!("[LMB] Fire at Player #{pid} ({d:.0}m)")
+                        format!("[{}] Fire at Player #{pid} ({d:.0}m)", key(21))
                     }
-                    _ => format!(
-                        "[LMB] Attack/Gather | [4-0/T/G] Build | [{interact_lbl}] Vehicle/Power | [Tab] Craft"
-                    ),
+                    _ => String::new(),
                 }
             };
+            ctx.survival.action_prompt = action;
         }
     }
 }
@@ -3069,6 +3090,51 @@ pub(crate) fn spawn_particle_burst(
 #[allow(dead_code)]
 fn _max_players_ref() -> usize {
     MAX_PLAYERS
+}
+
+/// The system that writes the action prompt, with what it reads: an avatar, a
+/// camera behind it looking level, and no screen open.
+#[cfg(test)]
+pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
+    app.insert_resource(crate::config::load_small_configs_for_tests())
+        .init_resource::<Time>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<crate::settings::GameActions>()
+        .init_resource::<LocalizationDb>()
+        .init_resource::<PlayerProfileSave>()
+        .init_resource::<crate::audio_mgr::AudioManager>()
+        .init_resource::<crate::effect_mgr::EffectMgr>()
+        .init_resource::<SurvivalSessionState>()
+        .init_resource::<NetClientState>()
+        .init_resource::<TerrainColliderGrid>()
+        .insert_resource(ArenaSharedAssets {
+            harpoon_preview_mesh: default(),
+            harpoon_preview_material: default(),
+            peer_mesh: default(),
+            bot_mat: default(),
+            human_mat: default(),
+            ghost_mat_ok: default(),
+            ghost_mat_bad: default(),
+            tracer_mesh: default(),
+            tracer_mat: default(),
+            tracer_rocket_mat: default(),
+            tracer_electric_mat: default(),
+            decal_mesh: default(),
+            decal_scorch_mat: default(),
+            decal_metal_mat: default(),
+            decal_wood_mat: default(),
+            particle_mesh: default(),
+            spark_mat: default(),
+            chip_mat: default(),
+            blood_mat: default(),
+            electric_mat: default(),
+            base_nodes: Vec::new(),
+            _pinned_node_scenes: default(),
+        })
+        .add_systems(Update, handle_ingame_hotkeys_and_actions);
+    let camera = Transform::from_translation(avatar + Vec3::new(0.0, 2.0, 6.0));
+    app.world_mut().spawn((LocalArenaAvatar, Transform::from_translation(avatar)));
+    app.world_mut().spawn((ArenaFollowCamera::new(avatar, 0.0, 0.0, 6.0), camera));
 }
 
 #[cfg(test)]

@@ -104,14 +104,6 @@ impl KeybindProfile {
             .unwrap_or(bevy::prelude::KeyCode::KeyF)
     }
 
-    pub fn short_label(name: &str) -> &str {
-        KEY_LUT
-            .iter()
-            .find(|(k, _, _)| *k == name)
-            .map(|(_, _, short)| *short)
-            .unwrap_or("?")
-    }
-
     /// Cycles the primary interact/vehicle/refuel key between F -> E -> O.
     pub fn cycle_interact_key(&mut self) {
         const CHOICES: &[&str] = &["KeyF", "KeyE", "KeyO"];

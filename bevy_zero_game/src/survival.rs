@@ -98,6 +98,8 @@ pub struct SurvivalSessionState {
     pub craft_secondary_tab: i32,
     pub craft_selected_queue: Option<usize>,
     pub hovered_prompt: String,
+    /// `hovered_prompt` names something the interact key does now, so the pill shows it.
+    pub action_prompt: bool,
     pub aimed_health: Option<(&'static str, u32, u32)>,
     pub active_chunk: String,
     pub attack_cooldown: f32,
@@ -157,9 +159,8 @@ impl Default for SurvivalSessionState {
             craft_primary_tab: 1,
             craft_secondary_tab: 1,
             craft_selected_queue: None,
-            hovered_prompt:
-                "LMB: Fire/Gather | [1-7] Slots | [V] Build Mode | [F] Board/Use | [M] Map | [Tab] Craft"
-                    .to_owned(),
+            hovered_prompt: String::new(),
+            action_prompt: false,
             active_chunk: "A-57".to_owned(),
             aimed_health: None,
             attack_cooldown: 0.0,

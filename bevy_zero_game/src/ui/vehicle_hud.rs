@@ -11,7 +11,7 @@ use bevy::text::FontSource;
 use bevy::ui::Pressed;
 
 use crate::audio_mgr::{AudioManager, SoundEffectMgr};
-use crate::config::LocalizationDb;
+use crate::config::{GameConfigs, LocalizationDb, PlayerProfileSave};
 use crate::net::protocol::{OP_ENTER_EXIT_VEHICLE, OP_REPAIR_VEHICLE, OP_RESET_VEHICLE};
 use crate::net::transport::NetClientState;
 use crate::states::{AppState, InGameRoot};
@@ -74,7 +74,7 @@ pub fn configure_battle_car_panel_initial_nodes(
     all_vis: &mut Query<&mut Visibility>,
     all_nodes: &mut Query<&mut Node>,
     all_texts: &mut Query<&mut Text>,
-) {
+) -> Vec<Entity> {
     // Hide mobile touch joysticks, steering wheels, touch pedals, and unused sub-controllers.
     for path in [
         "m_carPanel",
@@ -151,7 +151,9 @@ pub fn configure_battle_car_panel_initial_nodes(
         }
     }
 
-    // Update placeholder `'G'` keycap labels on Drive & Exit prompts to `'F'` (matching `[F]` Interact).
+    // The Drive and Exit prompts hold a placeholder 'G' keycap. The caller writes
+    // the interact key (action 11) into the ones returned.
+    let mut keycaps = Vec::new();
     for parent_path in [
         "m_InLand/m_NearCar/btn_NearCarDrive/pc",
         "m_InLand/m_car/m_CarBtns/btn_downCar/pc (1)",
@@ -159,14 +161,15 @@ pub fn configure_battle_car_panel_initial_nodes(
         if let Some(root_e) = bound.by_canvas_path(parent_path) {
             for e in bound.subtree_entities(root_e) {
                 let text_e = bound.node_text_child.get(&e).copied().unwrap_or(e);
-                if let Ok(mut txt) = all_texts.get_mut(text_e)
+                if let Ok(txt) = all_texts.get_mut(text_e)
                     && txt.0.trim() == "G"
                 {
-                    txt.0 = "F".to_owned();
+                    keycaps.push(text_e);
                 }
             }
         }
     }
+    keycaps
 }
 
 fn spawn_battle_car_panel(
@@ -361,6 +364,9 @@ fn handle_battle_car_panel_clicks_system(
 #[allow(clippy::too_many_arguments)]
 pub fn update_battle_car_panel_system(
     mut initialized: Local<bool>,
+    mut interact_keycaps: Local<Vec<Entity>>,
+    configs: Res<GameConfigs>,
+    profile: Res<PlayerProfileSave>,
     windows: Query<&Window>,
     survival: Res<SurvivalSessionState>,
     client: Res<NetClientState>,
@@ -378,13 +384,21 @@ pub fn update_battle_car_panel_system(
         return;
     };
     if !*initialized {
-        configure_battle_car_panel_initial_nodes(
+        *interact_keycaps = configure_battle_car_panel_initial_nodes(
             &h.bound,
             &mut all_vis,
             &mut all_nodes,
             &mut all_texts,
         );
         *initialized = true;
+    }
+    let interact = crate::settings::action_label(&configs, &profile, 11);
+    for &entity in interact_keycaps.iter() {
+        if let Ok(mut txt) = all_texts.get_mut(entity)
+            && txt.0 != interact
+        {
+            txt.0.clone_from(&interact);
+        }
     }
 
     let win_size = windows

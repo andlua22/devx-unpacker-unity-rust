@@ -20,7 +20,7 @@ use crate::builder_manager::{
     BuilderManagerState, BuilderOpKind, PlacementStock, perform_builder_operation,
 };
 use crate::config::{
-    DrawingCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root,
+    DrawingCfgEntry, GameConfigs, LocalizationDb, PlayerProfileSave, resolve_assets_root,
 };
 use crate::crafting::{CraftCatalog, CraftContext};
 use crate::effect_mgr::EffectMgr;
@@ -106,6 +106,11 @@ struct OperatesPanel {
     root: Option<Entity>,
     upgrade_btn: Option<Entity>,
 }
+
+/// The operate buttons whose key works in build mode: the button's text, its
+/// name and its cfg.PCKeyCodeCfg action.
+#[derive(Component)]
+struct OperateKeyLabels(Vec<(Entity, &'static str, i32)>);
 
 #[derive(Component)]
 struct NativeBattlePanelHolder {
@@ -216,6 +221,7 @@ impl Plugin for InGameHudPlugin {
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
                     update_operates_panel,
+                    update_operate_key_labels,
                     sync_battle_live_hud_visibility,
                     radar::update_background,
                     update_battle_minimap_blips,
@@ -546,9 +552,9 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
     if let Some(btns) = find_panel_node_mut(&mut doc.root, "m_buildBaseBtns") {
         hide_all_named(btns, "pc");
         for (btn_name, label, show) in [
-            ("btn_opUp", "Upgrade [U]", true),
+            ("btn_opUp", "Upgrade", true),
             ("btn_opMove", "Move", false),
-            ("btn_opRotate", "Rotate [R]", true),
+            ("btn_opRotate", "Rotate", true),
             ("btn_opDestory", "Demolish", true),
             ("btn_opRepair", "Repair", true),
             ("btn_opChangeSkin", "Skin", true),
@@ -1120,7 +1126,7 @@ fn spawn_ingame_hud(
                     pill.spawn((
                         CrosshairPromptText,
                         Pickable::IGNORE,
-                        Text::new("Default: LMB Fire/Gather | Q Build | M Map | Tab Bag | ` Craft"),
+                        Text::default(),
                         TextFont {
                             font: font_source.clone(),
                             font_size: FontSize::Px(12.5),
@@ -1146,7 +1152,18 @@ fn spawn_ingame_hud(
             root: holder.bound.first("m_operatesPanel"),
             upgrade_btn: holder.bound.first("btn_opUp"),
         };
-        commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), holder, operates));
+        let keys = OperateKeyLabels(
+            [("btn_opUp", "Upgrade", 716), ("btn_opDestory", "Demolish", 720), ("btn_opRepair", "Repair", 718)]
+                .into_iter()
+                .filter_map(|(button, name, action)| {
+                    let nodes = holder.bound.subtree_entities(holder.bound.first(button)?);
+                    let text = nodes.into_iter().find(|node| holder.bound.all("Text").contains(node))?;
+                    let text = holder.bound.node_text_child.get(&text).copied().unwrap_or(text);
+                    Some((text, name, action))
+                })
+                .collect(),
+        );
+        commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), holder, operates, keys));
     }
     commands.insert_resource(CraftUiCatalog { catalog, icons });
 }
@@ -2098,9 +2115,11 @@ fn update_ingame_survival_widgets(
     >,
 ) {
     if let Ok(mut text) = prompt_q.single_mut() {
+        let prompt = &hud.survival.hovered_prompt;
         **text = if let Some((name, hp, max_hp)) = hud.survival.aimed_health {
-            format!("{name}   {hp}/{max_hp} HP\n{}", hud.survival.hovered_prompt)
-        } else { hud.survival.hovered_prompt.clone() };
+            let line = format!("{name}   {hp}/{max_hp} HP");
+            if prompt.is_empty() { line } else { format!("{line}\n{prompt}") }
+        } else { prompt.clone() };
     }
     let h_scale = holder_q.single().map_or(1.0, |h| h.frame_scale);
     let show_scope_early = local_ctrl_q
@@ -2122,7 +2141,8 @@ fn update_ingame_survival_widgets(
         };
         let show = !show_scope_early
             && !hud.survival.craft_menu_open && !hud.survival.map_open
-            && (hud.survival.aimed_health.is_some() || hud.survival.driving_vehicle_id != 0 || show_build_ui);
+            && (hud.survival.aimed_health.is_some() || hud.survival.action_prompt
+                || hud.survival.driving_vehicle_id != 0 || show_build_ui);
         pill.display = if show { Display::Flex } else { Display::None };
     }
     if let Ok(mut craft_node) = craft_q.single_mut() {
@@ -2628,6 +2648,32 @@ fn update_operates_panel(
     }
 }
 
+/// Names the bound key on each operate button while the key works, which is in
+/// build mode. Rotate has none: in build mode its key turns the piece in hand.
+fn update_operate_key_labels(
+    panel_q: Query<&OperateKeyLabels>,
+    survival: Res<SurvivalSessionState>,
+    configs: Res<GameConfigs>,
+    profile: Res<PlayerProfileSave>,
+    mut text_q: Query<&mut Text>,
+) {
+    let Ok(labels) = panel_q.single() else {
+        return;
+    };
+    for &(entity, name, action) in &labels.0 {
+        let label = if survival.build_mode {
+            format!("{name} [{}]", crate::settings::action_label(&configs, &profile, action))
+        } else {
+            name.to_owned()
+        };
+        if let Ok(mut text) = text_q.get_mut(entity)
+            && text.0 != label
+        {
+            text.0 = label;
+        }
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn sync_battle_live_hud_visibility(
     survival: Res<SurvivalSessionState>,
@@ -3114,5 +3160,106 @@ mod crafting_tests {
         session.driving_vehicle_id = 7;
         session.toggle_build_mode();
         assert!(!session.build_mode && session.active_item() == HotbarItem::Empty);
+    }
+}
+
+#[cfg(test)]
+mod prompt_tests {
+    use super::*;
+    use crate::world_physics::{LootDropKind, ReplicatedLootDrop};
+
+    /// The prompt pill over the real action system, the player high above the
+    /// ground so the camera ray meets nothing.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()));
+        crate::ingame::add_prompt_system(&mut app, Vec3::new(0.0, 200.0, 0.0));
+        app.init_resource::<BagMgr>()
+            .init_resource::<CraftUiCatalog>()
+            .init_resource::<Assets<crate::game_shaders::ScopeLensUiMaterial>>()
+            .add_systems(PostUpdate, update_ingame_survival_widgets);
+        app.world_mut()
+            .spawn((CrosshairHintPill, Node { display: Display::None, ..default() }));
+        app.world_mut().spawn((CrosshairPromptText, Text::default()));
+        app
+    }
+
+    fn drop_a_sack(app: &mut App) {
+        app.world_mut().resource_mut::<NetClientState>().loot_drops.insert(1, ReplicatedLootDrop {
+            id: 1,
+            kind: LootDropKind::DropSack,
+            pos: Vec3::new(1.0, 200.0, 0.0),
+            ammo_bonus: 0,
+            wood_bonus: 0,
+            stone_bonus: 0,
+            iron_bonus: 0,
+            bandage_bonus: 0,
+            item: None,
+            ttl_secs: 60.0,
+        });
+    }
+
+    /// The line the player reads, or `None` while the pill is hidden.
+    fn pill(app: &mut App) -> Option<String> {
+        app.update();
+        let world = app.world_mut();
+        let shown = world
+            .query_filtered::<&Node, With<CrosshairHintPill>>()
+            .single(world)
+            .unwrap()
+            .display
+            != Display::None;
+        let mut text = world.query_filtered::<&Text, With<CrosshairPromptText>>();
+        shown.then(|| text.single(world).unwrap().0.clone())
+    }
+
+    #[test]
+    fn a_loot_sack_shows_the_prompt_with_nothing_aimed() {
+        let mut app = app();
+        assert_eq!(pill(&mut app), None, "the default key hint stays hidden");
+        drop_a_sack(&mut app);
+        let line = pill(&mut app).expect("no prompt by a sack");
+        assert!(app.world().resource::<SurvivalSessionState>().aimed_health.is_none());
+        assert_eq!(line, format!("[F] Loot {}", LootDropKind::DropSack.label()));
+    }
+
+    #[test]
+    fn rebinding_action_11_changes_the_prompt() {
+        let mut app = app();
+        drop_a_sack(&mut app);
+        let configs = app.world().resource::<GameConfigs>().clone();
+        let key = crate::settings::unity_key(KeyCode::KeyG).unwrap();
+        crate::settings::bind_chord(&mut app.world_mut().resource_mut::<PlayerProfileSave>(), &configs, 11, 0, vec![key])
+            .unwrap();
+        assert_eq!(pill(&mut app), Some(format!("[G] Loot {}", LootDropKind::DropSack.label())));
+    }
+
+    #[test]
+    fn a_driven_vehicle_names_the_bound_keys() {
+        let configs = crate::config::load_small_configs_for_tests();
+        let profile = PlayerProfileSave::default();
+        let line = |kind, skinned| crate::ingame::driving_prompt(kind, skinned, "X", &configs, &profile);
+        assert_eq!(line(VehicleKind::GunshipHeli, false),
+            "Flying X | [W/S] Thrust [A/D] Yaw [Up/Down] Alt [Mouse 1] Cannon [F] Exit");
+        assert_eq!(line(VehicleKind::ArmoredTank, false),
+            "Driving X | [W/S] Drive [A/D] Steer [Mouse 1] Cannon [Space] MG [F] Exit");
+        assert_eq!(line(VehicleKind::HuracanSportsCar, true),
+            "Driving X | [W/S] Drive [A/D] Steer [Shift] Nitro [Mouse 1] Horn [K] Skin [F] Exit");
+    }
+
+    #[test]
+    fn operate_buttons_name_their_key_only_in_build_mode() {
+        let mut app = App::new();
+        app.insert_resource(crate::config::load_small_configs_for_tests())
+            .init_resource::<PlayerProfileSave>()
+            .init_resource::<SurvivalSessionState>()
+            .add_systems(Update, update_operate_key_labels);
+        let text = app.world_mut().spawn(Text::default()).id();
+        app.world_mut().spawn(OperateKeyLabels(vec![(text, "Demolish", 720)]));
+        app.update();
+        assert_eq!(app.world().get::<Text>(text).unwrap().0, "Demolish");
+        app.world_mut().resource_mut::<SurvivalSessionState>().build_mode = true;
+        app.update();
+        assert_eq!(app.world().get::<Text>(text).unwrap().0, "Demolish [J]");
     }
 }

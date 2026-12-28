@@ -1049,8 +1049,10 @@ fn handle_weapon_and_gun_input_system(
                     ctx.audio.play_2d(&preset.reload_sfx, 0.85);
                 } else {
                     ctx.audio.play_2d("GunLoad_QSZ92_huandanjia", 0.55);
-                    ctx.survival.hovered_prompt =
-                        "Out of Ammo! Press [Tab] to Craft 15x Ammo".to_owned();
+                    ctx.survival.hovered_prompt = format!(
+                        "Out of Ammo! Press [{}] to Craft 15x Ammo",
+                        crate::settings::action_label(&ctx.configs, &ctx.profile, 601),
+                    );
                 }
                 return;
             }

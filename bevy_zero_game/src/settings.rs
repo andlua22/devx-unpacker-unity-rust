@@ -94,6 +94,52 @@ pub fn chord_for<'a>(profile: &'a PlayerProfileSave, cfg: &'a PcKeyCodeEntry, sl
         .unwrap_or(if slot == 0 { &cfg.keycode } else { &[] })
 }
 
+fn key_label(code: i32) -> String {
+    match code {
+        0 => String::new(),
+        8 => "Backspace".into(),
+        9 => "Tab".into(),
+        13 => "Enter".into(),
+        27 => "Esc".into(),
+        32 => "Space".into(),
+        127 => "Delete".into(),
+        273 => "Up".into(),
+        274 => "Down".into(),
+        275 => "Right".into(),
+        276 => "Left".into(),
+        277 => "Insert".into(),
+        278 => "Home".into(),
+        279 => "End".into(),
+        280 => "Page Up".into(),
+        281 => "Page Down".into(),
+        282..=296 => format!("F{}", code - 281),
+        303 | 304 => "Shift".into(),
+        305 | 306 => "Ctrl".into(),
+        307 | 308 => "Alt".into(),
+        323 => "Mouse 1".into(),
+        324 => "Mouse 2".into(),
+        325..=327 => format!("Mouse {}", code - 322),
+        33..=126 => char::from_u32(code as u32)
+            .unwrap()
+            .to_ascii_uppercase()
+            .to_string(),
+        _ => code.to_string(),
+    }
+}
+
+/// A key combination as the screens show it; empty when nothing is bound.
+pub fn chord_label(chord: &[i32]) -> String {
+    chord.iter().map(|&code| key_label(code)).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("+")
+}
+
+/// The key a prompt names for an action of cfg.PCKeyCodeCfg: its first binding,
+/// else its second, else a dash [DESIGNED].
+pub fn action_label(configs: &GameConfigs, profile: &PlayerProfileSave, id: i32) -> String {
+    configs.pc_key_codes.iter().find(|row| row.id == id)
+        .and_then(|row| (0..2).map(|slot| chord_label(chord_for(profile, row, slot))).find(|label| !label.is_empty()))
+        .unwrap_or_else(|| "—".to_owned())
+}
+
 pub fn playable_action(id: i32) -> bool {
     matches!(id, 1..=4 | 6..=11 | 20..=24 | 500 | 501 | 508 | 600..=608 | 700..=716 | 718..=721 | 800 | 802..=805 | 900..=904)
 }
