@@ -21,8 +21,27 @@ use crate::net::protocol::TICK_HZ;
 use crate::net::transport::{ServerPlayer, ServerWorld};
 use crate::world_physics::TerrainColliderGrid;
 
-pub(crate) const PLAYER_MOVE_SPEED: f32 = 5.5;
-pub(crate) const PLAYER_SPRINT_SPEED: f32 = 8.4;
+// Speeds on foot (m/s) of the original's client: StandState, StatusMgr and
+// CrouchState; the prone one is read off its clip.
+pub(crate) const PLAYER_MOVE_SPEED: f32 = 5.0;
+pub(crate) const PLAYER_SPRINT_SPEED: f32 = 6.3;
+pub(crate) const PLAYER_CROUCH_SPEED: f32 = 3.4;
+pub(crate) const PLAYER_CROUCH_SPRINT_SPEED: f32 = 5.0;
+pub(crate) const PLAYER_PRONE_SPEED: f32 = 1.26;
+/// [DESIGNED] How much of the standing run is left while aiming.
+pub(crate) const PLAYER_AIM_SPEED_FACTOR: f32 = 0.70;
+/// No sprint for one second after a shot.
+pub(crate) const SPRINT_SHOT_PAUSE_TICKS: u32 = TICK_HZ as u32;
+
+/// The HP a fall of more than so many metres costs: 0.2, 0.5 and 0.9 of
+/// cfg.ConstsBs HpPlayer (FallState.DoHit). It does not grow with the maximum HP.
+pub(crate) const FALL_DAMAGE: [(f32, u16); 3] = [(30.0, 90), (15.0, 50), (8.0, 20)];
+/// Water at least this deep takes a fall without harm.
+pub(crate) const FALL_SAFE_WATER_DEPTH: f32 = 1.3;
+
+pub(crate) fn fall_damage(drop_m: f32) -> u16 {
+    FALL_DAMAGE.iter().find(|(height, _)| drop_m > *height).map_or(0, |&(_, damage)| damage)
+}
 
 pub(crate) const WOOD_ITEM_ID: i32 = 50001;
 pub(crate) const CLOTH_ITEM_ID: i32 = 50003;
@@ -111,6 +130,7 @@ pub(crate) enum DamageKind {
     Turret,
     Monster,
     Wreck,
+    Fall,
 }
 
 impl DamageSource {

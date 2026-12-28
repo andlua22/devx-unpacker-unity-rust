@@ -53,6 +53,8 @@ pub struct GunStats {
     pub recoil_up_deg: f32,
     pub recoil_horiz_deg: f32,
     pub reload_secs: f32,
+    /// `GunCfg.moveSpeedFactors`: standing, crouched, prone.
+    pub move_speed_factors: [f32; 3],
     pub stability_pct: f32,
     pub gravity: f32,
     pub bullet_down: bool,
@@ -90,6 +92,7 @@ impl Default for GunStats {
             recoil_up_deg: 0.9,
             recoil_horiz_deg: 0.2,
             reload_secs: 1.45,
+            move_speed_factors: [1.0; 3],
             stability_pct: 50.0,
             gravity: 0.0,
             bullet_down: false,
@@ -176,6 +179,9 @@ impl GunStats {
                 .filter(|value| *value > 1.0)
                 .map(|value| (value * 0.01).clamp(0.35, 8.0))
                 .unwrap_or(1.45),
+            move_speed_factors: std::array::from_fn(|posture| {
+                gun.move_speed_factors.get(posture).copied().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1.0)
+            }),
             stability_pct: factor(gun, factor::STABILITY)
                 .filter(|value| *value > 0.0)
                 .map(|value| (1000.0 / value).clamp(1.0, 100.0))

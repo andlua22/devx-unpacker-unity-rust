@@ -1052,6 +1052,18 @@ impl TerrainColliderGrid {
         self.triangles.len()
     }
 
+    /// A level floor at height `y` that reaches 300 m from the origin.
+    #[cfg(test)]
+    pub(crate) fn flat_for_tests(y: f32) -> Self {
+        let mut grid = Self::default();
+        grid.insert_triangle(TerrainTri {
+            a: Vec3::new(-300.0, y, -300.0), b: Vec3::new(300.0, y, -300.0),
+            c: Vec3::new(0.0, y, 300.0), normal: Vec3::Y,
+            min_x: -300.0, max_x: 300.0, min_z: -300.0, max_z: 300.0,
+        });
+        grid
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     fn insert_triangle(&mut self, tri: TerrainTri) {
         let tris = Arc::make_mut(&mut self.triangles);
@@ -1238,6 +1250,21 @@ pub fn sample_surface_height<'a>(
     best_y
 }
 
+// A player's jump and fall, and his speed in water (m/s, m/s2): the original's
+// client (CrouchState, FallState, SwimState) and its Unity gravity.
+pub const PLAYER_JUMP_SPEED: f32 = 5.0;
+pub const PLAYER_GRAVITY: f32 = 9.81;
+/// [DESIGNED] from FallState's "gravity x40": the pull a falling player gets on top of gravity.
+pub const PLAYER_FALL_EXTRA_GRAVITY: f32 = 39.0;
+pub const PLAYER_SWIM_SPEED: f32 = 3.0;
+
+/// Whether a player on foot may sprint with this input, given in the frame of the
+/// camera: it has to be within 75 degrees of forward.
+pub fn within_sprint_arc(right: f32, forward: f32) -> bool {
+    const COS_75_DEGREES: f32 = 0.258_819;
+    forward > 0.0 && forward >= COS_75_DEGREES * right.hypot(forward)
+}
+
 /// Pure-Bevy character controller movement + capsule/AABB collision step for one player tick.
 #[allow(clippy::too_many_arguments)]
 pub fn step_player_kinematics(
@@ -1259,7 +1286,7 @@ pub fn step_player_kinematics(
     }
     let start = *pos;
     let swimming = terrain.water_depth(start) > WATER_SWIM_DEPTH - 0.15;
-    let target = wish_xz.clamp_length_max(1.0) * if swimming { move_speed.min(3.5) } else { move_speed };
+    let target = wish_xz.clamp_length_max(1.0) * if swimming { move_speed.min(PLAYER_SWIM_SPEED) } else { move_speed };
     let acceleration = if *grounded || swimming { 42.0 } else if target != Vec2::ZERO { 6.0 } else { 0.0 };
     let movement = velocity.xz().move_towards(target, acceleration * dt);
     let (min_b, max_b) = terrain.playable_bounds_xz(240.0);
@@ -1332,11 +1359,12 @@ pub fn step_player_kinematics(
 
     let jumping = jump_pressed && *grounded && !swimming;
     if jumping {
-        velocity.y = 6.8;
+        velocity.y = PLAYER_JUMP_SPEED;
     }
 
     let initial_vy = velocity.y;
-    velocity.y = (velocity.y - 18.0 * dt).max(-32.0);
+    let gravity = if initial_vy > 0.0 { PLAYER_GRAVITY } else { PLAYER_GRAVITY + PLAYER_FALL_EXTRA_GRAVITY };
+    velocity.y = (velocity.y - gravity * dt).max(-32.0);
     // Coastal buoyancy: submerging past WATER_SWIM_DEPTH dampens fall and lets Space swim upward.
     if swimming {
         let surface = terrain.water_surface_y(pos.xz()) - SWIM_FLOAT_DEPTH;
@@ -3604,11 +3632,20 @@ mod tests {
             for (seconds, dive, ascend) in [(4, false, false), (1, true, false), (4, false, true)] {
                 for _ in 0..seconds * hz {
                     step_player_kinematics(&terrain, &[], &[], &mut feet, Vec2::Y, &mut velocity, &mut grounded, ascend, dive, 8.4, 1.0 / hz as f32);
-                    assert!(terrain.water_depth(feet) > WATER_SWIM_DEPTH && velocity.xz().length() <= 3.501);
+                    assert!(terrain.water_depth(feet) > WATER_SWIM_DEPTH && velocity.xz().length() <= PLAYER_SWIM_SPEED + 0.001);
                 }
                 if dive { assert!(terrain.water_depth(feet) > WATER_SWIM_DEPTH + 0.55); }
                 else { assert!((terrain.water_depth(feet) - SWIM_FLOAT_DEPTH).abs() < 0.03); }
             }
+        }
+    }
+
+    #[test]
+    fn sprint_needs_input_within_75_degrees_of_forward() {
+        for (right, forward, allowed) in [(0.0, 1.0, true), (1.0, 1.0, true), (-1.0, 1.0, true),
+            (1.0, 0.28, true), (1.0, 0.25, false), (1.0, 0.0, false), (0.0, -1.0, false), (0.0, 0.0, false)]
+        {
+            assert_eq!(within_sprint_arc(right, forward), allowed, "{right} {forward}");
         }
     }
 
@@ -3707,7 +3744,7 @@ mod tests {
         }
         assert!(grounded && (pos.y - parked.pos.y).abs() < 0.001);
         step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::ZERO, &mut velocity, &mut grounded, true, false, 5.0, dt);
-        assert!(!grounded && velocity.y > 6.0 && pos.y > parked.pos.y);
+        assert!(!grounded && velocity.y > 4.5 && pos.y > parked.pos.y);
         pos = Vec3::Y * (deck_top + 0.1);
         velocity = Vec3::NEG_Y * 32.0;
         step_player_kinematics(&terrain, &deck, &[], &mut pos, Vec2::ZERO, &mut velocity, &mut grounded, false, false, 5.0, dt);

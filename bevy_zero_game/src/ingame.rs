@@ -1382,6 +1382,9 @@ fn handle_ingame_hotkeys_and_actions(
                 buttons |= BTN_JUMP;
             }
         }
+        if !crate::world_physics::within_sprint_arc(wish.dot(cam_right), wish.dot(cam_fwd)) {
+            buttons &= !BTN_SPRINT;
+        }
         let raw_xz = Vec2::new(wish.x, wish.z).normalize_or_zero();
         let w_xz = if pc_aiming && has_gun {
             raw_xz * 0.62
@@ -1436,7 +1439,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.audio.play_footstep_for_surface(
             surface_hint,
             player_pos,
-            sprinting,
+            buttons & BTN_SPRINT != 0,
             dt,
             &ctx.configs,
         );

@@ -11,8 +11,12 @@ use crate::net::protocol::{
     PLAYER_ANIM_WALK,
 };
 use crate::net::transport::ServerWorld;
-use crate::sim::{PLAYER_MOVE_SPEED, PLAYER_SPRINT_SPEED};
-use crate::world_physics::{WATER_SWIM_DEPTH, step_player_kinematics};
+use crate::sim::{
+    DamageKind, DamageSource, FALL_SAFE_WATER_DEPTH, PLAYER_AIM_SPEED_FACTOR, PLAYER_CROUCH_SPEED,
+    PLAYER_CROUCH_SPRINT_SPEED, PLAYER_MOVE_SPEED, PLAYER_PRONE_SPEED, PLAYER_SPRINT_SPEED,
+    SPRINT_SHOT_PAUSE_TICKS, fall_damage,
+};
+use crate::world_physics::{PLAYER_SWIM_SPEED, WATER_SWIM_DEPTH, step_player_kinematics};
 
 /// The fields of one `PacketKind::WorldOp`.
 #[derive(Debug, Clone, Copy)]
@@ -144,6 +148,7 @@ impl ServerWorld {
             .iter()
             .filter_map(|v| (v.driver_id != 0).then_some(v.driver_id))
             .collect();
+        let mut falls = Vec::new();
         for player in self.players.values_mut() {
             if player.is_bot {
                 let orbit_speed = 0.25 + ((player.player_id % 5) as f32) * 0.05;
@@ -174,24 +179,34 @@ impl ServerWorld {
                     player.anim_state = PLAYER_ANIM_WALK;
                 }
             } else if !driving_ids.contains(&player.player_id) {
-                let posture_mult = if player.prone {
-                    0.32
+                let [stand_factor, crouch_factor, prone_factor] = player
+                    .has_gun
+                    .then(|| self.gun_stats.get(i32::from(player.held_item_id)))
+                    .flatten()
+                    .map_or([1.0; 3], |gun| gun.move_speed_factors);
+                let shooting = player.attacking && player.has_gun
+                    || player.last_fire.is_some_and(|(_, shot)| self.tick.wrapping_sub(shot) < SPRINT_SHOT_PAUSE_TICKS);
+                let running = player.sprint && !player.prone && !player.aiming && !shooting;
+                let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH - 0.15;
+                let speed = if swimming {
+                    PLAYER_SWIM_SPEED
+                } else if player.prone {
+                    PLAYER_PRONE_SPEED * prone_factor
                 } else if player.crouch {
-                    0.55
-                } else if player.aiming {
-                    0.70
-                } else {
-                    1.0
-                };
-                let base_speed = if player.sprint && !player.crouch && !player.prone && !player.aiming
-                {
+                    crouch_factor * if running { PLAYER_CROUCH_SPRINT_SPEED } else { PLAYER_CROUCH_SPEED }
+                } else if running {
+                    // The gun's factor does not slow the standing sprint.
                     PLAYER_SPRINT_SPEED
                 } else {
-                    PLAYER_MOVE_SPEED
+                    let aim = if player.aiming { PLAYER_AIM_SPEED_FACTOR } else { 1.0 };
+                    PLAYER_MOVE_SPEED * stand_factor * aim
                 };
-                let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH - 0.15;
-                let speed = if swimming { if player.sprint { 3.5 } else { 2.4 } } else { base_speed * posture_mult };
                 let jump = std::mem::take(&mut player.jump_pressed);
+                // The fall goes on only if nothing else has moved the player since.
+                let fall_top = match player.fall.take() {
+                    Some((at, top)) if at == player.pos => top,
+                    _ => player.pos.y,
+                };
                 step_player_kinematics(
                     &self.terrain,
                     &self.structures,
@@ -205,8 +220,27 @@ impl ServerWorld {
                     speed,
                     dt,
                 );
-                player.anim_state = player.movement_animation(self.terrain.water_depth(player.pos));
+                let depth = self.terrain.water_depth(player.pos);
+                let fall_top = fall_top.max(player.pos.y);
+                let held_by_water = depth >= FALL_SAFE_WATER_DEPTH
+                    || depth > WATER_SWIM_DEPTH - 0.15 && player.velocity.y >= 0.0 && !player.grounded;
+                if !held_by_water {
+                    if player.grounded {
+                        let damage = fall_damage(fall_top - player.pos.y);
+                        if damage > 0 {
+                            falls.push((player.player_id, damage));
+                        }
+                    } else {
+                        player.fall = Some((player.pos, fall_top));
+                    }
+                }
+                player.anim_state = player.movement_animation(depth, running);
+            } else {
+                player.fall = None;
             }
+        }
+        for (pid, damage) in falls {
+            self.damage_player(DamageSource::new(DamageKind::Fall, pid), pid, damage);
         }
 
         driving_ids

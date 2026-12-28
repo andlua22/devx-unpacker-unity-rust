@@ -67,6 +67,9 @@ pub struct ServerPlayer {
     pub velocity: Vec3,
     pub grounded: bool,
     pub jump_pressed: bool,
+    /// While airborne: where the last step left the player, and the greatest
+    /// height since the ground.
+    pub(crate) fall: Option<(Vec3, f32)>,
     pub attacking: bool,
     pub ascend_held: bool,
     pub descend: bool,
@@ -128,7 +131,7 @@ pub struct ServerShot {
 }
 
 impl ServerPlayer {
-    pub(crate) fn movement_animation(&self, depth: f32) -> u8 {
+    pub(crate) fn movement_animation(&self, depth: f32, running: bool) -> u8 {
         let moving = self.velocity.xz().length_squared() > 0.04;
         if self.hp == 0 {
             PLAYER_ANIM_DEAD
@@ -148,7 +151,7 @@ impl ServerPlayer {
             if moving { PLAYER_ANIM_CROUCH_MOVE } else { PLAYER_ANIM_CROUCH_IDLE }
         } else if self.aiming && !moving {
             PLAYER_ANIM_AIM_IDLE
-        } else if moving && self.sprint {
+        } else if moving && running {
             PLAYER_ANIM_RUN
         } else if moving {
             PLAYER_ANIM_WALK
@@ -555,6 +558,7 @@ impl ServerWorld {
                 velocity: Vec3::ZERO,
                 grounded: true,
                 jump_pressed: false,
+                fall: None,
                 attacking: false,
                 ascend_held: false,
                 descend: false,
@@ -847,6 +851,7 @@ impl ServerWorld {
                     velocity: Vec3::ZERO,
                     grounded: true,
                     jump_pressed: false,
+                    fall: None,
                     attacking: false,
                     ascend_held: false,
                     descend: false,
@@ -2639,6 +2644,124 @@ mod tests {
         world.apply_world_op(&address, OP_BAG_ACTION, 55102, 2, 1, [0.0; 3]);
         assert_eq!(world.players[&pid].inventory, before);
         assert_eq!(world.loot_drops.len(), drops);
+    }
+
+    /// A player at rest on an endless flat floor, well above the sea.
+    fn world_on_flat_ground() -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        world.terrain = TerrainColliderGrid::flat_for_tests(FLOOR_Y);
+        (world.structures, world.nodes, world.enemies, world.vehicles) = Default::default();
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.pos, player.velocity, player.grounded) = (Vec3::Y * FLOOR_Y, Vec3::ZERO, true);
+        (world, address, pid)
+    }
+    const FLOOR_Y: f32 = 20.0;
+
+    /// Metres covered in one second at full speed, running forward with `buttons`.
+    fn speed(world: &mut ServerWorld, address: &SocketAddr, pid: u16, buttons: u16, held: u16) -> f32 {
+        let step = |world: &mut ServerWorld, ticks: u16| {
+            for _ in 0..ticks {
+                world.apply_input(address, [0.0, 1.0], 0.0, buttons, held);
+                world.step_sim(1.0 / TICK_HZ as f32);
+            }
+        };
+        world.players.get_mut(&pid).unwrap().pos = Vec3::Y * FLOOR_Y;
+        step(world, 15);
+        let from = world.players[&pid].pos;
+        step(world, TICK_HZ as u16);
+        world.players[&pid].pos.distance(from)
+    }
+
+    #[test]
+    fn run_and_sprint_cover_5_and_6_3_metres_a_second() {
+        use crate::net::protocol::{BTN_AIM, BTN_CROUCH, BTN_PRONE, BTN_SPRINT};
+        let (mut world, address, pid) = world_on_flat_ground();
+        for (buttons, expected) in [
+            (0, 5.0), (BTN_SPRINT, 6.3), (BTN_AIM, 3.5), (BTN_AIM | BTN_SPRINT, 3.5),
+            (BTN_CROUCH, 3.4), (BTN_CROUCH | BTN_SPRINT, 5.0), (BTN_PRONE, 1.26), (BTN_PRONE | BTN_SPRINT, 1.26),
+        ] {
+            let got = speed(&mut world, &address, pid, buttons, 0);
+            assert!((got - expected).abs() < 0.02, "buttons {buttons:#x}: {got} m/s, expected {expected}");
+        }
+    }
+
+    #[test]
+    fn sprint_is_6_3_with_any_gun() {
+        use crate::net::protocol::{BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_PRONE, BTN_SPRINT};
+        let (mut world, address, pid) = world_on_flat_ground();
+        const RPG: u16 = 52501; // cfg.GunCfg moveSpeedFactors 0.96
+        world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(i32::from(RPG), 1)]);
+        for (buttons, expected) in [
+            (BTN_SPRINT, 6.3), (0, 4.8), (BTN_CROUCH, 3.4 * 0.96), (BTN_CROUCH | BTN_SPRINT, 4.8),
+            (BTN_PRONE, 1.26 * 0.96),
+            // Shooting stops a sprint.
+            (BTN_SPRINT | BTN_ATTACK, 4.8),
+        ] {
+            let got = speed(&mut world, &address, pid, buttons | BTN_HAS_GUN, RPG);
+            assert!((got - expected).abs() < 0.02, "buttons {buttons:#x}: {got} m/s, expected {expected}");
+        }
+        // No sprint for one second after a shot.
+        world.players.get_mut(&pid).unwrap().last_fire = Some((i32::from(RPG), world.tick));
+        for tick in 1..=TICK_HZ as u32 + 1 {
+            world.apply_input(&address, [0.0, 1.0], 0.0, BTN_SPRINT | BTN_HAS_GUN, RPG);
+            world.step_sim(1.0 / TICK_HZ as f32);
+            let running = world.players[&pid].anim_state == PLAYER_ANIM_RUN;
+            assert_eq!(running, tick >= TICK_HZ as u32, "tick {tick}");
+        }
+    }
+
+    #[test]
+    fn a_jump_rises_about_1_27_m() {
+        use crate::net::protocol::BTN_JUMP;
+        let (mut world, address, pid) = world_on_flat_ground();
+        world.apply_input(&address, [0.0; 2], 0.0, BTN_JUMP, 0);
+        let mut apex = 0.0_f32;
+        for _ in 0..TICK_HZ as u32 {
+            world.step_sim(1.0 / TICK_HZ as f32);
+            apex = apex.max(world.players[&pid].pos.y - FLOOR_Y);
+            world.apply_input(&address, [0.0; 2], 0.0, 0, 0);
+        }
+        assert!((apex - 1.27).abs() < 0.03, "apex {apex}");
+        assert!(world.players[&pid].grounded && world.players[&pid].hp == 100);
+    }
+
+    #[test]
+    fn a_ten_metre_fall_costs_20_hp_with_or_without_armour() {
+        let (mut world, _, pid) = world_on_flat_ground();
+        let drop_from = |world: &mut ServerWorld, height: f32, max_hp: u16| {
+            let player = world.players.get_mut(&pid).unwrap();
+            (player.pos, player.velocity, player.grounded) = (Vec3::Y * (FLOOR_Y + height), Vec3::ZERO, false);
+            (player.hp, player.max_hp) = (max_hp, max_hp);
+            for _ in 0..4 * TICK_HZ as u32 {
+                world.step_sim(1.0 / TICK_HZ as f32);
+            }
+            max_hp - world.players[&pid].hp
+        };
+        for (height, lost) in [(7.5, 0), (10.0, 20), (16.0, 50), (31.0, 90)] {
+            assert_eq!(drop_from(&mut world, height, 100), lost, "{height} m");
+        }
+        assert_eq!(drop_from(&mut world, 10.0, 200), 20, "it does not grow with the maximum");
+        // Water at least 1.3 m deep takes the fall, shallower water does not.
+        world.terrain.sea_level_y = FLOOR_Y + 0.5;
+        assert_eq!(drop_from(&mut world, 10.0, 100), 20);
+        world.terrain.sea_level_y = FLOOR_Y + 1.5;
+        for height in [10.0, 31.0] {
+            assert_eq!(drop_from(&mut world, height, 100), 0, "{height} m into water");
+        }
+    }
+
+    #[test]
+    fn a_teleport_is_not_a_fall() {
+        let (mut world, _, pid) = world_on_flat_ground();
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.pos, player.grounded) = (Vec3::Y * (FLOOR_Y + 40.0), false);
+        world.step_sim(1.0 / TICK_HZ as f32);
+        // Something else puts him on the floor, as a respawn or a map switch does.
+        world.players.get_mut(&pid).unwrap().pos = Vec3::Y * FLOOR_Y;
+        for _ in 0..3 {
+            world.step_sim(1.0 / TICK_HZ as f32);
+        }
+        assert_eq!(world.players[&pid].hp, 100);
     }
 
     #[test]

@@ -1243,8 +1243,9 @@ fn update_local_player_controller_system(
             base.emote_secs = 0.0;
             base.inspect_secs = 0.0;
         }
-        base.sprinting =
-            !modal_open && ctx.actions.held(508);
+        base.sprinting = !modal_open
+            && ctx.actions.held(508)
+            && crate::world_physics::within_sprint_arc(strafe, fwd);
 
         let active_item = ctx.survival.active_item();
         let active_gun_cfg = match active_item {
@@ -1272,6 +1273,10 @@ fn update_local_player_controller_system(
             pc.firing_hold_secs = (pc.firing_hold_secs - dt).max(0.0);
         }
         base.firing = pc.firing_hold_secs > 0.0;
+        // As on the server, aiming and shooting stop a sprint.
+        if pc.aiming || base.firing && matches!(active_item, HotbarItem::Firearm(_)) {
+            base.sprinting = false;
+        }
 
         let close_cfg = match active_item {
             HotbarItem::Hammer => ctx.configs.close_weapons.iter().find(|c| c.id == 51011),
