@@ -305,16 +305,25 @@ impl BaseSaveData {
     /// Loads saved base snapshot from disk if present and valid. A file in the old format or a
     /// refused one gives no base, as a missing file does.
     pub fn load_from_disk(path: &Path) -> Option<Self> {
-        let raw = std::fs::read_to_string(path).ok()?;
-        match decode_base_save(&raw) {
-            Ok(DecodedBaseSave::Current(data)) => Some(*data),
-            Ok(DecodedBaseSave::OldFormat(version)) => {
+        Self::read_from_disk(path).unwrap_or_else(|error| {
+            warn!("base save `{}` refused: {error}", path.display());
+            None
+        })
+    }
+
+    /// As [`Self::load_from_disk`], but a file that is there and refused (unreadable, damaged or
+    /// of a newer version) is an error.
+    pub fn read_from_disk(path: &Path) -> Result<Option<Self>, String> {
+        let raw = match std::fs::read_to_string(path) {
+            Ok(raw) => raw,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
+        match decode_base_save(&raw)? {
+            DecodedBaseSave::Current(data) => Ok(Some(*data)),
+            DecodedBaseSave::OldFormat(version) => {
                 warn!("`{}` is a base save of the old format (version {version}): not loaded", path.display());
-                None
-            }
-            Err(error) => {
-                warn!("base save `{}` refused: {error}", path.display());
-                None
+                Ok(None)
             }
         }
     }

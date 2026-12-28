@@ -3774,6 +3774,27 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_base_file_is_reported_and_kept() {
+        let dir = save_file("refused_base").with_extension("d");
+        let (path, _) = left_base(&dir);
+        // A torn write and a file of a later build.
+        for body in [r#"{"version":4,"wood":"#, r#"{"version":9}"#] {
+            std::fs::write(&path, body).unwrap();
+            let (world, pid, banner) = enter_base(&dir);
+            assert!(banner.starts_with("Base restore failed"), "{banner}");
+            assert!(world.save_base(pid).is_err());
+            world.autosave(pid);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), body);
+        }
+        // No file at all is a new player, who is saved.
+        std::fs::remove_file(&path).unwrap();
+        let (world, pid, banner) = enter_base(&dir);
+        assert_eq!(banner, "Welcome to your base!");
+        assert!(world.save_base(pid).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn learned_drawings_survive_a_reconnect() {
         let mut server = NetServerHandle::bind("127.0.0.1:0", "Drawings UDP").unwrap();
         let join = |server: &mut NetServerHandle, done: &dyn Fn(&NetClientState) -> bool| {

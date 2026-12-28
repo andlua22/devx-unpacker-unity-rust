@@ -555,7 +555,14 @@ impl ServerWorld {
             return None;
         }
         let mut banner = None;
-        let saved = crate::config::BaseSaveData::load_from_disk(&self.account_save_path(account));
+        let path = self.account_save_path(account);
+        let saved = crate::config::BaseSaveData::read_from_disk(&path).unwrap_or_else(|error| {
+            warn!("base save `{}` refused: {error}", path.display());
+            // No save replaces such a file, so the player is told that nothing will be kept.
+            self.base_restore_failed = true;
+            banner = Some((format!("Base restore failed: {error}. This session is not saved."), 8.0));
+            None
+        });
         let has_base = saved.as_ref().is_some_and(|saved| saved.map_id == BASE_MAP_ID);
         if let Some(saved) = saved {
             let expected_owner = crate::config::LocalRoleKey {
