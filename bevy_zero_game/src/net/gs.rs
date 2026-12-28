@@ -756,7 +756,10 @@ impl GlobalServerHandle {
                 } => {
                     let session = self.sessions.get(&src).map(|(_, a)| a.clone());
                     // Money belongs to a signed-in account.
+                    // Say so, or a client of before a restart would wait for good.
                     if session.is_none() && is_wallet_op(op) {
+                        let reason = UNKNOWN_SESSION.to_owned();
+                        self.send_to(src, PacketKind::Reject { reason });
                         continue;
                     }
                     let account = session.unwrap_or_else(|| "Survivor".to_owned());
@@ -854,6 +857,12 @@ impl GlobalServerHandle {
 
 /// How long an unanswered wallet request waits before it is sent again. [designed]
 const WALLET_RETRY: Duration = Duration::from_secs(1);
+/// How long it waits before the server counts as gone. [designed]
+const WALLET_PATIENCE: Duration = Duration::from_secs(5);
+/// How often a client that is not signed in says Hello. [designed]
+const HELLO_EVERY: Duration = Duration::from_secs(5);
+/// The server does not know the sender, so it cannot tell whose money is meant.
+const UNKNOWN_SESSION: &str = "unknown_session";
 
 /// A wallet request the server has not answered. It keeps its number, so that
 /// sending it again cannot do it twice.
@@ -864,6 +873,8 @@ struct PendingWallet {
     /// The `text` it is sent with every time.
     text: String,
     sent: Instant,
+    /// When it was first sent in this sign-in.
+    asked: Instant,
     request: WalletRequest,
 }
 
@@ -902,8 +913,13 @@ pub struct Client2Gs {
     pub wallet_replies: Vec<WalletReply>,
     /// Whether this connection has brought the server's balance once.
     pub wallet_synced: bool,
+    /// A request went unanswered; `ui::wallet` tells the player and clears it.
+    pub wallet_unanswered: bool,
     pub rejected_reason: Option<String>,
     pending_dir_on_welcome: bool,
+    /// The client version and language of the last Hello.
+    hello: Option<(String, i32)>,
+    hello_sent: Option<Instant>,
 }
 
 impl Default for Client2Gs {
@@ -937,8 +953,11 @@ impl Default for Client2Gs {
             last_wallet_seq: 0,
             wallet_replies: Vec::new(),
             wallet_synced: false,
+            wallet_unanswered: false,
             rejected_reason: None,
             pending_dir_on_welcome: false,
+            hello: None,
+            hello_sent: None,
         }
     }
 }
@@ -962,11 +981,8 @@ impl Client2Gs {
                 self.account = account_name.to_owned();
                 self.connected = false;
                 self.forget_wallet();
-                self.send_kind(PacketKind::Hello {
-                    client_version: client_version.to_owned(),
-                    account_name: account_name.to_owned(),
-                    desired_lang,
-                });
+                self.hello = Some((client_version.to_owned(), desired_lang));
+                self.send_hello();
             }
             return Ok(());
         }
@@ -1032,11 +1048,8 @@ impl Client2Gs {
         self.pending_dir_on_welcome = true;
         self.account = account_name.to_owned();
 
-        self.send_kind(PacketKind::Hello {
-            client_version: client_version.to_owned(),
-            account_name: account_name.to_owned(),
-            desired_lang,
-        });
+        self.hello = Some((client_version.to_owned(), desired_lang));
+        self.send_hello();
         self.request_bs_directory(
             self.bs_filter_region,
             self.bs_filter_mode,
@@ -1076,11 +1089,8 @@ impl Client2Gs {
         self.status_text = format!("Connecting GS {addr}...");
         self.pending_dir_on_welcome = true;
         self.account = account_name.to_owned();
-        self.send_kind(PacketKind::Hello {
-            client_version: client_version.to_owned(),
-            account_name: account_name.to_owned(),
-            desired_lang,
-        });
+        self.hello = Some((client_version.to_owned(), desired_lang));
+        self.send_hello();
         Ok(())
     }
 
@@ -1094,7 +1104,31 @@ impl Client2Gs {
         self.player_id = 0;
         self.pending_handoff = None;
         self.forget_wallet();
+        self.wallet_unanswered = false;
+        self.hello = None;
+        self.hello_sent = None;
         self.status_text = "GS Disconnected".to_owned();
+    }
+
+    /// Signs the account in, again if the server forgot it.
+    fn send_hello(&mut self) {
+        let Some((client_version, desired_lang)) = self.hello.clone() else {
+            return;
+        };
+        self.hello_sent = Some(Instant::now());
+        self.send_kind(PacketKind::Hello {
+            client_version,
+            account_name: self.account.clone(),
+            desired_lang,
+        });
+    }
+
+    /// The server is gone or has forgotten this client: ask to be let in again.
+    fn lose_session(&mut self) {
+        self.connected = false;
+        self.wallet_synced = false;
+        self.status_text = "GS signing in again...".to_owned();
+        self.send_hello();
     }
 
     pub fn send_kind(&mut self, kind: PacketKind) {
@@ -1253,6 +1287,7 @@ impl Client2Gs {
             server_id: self.gs_server_id,
             text,
             sent: Instant::now(),
+            asked: Instant::now(),
             request,
         });
         true
@@ -1286,9 +1321,12 @@ impl Client2Gs {
     /// Lets `by` pass for what waits for an answer.
     #[cfg(test)]
     pub(crate) fn age_pending(&mut self, by: Duration) {
+        let back = |at: Instant| at.checked_sub(by).unwrap_or(at);
         for pending in &mut self.pending_wallet {
-            pending.sent = pending.sent.checked_sub(by).unwrap_or(pending.sent);
+            pending.sent = back(pending.sent);
+            pending.asked = back(pending.asked);
         }
+        self.hello_sent = self.hello_sent.map(back);
     }
 
     /// Takes the server's answer to a wallet request, if one asked for it.
@@ -1369,6 +1407,12 @@ impl Client2Gs {
                         send_initial_dir = true;
                     }
                 }
+                PacketKind::Reject { reason } if reason == UNKNOWN_SESSION => {
+                    // One Hello for however many requests were turned away.
+                    if self.connected {
+                        self.lose_session();
+                    }
+                }
                 PacketKind::Reject { reason } => {
                     self.status_text = format!("GS Rejected: {reason}");
                     self.rejected_reason = Some(reason);
@@ -1435,9 +1479,32 @@ impl Client2Gs {
                 &self.bs_filter_search.clone(),
             );
         }
-        if self.connected {
-            // Right after a sign-in everything that waits goes out again.
-            self.send_pending(if signed_in { Duration::ZERO } else { WALLET_RETRY });
+        self.keep_session(signed_in);
+    }
+
+    /// Sends again what waits, and notices a server that stopped answering.
+    fn keep_session(&mut self, signed_in: bool) {
+        if !self.connected {
+            if self.hello_sent.is_some_and(|sent| sent.elapsed() >= HELLO_EVERY) {
+                self.send_hello();
+            }
+            return;
+        }
+        if signed_in {
+            // Everything that waits goes out again, and waits from now.
+            for pending in &mut self.pending_wallet {
+                pending.asked = Instant::now();
+            }
+            self.send_pending(Duration::ZERO);
+        } else if self
+            .pending_wallet
+            .iter()
+            .any(|p| self.is_own(p) && p.asked.elapsed() >= WALLET_PATIENCE)
+        {
+            self.wallet_unanswered = true;
+            self.lose_session();
+        } else {
+            self.send_pending(WALLET_RETRY);
         }
     }
 }
@@ -1781,6 +1848,48 @@ mod tests {
         exchange(&mut server, &mut client);
         assert_eq!(client.wallet_replies.len(), 1);
         assert!(client.asked().is_empty());
+        assert_eq!(client.wallet_replies[0].balance.gold, 1_000_000 - price);
+    }
+
+    /// A server started again at the address of one that stopped.
+    fn restart(addr: SocketAddr) -> GlobalServerHandle {
+        let configs = crate::config::load_small_configs_for_tests();
+        GlobalServerHandle::bind(&addr.to_string(), 1, "GS".to_owned(), &configs, 7777)
+            .expect("bind again")
+    }
+
+    #[test]
+    fn a_restarted_server_is_signed_in_to_again() {
+        let (server, mut client, profile, (shop_id, price)) = wallet_pair();
+        let addr = server.local_addr;
+        drop(server);
+        let mut server = restart(addr);
+        assert!(client.request_wallet(&profile, WalletRequest::new(LOBBY_OP_SHOP_BUY, shop_id, 1)));
+        exchange(&mut server, &mut client);
+        assert!(client.connected && !client.wallet_unanswered);
+        assert_eq!(client.wallet_replies.len(), 1);
+        assert_eq!(client.wallet_replies[0].balance.gold, 1_000_000 - price);
+    }
+
+    #[test]
+    fn a_silent_server_is_said_to_be_gone_until_it_is_back() {
+        let (server, mut client, profile, (shop_id, price)) = wallet_pair();
+        let addr = server.local_addr;
+        drop(server);
+        let buy = WalletRequest::new(LOBBY_OP_SHOP_BUY, shop_id, 1);
+        assert!(client.request_wallet(&profile, buy.clone()));
+        client.age_pending(WALLET_PATIENCE);
+        client.poll_receive();
+        assert!(!client.connected && client.wallet_unanswered);
+        // Offline: nothing new is asked, and what was asked is kept.
+        assert!(!client.request_wallet(&profile, buy));
+        assert_eq!(client.asked().len(), 1);
+        let mut server = restart(addr);
+        client.age_pending(HELLO_EVERY);
+        client.poll_receive();
+        exchange(&mut server, &mut client);
+        assert!(client.connected);
+        assert_eq!(client.wallet_replies.len(), 1);
         assert_eq!(client.wallet_replies[0].balance.gold, 1_000_000 - price);
     }
 

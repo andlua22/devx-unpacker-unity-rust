@@ -17,19 +17,32 @@ use crate::ui::reward_panel::{self as rewards, RewardItemGrant, RewardShowMgr};
 
 /// Said when there is no server to ask. [designed]
 pub(crate) const OFFLINE_NOTICE: &str = "Server offline. Nothing was changed.";
+/// Said when a request was sent and no answer came; it may have been done. [designed]
+const UNANSWERED_NOTICE: &str = "The server does not answer. Your request will be sent again.";
 
-/// Brings the server's balance once per connection, as soon as there is a role.
+/// In the lobby: says when the server stopped answering, and brings its balance
+/// once per connection, as soon as there is a role.
 pub(crate) fn sync_wallet(
     state: Res<State<AppState>>,
     profile: Res<PlayerProfileSave>,
     client_gs: Option<ResMut<Client2Gs>>,
+    ui_state: Option<ResMut<MainLobbyUiState>>,
 ) {
     let Some(mut gs) = client_gs else {
         return;
     };
+    if *state.get() != AppState::MainLobby {
+        return;
+    }
+    if gs.wallet_unanswered
+        && let Some(mut ui_state) = ui_state
+    {
+        gs.wallet_unanswered = false;
+        ui_state.status_toast = UNANSWERED_NOTICE.to_owned();
+        ui_state.dirty = true;
+    }
     // A draft role has no balance of its own yet.
-    if *state.get() == AppState::MainLobby
-        && profile.active_role_key.is_some()
+    if profile.active_role_key.is_some()
         && !gs.wallet_synced
         && gs.serves(&profile)
     {
@@ -281,6 +294,22 @@ mod tests {
             let writes = wallet_writes(&std::fs::read_to_string(&file).unwrap());
             assert!(writes.is_empty(), "{}: {writes:?}", file.display());
         }
+    }
+
+    #[test]
+    fn the_lobby_says_when_the_server_stops_answering() {
+        let mut gs = Client2Gs::connected_as("A");
+        gs.wallet_unanswered = true;
+        let mut app = App::new();
+        app.insert_resource(State::new(AppState::MainLobby))
+            .init_resource::<PlayerProfileSave>()
+            .init_resource::<MainLobbyUiState>()
+            .insert_resource(gs)
+            .add_systems(Update, sync_wallet);
+        app.update();
+        let said = &app.world().resource::<MainLobbyUiState>().status_toast;
+        assert_eq!(said, UNANSWERED_NOTICE);
+        assert!(!app.world().resource::<Client2Gs>().wallet_unanswered);
     }
 
     #[test]
