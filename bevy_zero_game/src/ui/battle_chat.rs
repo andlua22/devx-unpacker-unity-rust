@@ -5,9 +5,11 @@
 //! A command such as "/code 1234" goes to the server as typed.
 
 use bevy::input::InputSystems;
+use bevy::input::keyboard::{KeyboardFocusLost, KeyboardInput};
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
+use std::collections::HashSet;
 
 use crate::chat_mgr::{ChatChannel, ChatMgr};
 use crate::config::{GameConfigs, LocalizationDb};
@@ -54,8 +56,8 @@ impl Plugin for BattleChatPlugin {
                 hold_game_keys
                     .after(InputSystems)
                     .after(crate::smoke_scenario::ScenarioInput)
-                    .before(crate::settings::sample_actions)
-                    .run_if(in_state(AppState::InGame)),
+                    // In every state, so that no release is missed.
+                    .before(crate::settings::sample_actions),
             )
             .add_systems(
                 Update,
@@ -134,17 +136,50 @@ fn spawn_input_line(commands: &mut Commands, parent: Entity, scale: f32) {
         .add_children(&[text, history]);
 }
 
+/// The keys that close the line.
+const CLOSING_KEYS: [KeyCode; 3] = [KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Escape];
+
+/// Which of [`CLOSING_KEYS`] are physically down, and which of those have been
+/// down since the line was last open. `ButtonInput` cannot say: it was emptied,
+/// and reads the next auto-repeat as a new press.
+#[derive(Default)]
+struct ClosingKeys {
+    down: HashSet<KeyCode>,
+    swallowed: HashSet<KeyCode>,
+}
+
 /// Typing is not playing: every game key and mouse button reads as released
-/// while the line is open. The interface still takes clicks, which picking reads
-/// from the window's own messages.
+/// while the line is open, and the key that closed it until it is let go. The
+/// interface still takes clicks, which picking reads from the window's own
+/// messages.
 fn hold_game_keys(
     chat: Res<BattleChat>,
+    mut events: MessageReader<KeyboardInput>,
+    mut focus_lost: MessageReader<KeyboardFocusLost>,
+    mut closing: Local<ClosingKeys>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut mouse: ResMut<ButtonInput<MouseButton>>,
 ) {
+    for event in events.read().filter(|event| CLOSING_KEYS.contains(&event.key_code)) {
+        if event.state.is_pressed() {
+            closing.down.insert(event.key_code);
+        } else {
+            closing.down.remove(&event.key_code);
+            closing.swallowed.remove(&event.key_code);
+        }
+    }
+    // A window out of focus never hears the release.
+    if focus_lost.read().count() > 0 {
+        *closing = ClosingKeys::default();
+    }
     if chat.open {
+        closing.swallowed = closing.down.clone();
         keys.reset_all();
         mouse.reset_all();
+    } else {
+        for &key in &closing.swallowed {
+            keys.reset(key);
+        }
     }
 }
 
@@ -284,7 +319,7 @@ mod tests {
     use super::*;
     use crate::net::transport::{ClientLinkPhase, NetServerHandle};
     use bevy::input::ButtonState;
-    use bevy::input::keyboard::{Key, KeyboardInput};
+    use bevy::input::keyboard::Key;
 
     /// The chat over the real input, action and typing systems, in battle.
     fn app() -> App {
@@ -403,6 +438,51 @@ mod tests {
         mouse(&mut app, ButtonState::Released);
         mouse(&mut app, ButtonState::Pressed);
         assert!(firing(&app));
+    }
+
+    /// The window repeats a held key as more presses of it.
+    #[test]
+    fn a_held_enter_or_esc_is_not_pressed_again_after_the_line_closes() {
+        fn repeat(app: &mut App, key_code: KeyCode, logical_key: Key) {
+            app.world_mut().write_message(KeyboardInput {
+                key_code,
+                logical_key,
+                state: ButtonState::Pressed,
+                text: None,
+                repeat: true,
+                window: Entity::PLACEHOLDER,
+            });
+            app.update();
+        }
+        let mut app = app();
+        let open = |app: &App| app.world().resource::<BattleChat>().open;
+        let pressed = |app: &App, key| app.world().resource::<ButtonInput<KeyCode>>().just_pressed(key);
+        for (code, logical) in [(KeyCode::Enter, Key::Enter), (KeyCode::Escape, Key::Escape)] {
+            // Held from opening it: the line stays.
+            key(&mut app, KeyCode::Enter, Key::Enter, ButtonState::Pressed);
+            repeat(&mut app, KeyCode::Enter, Key::Enter);
+            assert!(open(&app));
+            key(&mut app, KeyCode::Enter, Key::Enter, ButtonState::Released);
+
+            // Held from closing it: the game never sees the key again.
+            key(&mut app, code, logical.clone(), ButtonState::Pressed);
+            assert!(!open(&app));
+            for _ in 0..2 {
+                repeat(&mut app, code, logical.clone());
+                assert!(!open(&app), "{code:?} opened the line again");
+                assert!(!pressed(&app, code), "{code:?} read as a new press");
+            }
+            key(&mut app, code, logical.clone(), ButtonState::Released);
+
+            // Let go, it is a key like any other.
+            key(&mut app, code, logical.clone(), ButtonState::Pressed);
+            assert!(pressed(&app, code));
+            key(&mut app, code, logical, ButtonState::Released);
+            // The Enter just checked opened the line again.
+            if open(&app) {
+                tap(&mut app, KeyCode::Escape, Key::Escape);
+            }
+        }
     }
 
     #[test]

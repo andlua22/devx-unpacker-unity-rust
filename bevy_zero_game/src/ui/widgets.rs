@@ -420,8 +420,9 @@ pub(crate) fn handle_text_input_typing(
                     });
                 }
             }
+            // A held key sends or leaves only once.
             Key::Enter => {
-                if inp.submit_on_enter {
+                if inp.submit_on_enter && !ev.repeat {
                     inp.focused = false;
                     focus.clear();
                     out.write(UiTextInputChanged {
@@ -432,7 +433,7 @@ pub(crate) fn handle_text_input_typing(
                     });
                 }
             }
-            Key::Escape => {
+            Key::Escape if !ev.repeat => {
                 inp.focused = false;
                 focus.clear();
             }
