@@ -289,6 +289,8 @@ impl Plugin for InGamePlugin {
             .add_systems(OnEnter(AppState::LoadingScene), enter_ingame_arena)
             .add_systems(OnEnter(AppState::InGame), start_battle_play)
             .add_systems(OnExit(AppState::InGame), exit_ingame_arena)
+            .add_systems(Update, autosave_on_timer.run_if(in_state(AppState::InGame)))
+            .add_systems(Last, autosave_on_app_exit.run_if(on_message::<AppExit>))
             .add_systems(OnEnter(AppState::MainLobby), (
                 crate::states::despawn_roots_with::<InGameRoot>, cleanup_arena_resources,
             ))
@@ -756,9 +758,44 @@ fn start_battle_play(
     audio.play_music_bg("bgm_wenmingchongqi", 0.28);
 }
 
-fn exit_ingame_arena(commands: Commands, mut client: ResMut<NetClientState>, mut session: ResMut<SurvivalSessionState>) {
+/// How often a local session saves the player. [DESIGNED]
+const AUTOSAVE_SECS: f32 = 60.0;
+
+/// Saves the local player to the base file, when this game hosts the session. Remote players stay
+/// in the server's memory.
+fn autosave_local_session(server: Option<&NetServerHandle>, client: Option<&NetClientState>) {
+    if let (Some(server), Some(owner)) = (server, client.and_then(|client| client.local_player_id)) {
+        server.world.autosave(owner);
+    }
+}
+
+fn autosave_on_timer(
+    time: Res<Time<Real>>,
+    mut since: Local<f32>,
+    server: Option<Res<NetServerHandle>>,
+    client: Res<NetClientState>,
+) {
+    *since += time.delta_secs();
+    if *since >= AUTOSAVE_SECS {
+        *since = 0.0;
+        autosave_local_session(server.as_deref(), Some(&client));
+    }
+}
+
+fn autosave_on_app_exit(server: Option<Res<NetServerHandle>>, client: Option<Res<NetClientState>>) {
+    autosave_local_session(server.as_deref(), client.as_deref());
+}
+
+fn exit_ingame_arena(
+    commands: Commands,
+    server: Option<Res<NetServerHandle>>,
+    mut client: ResMut<NetClientState>,
+    mut session: ResMut<SurvivalSessionState>,
+) {
     session.settings_open = false;
     session.settings_input_guard = false;
+    // Before the server hears that the player left, which takes the player out of its world.
+    autosave_local_session(server.as_deref(), Some(&client));
     client.disconnect();
     cleanup_arena_resources(commands);
 }
@@ -1014,6 +1051,12 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.survival.gather_target = None;
     ctx.survival.hunger = f32::from(ctx.client.battle_status.hunger);
     ctx.survival.thirst = f32::from(ctx.client.battle_status.thirst);
+    // Once per message, so that a drawing just asked for is not taken back before the answer.
+    if std::mem::take(&mut ctx.client.progress_unread)
+        && let Some(progress) = &ctx.client.progress
+    {
+        ctx.survival.learned_drawings = progress.learned_drawings.iter().map(|&id| i32::from(id)).collect();
+    }
     ctx.survival.supply_cooldown = (ctx.survival.supply_cooldown - dt).max(0.);
     let any_ui_hovered = ui_hovered_q.iter().any(|h| h.get());
 
@@ -3338,6 +3381,51 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaving_the_game_and_closing_the_app_save_the_player() {
+        let dir = std::env::temp_dir().join(format!("bevy_zero_game_autosave_exit_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Autosave").unwrap();
+        server.world.data_dir = dir.clone();
+        let address = "127.0.0.1:31044".parse().unwrap();
+        let pid = server.world.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        let path = server.world.saved_base_path(pid);
+        let mut client = NetClientState::default();
+        client.local_player_id = Some(pid);
+        let mut app = App::new();
+        app.insert_resource(server)
+            .insert_resource(client)
+            .init_resource::<SurvivalSessionState>()
+            .add_systems(Last, autosave_on_app_exit.run_if(on_message::<AppExit>));
+        app.update();
+        assert!(!path.exists(), "nothing closes the app yet");
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        assert!(path.exists(), "closing the app saves");
+
+        std::fs::remove_file(&path).unwrap();
+        app.add_systems(PreUpdate, exit_ingame_arena);
+        app.update();
+        assert!(path.exists(), "leaving the game saves");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_learned_drawings_the_server_names_reach_the_crafting_page() {
+        let mut app = modal_app();
+        app.update();
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.progress = Some(Box::new(crate::net::protocol::NetProgress {
+            learned_drawings: vec![57008, 57048],
+            ..default()
+        }));
+        client.progress_unread = true;
+        app.update();
+        let survival = app.world().resource::<SurvivalSessionState>();
+        assert_eq!(survival.learned_drawings, [57008, 57048].into());
+        assert!(!app.world().resource::<NetClientState>().progress_unread);
+    }
 
     /// The action, camera and modal systems over a driven car, with a window
     /// whose cursor can be locked.

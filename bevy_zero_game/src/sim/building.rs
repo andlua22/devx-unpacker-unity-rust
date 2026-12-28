@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::config::BuildPartEntry;
 use crate::crafting::{CraftQueue, ItemInventory};
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
-use crate::net::transport::ServerWorld;
+use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
 use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
@@ -462,6 +462,14 @@ impl ServerWorld {
                     .copied()
                     .unwrap_or(0.0)
                     .clamp(0.0, 1000.0) as u16,
+                fuel_secs: None,
+                charge_wh: 0,
+                ammo: 0,
+                contents: Vec::new(),
+                name: String::new(),
+                lock_code: String::new(),
+                turned_off: false,
+                upkeep_secs: 0,
             })
             .collect();
         crate::config::BaseSaveData {
@@ -481,6 +489,10 @@ impl ServerWorld {
             }),
             inventory: p.map(|player| player.inventory.clone()),
             craft_queue: p.map_or_else(CraftQueue::default, |player| player.craft_queue.clone()),
+            learned_drawings: p.map_or_else(Default::default, |player| player.craft_context.learned_drawings.clone()),
+            player: p.map_or_else(Default::default, |player| player.kept.clone()),
+            // No session sets vehicles out yet.
+            deployed_vehicles: Vec::new(),
         }
     }
 
@@ -496,16 +508,30 @@ impl ServerWorld {
             return Err("The saved base was not restored, so its file is kept".to_owned());
         }
         let mut save = self.export_saved_base(owner_id);
-        if self.terrain.map_id != BASE_MAP_ID
-            && let Some(base) = crate::config::BaseSaveData::load_from_disk(path)
-                .filter(|file| file.map_id == BASE_MAP_ID)
-        {
-            save.map_id = base.map_id;
-            save.generator_fuel = base.generator_fuel;
-            save.structures = base.structures;
+        if let Some(previous) = crate::config::BaseSaveData::load_from_disk(path) {
+            // [DESIGNED] A session speaks only for the vehicles on its own map.
+            save.deployed_vehicles.extend(
+                previous.deployed_vehicles.into_iter().filter(|vehicle| vehicle.map_id != self.terrain.map_id),
+            );
+            if self.terrain.map_id != BASE_MAP_ID && previous.map_id == BASE_MAP_ID {
+                save.map_id = previous.map_id;
+                save.generator_fuel = previous.generator_fuel;
+                save.structures = previous.structures;
+            }
         }
         save.save_atomic(path)?;
         Ok(save.structures.len())
+    }
+
+    /// Saves the local player, if that player is in this world: a save of a session without one
+    /// would have no owner.
+    pub(crate) fn autosave(&self, owner_id: u16) {
+        if self.players.get(&owner_id).is_none_or(|player| player.is_bot) {
+            return;
+        }
+        if let Err(error) = self.save_base(owner_id) {
+            warn!("Autosave failed: {error}");
+        }
     }
 
     pub fn saved_base_path(&self, owner_id: u16) -> std::path::PathBuf {
@@ -564,8 +590,32 @@ impl ServerWorld {
         banner
     }
 
-    /// Restores the saved bag and craft queue into the authoritative `ServerWorld`, and the
-    /// structures and generator fuels if this world is on their map.
+    /// What of a saved player state may enter the battle: account items never do.
+    fn without_account_items(&self, saved: &crate::config::SavedPlayerState) -> crate::config::SavedPlayerState {
+        let account = |id: i32| {
+            let account = self.craft_catalog.is_account_item(id);
+            if account {
+                warn!("Base save: dropped item {id}, which belongs to the account");
+            }
+            account
+        };
+        let mut kept = saved.clone();
+        for item_id in &mut kept.equipment {
+            if account(*item_id) {
+                *item_id = 0;
+            }
+        }
+        for cell in &mut kept.safe_box {
+            if account(cell.item_id) {
+                *cell = Default::default();
+            }
+        }
+        kept.worn.retain(|worn| !account(worn.item_id));
+        kept
+    }
+
+    /// Restores the saved bag, craft queue and player state into the authoritative `ServerWorld`, and
+    /// the structures and generator fuels if this world is on their map.
     pub fn import_saved_base(&mut self, save: &crate::config::BaseSaveData) -> Result<(), String> {
         if save.version != crate::config::BASE_SAVE_VERSION {
             return Err("Unsupported base save version".to_owned());
@@ -599,6 +649,13 @@ impl ServerWorld {
             if save.craft_queue.entries.len() > 5 {
                 return Err("Saved production queue exceeds BattleServer capacity".to_owned());
             }
+            let learned_drawings = save
+                .learned_drawings
+                .iter()
+                .copied()
+                .filter(|&id| self.craft_catalog.drawing(id).is_some())
+                .collect();
+            let kept = self.without_account_items(&save.player);
             if let Some(player) = self
                 .players
                 .values_mut()
@@ -606,10 +663,12 @@ impl ServerWorld {
             {
                 player.inventory = inventory;
                 player.craft_queue = save.craft_queue.clone();
+                player.craft_context.learned_drawings = learned_drawings;
+                player.kept = kept;
             } else {
-                self.saved_production.insert(
+                self.saved_players.insert(
                     owner.account_name.clone(),
-                    (inventory, save.craft_queue.clone()),
+                    SavedPlayer { inventory, craft_queue: save.craft_queue.clone(), learned_drawings, kept },
                 );
             }
         }

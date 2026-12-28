@@ -1241,7 +1241,24 @@ mod tests {
                 max_hp: 200_000,
                 is_open: true,
                 fuel: 750,
+                fuel_secs: Some(3600),
+                charge_wh: 2000,
+                ammo: 30,
+                contents: vec![SavedStack { item_id: 50001, amount: 100, durability: 0 }],
+                name: "Stash".to_owned(),
+                lock_code: "0123".to_owned(),
+                turned_off: true,
+                upkeep_secs: 1800,
             }],
+            learned_drawings: [57008].into(),
+            player: SavedPlayerState {
+                equipment: [54001, 0, 0, 0, 0, 0, 0, 0, 0],
+                safe_box: [SavedStack { item_id: 55101, amount: 3, durability: 0 }; 4],
+                corruption: 40,
+                worn: vec![SavedWornItem { item_id: 54001, left: 450 }],
+                quest: SavedQuest { group: 50901, counts: [1, 2, 0, 0] },
+            },
+            deployed_vehicles: vec![SavedVehicle { cfg_id: 86300, hp: 500, fuel: 12.5, map_id: 3, ..Default::default() }],
             ..Default::default()
         };
         base.save_atomic(&tmp).expect("save_atomic must succeed");
@@ -1279,6 +1296,35 @@ mod tests {
             BaseSaveData::resolve_role_save_path("Account_A", 7),
             data_dir.parent().expect("parent").join("bases/7/fc1e171cba95c148.json")
         );
+    }
+
+    /// A version 4 save as the game wrote it before step 9 added its fields.
+    #[test]
+    fn a_v4_save_from_before_the_new_fields_loads() {
+        let path = temp_base(
+            "base_v4_old",
+            r#"{
+                "version": 4,
+                "wood": 90, "stone": 12, "iron": 7, "fiber": 30, "ammo": 60, "bandages": 2,
+                "map_id": 3,
+                "generator_fuel": 512,
+                "structures": [
+                    {"part_id": 24000, "x": 4.2, "y": 12.0, "z": -8.4, "yaw_deg": 180,
+                     "hp": 180, "max_hp": 240, "is_open": true, "fuel": 512}
+                ],
+                "owner_key": {"account_name": "Account_A", "server_id": 0},
+                "inventory": {"50001": 90},
+                "craft_queue": {"entries": []}
+            }"#,
+        );
+        let loaded = BaseSaveData::load_from_disk(&path).expect("an older v4 save loads");
+        let _ = std::fs::remove_file(&path);
+        assert_eq!((loaded.map_id, loaded.structures.len(), loaded.wood), (3, 1, 90));
+        assert_eq!(loaded.structures[0].fuel, 512);
+        assert_eq!(loaded.structures[0].fuel_secs, None);
+        assert!(loaded.structures[0].contents.is_empty() && loaded.structures[0].lock_code.is_empty());
+        assert!(loaded.learned_drawings.is_empty() && loaded.deployed_vehicles.is_empty());
+        assert_eq!(loaded.player, SavedPlayerState::default());
     }
 
     /// A version 2 base save as the game wrote it before version 3: a generator and a tier 3 wall.

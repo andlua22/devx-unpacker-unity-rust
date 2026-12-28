@@ -1,7 +1,7 @@
 //! Pure `std::net::UdpSocket` authoritative server (up to 100 players) and client transport
 //! running on Bevy `FixedUpdate`.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -10,7 +10,7 @@ use bevy::app::ScheduleRunnerPlugin;
 use bevy::prelude::*;
 
 use crate::combat_consts::CombatConsts;
-use crate::config::{GameConfigs, ServerEntry};
+use crate::config::{GameConfigs, SavedPlayerState, ServerEntry};
 use crate::crafting::{
     CraftCatalog, CraftContext, CraftMode, CraftQueue, CraftRequest, ItemInventory,
 };
@@ -45,7 +45,7 @@ use super::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, GsToBsHandoffDto, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
-    NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState,
+    NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState, NetProgress,
     NetSoundBroadcast, BagAction, OP_BAG_ACTION, OP_CHANGE_BUILDING_SKIN,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
@@ -96,6 +96,8 @@ pub struct ServerPlayer {
     pub inventory: ItemInventory,
     pub craft_queue: CraftQueue,
     pub craft_context: CraftContext,
+    /// What the later steps keep for a player between sessions.
+    pub kept: SavedPlayerState,
     pub craft_requests: HashMap<u32, (CraftRequest, i64, bool, String)>,
     newest_craft_request: Option<u32>,
     pub radiation: u16,
@@ -113,6 +115,15 @@ pub struct ServerPlayer {
     pub(crate) last_fire: Option<(i32, u32)>,
     /// The shots still awaiting their hits, oldest first.
     pub shots: VecDeque<ServerShot>,
+}
+
+/// What stays of a player who is not connected.
+#[derive(Debug, Clone)]
+pub(crate) struct SavedPlayer {
+    pub inventory: ItemInventory,
+    pub craft_queue: CraftQueue,
+    pub learned_drawings: BTreeSet<i32>,
+    pub kept: SavedPlayerState,
 }
 
 /// One server-registered firearm discharge used to validate delayed hit packets.
@@ -202,7 +213,9 @@ pub struct ServerWorld {
     pub battle_rules: BattleModeRules,
     pub active_handoffs: HashMap<u16, GsToBsHandoffDto>,
     pub rejected_realm_packets: u32,
-    pub(crate) saved_production: HashMap<String, (ItemInventory, CraftQueue)>,
+    pub(crate) saved_players: HashMap<String, SavedPlayer>,
+    /// What each player was last told of their lasting state.
+    sent_progress: HashMap<u16, NetProgress>,
     pub(crate) detached_building_owners: HashMap<u32, String>,
     pub(crate) addr_to_id: HashMap<SocketAddr, u16>,
     grid: InterestGrid,
@@ -299,7 +312,8 @@ impl ServerWorld {
             battle_rules: BattleModeRules::default(),
             active_handoffs: HashMap::new(),
             rejected_realm_packets: 0,
-            saved_production: HashMap::new(),
+            saved_players: HashMap::new(),
+            sent_progress: HashMap::new(),
             detached_building_owners: HashMap::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
             grid: InterestGrid::default(),
@@ -538,15 +552,12 @@ impl ServerWorld {
         let player_id = self.allocate_player_id().ok_or("server_full_100")?;
         let spawn = spawn_ring_pos(&self.terrain, player_id);
 
-        let (inventory, craft_queue) =
-            self.saved_production
-                .remove(&account_name)
-                .unwrap_or_else(|| {
-                    (
-                        initial_inventory(&self.craft_catalog),
-                        CraftQueue::default(),
-                    )
-                });
+        let saved = self.saved_players.remove(&account_name).unwrap_or_else(|| SavedPlayer {
+            inventory: initial_inventory(&self.craft_catalog),
+            craft_queue: CraftQueue::default(),
+            learned_drawings: BTreeSet::new(),
+            kept: SavedPlayerState::default(),
+        });
         for structure in &mut self.structures {
             if self.detached_building_owners.get(&structure.id) == Some(&account_name) {
                 structure.owner_id = player_id;
@@ -588,14 +599,16 @@ impl ServerWorld {
                 unlocked_talent_count: 0,
                 blueprint_count: 0,
                 ticket_id: 0,
-                inventory,
-                craft_queue,
+                inventory: saved.inventory,
+                craft_queue: saved.craft_queue,
                 craft_context: CraftContext {
                     mode: self.battle_craft_mode,
                     battle_mode: self.battle_mode,
                     queue_limit: 5,
+                    learned_drawings: saved.learned_drawings,
                     ..Default::default()
                 },
+                kept: saved.kept,
                 craft_requests: HashMap::new(),
                 newest_craft_request: None,
                 radiation: 0,
@@ -729,8 +742,16 @@ impl ServerWorld {
                     .insert(structure.id, player.account_name.clone());
                 structure.owner_id = 0;
             }
-            self.saved_production
-                .insert(player.account_name, (player.inventory, player.craft_queue));
+            self.saved_players.insert(
+                player.account_name,
+                SavedPlayer {
+                    inventory: player.inventory,
+                    craft_queue: player.craft_queue,
+                    learned_drawings: player.craft_context.learned_drawings,
+                    kept: player.kept,
+                },
+            );
+            self.sent_progress.remove(&id);
             self.world_rev = self.world_rev.wrapping_add(1);
         }
     }
@@ -888,6 +909,7 @@ impl ServerWorld {
                         queue_limit: 5,
                         ..Default::default()
                     },
+                    kept: SavedPlayerState::default(),
                     craft_requests: HashMap::new(),
                     newest_craft_request: None,
                     radiation: 0,
@@ -1022,7 +1044,7 @@ impl ServerWorld {
         if send_sync {
             self.last_broadcast_rev = self.world_rev;
         }
-        let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 3 } else { 1 });
+        let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
 
         let shared_effects: Vec<NetEffectBroadcast> = if send_events {
             self.pending_effects
@@ -1270,6 +1292,21 @@ impl ServerWorld {
                     addr,
                     PacketKind::EnemySync { world_rev: self.world_rev, enemies },
                 ));
+                // On change, and every 2 s in case one was lost.
+                let progress = NetProgress {
+                    learned_drawings: viewer
+                        .craft_context
+                        .learned_drawings
+                        .iter()
+                        .filter_map(|&id| u16::try_from(id).ok())
+                        .collect(),
+                    max_hp: viewer.max_hp,
+                    ..NetProgress::default()
+                };
+                if self.tick.is_multiple_of(60) || self.sent_progress.get(&viewer_id) != Some(&progress) {
+                    self.sent_progress.insert(viewer_id, progress.clone());
+                    out.push((addr, PacketKind::ProgressSync(Box::new(progress))));
+                }
                 out.push((
                     addr,
                     PacketKind::StructureSync { world_rev: self.world_rev, structures },
@@ -1562,6 +1599,10 @@ pub struct NetClientState {
     structure_sync_seq: Option<u32>,
     /// The sequence of the last applied `EnemySync`.
     enemy_sync_seq: Option<u32>,
+    /// The server's word on the local player's lasting state, and whether it is yet to be read.
+    pub progress: Option<Box<NetProgress>>,
+    pub progress_unread: bool,
+    progress_seq: Option<u32>,
     pub base_power_pct: u8,
     pub chat_messages: Vec<(u8, u16, String, String)>,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
@@ -1619,6 +1660,9 @@ impl Default for NetClientState {
             world_sync_seq: None,
             structure_sync_seq: None,
             enemy_sync_seq: None,
+            progress: None,
+            progress_unread: false,
+            progress_seq: None,
             base_power_pct: 0,
             chat_messages: Vec::new(),
             last_lobby_response: None,
@@ -1668,6 +1712,9 @@ impl NetClientState {
         self.world_sync_seq = None;
         self.structure_sync_seq = None;
         self.enemy_sync_seq = None;
+        self.progress = None;
+        self.progress_unread = false;
+        self.progress_seq = None;
         self.base_power_pct = 0;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
@@ -1724,6 +1771,9 @@ impl NetClientState {
         self.world_sync_seq = None;
         self.structure_sync_seq = None;
         self.enemy_sync_seq = None;
+        self.progress = None;
+        self.progress_unread = false;
+        self.progress_seq = None;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
         self.incoming_effects.clear();
@@ -2205,6 +2255,14 @@ impl NetClientState {
                             },
                         );
                     }
+                }
+                PacketKind::ProgressSync(progress) => {
+                    if self.progress_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
+                        continue;
+                    }
+                    self.progress_seq = Some(env.seq);
+                    self.progress = Some(progress);
+                    self.progress_unread = true;
                 }
                 PacketKind::EnemySync { world_rev, enemies } => {
                     if self.enemy_sync_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
@@ -3713,6 +3771,122 @@ mod tests {
         let after = std::fs::read(&path).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(after, before);
+    }
+
+    #[test]
+    fn learned_drawings_survive_a_reconnect() {
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Drawings UDP").unwrap();
+        let join = |server: &mut NetServerHandle, done: &dyn Fn(&NetClientState) -> bool| {
+            let mut client = NetClientState::default();
+            client.connect(server.local_addr(), "3.14.0.0", "Account_A", 8).unwrap();
+            let joined = (0..200).any(|_| {
+                server.poll_and_step(0.0);
+                std::thread::sleep(Duration::from_millis(1));
+                client.poll_receive("Account_A", "3.14.0.0", 8);
+                done(&client)
+            });
+            assert!(joined, "the server did not answer");
+            client
+        };
+        let told = |client: &NetClientState| {
+            client.progress.as_ref().map_or_else(Vec::new, |progress| progress.learned_drawings.clone())
+        };
+        let mut client = join(&mut server, &|c| c.local_player_id.is_some() && c.progress.is_some());
+        assert_eq!(told(&client), Vec::<u16>::new());
+        client.send_learn_drawing(57008);
+        for _ in 0..200 {
+            server.poll_and_step(0.0);
+            std::thread::sleep(Duration::from_millis(1));
+            client.poll_receive("Account_A", "3.14.0.0", 8);
+            if told(&client) == [57008] {
+                break;
+            }
+        }
+        assert_eq!(told(&client), [57008], "a change is sent at once");
+        let pid = client.local_player_id.unwrap();
+        let kept = &mut server.world.players.get_mut(&pid).unwrap().kept;
+        kept.equipment[0] = 54001;
+        let kept = kept.clone();
+        client.disconnect();
+        for _ in 0..200 {
+            server.poll_and_step(0.0);
+            if server.world.players.is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(server.world.players.is_empty());
+
+        let client = join(&mut server, &|c| c.local_player_id.is_some() && c.progress.is_some());
+        assert_eq!(told(&client), [57008]);
+        let player = &server.world.players[&client.local_player_id.unwrap()];
+        assert!(player.craft_context.learned_drawings.contains(&57008));
+        assert_eq!(player.kept, kept);
+    }
+
+    #[test]
+    fn learned_drawings_survive_save_and_reload() {
+        use crate::config::{SavedStack, SavedWornItem};
+        let dir = save_file("learned").with_extension("d");
+        let (path, _) = left_base(&dir);
+        let (mut world, pid, _) = enter_base(&dir);
+        let address = "127.0.0.1:31043".parse().unwrap();
+        world.apply_world_op(&address, OP_LEARN_DRAWING, 57008, 0, 0, [0.0; 3]);
+        let player = world.players.get_mut(&pid).unwrap();
+        player.kept.equipment = [54001, 31101, 0, 0, 0, 0, 0, 0, 0];
+        player.kept.safe_box[0] = SavedStack { item_id: 55101, amount: 3, durability: 0 };
+        player.kept.safe_box[1] = SavedStack { item_id: 1, amount: 500, durability: 0 };
+        player.kept.worn = vec![
+            SavedWornItem { item_id: 54001, left: 450 },
+            SavedWornItem { item_id: 31101, left: 1 },
+        ];
+        player.kept.quest.group = 50901;
+        world.save_base(pid).unwrap();
+
+        // A drawing that no table has is not taken over.
+        let mut saved = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        saved.learned_drawings.insert(999_999);
+        saved.save_atomic(&path).unwrap();
+
+        let (world, pid, _) = enter_base(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let player = &world.players[&pid];
+        assert_eq!(player.craft_context.learned_drawings, BTreeSet::from([57008]));
+        assert_eq!(player.kept.quest.group, 50901);
+        // Gold (1) and the pass box 31101 belong to the account and stay out of the battle.
+        assert_eq!(player.kept.equipment, [54001, 0, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(player.kept.safe_box[0], SavedStack { item_id: 55101, amount: 3, durability: 0 });
+        assert_eq!(player.kept.safe_box[1], SavedStack::default());
+        assert_eq!(player.kept.worn, [SavedWornItem { item_id: 54001, left: 450 }]);
+    }
+
+    #[test]
+    fn autosave_off_the_base_keeps_the_base() {
+        use crate::config::{BaseSaveData, SavedVehicle};
+        let dir = save_file("autosave").with_extension("d");
+        let (path, built) = left_base(&dir);
+        let mut on_base = BaseSaveData::load_from_disk(&path).unwrap();
+        on_base.deployed_vehicles = vec![SavedVehicle { cfg_id: 86300, map_id: BASE_MAP_ID, ..Default::default() }];
+        on_base.save_atomic(&path).unwrap();
+
+        let (mut battle, pid) = session_on(1);
+        battle.data_dir = dir.clone();
+        battle.import_saved_base(&on_base).unwrap();
+        // No player, no file: it would have no owner.
+        let before = std::fs::read(&path).unwrap();
+        battle.autosave(pid + 1);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+
+        let address = "127.0.0.1:31042".parse().unwrap();
+        battle.apply_world_op(&address, OP_LEARN_DRAWING, 57008, 0, 0, [0.0; 3]);
+        battle.autosave(pid);
+        let after = BaseSaveData::load_from_disk(&path).unwrap();
+        assert_eq!((after.map_id, after.structures.len()), (BASE_MAP_ID, built));
+        assert_eq!(after.structures, on_base.structures);
+        assert_eq!(after.learned_drawings, BTreeSet::from([57008]));
+        // The vehicle left at the base is another map's, so it stays.
+        assert_eq!(after.deployed_vehicles, on_base.deployed_vehicles);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     fn structure(id: u32, owner_id: u16, kind: BuildPieceKind, tier: u8, pos: Vec3) -> ReplicatedStructure {

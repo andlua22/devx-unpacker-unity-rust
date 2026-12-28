@@ -1,6 +1,6 @@
 //! Persisted base saves, key bindings and the player profile.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -115,6 +115,62 @@ impl KeybindProfile {
     }
 }
 
+/// A stack kept in a save outside the bag: a safe box cell or a chest row.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedStack {
+    pub item_id: i32,
+    pub amount: i32,
+    /// What is left of it.
+    pub durability: u16,
+}
+
+/// A worn item and the durability it has left.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedWornItem {
+    pub item_id: i32,
+    pub left: u16,
+}
+
+/// The current quest line group and the counts of its lines.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedQuest {
+    pub group: u32,
+    pub counts: [u16; 4],
+}
+
+/// What a player keeps beside the bag, the craft queue and the learned drawings. The steps that
+/// bring these features fill them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct SavedPlayerState {
+    /// One item id per equipment slot, 0 = empty.
+    pub equipment: [i32; 9],
+    /// The safe box cells; item id 0 = empty.
+    pub safe_box: [SavedStack; 4],
+    /// The corruption dose.
+    pub corruption: u16,
+    pub worn: Vec<SavedWornItem>,
+    pub quest: SavedQuest,
+}
+
+/// A vehicle the player set out.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedVehicle {
+    /// The `cfg.VehicleCfg` row.
+    pub cfg_id: i32,
+    pub hp: u32,
+    pub fuel: f32,
+    pub map_id: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub yaw: f32,
+}
+
 /// Serializable placed structure entry for offline/local-host base persistence. `part_id` is the
 /// `cfg.BuildPart` row, which names both the shape and the level.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -130,6 +186,27 @@ pub struct SavedStructureEntry {
     pub is_open: bool,
     #[serde(default)]
     pub fuel: u16,
+    // The steps that bring these features fill them.
+    /// Seconds of fuel left, where the shape burns any.
+    #[serde(default)]
+    pub fuel_secs: Option<u32>,
+    #[serde(default)]
+    pub charge_wh: u32,
+    /// Rounds loaded.
+    #[serde(default)]
+    pub ammo: u32,
+    #[serde(default)]
+    pub contents: Vec<SavedStack>,
+    #[serde(default)]
+    pub name: String,
+    /// The digits of its code lock; empty = no code.
+    #[serde(default)]
+    pub lock_code: String,
+    #[serde(default)]
+    pub turned_off: bool,
+    /// Seconds of upkeep paid for.
+    #[serde(default)]
+    pub upkeep_secs: u32,
 }
 
 /// The only base save version that is read and written.
@@ -178,6 +255,10 @@ pub struct BaseSaveData {
     pub owner_key: Option<LocalRoleKey>,
     pub inventory: Option<crate::crafting::ItemInventory>,
     pub craft_queue: crate::crafting::CraftQueue,
+    pub learned_drawings: BTreeSet<i32>,
+    pub player: SavedPlayerState,
+    /// On all maps; a session speaks only for those of its own.
+    pub deployed_vehicles: Vec<SavedVehicle>,
 }
 
 impl Default for BaseSaveData {
@@ -196,6 +277,9 @@ impl Default for BaseSaveData {
             owner_key: None,
             inventory: None,
             craft_queue: crate::crafting::CraftQueue::default(),
+            learned_drawings: BTreeSet::new(),
+            player: SavedPlayerState::default(),
+            deployed_vehicles: Vec::new(),
         }
     }
 }
