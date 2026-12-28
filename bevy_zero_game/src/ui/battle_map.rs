@@ -142,7 +142,7 @@ impl BattleMapState {
     fn apply_config_projection(&mut self, map: &BattleMapCfgEntry, source: Option<&MapArtSource>) {
         let (length, size, offset) = source.and_then(|art| art.projection.as_ref())
             .map_or((map.length, map.map_size, map.offset), |projection| (projection.length, projection.map_size, projection.offset));
-        if map.id != self.map_id || map_world_spec(map.id).is_personal_island || length <= 0.0 {
+        if map.id != self.map_id || map_world_spec(map.id).is_beginner_island || length <= 0.0 {
             return;
         }
         let center = (length * 0.5).trunc() - offset;
@@ -481,7 +481,7 @@ impl MapArtSource {
 
 fn installed_art(root: &Path, map: &BattleMapCfgEntry) -> Option<MapArtSource> {
     let world = map_world_spec(map.id);
-    if world.is_personal_island || world.map_id != map.id {
+    if world.is_beginner_island || world.map_id != map.id {
         return None;
     }
     let bytes = std::fs::read(root.join("ui/maps/sources.json")).ok()?;
@@ -1403,7 +1403,7 @@ mod tests {
             let map = configs.battle_maps.iter().find(|map| map.id == id).unwrap();
             assert_eq!(map.small_map_pid, pid);
             let resolved = installed_art(&root, map);
-            if id == crate::world_physics::PERSONAL_ISLAND_MAP_ID {
+            if id == crate::world_physics::BEGINNER_ISLAND_MAP_ID {
                 assert!(resolved.is_none());
             } else {
                 let source = resolved.unwrap();

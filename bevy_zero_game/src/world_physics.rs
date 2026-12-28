@@ -29,8 +29,16 @@ use vehicle_contact::{
 
 pub const INSTALLED_PLAYABLE_MAP_IDS: [i32; 6] = [1, 2, 3, 4, 5, 6];
 
-/// Map ID for the player's private Personal Island (`scenes/island.glb`).
-pub const PERSONAL_ISLAND_MAP_ID: i32 = 6;
+/// The player's own base: the original's `BattleBaseMgr.IsBase` is `CurBsInfo.mapid == 3`
+/// [observed ARM64], and cfg.MapCfg 3 is 基地.
+pub const BASE_MAP_ID: i32 = 3;
+/// cfg.MapCfg 6, 新手引导 [observed]: the beginner island (`scenes/island.glb` here).
+pub const BEGINNER_ISLAND_MAP_ID: i32 = 6;
+/// [designed] Where the base and its owner stand (the original's x negated). It is in the Base
+/// Zone of the map 3 art, beside ConstsBs BASE_CAR_RESET_POS.
+pub const BASE_SPOT: Vec2 = Vec2::new(-1178.0, 1286.0);
+/// [designed] No resource node stands this near the base spot.
+const BASE_CLEAR_RADIUS: f32 = 40.0;
 
 /// Whether the local world resources needed to play this map are installed.
 #[inline]
@@ -73,7 +81,8 @@ pub struct MapWorldSpec {
     pub map_flip_z: bool,
     pub confirm_banner_texture: Option<&'static str>,
     pub scene_cell_file: &'static str,
-    pub is_personal_island: bool,
+    /// The beginner island has no map art of its own.
+    pub is_beginner_island: bool,
 }
 
 /// Resolves authoritative world metadata for `map_id` (falling back to Map 1 if unknown).
@@ -94,7 +103,7 @@ pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
                 freighter_orbit_radius: 100., map_center_xz: Vec2::new(-extent, extent), map_half_extent: extent,
                 map_flip_x: true, map_flip_z: true, confirm_banner_texture: None,
                 scene_cell_file: if dawn { "config/scenecell_map3.json" } else { "config/scenecell_mapmoba.json" },
-                is_personal_island: false,
+                is_beginner_island: false,
             }
         }
         5 => MapWorldSpec {
@@ -115,18 +124,19 @@ pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
             map_flip_z: true,
             confirm_banner_texture: Some("ui/WarChoiceConfirmPanel_map5.png"),
             scene_cell_file: "config/scenecell_map5.json",
-            is_personal_island: false,
+            is_beginner_island: false,
         },
         3 => MapWorldSpec {
             map_id: 3,
-            name_en: "Action Base",
+            // cfg.MultiLanguageCfg 行动基地 [observed]; the Ukrainian name is our own.
+            name_en: "Operation Base",
             name_ua: "Оперативна База",
-            name_ru: "Оперативная База",
+            name_ru: "База операции",
             name_cn: "行动基地",
-            short_tag: "Action Base",
+            short_tag: "Operation Base",
             // Exact ocean plane Y=10.0m from official `mditu_jidi.ab` (`newterrainsea`).
             sea_level_y: 10.0,
-            spawn_xz: Vec2::new(-1240.0, 1220.0),
+            spawn_xz: BASE_SPOT,
             freighter_center_xz: Vec2::new(-1080.0, 740.0),
             freighter_orbit_radius: 220.0,
             map_center_xz: Vec2::new(-2048.0, 2048.0),
@@ -135,15 +145,16 @@ pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
             map_flip_z: true,
             confirm_banner_texture: Some("ui/WarChoiceConfirmPanel_jidi.png"),
             scene_cell_file: "config/scenecell_jidi.json",
-            is_personal_island: false,
+            is_beginner_island: false,
         },
         6 => MapWorldSpec {
             map_id: 6,
-            name_en: "Personal Island",
-            name_ua: "Особистий острів",
-            name_ru: "Личный остров",
-            name_cn: "个人岛屿",
-            short_tag: "Personal Island",
+            // cfg.MapCfg 6 [observed]; the other languages are our own [designed].
+            name_en: "Beginner Island",
+            name_ua: "Острів новачка",
+            name_ru: "Остров новичка",
+            name_cn: "新手引导",
+            short_tag: "Beginner Island",
             sea_level_y: 2.05,
             spawn_xz: Vec2::new(3305.0, 910.0),
             freighter_center_xz: Vec2::new(3383.0, 1013.0),
@@ -154,7 +165,7 @@ pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
             map_flip_z: true,
             confirm_banner_texture: None,
             scene_cell_file: "config/scenecell_newbie.json",
-            is_personal_island: true,
+            is_beginner_island: true,
         },
         _ => MapWorldSpec {
             map_id: 1,
@@ -173,7 +184,7 @@ pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
             map_flip_z: true,
             confirm_banner_texture: Some("ui/WarChoiceConfirmPanel_1.png"),
             scene_cell_file: "config/scenecell.json",
-            is_personal_island: false,
+            is_beginner_island: false,
         },
     }
 }
@@ -1651,6 +1662,9 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
             let theta = (i as f32 / count as f32) * std::f32::consts::TAU + (ring as f32) * 0.41;
             let jitter = ((ring * 31 + i * 17) % 13) as f32 - 6.0;
             let r = base_r + jitter;
+            if terrain.map_id == BASE_MAP_ID && r < BASE_CLEAR_RADIUS {
+                continue;
+            }
             let x = hub.x + theta.cos() * r;
             let z = hub.y + theta.sin() * r;
             let Some((y, n)) = terrain.sample_height_and_normal(x, z) else {
@@ -1764,9 +1778,8 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
     let hub = terrain.spawn_xz;
     let sea_y = terrain.sea_level_y;
 
-    // Personal Island (`map_id == 6`) is the player's peaceful private sanctuary: keep the home meadow
-    // free of raiding bosses and place only 4 distant training targets on the far northern rocky ridge.
-    if terrain.map_id == PERSONAL_ISLAND_MAP_ID {
+    // The beginner island: no bosses, only 4 distant training targets on the far northern ridge.
+    if terrain.map_id == BEGINNER_ISLAND_MAP_ID {
         for (i, &(x, z, kind)) in [
             (3290.0_f32, 1135.0_f32, EnemyKind::Infected),
             (3340.0, 1145.0, EnemyKind::Infected),
@@ -1793,14 +1806,33 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
     }
 
     // 14 zombie runners & brute guards circling outer camp + road ridges (beyond initial spawn buffer).
-    let rings: &[(f32, usize, EnemyKind)] = &[
-        (36.0, 8, EnemyKind::Infected),
-        (72.0, 8, EnemyKind::Infected),
-        (54.0, 4, EnemyKind::ArmoredInfected),
-    ];
+    let rings: &[(f32, usize, EnemyKind)] = if terrain.map_id == BASE_MAP_ID {
+        // [designed] The same monsters, kept well away from the base.
+        &[
+            (150.0, 8, EnemyKind::Infected),
+            (220.0, 8, EnemyKind::Infected),
+            (185.0, 4, EnemyKind::ArmoredInfected),
+        ]
+    } else {
+        &[
+            (36.0, 8, EnemyKind::Infected),
+            (72.0, 8, EnemyKind::Infected),
+            (54.0, 4, EnemyKind::ArmoredInfected),
+        ]
+    };
     for &(radius, count, kind) in rings {
         for i in 0..count {
-            let theta = (i as f32 / count as f32) * std::f32::consts::TAU + radius * 0.11;
+            let mut theta = (i as f32 / count as f32) * std::f32::consts::TAU + radius * 0.11;
+            // [designed] The base keeps all of them: a wet place moves round its ring to dry ground.
+            if terrain.map_id == BASE_MAP_ID {
+                let free = |turned: f32| {
+                    let at = hub + Vec2::from_angle(turned) * radius;
+                    terrain.ground_y(at.x, at.y) >= sea_y + 0.4
+                        && enemies.iter().all(|enemy: &ReplicatedEnemy| enemy.pos.xz().distance(at) > 15.0)
+                };
+                let mut turns = (0..72).map(|step| theta + (step as f32 * 5.0).to_radians());
+                theta = turns.find(|&turned| free(turned)).unwrap_or(theta);
+            }
             let x = hub.x + theta.cos() * radius;
             let z = hub.y + theta.sin() * radius;
             let y = terrain.ground_y(x, z);
@@ -1817,6 +1849,12 @@ pub fn generate_default_enemies(terrain: &TerrainColliderGrid) -> Vec<Replicated
             ));
             next_id = next_id.saturating_add(1);
         }
+    }
+
+    // [designed] The base has no world bosses of its own. The original's has a tank and an avenger
+    // [cfg.HelpInfoCfg text], but where they stand is unknown.
+    if terrain.map_id == BASE_MAP_ID {
+        return enemies;
     }
 
     // The Port War-Mech, the helicopter and the tank. [designed] Where they stand is our own
@@ -2249,7 +2287,12 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
     ];
     let mut vehicles = Vec::with_capacity(land_offsets.len() + 2);
     let tables = GameTables::shared();
-    for (idx, &(dx, dz, yaw, kind)) in land_offsets.iter().enumerate() {
+    // [designed] The base has no free tank or helicopter.
+    let free = |kind: VehicleKind| {
+        terrain.map_id != BASE_MAP_ID
+            || matches!(kind, VehicleKind::OffroadJeep | VehicleKind::CargoTruck | VehicleKind::HuracanSportsCar)
+    };
+    for (idx, &(dx, dz, yaw, kind)) in land_offsets.iter().filter(|(.., kind)| free(*kind)).enumerate() {
         let x = hub.x + dx;
         let z = hub.y + dz;
         let pos = if terrain.triangle_count() == 0 {
@@ -2277,7 +2320,8 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
     };
     for &(wx, wz, yaw, kind) in water_moorings {
         if !terrain.chunk_bounds.is_empty() && terrain.seafloor_y(wx, wz) < sea_y - 0.8 {
-            let next_id = (vehicles.len() + 1) as u16;
+            // Not the count: a land vehicle without a parking place leaves a gap.
+            let next_id = vehicles.iter().map(|vehicle: &ReplicatedVehicle| vehicle.id).max().unwrap_or(0) + 1;
             let pos = Vec3::new(wx, sea_y - 0.12, wz);
             vehicles.extend(ReplicatedVehicle::spawn(&tables, next_id, kind.vehicle_cfg_id(), pos, yaw));
         }
@@ -2802,6 +2846,10 @@ struct LootDropPreset {
 
 /// Deterministic Phase 4 initial field supply / airdrop boxes placed on landmarks.
 pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<ReplicatedLootDrop> {
+    // [designed] No free supplies lie on the base.
+    if terrain.map_id == BASE_MAP_ID {
+        return Vec::new();
+    }
     let spots: &[LootDropPreset] = &[
         LootDropPreset {
             x: -18.0,
@@ -4000,7 +4048,7 @@ mod tests {
             );
             let vehicles = generate_default_vehicles(&grid);
             assert!(vehicles.iter().any(|v| v.kind == VehicleKind::HuracanSportsCar));
-            assert!(vehicles.iter().any(|v| v.kind == VehicleKind::GunshipHeli));
+            assert_eq!(vehicles.iter().any(|v| v.kind == VehicleKind::GunshipHeli), map_id != BASE_MAP_ID);
             if map_id == 1 {
                 assert!(!vehicles.iter().any(|v| v.kind.is_watercraft()));
             } else {
@@ -4010,21 +4058,53 @@ mod tests {
                 );
             }
             let enemies = generate_default_enemies(&grid);
-            if map_id == PERSONAL_ISLAND_MAP_ID {
-                assert!(
-                    !enemies.iter().any(|e| e.kind.is_world_boss()),
-                    "Personal Island must remain free of raiding world bosses"
-                );
+            let peaceful = matches!(map_id, BASE_MAP_ID | BEGINNER_ISLAND_MAP_ID);
+            assert_eq!(!enemies.iter().any(|e| e.kind.is_world_boss()), peaceful, "map {map_id}");
+            if map_id == BEGINNER_ISLAND_MAP_ID {
                 assert!(
                     enemies.iter().all(|e| {
                         Vec2::new(e.pos.x, e.pos.z).distance(grid.spawn_xz) > 200.0
                     }),
-                    "Personal Island home meadow must stay peaceful"
+                    "the camp of the beginner island must stay peaceful"
                 );
-            } else {
-                assert!(enemies.iter().any(|e| e.kind.is_world_boss()));
             }
         }
+    }
+
+    #[test]
+    fn the_base_map_has_its_own_monsters_vehicles_and_no_free_supplies() {
+        let grid = TerrainColliderGrid::load_for_map(BASE_MAP_ID);
+        let ground = grid.ground_y(BASE_SPOT.x, BASE_SPOT.y);
+        assert!((ground - 50.7).abs() < 1.0, "base spot ground {ground}");
+
+        let enemies = generate_default_enemies(&grid);
+        let mut rings = [0_usize; 3];
+        for enemy in &enemies {
+            let distance = enemy.pos.xz().distance(BASE_SPOT);
+            let ring = [150.0_f32, 185.0, 220.0]
+                .iter()
+                .position(|radius| (distance - radius).abs() < 1.0)
+                .unwrap_or_else(|| panic!("monster {distance} m from the base spot"));
+            rings[ring] += 1;
+        }
+        assert_eq!(rings, [8, 4, 8]);
+
+        let vehicles = generate_default_vehicles(&grid);
+        let kinds: Vec<_> = vehicles.iter().map(|vehicle| (vehicle.id, vehicle.kind)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (1, VehicleKind::OffroadJeep),
+                (2, VehicleKind::CargoTruck),
+                (3, VehicleKind::HuracanSportsCar),
+                (4, VehicleKind::Speedboat),
+                (5, VehicleKind::WoodenBoat),
+            ]
+        );
+        assert!(generate_default_loot_drops(&grid).is_empty());
+        let nodes = generate_default_resource_nodes(&grid);
+        assert!(!nodes.is_empty());
+        assert!(nodes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS - 0.01));
     }
 
     #[test]
@@ -4036,7 +4116,7 @@ mod tests {
                 .into_iter()
                 .filter(|enemy| enemy.kind.is_world_boss())
                 .collect();
-            let expected = if map_id == PERSONAL_ISLAND_MAP_ID { 0 } else { 3 };
+            let expected = if matches!(map_id, BASE_MAP_ID | BEGINNER_ISLAND_MAP_ID) { 0 } else { 3 };
             assert_eq!(bosses.len(), expected, "map {map_id}");
             for boss in bosses {
                 let spec = MonsterSpec::from_tables(boss.cfg, &tables).unwrap();

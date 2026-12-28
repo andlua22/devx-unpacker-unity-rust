@@ -1264,12 +1264,15 @@ mod tests {
     const BASE_SAVE_V3: &str = include_str!("config/fixtures/base_v3.json");
 
     #[test]
-    fn a_version_3_base_save_loads_every_value_it_was_written_with() {
+    fn a_v3_base_save_is_not_loaded_and_is_replaced() {
         let tmp = temp_base("base_v3", BASE_SAVE_V3);
-        let base = BaseSaveData::load_from_disk(&tmp).expect("version 3 loads");
+        assert_eq!(BaseSaveData::load_from_disk(&tmp), None);
+        assert!(matches!(decode_base_save(BASE_SAVE_V3), Ok(DecodedBaseSave::OldFormat(3))));
+        let base = BaseSaveData { map_id: 3, ..Default::default() };
+        base.save_atomic(&tmp).expect("replace the old file");
+        let loaded = BaseSaveData::load_from_disk(&tmp);
         let _ = std::fs::remove_file(&tmp);
-        let written: serde_json::Value = serde_json::from_str(BASE_SAVE_V3).expect("json");
-        assert_eq!(serde_json::to_value(&base).expect("serialize"), written);
+        assert_eq!(loaded, Some(base));
         // The same account on the same server finds the file where it was left.
         let data_dir = PlayerProfileSave::resolve_save_path();
         assert_eq!(
@@ -1310,9 +1313,9 @@ mod tests {
 
         // It belongs to Account_A, but an old file is replaced whoever writes.
         BaseSaveData::default().save_atomic(&tmp).expect("replace the old file");
-        let loaded = BaseSaveData::load_from_disk(&tmp).expect("version 3 loads");
+        let loaded = BaseSaveData::load_from_disk(&tmp).expect("version 4 loads");
         let _ = std::fs::remove_file(&tmp);
-        assert_eq!((loaded.version, loaded.structures.len()), (3, 0));
+        assert_eq!((loaded.version, loaded.structures.len()), (4, 0));
     }
 
     #[test]
@@ -1320,14 +1323,14 @@ mod tests {
         let owner = |name: &str| Some(LocalRoleKey { account_name: name.to_owned(), server_id: 0 });
         let mine = BaseSaveData { owner_key: owner("Account_A"), ..Default::default() };
         for (body, refused) in [
-            ("{\"version\": 4}", "unsupported base save version 4"),
+            ("{\"version\": 5}", "unsupported base save version 5"),
             ("{\"version\": 0}", "unsupported base save version 0"),
-            ("{\"version\": \"3\"}", "not a number"),
+            ("{\"version\": \"4\"}", "not a number"),
             ("[]", "not a JSON object"),
-            ("{\"version\": 3, \"structures\": [{\"part_id\": 24000}]}", "missing field"),
-            ("{\"version\": 3, ", "EOF"),
+            ("{\"version\": 4, \"structures\": [{\"part_id\": 24000}]}", "missing field"),
+            ("{\"version\": 4, ", "EOF"),
             (
-                "{\"version\": 3, \"owner_key\": {\"account_name\": \"Account_B\", \"server_id\": 0}}",
+                "{\"version\": 4, \"owner_key\": {\"account_name\": \"Account_B\", \"server_id\": 0}}",
                 "another owner",
             ),
         ] {
@@ -1337,7 +1340,7 @@ mod tests {
             assert_eq!(std::fs::read_to_string(&tmp).expect("kept"), body);
             let _ = std::fs::remove_file(&tmp);
         }
-        let tmp = temp_base("base_own", "{\"version\": 3}");
+        let tmp = temp_base("base_own", "{\"version\": 4}");
         let theirs = BaseSaveData { owner_key: owner("Account_B"), ..Default::default() };
         std::fs::write(&tmp, serde_json::to_string(&theirs).expect("serialize")).expect("write");
         assert!(mine.save_atomic(&tmp).is_err());

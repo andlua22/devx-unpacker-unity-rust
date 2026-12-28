@@ -667,7 +667,7 @@ mod test_app {
 
 impl SmokeCaptureConfig {
     fn select_server(&mut self, client: &mut crate::net::gs::Client2Gs) -> Result<Option<u32>, String> {
-        let Some(map) = self.requested_map else {
+        let Some(map) = self.requested_map.filter(|&map| i32::from(map) != crate::world_physics::BEGINNER_ISLAND_MAP_ID) else {
             return Ok(client.default_bs_for_deploy().map(|server| server.bs_id));
         };
         if let Some(server) = client.bs_directory_page.iter().find(|server| server.map_id == map) {
@@ -837,7 +837,7 @@ fn smoke_capture_driver(
             *view == target && visible.get() && match (&map.artwork, image) {
                 (Some(handle), Some(image)) => image.image == *handle && asset_server.is_loaded_with_dependencies(handle.id())
                     && (target == MapView::Tactical || image.rect.is_some()),
-                (None, None) => map.map_id == crate::world_physics::PERSONAL_ISLAND_MAP_ID && ctx.missing_art.iter().count() == 2,
+                (None, None) => map.map_id == crate::world_physics::BEGINNER_ISLAND_MAP_ID && ctx.missing_art.iter().count() == 2,
                 _ => false,
             }
         });
@@ -1554,7 +1554,11 @@ fn smoke_capture_driver(
             } else {
                 ctx.configs.version.str_v.as_str()
             };
-            if let Some(ticket) = ctx.client_gs.take_pending_bs_handoff() {
+            if let Some(mut ticket) = ctx.client_gs.take_pending_bs_handoff() {
+                // No room is on the beginner island; a smoke run that asks for it moves the ticket.
+                if cfg.requested_map.is_some_and(|map| i32::from(map) == crate::world_physics::BEGINNER_ISLAND_MAP_ID) {
+                    ticket.map_id = crate::world_physics::BEGINNER_ISLAND_MAP_ID as u8;
+                }
                 ctx.war_choice.selected_battle = Some(crate::war_choice::BattleSelection {
                     server_id: ticket.bs_id,
                     region_id: i32::from(ticket.region_id),
@@ -1567,6 +1571,7 @@ fn smoke_capture_driver(
                     &ctx.configs,
                     ver,
                     ctx.l10n.selected_lang_index,
+                    ctx.profile.active_role_key.as_ref().map(|key| key.server_id),
                 );
                 next_state.set_if_different(AppState::LoadingScene);
             }

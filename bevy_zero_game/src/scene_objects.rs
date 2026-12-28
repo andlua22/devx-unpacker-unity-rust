@@ -529,7 +529,7 @@ mod tests {
         let map6 = MapSceneObjectsDb::load_for_map(6);
         assert!(
             map6.prefabs.iter().any(|p| p.stem == "yingdi_island"),
-            "Map 6 Personal Island must include authentic Z-01 `yingdi_island` camp monument"
+            "Map 6 Beginner Island must include authentic Z-01 `yingdi_island` camp monument"
         );
     }
 

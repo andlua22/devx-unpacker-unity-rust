@@ -17,7 +17,7 @@ Keeps `<repo>/test/` strictly read-only:
    - Map 1 (`文明大陆`, `scenecell.json` — 241 mainland chunks, excluding isolated `Z-01`)
    - Map 5 (`曙光群岛`, `scenecell_map5.json` — 400 archipelago chunks)
    - Map 3 (`行动基地`, `scenecell_jidi.json` — 64 stronghold chunks)
-   - Map 6 (`个人岛屿`, `Z-01.oc` — Personal Island `yingdi_island` camp, tents, dock, reefs & palms)
+   - Map 6 (`新手引导`, `Z-01.oc` — Beginner Island `yingdi_island` camp, tents, dock, reefs & palms)
    into compact binary tables `assets/sceneinfo/map{1,3,5,6}_objects.bin` (`BZSO` v1 format).
 """
 from __future__ import annotations
@@ -315,7 +315,7 @@ def collect_map_chunks() -> dict[int, list[str]]:
         )
 
     return {
-        # Map 1 excludes Z-01 because Z-01 is the isolated Personal Island scene at (3383, 1013)!
+        # Map 1 excludes Z-01 because Z-01 is the isolated Beginner Island scene at (3383, 1013)!
         1: chunks_from_scenecell("scenecell.json", exclude={"z-01"}),
         5: chunks_from_scenecell("scenecell_map5.json"),
         3: chunks_from_scenecell("scenecell_jidi.json", exclude={"e-7_01"}),

@@ -24,7 +24,7 @@ use crate::sim::ids::{
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
-    BuildPieceKind, LootDropKind, PERSONAL_ISLAND_MAP_ID, ReplicatedEnemy,
+    BASE_MAP_ID, BuildPieceKind, LootDropKind, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
     generate_default_resource_nodes, is_installed_playable_map, map_world_spec,
@@ -632,12 +632,14 @@ impl ServerWorld {
     pub fn configure_battle_session(&mut self, map_id: i32, rules: BattleModeRules) {
         let target_map = map_world_spec(map_id).map_id;
         let mut effective_rules = rules;
-        if target_map == PERSONAL_ISLAND_MAP_ID {
+        // [designed] The base: no PvP (the original is unknown) and no raiding (the original keeps
+        // strangers out; we have no permits). Both are about players. Gathering stays as the mode
+        // has it.
+        if target_map == BASE_MAP_ID {
             effective_rules.pvp_enabled = false;
             effective_rules.raid_enabled = false;
             effective_rules.is_base_mode = true;
             effective_rules.craft_mode = CraftMode::Island;
-            effective_rules.gather_multiplier = effective_rules.gather_multiplier.max(3);
         }
         self.configure_battle_rules(effective_rules);
         if self.terrain.map_id != target_map {
@@ -1845,6 +1847,8 @@ impl NetClientState {
     }
 
     /// Connects directly into an authoritative BattleServer using a GS-issued [`GsToBsHandoffDto`].
+    /// `role_server_id` is the server of the player's role: a local session on the base map keeps
+    /// its save under it, so that there is one base per role [inferred].
     pub fn connect_to_bs_handoff(
         &mut self,
         commands: &mut Commands,
@@ -1852,6 +1856,7 @@ impl NetClientState {
         configs: &GameConfigs,
         client_version: &str,
         desired_lang: i32,
+        role_server_id: Option<u32>,
     ) -> Result<(), String> {
         let rules = BattleModeRules::from_mode(i32::from(handoff.game_mode), Some(configs));
         let bs_name = format!(
@@ -1869,7 +1874,9 @@ impl NetClientState {
                 &bs_name,
                 i32::from(handoff.map_id),
             )?;
-            server.world.storage_server_id = handoff.bs_id;
+            server.world.storage_server_id = role_server_id
+                .filter(|_| i32::from(handoff.map_id) == BASE_MAP_ID)
+                .unwrap_or(handoff.bs_id);
             server
                 .world
                 .configure_battle_session(i32::from(handoff.map_id), rules);
@@ -2341,7 +2348,7 @@ fn loopback_udp_port_in_use(port: u16) -> bool {
 /// Standalone headless BattleServer runner configured for a specific `cfg.ZhanJuCfg.json` mode.
 pub fn run_headless_bs(bind_addr: &str, mode_id: i32, configs: &GameConfigs) {
     let default_map = if mode_id == 9 {
-        PERSONAL_ISLAND_MAP_ID
+        BASE_MAP_ID
     } else {
         1
     };
@@ -2461,6 +2468,7 @@ fn clamp_utf8(s: &str, max_bytes: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world_physics::{BASE_SPOT, BEGINNER_ISLAND_MAP_ID};
     use crate::monster_controller::monster_hp;
     use crate::sim::building::part_hp;
     use crate::sim::{DamageKind, DamageSource};
@@ -3477,10 +3485,10 @@ mod tests {
     }
 
     #[test]
-    fn configure_battle_session_switches_maps_and_seeds_personal_island_homestead() {
+    fn configure_battle_session_switches_maps_and_seeds_the_base() {
         let (mut world, address, player_id) = world_with_player();
-        for map_id in [5, 3, PERSONAL_ISLAND_MAP_ID] {
-            let rules = BattleModeRules::from_mode(if map_id == 6 { 9 } else { 1 }, None);
+        for map_id in [5, BEGINNER_ISLAND_MAP_ID, BASE_MAP_ID] {
+            let rules = BattleModeRules::from_mode(if map_id == BASE_MAP_ID { 9 } else { 1 }, None);
             world.configure_battle_session(map_id, rules);
             assert_eq!(world.terrain.map_id, map_id);
             let p_pos = world.players[&player_id].pos;
@@ -3490,17 +3498,29 @@ mod tests {
                 world.terrain.spawn_xz
             );
             assert!(p_pos.y > world.terrain.sea_level_y + 1.0);
+            // The beginner island has no base rules and gets no homestead.
+            if map_id == BEGINNER_ISLAND_MAP_ID {
+                assert!(world.battle_rules.pvp_enabled && !world.battle_rules.is_base_mode);
+                world.seed_base_homestead(player_id);
+                assert!(world.structures.is_empty());
+            }
         }
 
-        // Personal Island enforces peaceful SafeBase rules and seeds a powered starter homestead.
+        // The base enforces its peaceful rules and seeds a powered starter homestead on the ground.
         assert!(!world.battle_rules.pvp_enabled);
         assert!(!world.battle_rules.raid_enabled);
         assert!(world.battle_rules.is_base_mode);
-        world.seed_personal_island_homestead(player_id);
+        assert_eq!(world.battle_rules.gather_multiplier, 2);
+        world.seed_base_homestead(player_id);
         assert!(world.structures.len() >= 8);
         assert_eq!(world.base_power_pct, 100);
+        for piece in &world.structures {
+            let ground = world.terrain.ground_y(piece.pos.x, piece.pos.z);
+            assert!(piece.pos.xz().distance(BASE_SPOT) < 30.0, "{:?}", piece.kind);
+            assert!((piece.pos.y - ground).abs() < 2.5, "{:?} at {} over ground {ground}", piece.kind, piece.pos.y);
+        }
 
-        // Placing a new structure at Personal Island coordinates (> 3300m) must NOT clamp to 560m!
+        // Placing a structure here must not clamp it to the small bounds of an island.
         let before_count = world.structures.len();
         let hub = world.terrain.spawn_xz;
         let gy = world.terrain.ground_y(hub.x - 8.4, hub.y - 8.4);
@@ -3519,6 +3539,70 @@ mod tests {
         let placed = world.structures.last().unwrap();
         assert!((placed.pos.x - (hub.x - 8.4)).abs() < 0.5);
         assert!((placed.pos.z - (hub.y - 8.4)).abs() < 0.5);
+    }
+
+    /// A local session for "Account_A" on `map_id` that saves under server 12.
+    fn session_on(map_id: i32) -> (ServerWorld, u16) {
+        let (mut world, _, player_id) = world_with_player();
+        world.storage_server_id = 12;
+        world.configure_battle_session(map_id, BattleModeRules::from_mode(9, None));
+        (world, player_id)
+    }
+
+    fn save_file(name: &str) -> std::path::PathBuf {
+        std::env::temp_dir().join(format!("bevy_zero_game_{name}_{}.json", std::process::id()))
+    }
+
+    #[test]
+    fn a_save_on_a_battle_map_keeps_the_base() {
+        let path = save_file("keeps_the_base");
+        let _ = std::fs::remove_file(&path);
+        let (mut base, pid) = session_on(BASE_MAP_ID);
+        base.seed_base_homestead(pid);
+        let built = base.save_base_to(pid, &path).unwrap();
+        assert!(built >= 8);
+        let on_base = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        assert_eq!(on_base.map_id, BASE_MAP_ID);
+
+        // A session on a battle map reads the same file: the bag loads, the buildings do not.
+        let (mut battle, pid) = session_on(1);
+        set_items(&mut battle, pid, WOOD_ITEM_ID, 7);
+        battle.import_saved_base(&on_base).unwrap();
+        assert!(battle.structures.is_empty() && battle.generator_fuels.is_empty());
+        assert_eq!(
+            battle.players[&pid].inventory.amount(WOOD_ITEM_ID),
+            on_base.inventory.as_ref().unwrap().amount(WOOD_ITEM_ID)
+        );
+        // It writes the player's part and leaves the base's buildings in the file.
+        set_items(&mut battle, pid, WOOD_ITEM_ID, 7);
+        battle.structures.push(structure(1, pid, BuildPieceKind::Foundation, 1, Vec3::ZERO));
+        assert_eq!(battle.save_base_to(pid, &path).unwrap(), built);
+        let after = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            (after.map_id, after.generator_fuel, &after.structures),
+            (BASE_MAP_ID, on_base.generator_fuel, &on_base.structures)
+        );
+        assert_eq!(after.inventory.unwrap().amount(WOOD_ITEM_ID), 7);
+    }
+
+    #[test]
+    fn a_battle_server_reloads_its_own_buildings() {
+        let path = save_file("own_buildings");
+        let _ = std::fs::remove_file(&path);
+        let (mut world, pid) = session_on(1);
+        let pos = world.terrain.spawn_xz;
+        let pos = Vec3::new(pos.x, world.terrain.ground_y(pos.x, pos.y), pos.y);
+        world.structures.push(structure(1, pid, BuildPieceKind::Foundation, 1, pos));
+        assert_eq!(world.save_base_to(pid, &path).unwrap(), 1);
+
+        let (mut restored, pid) = session_on(1);
+        let saved = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(saved.map_id, 1);
+        restored.import_saved_base(&saved).unwrap();
+        assert_eq!(restored.structures.len(), 1);
+        assert_eq!((restored.structures[0].pos, restored.structures[0].owner_id), (pos, pid));
     }
 
     fn structure(id: u32, owner_id: u16, kind: BuildPieceKind, tier: u8, pos: Vec3) -> ReplicatedStructure {
@@ -3644,8 +3728,8 @@ mod tests {
         };
         let expected = [(71_500, 71_500), (100_000, 100_000), (110_000, 110_000)];
         assert_eq!(bosses(&world), expected);
-        world.configure_battle_session(3, BattleModeRules::default());
-        assert_eq!(world.terrain.map_id, 3);
+        world.configure_battle_session(5, BattleModeRules::default());
+        assert_eq!(world.terrain.map_id, 5);
         assert_eq!(bosses(&world), expected);
     }
 
@@ -4692,7 +4776,7 @@ mod tests {
         ];
         (world.structures[0].rot_steps, world.structures[1].rot_steps) = (3, 2);
         let mut saved = world.export_saved_base(pid);
-        assert_eq!(saved.version, 3);
+        assert_eq!(saved.version, 4);
         assert_eq!(
             saved.structures.iter().map(|s| (s.part_id, s.yaw_deg)).collect::<Vec<_>>(),
             [(26040, 270), (24014, 180), (24057, 90)]

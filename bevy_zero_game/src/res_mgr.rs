@@ -197,7 +197,7 @@ mod tests {
 
         let map6 = res_mgr
             .resolve_map_paths(&configs, 6)
-            .expect("Map 6 (Personal Island) must exist in cfg.MapCfg.json");
+            .expect("Map 6 (Beginner Island) must exist in cfg.MapCfg.json");
         assert!(map6.installed_locally);
 
         let map2 = res_mgr

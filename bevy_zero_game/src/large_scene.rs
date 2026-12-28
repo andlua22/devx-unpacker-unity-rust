@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use crate::config::{AssetManifest, GameConfigs, SceneCellEntry, resolve_assets_root};
 use crate::ingame::LocalArenaAvatar;
 use crate::states::{AppState, InGameRoot};
-use crate::world_physics::{PERSONAL_ISLAND_MAP_ID, TerrainColliderGrid, map_world_spec};
+use crate::world_physics::{BEGINNER_ISLAND_MAP_ID, TerrainColliderGrid, map_world_spec};
 
 /// Marker attached to a spawned chunk root managed by [`LargeSceneManager`].
 #[derive(Component)]
@@ -187,7 +187,7 @@ struct RawSceneCellFile {
 }
 
 fn load_scene_cells_for_map(map_id: i32, configs: &GameConfigs) -> SceneCellList {
-    if map_id == PERSONAL_ISLAND_MAP_ID {
+    if map_id == BEGINNER_ISLAND_MAP_ID {
         let mut entries = Vec::with_capacity(36);
         for gx in 31..=36 {
             for gz in 7..=12 {

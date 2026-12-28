@@ -88,7 +88,7 @@ The HUD and tactical map use the same unmodified DevX PNG. `BattleMinimap.InitEx
 | 3 — Action Base | 290 / `Map_map_jd_yw` | Lite: English labels already on the PNG |
 | 4 — Firepower Showdown | 357 / `Map_map_hldj_zw` | Full Android: Chinese labels already on the PNG |
 | 5 — Dawn Archipelago | 839 / `map_map5` | Lite: 49 labels and 35 sprites |
-| 6 — Personal Island | No verified texture for the mounted scene | Native ID 6 is the tutorial (PID 602), not a binding for this island |
+| 6 — Beginner Island | No verified texture for the mounted scene | Native ID 6 is the tutorial (PID 602), not a binding for this island |
 
 All five textures are 2048 × 2048. Where labels are separate, `BattleMapPanel._ShowMapIcons` uses `cfg.MapIconCfg` (`type=2`: text; `type=1`: a named sprite from `icon/mapmarks.ab`). Positions are relative to the center of an 8640-unit canvas, with positive Y up. Both views use the active language's position and the native zoom ranges. Radar landmarks scroll with the player and remain registered to the cropped image at the shoreline. Pins and player arrows are separate from these static landmarks. Dawn's 30 original names resolve against the live Lite `cfg.MultiLanguageCfg.oc`; the publisher supplies English text for these locations in its Ukrainian slot. Baked labels are never drawn twice.
 

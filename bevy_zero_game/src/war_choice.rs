@@ -1392,6 +1392,7 @@ fn handle_war_choice(
             &ctx.configs,
             version,
             ctx.l10n.selected_lang_index,
+            ctx.profile.active_role_key.as_ref().map(|key| key.server_id),
         ) {
             Ok(()) => {
                 state.selected_battle = Some(battle.clone());

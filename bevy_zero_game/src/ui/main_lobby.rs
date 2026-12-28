@@ -327,7 +327,7 @@ pub(crate) enum LobbyAction {
     ToggleHideBackpack,
     CopyRoleId,
     OpenWarChoice(u8),
-    EnterPersonalIsland,
+    EnterBase,
     /// `MainPanel.OnCheKuBtn` asks first [cfg.Strings 1327].
     AskEnterBase,
     /// `MainPanel.OnUnionBtn` [ARM64 0x17E3634]: the legion's screen for a
@@ -627,7 +627,7 @@ fn confirm_enter_base(
 ) {
     for result in results.read() {
         if result.tag == ENTER_BASE_TAG && result.confirmed {
-            execute_lobby_action(LobbyAction::EnterPersonalIsland, &mut commands, &mut ctx);
+            execute_lobby_action(LobbyAction::EnterBase, &mut commands, &mut ctx);
         }
     }
 }
@@ -660,7 +660,7 @@ fn handle_lobby_bound_clicks(
             if let Some(ref mut a) = ctx.audio {
                 match action {
                     LobbyAction::DeployMatch
-                    | LobbyAction::EnterPersonalIsland
+                    | LobbyAction::EnterBase
                     | LobbyAction::OpenWarChoice(_) => {
                         crate::audio_mgr::SoundEffectMgr::play_start_fight_btn(a);
                     }
@@ -1118,24 +1118,7 @@ fn spawn_overview_main_panel(
         ctx.profile.lobby_meta.active_title.clone(),
     );
     text_overrides.insert("txt_current_server".to_owned(), srv_name);
-    let personal_island_label = {
-        let spec = crate::world_physics::map_world_spec(crate::world_physics::PERSONAL_ISLAND_MAP_ID);
-        let lang_code = ctx
-            .l10n
-            .active_language()
-            .map(|e| e.gme_language_type.to_ascii_lowercase())
-            .unwrap_or_default();
-        if lang_code.starts_with("uk") || lang_code.starts_with("ua") {
-            spec.name_ua
-        } else if lang_code.starts_with("ru") {
-            spec.name_ru
-        } else if lang_code.starts_with("zh") || lang_code.starts_with("cn") {
-            spec.name_cn
-        } else {
-            spec.name_en
-        }
-    };
-    text_overrides.insert("txt_cheku".to_owned(), personal_island_label.to_owned());
+    text_overrides.insert("txt_cheku".to_owned(), ctx.l10n.tr("行动基地").to_owned());
     let chat_banner = ctx
         .profile
         .lobby_meta
@@ -2638,8 +2621,8 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 "Settings reset.",
             );
         }
-        LobbyAction::DeployMatch | LobbyAction::EnterPersonalIsland => {
-            let enter_personal_island = matches!(act, LobbyAction::EnterPersonalIsland);
+        LobbyAction::DeployMatch | LobbyAction::EnterBase => {
+            let enter_base = matches!(act, LobbyAction::EnterBase);
             let Some(srv) = ctx
                 .configs
                 .active_server(ctx.prefs.selected_server_idx)
@@ -2684,7 +2667,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                 ctx.configs.version.str_v.as_str()
             };
             ctx.prefs.account_name = ctx.profile.account_name.clone();
-            let handoff_dto = if enter_personal_island {
+            let handoff_dto = if enter_base {
                 let role_name = if ctx.profile.role_name.trim().is_empty() {
                     ctx.profile.account_name.clone()
                 } else {
@@ -2694,7 +2677,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     ticket_id: 906,
                     bs_id: 906,
                     game_mode: 9,
-                    map_id: crate::world_physics::PERSONAL_ISLAND_MAP_ID as u8,
+                    map_id: crate::world_physics::BASE_MAP_ID as u8,
                     region_id: 1,
                     account_name: ctx.profile.account_name.clone(),
                     role_name,
@@ -2770,6 +2753,7 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     &ctx.configs,
                     ver,
                     ctx.l10n.selected_lang_index,
+                    ctx.profile.active_role_key.as_ref().map(|key| key.server_id),
                 )
             } else {
                 ctx.client.connect_to_server_entry(
@@ -4195,6 +4179,50 @@ mod establish_tests {
             NextState::Unchanged
         ));
         assert!(!notice(&app).is_empty());
+    }
+
+    #[test]
+    fn the_lobby_button_and_a_mode_9_room_open_one_base_file() {
+        use crate::net::transport::NetServerHandle;
+
+        let file = format!("bevy_zero_game_one_base_{}.json", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        let mut app = character_action_app(path.clone());
+        app.insert_resource(crate::config::load_small_configs_for_tests());
+        let server_id = app.world().resource::<GameConfigs>().active_server(0).unwrap().id;
+        app.world_mut().resource_mut::<AuthMgr>().account = "BaseAcc".to_owned();
+        {
+            let mut profile = app.world_mut().resource_mut::<PlayerProfileSave>();
+            profile.activate_role("BaseAcc", server_id);
+            profile.complete_role_creation("BaseAcc", server_id);
+        }
+        act(&mut app, LobbyAction::EnterBase);
+        let button = app.world_mut().remove_resource::<NetServerHandle>().expect("a local session");
+        assert_eq!(button.world.terrain.map_id, crate::world_physics::BASE_MAP_ID);
+        assert_eq!(button.world.storage_server_id, server_id);
+
+        // A ticket for a room of the server list, joined as WarChoice joins it.
+        let mut ticket = app.world().resource::<NetClientState>().active_handoff.clone().unwrap();
+        let rooms = crate::net::gs::build_bs_catalog(app.world().resource::<GameConfigs>(), ticket.bs_port);
+        for mode in [9, 1] {
+            let room = rooms.iter().find(|room| room.mode == mode).unwrap();
+            assert_ne!(room.bs_id, server_id);
+            (ticket.bs_id, ticket.game_mode, ticket.map_id) = (room.bs_id, room.mode, room.map_id);
+            let ticket = ticket.clone();
+            app.world_mut()
+                .run_system_once(move |mut commands: Commands, mut ctx: LobbyActionCtx| {
+                    let role = ctx.profile.active_role_key.as_ref().map(|key| key.server_id);
+                    ctx.client
+                        .connect_to_bs_handoff(&mut commands, &ticket, &ctx.configs, "3.14.0.0", 0, role)
+                        .expect("join");
+                })
+                .expect("join");
+            let session = app.world_mut().remove_resource::<NetServerHandle>().expect("a local session");
+            // One account on one storage server is one file. A battle room keeps its own.
+            let expected = if mode == 9 { server_id } else { room.bs_id };
+            assert_eq!(session.world.storage_server_id, expected, "mode {mode}");
+        }
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

@@ -18,6 +18,7 @@ use crate::config::{
 };
 use crate::crafting::CraftMode;
 use crate::states::AppState;
+use crate::world_physics::BASE_MAP_ID;
 
 use super::wallet::{
     Balance, WalletBook, WalletReply, WalletRequest, WalletRules, is_wallet_op, numbered_reply,
@@ -216,15 +217,15 @@ pub fn short_mode_label(mode_id: u8) -> &'static str {
     }
 }
 
-/// Resolves an installed playable `cfg.MapCfg.json` ID (`1`, `5`, `3`, or `6`) for a BattleServer room.
+/// Resolves an installed playable `cfg.MapCfg.json` ID for a BattleServer room. Mode 9 rooms are
+/// the base map; no open mode uses it [inferred], and no room is on the beginner island.
 fn resolve_map_id_for_mode(mode_id: u8, region_idx: usize, maps: &[BattleMapCfgEntry]) -> u8 {
     let _ = maps;
     if mode_id == 9 {
-        // Home Base / Sanctuary rooms alternate between Personal Island (`6`) and Action Base (`3`).
-        return if region_idx.is_multiple_of(2) { 6 } else { 3 };
+        return BASE_MAP_ID as u8;
     }
     if matches!(mode_id, 15 | 16) { return 4; }
-    const OPEN_WORLD_ROTATION: [u8; 4] = [1, 5, 3, 2];
+    const OPEN_WORLD_ROTATION: [u8; 3] = [1, 5, 2];
     OPEN_WORLD_ROTATION[(usize::from(mode_id) + region_idx) % OPEN_WORLD_ROTATION.len()]
 }
 
@@ -332,9 +333,9 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
             if matches!(mode.id, 15 | 16) {
                 4
             } else if mode.id == 9 {
-                6
+                BASE_MAP_ID as u8
             } else {
-                const FEATURED_MAPS: [u8; 5] = [1, 5, 3, 1, 2];
+                const FEATURED_MAPS: [u8; 4] = [1, 5, 2, 1];
                 FEATURED_MAPS[slot % FEATURED_MAPS.len()]
             }
         } else {
@@ -342,7 +343,8 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
         };
         if !crate::world_physics::is_installed_playable_map(i32::from(map_id)) { return; }
         let map_tag = crate::world_physics::map_world_spec(i32::from(map_id)).short_tag;
-        let online_num = if map_id == 6 {
+        let on_base = i32::from(map_id) == BASE_MAP_ID;
+        let online_num = if on_base {
             1
         } else {
             ((bs_id % 64) + 18) as u16
@@ -355,7 +357,7 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
             war_type,
             map_id,
             online_num,
-            online_max: if map_id == 6 {
+            online_max: if on_base {
                 8
             } else {
                 u16::from(rules.max_players)
@@ -370,7 +372,7 @@ pub fn build_bs_catalog(configs: &GameConfigs, default_bs_port: u16) -> Vec<BsSe
     };
 
     let mut out = Vec::with_capacity(regions.len() * modes.len());
-    // Pass 1: one featured region per mode, with all six worlds on the first directory page.
+    // Pass 1: one featured region per mode, with every world that has rooms on the first directory page.
     for (m_idx, mode) in modes.iter().enumerate() {
         let featured_r = m_idx % regions.len();
         push_room(&mut out, mode, featured_r, &regions[featured_r], Some(m_idx));
@@ -1586,6 +1588,7 @@ mod tests {
     use crate::config::{ServerModeType, ServerStatus, load_small_configs_from_dir, resolve_assets_root};
     use crate::net::protocol::LOBBY_OP_SHOP_BUY;
     use crate::store_mgr::StoreMgr;
+    use crate::world_physics::BEGINNER_ISLAND_MAP_ID;
 
     #[test]
     fn bs_catalog_covers_all_official_and_community_modes() {
@@ -1932,6 +1935,16 @@ mod tests {
     }
 
     #[test]
+    fn mode_9_rooms_are_map_3_and_open_rooms_never() {
+        let configs = crate::config::load_small_configs_for_tests();
+        let catalog = build_bs_catalog(&configs, DEFAULT_BS_PORT);
+        let (base, open): (Vec<_>, Vec<_>) = catalog.iter().partition(|room| room.mode == 9);
+        assert!(base.len() > 1, "a base room in more than one region");
+        assert!(base.iter().all(|room| (room.map_id, room.online_num, room.online_max) == (3, 1, 8)));
+        assert!(open.iter().all(|room| room.map_id != 3 && room.map_id != 6), "{open:?}");
+    }
+
+    #[test]
     fn bs_catalog_showcases_all_configured_maps_and_routes_firepower_rooms() {
         let cfg_dir = resolve_assets_root().join("config");
         let bundle = load_small_configs_from_dir(&cfg_dir);
@@ -1949,7 +1962,7 @@ mod tests {
         let page1_maps: std::collections::HashSet<u8> =
             catalog.iter().take(MAX_BS_PAGE_ITEMS).map(|b| b.map_id).collect();
         assert!(catalog.iter().filter(|room| matches!(room.mode, 15 | 16)).all(|room| room.map_id == 4));
-        for required_map in configs.battle_maps.iter().map(|map| map.id as u8) {
+        for required_map in configs.battle_maps.iter().map(|map| map.id as u8).filter(|&id| i32::from(id) != BEGINNER_ISLAND_MAP_ID) {
             assert!(
                 page1_maps.contains(&required_map),
                 "WarChoice Page 1 must showcase map {required_map}, got {page1_maps:?}"

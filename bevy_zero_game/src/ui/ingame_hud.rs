@@ -1675,12 +1675,10 @@ fn on_ingame_hud_action(
         InGameHudAction::SaveBaseNow => {
             if let Some(ref srv) = ctx.server_opt {
                 let owner = ctx.client.local_player_id.unwrap_or(1);
-                let save = srv.world.export_saved_base(owner);
-                ctx.survival.status_banner =
-                    match save.save_atomic(&srv.world.saved_base_path(owner)) {
-                        Ok(()) => format!("Saved base ({} structures)", save.structures.len()),
-                        Err(e) => format!("Base save failed: {e}"),
-                    };
+                ctx.survival.status_banner = match srv.world.save_base(owner) {
+                    Ok(structures) => format!("Saved base ({structures} structures)"),
+                    Err(e) => format!("Base save failed: {e}"),
+                };
                 ctx.survival.status_banner_secs = 3.5;
             }
         }

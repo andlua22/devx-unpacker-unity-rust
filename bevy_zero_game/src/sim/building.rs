@@ -1,4 +1,4 @@
-//! Base building: placing and editing structures, the island homestead and base save data.
+//! Base building: placing and editing structures, the base homestead and base save data.
 
 use bevy::prelude::*;
 
@@ -9,9 +9,7 @@ use crate::net::transport::ServerWorld;
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
 use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
-use crate::world_physics::{
-    BuildPieceKind, PERSONAL_ISLAND_MAP_ID, ReplicatedStructure, WATER_SWIM_DEPTH,
-};
+use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH};
 
 // [designed] temporary until step 9: no source for the cfg materials. These six shapes keep the
 // wood they cost to place, and the Workbench keeps its stone and iron upgrade cost. Their HP and
@@ -103,14 +101,16 @@ fn repair_cost(
 }
 
 impl ServerWorld {
-    /// Seeds a starter Personal Island homestead veranda (2x2 foundation + ramp + workbench + furnace
-    /// + tool cupboard + fueled generator) when entering a fresh Personal Island with no saved base yet.
-    pub fn seed_personal_island_homestead(&mut self, owner_id: u16) {
-        if self.terrain.map_id != PERSONAL_ISLAND_MAP_ID || !self.structures.is_empty() {
+    /// Seeds a starter homestead veranda beside the base spot (2x2 foundation, ramp, workbench,
+    /// furnace, tool cupboard and fueled generator), for an owner with no saved base
+    /// [designed; no seeding by the original was found].
+    pub fn seed_base_homestead(&mut self, owner_id: u16) {
+        if self.terrain.map_id != BASE_MAP_ID || !self.structures.is_empty() {
             return;
         }
         let step = crate::world_physics::BUILD_GRID_SIZE;
-        let base_x = ((self.terrain.spawn_xz.x + 14.0) / step).round() * step;
+        // [designed] West of the spot: a hangar of the map stands to the north-east.
+        let base_x = ((self.terrain.spawn_xz.x - 14.0) / step).round() * step;
         let base_z = ((self.terrain.spawn_xz.y + 6.0) / step).round() * step;
         let ground_y = self
             .terrain
@@ -472,6 +472,7 @@ impl ServerWorld {
             fiber: p.map_or(40, |x| x.fiber()),
             ammo: p.map_or(60, |x| u32::from(x.ammo())),
             bandages: p.map_or(2, |x| x.bandages().min(255) as u8),
+            map_id: self.terrain.map_id,
             generator_fuel: gen_fuel,
             structures,
             owner_key: p.map(|player| crate::config::LocalRoleKey {
@@ -483,6 +484,27 @@ impl ServerWorld {
         }
     }
 
+    /// Writes `owner_id`'s save to its file and returns how many buildings the file now holds.
+    pub fn save_base(&self, owner_id: u16) -> Result<usize, String> {
+        self.save_base_to(owner_id, &self.saved_base_path(owner_id))
+    }
+
+    /// A session off the base map may share the base's file. It then writes only the player's
+    /// part, and the file keeps the buildings of the base.
+    pub(crate) fn save_base_to(&self, owner_id: u16, path: &std::path::Path) -> Result<usize, String> {
+        let mut save = self.export_saved_base(owner_id);
+        if self.terrain.map_id != BASE_MAP_ID
+            && let Some(base) = crate::config::BaseSaveData::load_from_disk(path)
+                .filter(|file| file.map_id == BASE_MAP_ID)
+        {
+            save.map_id = base.map_id;
+            save.generator_fuel = base.generator_fuel;
+            save.structures = base.structures;
+        }
+        save.save_atomic(path)?;
+        Ok(save.structures.len())
+    }
+
     pub fn saved_base_path(&self, owner_id: u16) -> std::path::PathBuf {
         crate::config::BaseSaveData::resolve_role_save_path(
             self.players
@@ -492,7 +514,8 @@ impl ServerWorld {
         )
     }
 
-    /// Restores persisted base structures and generator fuels into authoritative `ServerWorld`.
+    /// Restores the saved bag and craft queue into the authoritative `ServerWorld`, and the
+    /// structures and generator fuels if this world is on their map.
     pub fn import_saved_base(&mut self, save: &crate::config::BaseSaveData) -> Result<(), String> {
         if save.version != crate::config::BASE_SAVE_VERSION {
             return Err("Unsupported base save version".to_owned());
@@ -539,6 +562,10 @@ impl ServerWorld {
                     (inventory, save.craft_queue.clone()),
                 );
             }
+        }
+        if save.map_id != self.terrain.map_id {
+            self.world_rev = self.world_rev.wrapping_add(1);
+            return Ok(());
         }
         let owner_id = save
             .owner_key

@@ -49,7 +49,7 @@ use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
 use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
-    BuildPieceKind, EnemyKind, ReplicatedEnemy, ReplicatedResourceNode,
+    BASE_MAP_ID, BuildPieceKind, EnemyKind, ReplicatedEnemy, ReplicatedResourceNode,
     TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
     generate_default_resource_nodes, raycast_vehicles, raycast_world, water_depth_at,
 };
@@ -389,13 +389,16 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
         .unwrap_or(1);
     let map_spec = crate::world_physics::map_world_spec(active_map_id);
     if let Some(battle) = &ctx.war_choice.selected_battle {
+        // The server forces the same on the base map.
+        let on_base = map_spec.map_id == BASE_MAP_ID;
         ctx.survival.craft_mode = match battle.game_mode {
+            _ if on_base => crate::crafting::CraftMode::Island,
             13 | 14 => crate::crafting::CraftMode::Civilization,
             15 | 16 => crate::crafting::CraftMode::Firepower,
             18 => crate::crafting::CraftMode::Nostalgia,
             _ => crate::crafting::CraftMode::Island,
         };
-        ctx.survival.battle_mode = if map_spec.is_personal_island || battle.game_mode == 9 {
+        ctx.survival.battle_mode = if on_base || battle.game_mode == 9 {
             9
         } else {
             0
@@ -415,29 +418,38 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
         }
         let local_owner_id = ctx.client.local_player_id.unwrap_or(1);
         if srv.world.structures.is_empty() {
-            if let Some(saved) =
-                BaseSaveData::load_from_disk(&srv.world.saved_base_path(local_owner_id))
-            {
+            let saved = BaseSaveData::load_from_disk(&srv.world.saved_base_path(local_owner_id));
+            let has_base = saved.as_ref().is_some_and(|saved| saved.map_id == BASE_MAP_ID);
+            if let Some(saved) = saved {
                 let expected_owner = crate::config::LocalRoleKey {
                     account_name: ctx.profile.account_name.clone(),
                     server_id: srv.world.storage_server_id,
                 };
-                ctx.survival.status_banner = if saved.owner_key.as_ref() != Some(&expected_owner) {
-                    "Saved base owner does not match the active account/server".to_owned()
+                if saved.owner_key.as_ref() != Some(&expected_owner) {
+                    ctx.survival.status_banner =
+                        "Saved base owner does not match the active account/server".to_owned();
                 } else {
                     match srv.world.import_saved_base(&saved) {
-                        Ok(()) => {
-                            format!("Restored saved base ({} buildings)", saved.structures.len())
+                        Ok(()) if saved.map_id == srv.world.terrain.map_id => {
+                            ctx.survival.status_banner =
+                                format!("Restored saved base ({} buildings)", saved.structures.len());
                         }
-                        Err(error) => format!("Base restore failed: {error}"),
+                        // The buildings are another map's: only the bag and the queue came back.
+                        Ok(()) => {}
+                        Err(error) => {
+                            ctx.survival.status_banner = format!("Base restore failed: {error}");
+                        }
                     }
-                };
+                }
                 ctx.survival.status_banner_secs = 4.0;
-            } else if map_spec.is_personal_island {
-                srv.world.seed_personal_island_homestead(local_owner_id);
-                ctx.survival.status_banner =
-                    "Welcome to your Personal Island sanctuary!".to_owned();
-                ctx.survival.status_banner_secs = 4.5;
+            }
+            // Until the file holds a base, the starter homestead goes up [designed].
+            if !has_base && map_spec.map_id == BASE_MAP_ID {
+                srv.world.seed_base_homestead(local_owner_id);
+                if ctx.survival.status_banner.is_empty() {
+                    ctx.survival.status_banner = "Welcome to your base!".to_owned();
+                    ctx.survival.status_banner_secs = 4.5;
+                }
             }
         }
     }
@@ -794,6 +806,10 @@ fn spawn_map_landmarks(
     asset_server: &AssetServer,
     terrain: &TerrainColliderGrid,
 ) {
+    // [designed] Nothing of ours stands on the base that the player did not build.
+    if terrain.map_id == BASE_MAP_ID {
+        return;
+    }
     let hub = terrain.spawn_xz;
     let sea_y = terrain.sea_level_y;
 
@@ -1114,9 +1130,8 @@ fn handle_ingame_hotkeys_and_actions(
         && let Some(srv) = ctx.server_opt.as_deref()
     {
         let owner = ctx.client.local_player_id.unwrap_or(1);
-        let save = srv.world.export_saved_base(owner);
-        ctx.survival.status_banner = match save.save_atomic(&srv.world.saved_base_path(owner)) {
-            Ok(()) => format!("Saved base ({} structures)", save.structures.len()),
+        ctx.survival.status_banner = match srv.world.save_base(owner) {
+            Ok(structures) => format!("Saved base ({structures} structures)"),
             Err(e) => format!("Base save failed: {e}"),
         };
         ctx.survival.status_banner_secs = 3.5;

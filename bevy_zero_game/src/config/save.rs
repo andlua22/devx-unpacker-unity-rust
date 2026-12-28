@@ -133,13 +133,13 @@ pub struct SavedStructureEntry {
 }
 
 /// The only base save version that is read and written.
-pub const BASE_SAVE_VERSION: u32 = 3;
+pub const BASE_SAVE_VERSION: u32 = 4;
 
 /// What [`decode_base_save`] found in a readable base save file.
 #[derive(Debug)]
 pub enum DecodedBaseSave {
     Current(Box<BaseSaveData>),
-    /// Version 1 or 2. It is not converted: the user said the old base is not needed (2026-12-25).
+    /// Versions 1 to 3. They are not converted: the user said the old base is not needed (2026-12-25).
     OldFormat(u64),
 }
 
@@ -152,7 +152,7 @@ pub fn decode_base_save(raw: &str) -> Result<DecodedBaseSave, String> {
         Some(version) => version.as_u64().ok_or("base save version is not a number")?,
     };
     match version {
-        1 | 2 => Ok(DecodedBaseSave::OldFormat(version)),
+        1..=3 => Ok(DecodedBaseSave::OldFormat(version)),
         v if v == u64::from(BASE_SAVE_VERSION) => serde_json::from_value(value)
             .map(|data| DecodedBaseSave::Current(Box::new(data)))
             .map_err(|error| error.to_string()),
@@ -171,6 +171,8 @@ pub struct BaseSaveData {
     pub fiber: u32,
     pub ammo: u32,
     pub bandages: u8,
+    /// The map of `structures`. They and their fuel load only into a world of that map.
+    pub map_id: i32,
     pub generator_fuel: u16,
     pub structures: Vec<SavedStructureEntry>,
     pub owner_key: Option<LocalRoleKey>,
@@ -188,6 +190,7 @@ impl Default for BaseSaveData {
             fiber: 40,
             ammo: 60,
             bandages: 2,
+            map_id: 0,
             generator_fuel: 400,
             structures: Vec::new(),
             owner_key: None,

@@ -223,8 +223,8 @@ pub(super) enum Instead {
     NotAvailable,
     /// Opens another exported panel.
     Opens(NativeLobbyPanel),
-    /// Asks the original's question, then enters the Personal Island.
-    PersonalIsland,
+    /// Asks the original's question, then enters the player's base.
+    Base,
     /// Not shown.
     Hidden,
 }
@@ -252,12 +252,12 @@ const fn main_button(button: &'static str, instead: Instead, reason: &'static st
 /// a state the game is not in hides a button. Paid, VIP and lottery actions
 /// grant and charge nothing.
 pub(super) const SUBSTITUTIONS: &[Substitution] = {
-    use Instead::{Hidden, NotAvailable, Opens, PersonalIsland};
+    use Instead::{Base, Hidden, NotAvailable, Opens};
     &[
         main_button(
             "btn_cheku",
-            PersonalIsland,
-            "BattleBaseMgr.EnterBattleBase: the base on map 3 is not built yet (step 9, 5b).",
+            Base,
+            "BattleBaseMgr.EnterBattleBase: our base is a local session on map 3, with no visits or permits.",
         ),
         main_button(
             "btn_drawing",
@@ -526,7 +526,7 @@ impl Instead {
         match self {
             Self::NotAvailable => Some(LobbyAction::NotAvailable),
             Self::Opens(panel) => Some(LobbyAction::OpenNativePanel(panel)),
-            Self::PersonalIsland => Some(LobbyAction::AskEnterBase),
+            Self::Base => Some(LobbyAction::AskEnterBase),
             Self::Hidden => None,
         }
     }
