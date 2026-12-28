@@ -4190,6 +4190,24 @@ mod establish_tests {
     }
 
     #[test]
+    fn the_trade_house_answers_its_buttons() {
+        let market = LobbyTab::Native(NativeLobbyPanel::LobbyMarket);
+        let recharge = LobbyTab::Native(NativeLobbyPanel::ShopRecharge);
+        for (button, opens) in [
+            ("btn_shangjia", market),
+            ("btn_add_coupon", recharge),
+            ("btn_myq", recharge),
+        ] {
+            let mut app = lobby_app("trade_house");
+            app.world_mut().resource_mut::<MainLobbyUiState>().active_tab = market;
+            rebuild(&mut app);
+            press(&mut app, "LobbyMarketPanel", button);
+            assert_eq!(tab(&app), opens, "{button}");
+            assert_eq!(notice(&app).is_empty(), opens != market, "{button}");
+        }
+    }
+
+    #[test]
     fn btn_lvup_never_deploys() {
         let mut app = lobby_app("lvup");
         press(&mut app, "MainPanel", "btn_skinupgrade");

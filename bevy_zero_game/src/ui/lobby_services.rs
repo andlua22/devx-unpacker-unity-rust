@@ -3719,7 +3719,16 @@ pub(super) fn spawn_configured_native_panel(
             }
         }
         NativeLobbyPanel::LobbyMarket => {
+            // The two "+" of the top bar, as on the shop and talent screens.
+            for name in ["btn_add_coupon", "btn_myq"] {
+                bindings.bind_all(
+                    &bound,
+                    name,
+                    LobbyAction::OpenNativePanel(NativeLobbyPanel::ShopRecharge),
+                );
+            }
             for name in [
+                "btn_shangjia",
                 "btn_changemoney",
                 "btn_publicnotice",
                 "btn_openBuy",
