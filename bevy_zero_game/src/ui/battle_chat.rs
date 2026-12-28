@@ -1,6 +1,7 @@
 //! The battle input line and the chat preview, on BattlePanel's own chat nodes
 //! (`m_root/m_zhu/chat/btn_chat` and `txt_chat`). Enter opens the line, Enter
-//! sends it, Esc closes it, and the game reads no key while it is open [DESIGNED].
+//! sends it, Esc closes it, and the game reads no key or mouse button while it is
+//! open [DESIGNED].
 //! A command such as "/code 1234" goes to the server as typed.
 
 use bevy::input::InputSystems;
@@ -52,6 +53,7 @@ impl Plugin for BattleChatPlugin {
                 PreUpdate,
                 hold_game_keys
                     .after(InputSystems)
+                    .after(crate::smoke_scenario::ScenarioInput)
                     .before(crate::settings::sample_actions)
                     .run_if(in_state(AppState::InGame)),
             )
@@ -132,10 +134,17 @@ fn spawn_input_line(commands: &mut Commands, parent: Entity, scale: f32) {
         .add_children(&[text, history]);
 }
 
-/// Typing is not playing: every game key reads as released while the line is open.
-fn hold_game_keys(chat: Res<BattleChat>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+/// Typing is not playing: every game key and mouse button reads as released
+/// while the line is open. The interface still takes clicks, which picking reads
+/// from the window's own messages.
+fn hold_game_keys(
+    chat: Res<BattleChat>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut mouse: ResMut<ButtonInput<MouseButton>>,
+) {
     if chat.open {
         keys.reset_all();
+        mouse.reset_all();
     }
 }
 
@@ -355,6 +364,45 @@ mod tests {
         tap(&mut app, KeyCode::Escape, Key::Escape);
         assert!(!app.world().resource::<BattleChat>().open, "Esc closes it");
         assert!(!app.world().resource::<ButtonInput<KeyCode>>().just_pressed(KeyCode::Escape));
+    }
+
+    fn mouse(app: &mut App, state: ButtonState) {
+        app.world_mut().write_message(bevy::input::mouse::MouseButtonInput {
+            button: MouseButton::Left,
+            state,
+            window: Entity::PLACEHOLDER,
+        });
+        app.update();
+    }
+
+    /// cfg.PCKeyCodeCfg 21, fire, on the left mouse button.
+    #[test]
+    fn a_click_while_typing_does_not_fire() {
+        let mut app = app();
+        let firing = |app: &App| {
+            let actions = app.world().resource::<GameActions>();
+            actions.held(21) || actions.down(21)
+        };
+        mouse(&mut app, ButtonState::Pressed);
+        assert!(firing(&app));
+
+        tap(&mut app, KeyCode::Enter, Key::Enter);
+        assert!(app.world().resource::<BattleChat>().open);
+        app.update();
+        assert!(!firing(&app), "a trigger held as the line opens lets go");
+        mouse(&mut app, ButtonState::Released);
+        mouse(&mut app, ButtonState::Pressed);
+        assert!(!firing(&app));
+        assert!(!app.world().resource::<ButtonInput<MouseButton>>().pressed(MouseButton::Left));
+
+        // Held over the closing Enter, it stays let go until it is pressed again.
+        tap(&mut app, KeyCode::Enter, Key::Enter);
+        assert!(!app.world().resource::<BattleChat>().open);
+        app.update();
+        assert!(!firing(&app));
+        mouse(&mut app, ButtonState::Released);
+        mouse(&mut app, ButtonState::Pressed);
+        assert!(firing(&app));
     }
 
     #[test]
