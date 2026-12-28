@@ -696,7 +696,6 @@ impl GlobalServerHandle {
                     role_name,
                     sex_male,
                     role_preset_id,
-                    equipped_weapon_id,
                     talent_physique_lv,
                     talent_mental_lv,
                     unlocked_talent_count,
@@ -734,7 +733,6 @@ impl GlobalServerHandle {
                         role_name,
                         sex_male,
                         role_preset_id,
-                        equipped_weapon_id,
                         talent_physique_lv,
                         talent_mental_lv,
                         unlocked_talent_count,
@@ -1171,16 +1169,6 @@ impl Client2Gs {
     }
 
     pub fn request_bs_handoff(&mut self, bs_id: u32, profile: &PlayerProfileSave) {
-        let equipped_weapon_id = profile
-            .lobby_equipped_instance_id
-            .and_then(|inst_id| {
-                profile
-                    .lobby_store_items
-                    .iter()
-                    .find(|it| it.instance_id == inst_id)
-                    .map(|it| it.item_id)
-            })
-            .unwrap_or(0);
         let role_name = if profile.role_name.trim().is_empty() {
             profile.account_name.clone()
         } else {
@@ -1192,7 +1180,6 @@ impl Client2Gs {
             role_name,
             sex_male: profile.sex_male,
             role_preset_id: profile.role_preset_id,
-            equipped_weapon_id,
             talent_physique_lv: profile.lobby_meta.talent_physique_lv.min(255) as u8,
             talent_mental_lv: profile.lobby_meta.talent_mental_lv.min(255) as u8,
             unlocked_talent_count: profile.lobby_meta.unlocked_talent_ids.len().min(255) as u8,
@@ -1699,7 +1686,6 @@ mod tests {
                 role_name: "Test".into(),
                 sex_male: true,
                 role_preset_id: 1,
-                equipped_weapon_id: 0,
                 talent_physique_lv: 1,
                 talent_mental_lv: 1,
                 unlocked_talent_count: 0,
@@ -1771,6 +1757,37 @@ mod tests {
         assert_eq!(ticket.role_name, "Sniper_UA");
         assert_eq!(ticket.talent_physique_lv, 4);
         assert_eq!(ticket.unlocked_talent_count, 3);
+    }
+
+    /// The equipped depot item is the account's: no ticket names it, and the
+    /// battle server builds the bag it would build without one.
+    #[test]
+    fn the_handoff_carries_no_depot_item_id() {
+        const PASS_BOX: i32 = 31101;
+        let (mut server, mut client, mut profile, _) = wallet_pair();
+        profile.lobby_store_items.push(crate::config::LobbyStoreItemSave {
+            instance_id: 77,
+            item_id: PASS_BOX,
+            count: 1,
+        });
+        profile.lobby_equipped_instance_id = Some(77);
+        client.request_bs_handoff(101, &profile);
+        exchange(&mut server, &mut client);
+        let ticket = client.take_pending_bs_handoff().expect("BS handoff ticket");
+
+        for kind in [
+            PacketKind::BsHandoffTicket(ticket.clone()),
+            PacketKind::BsSessionLogin(ticket.clone()),
+        ] {
+            let bytes = encode_packet(&PacketEnvelope { seq: 1, kind });
+            assert!(!bytes.windows(4).any(|word| word == PASS_BOX.to_le_bytes()));
+        }
+
+        let mut battle = crate::net::transport::ServerWorld::new("Handoff test");
+        let address = "127.0.0.1:31043".parse().unwrap();
+        battle.apply_bs_handoff(address, ticket);
+        let player = &battle.players[&battle.addr_to_id[&address]];
+        assert_eq!(player.inventory, crate::sim::initial_inventory(&battle.craft_catalog));
     }
 
     /// A server and a client signed in, and a lobby offer paid in gold.

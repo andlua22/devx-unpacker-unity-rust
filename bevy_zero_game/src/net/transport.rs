@@ -85,7 +85,6 @@ pub struct ServerPlayer {
     pub role_name: String,
     pub sex_male: bool,
     pub role_preset_id: i32,
-    pub equipped_weapon_id: i32,
     pub talent_physique_lv: u8,
     pub talent_mental_lv: u8,
     pub unlocked_talent_count: u8,
@@ -565,7 +564,6 @@ impl ServerWorld {
                 role_name: account_name.clone(),
                 sex_male: true,
                 role_preset_id: 1,
-                equipped_weapon_id: 0,
                 talent_physique_lv: 1,
                 talent_mental_lv: 1,
                 unlocked_talent_count: 0,
@@ -673,7 +671,6 @@ impl ServerWorld {
             p.role_name = dto.role_name.clone();
             p.sex_male = dto.sex_male;
             p.role_preset_id = dto.role_preset_id;
-            p.equipped_weapon_id = dto.equipped_weapon_id;
             p.talent_physique_lv = dto.talent_physique_lv;
             p.talent_mental_lv = dto.talent_mental_lv;
             p.unlocked_talent_count = dto.unlocked_talent_count;
@@ -859,7 +856,6 @@ impl ServerWorld {
                     role_name: format!("SimBot_{idx:02}"),
                     sex_male: idx.is_multiple_of(2),
                     role_preset_id: 1,
-                    equipped_weapon_id: 0,
                     talent_physique_lv: 1,
                     talent_mental_lv: 1,
                     unlocked_talent_count: 0,

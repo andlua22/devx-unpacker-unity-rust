@@ -2685,17 +2685,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
             };
             ctx.prefs.account_name = ctx.profile.account_name.clone();
             let handoff_dto = if enter_personal_island {
-                let weapon_id = ctx
-                    .profile
-                    .lobby_equipped_instance_id
-                    .and_then(|inst_id| {
-                        ctx.profile
-                            .lobby_store_items
-                            .iter()
-                            .find(|it| it.instance_id == inst_id)
-                            .map(|it| it.item_id)
-                    })
-                    .unwrap_or(0);
                 let role_name = if ctx.profile.role_name.trim().is_empty() {
                     ctx.profile.account_name.clone()
                 } else {
@@ -2711,7 +2700,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     role_name,
                     sex_male: ctx.profile.sex_male,
                     role_preset_id: ctx.profile.role_preset_id,
-                    equipped_weapon_id: weapon_id,
                     talent_physique_lv: ctx.profile.lobby_meta.talent_physique_lv.min(255) as u8,
                     talent_mental_lv: ctx.profile.lobby_meta.talent_mental_lv.min(255) as u8,
                     unlocked_talent_count: ctx
@@ -2734,17 +2722,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                     .as_deref()
                     .and_then(|gs| gs.default_bs_for_deploy())
                     .map(|bs| {
-                        let weapon_id = ctx
-                            .profile
-                            .lobby_equipped_instance_id
-                            .and_then(|inst_id| {
-                                ctx.profile
-                                    .lobby_store_items
-                                    .iter()
-                                    .find(|it| it.instance_id == inst_id)
-                                    .map(|it| it.item_id)
-                            })
-                            .unwrap_or(0);
                         let role_name = if ctx.profile.role_name.trim().is_empty() {
                             ctx.profile.account_name.clone()
                         } else {
@@ -2760,7 +2737,6 @@ fn execute_lobby_action(act: LobbyAction, commands: &mut Commands, ctx: &mut Lob
                             role_name,
                             sex_male: ctx.profile.sex_male,
                             role_preset_id: ctx.profile.role_preset_id,
-                            equipped_weapon_id: weapon_id,
                             talent_physique_lv: ctx.profile.lobby_meta.talent_physique_lv.min(255)
                                 as u8,
                             talent_mental_lv: ctx.profile.lobby_meta.talent_mental_lv.min(255) as u8,

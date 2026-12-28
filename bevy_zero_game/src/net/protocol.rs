@@ -41,7 +41,8 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 
 /// Local framing version. 9 names buildings, vehicles and monsters by their cfg ids, carries
 /// entity HP in 32 bits and sends structures in their own `StructureSync` message.
-pub const PROTOCOL_VERSION: u16 = 9;
+/// 10 drops the equipped depot item from the battle handoff.
+pub const PROTOCOL_VERSION: u16 = 10;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -385,7 +386,6 @@ pub struct GsToBsHandoffDto {
     pub role_name: String,
     pub sex_male: bool,
     pub role_preset_id: i32,
-    pub equipped_weapon_id: i32,
     pub talent_physique_lv: u8,
     pub talent_mental_lv: u8,
     pub unlocked_talent_count: u8,
@@ -552,7 +552,6 @@ pub enum PacketKind {
         role_name: String,
         sex_male: bool,
         role_preset_id: i32,
-        equipped_weapon_id: i32,
         talent_physique_lv: u8,
         talent_mental_lv: u8,
         unlocked_talent_count: u8,
@@ -961,7 +960,6 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             role_name,
             sex_male,
             role_preset_id,
-            equipped_weapon_id,
             talent_physique_lv,
             talent_mental_lv,
             unlocked_talent_count,
@@ -972,7 +970,6 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             write_str(&mut out, role_name);
             out.push(u8::from(*sex_male));
             out.extend_from_slice(&role_preset_id.to_le_bytes());
-            out.extend_from_slice(&equipped_weapon_id.to_le_bytes());
             out.push(*talent_physique_lv);
             out.push(*talent_mental_lv);
             out.push(*unlocked_talent_count);
@@ -1097,7 +1094,6 @@ fn write_handoff(out: &mut Vec<u8>, dto: &GsToBsHandoffDto) {
     write_str(out, &dto.role_name);
     out.push(u8::from(dto.sex_male));
     out.extend_from_slice(&dto.role_preset_id.to_le_bytes());
-    out.extend_from_slice(&dto.equipped_weapon_id.to_le_bytes());
     out.push(dto.talent_physique_lv);
     out.push(dto.talent_mental_lv);
     out.push(dto.unlocked_talent_count);
@@ -1451,7 +1447,6 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             role_name: read_str(&mut cur)?,
             sex_male: read_bool(&mut cur)?,
             role_preset_id: read_i32(&mut cur)?,
-            equipped_weapon_id: read_i32(&mut cur)?,
             talent_physique_lv: read_u8(&mut cur)?,
             talent_mental_lv: read_u8(&mut cur)?,
             unlocked_talent_count: read_u8(&mut cur)?,
@@ -1603,7 +1598,6 @@ fn read_handoff(cur: &mut Cursor<&[u8]>) -> Result<GsToBsHandoffDto, String> {
         role_name: read_str(cur)?,
         sex_male: read_bool(cur)?,
         role_preset_id: read_i32(cur)?,
-        equipped_weapon_id: read_i32(cur)?,
         talent_physique_lv: read_u8(cur)?,
         talent_mental_lv: read_u8(cur)?,
         unlocked_talent_count: read_u8(cur)?,
@@ -2258,7 +2252,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v9, client v8");
+        assert_eq!(reason, "protocol_version_mismatch: server v10, client v8");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });
@@ -2373,7 +2367,6 @@ mod tests {
             role_name: "Commander_UA".to_owned(),
             sex_male: true,
             role_preset_id: 2,
-            equipped_weapon_id: 52231,
             talent_physique_lv: 3,
             talent_mental_lv: 2,
             unlocked_talent_count: 4,
@@ -2396,7 +2389,6 @@ mod tests {
                 role_name: "Commander_UA".to_owned(),
                 sex_male: true,
                 role_preset_id: 2,
-                equipped_weapon_id: 52231,
                 talent_physique_lv: 3,
                 talent_mental_lv: 2,
                 unlocked_talent_count: 4,
