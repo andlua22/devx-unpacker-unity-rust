@@ -209,7 +209,8 @@ impl BattleMapState {
     }
 
     /// Shuts the map with whatever lies over it.
-    fn close(&mut self) {
+    /// Shuts the map with whatever lies over it.
+    pub(crate) fn close(&mut self) {
         self.open = false;
         self.mark_palette_open = false;
         self.settings_panel_open = false;

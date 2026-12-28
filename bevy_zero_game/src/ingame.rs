@@ -210,8 +210,7 @@ fn sync_modal_state(
         survival.craft_menu_open = false;
         survival.map_open = false;
         if let Some(mut map) = map {
-            map.open = false;
-            map.mark_palette_open = false;
+            map.close();
         }
     }
     let confirm = message_box.is_some_and(|message| message.open);
@@ -1056,10 +1055,16 @@ fn handle_ingame_hotkeys_and_actions(
         if ctx.survival.map_open
             || ctx.battle_map_opt.as_deref().is_some_and(|m| m.open)
         {
-            ctx.survival.map_open = false;
-            if let Some(ref mut map_state) = ctx.battle_map_opt {
-                map_state.open = false;
-                map_state.mark_palette_open = false;
+            // The settings panel over the map is the top screen and shuts first.
+            if let Some(ref mut map_state) = ctx.battle_map_opt
+                && map_state.settings_panel_open
+            {
+                map_state.settings_panel_open = false;
+            } else {
+                ctx.survival.map_open = false;
+                if let Some(ref mut map_state) = ctx.battle_map_opt {
+                    map_state.close();
+                }
             }
         } else if ctx.survival.craft_menu_open {
             ctx.survival.craft_menu_open = false;
@@ -3613,6 +3618,44 @@ mod tests {
         // With the box gone the key is the panel's again.
         frame(&mut app, &[KeyCode::Escape], &[]);
         assert!(!app.world().resource::<Modals>().is_open("MailPanel"));
+    }
+
+    #[test]
+    fn esc_shuts_the_map_settings_before_the_map() {
+        use crate::ui::battle_map::BattleMapState;
+
+        let mut app = modal_app();
+        app.init_resource::<BattleMapState>();
+        let open_both = |app: &mut App| {
+            let mut map = app.world_mut().resource_mut::<BattleMapState>();
+            map.open = true;
+            map.settings_panel_open = true;
+            app.world_mut()
+                .resource_mut::<SurvivalSessionState>()
+                .map_open = true;
+        };
+        let shown = |app: &App| {
+            let map = app.world().resource::<BattleMapState>();
+            (map.open, map.settings_panel_open)
+        };
+        let esc = |app: &mut App| {
+            frame(app, &[KeyCode::Escape], &[]);
+            frame(app, &[], &[KeyCode::Escape]);
+        };
+        open_both(&mut app);
+        frame(&mut app, &[], &[]);
+        esc(&mut app);
+        assert_eq!(shown(&app), (true, false));
+        esc(&mut app);
+        assert_eq!(shown(&app), (false, false));
+
+        // A modal screen shuts both.
+        open_both(&mut app);
+        frame(&mut app, &[], &[]);
+        app.world_mut()
+            .write_message(crate::ported::runtime::OpenPorted("MailPanel"));
+        frame(&mut app, &[], &[]);
+        assert_eq!(shown(&app), (false, false));
     }
 
     // Two loads of one GLB replace its scene, and Bevy then respawns what was spawned from it. A
