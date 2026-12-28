@@ -267,14 +267,11 @@ impl Ways<'_> {
         }
     }
 
-    /// Opens the crafting page on the item. True when the page was not already
-    /// open, so that the box gives way to it. [ARM64 0x193227C]
-    fn jump(&mut self, item_id: i32) -> bool {
-        let (Some(survival), Some(configs)) = (&mut self.survival, &self.configs) else {
-            return false;
-        };
-        let was_open = survival.craft_menu_open;
-        crate::ui::ingame_hud::show_drawing(&configs.drawing_cfgs, survival, item_id) && !was_open
+    /// Turns the crafting page to the item, opening it if it is shut.
+    fn jump(&mut self, item_id: i32) {
+        if let (Some(survival), Some(configs)) = (&mut self.survival, &self.configs) {
+            crate::ui::ingame_hud::show_drawing(&configs.drawing_cfgs, survival, item_id);
+        }
     }
 }
 
@@ -327,12 +324,15 @@ fn on_click(
             .is_none_or(|client| client.local_player_id.is_none())
         {
             ways.alert(ALERT_ONLY_IN_BATTLE);
-        } else if way.view_name == CRAFT_VIEW {
-            if ways.jump(state.item_id) {
-                close.write(ClosePorted(generated::PANEL));
-            }
         } else {
-            ways.alert(ALERT_NOT_OPEN);
+            // In a battle the box hides before it looks where the way leads.
+            // [ARM64 0x1932448, View.Hide]
+            close.write(ClosePorted(generated::PANEL));
+            if way.view_name == CRAFT_VIEW {
+                ways.jump(state.item_id);
+            } else {
+                ways.alert(ALERT_NOT_OPEN);
+            }
         }
     }
 }
@@ -432,6 +432,24 @@ mod tests {
         click(&mut app, close);
         app.update();
         assert!(panel(&mut app).is_none());
+    }
+
+    #[test]
+    fn making_in_a_battle_closes_the_box_over_the_open_crafting_page() {
+        let mut app = app(55101);
+        let mut client = NetClientState::default();
+        client.local_player_id = Some(1);
+        app.insert_resource(client);
+        // The box is opened from the crafting page, which is therefore open.
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .craft_menu_open = true;
+        let button = app.world().resource::<State>().buttons[0].0;
+        click(&mut app, button);
+        app.update();
+        assert!(panel(&mut app).is_none());
+        assert!(app.world().resource::<SurvivalSessionState>().craft_menu_open);
+        assert_eq!(app.world().resource::<AlertMgr>().active_text(), None);
     }
 
     #[test]
