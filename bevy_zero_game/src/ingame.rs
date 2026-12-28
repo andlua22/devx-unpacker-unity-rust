@@ -2932,7 +2932,8 @@ fn arena_camera_controller_system(
             let gain = crate::settings::look_gain(&ctx.profile, orbit, scope || rig.current_state_kind == CameraStateKind::Aim,
                 if scope { optic } else { None });
             rig.yaw -= ctx.motion.delta.x * look_sens * gain.x;
-            rig.pitch = (rig.pitch + ctx.motion.delta.y * look_sens * gain.y).clamp(-0.65, 1.32);
+            rig.pitch = (rig.pitch + ctx.motion.delta.y * look_sens * gain.y)
+                .clamp(rig.current_state.y_min_limit, rig.current_state.y_max_limit);
         }
         let yaw_turn = f32::from(ctx.keys.pressed(KeyCode::ArrowLeft))
             - f32::from(ctx.keys.pressed(KeyCode::ArrowRight));
@@ -3006,18 +3007,14 @@ fn arena_camera_controller_system(
     } else {
         *scope_zoom_bias = 0.0;
     }
+    rig.distance_scale = crate::settings::setting_value(&ctx.profile, "camera_distance");
     let next_state = if ctx.client.hp == 0 {
         CameraStateKind::Dead
-    } else if let Some(vk) = ctx.survival.active_vehicle_kind {
-        if vk == VehicleKind::GunshipHeli {
-            CameraStateKind::Helicopter
-        } else if vk.is_tank() {
-            CameraStateKind::Tank
-        } else if vk.is_watercraft() {
-            CameraStateKind::Boat
-        } else {
-            CameraStateKind::CarGo
-        }
+    } else if let Some(vehicle) = ctx.client.vehicles.get(&ctx.survival.driving_vehicle_id) {
+        let tables = crate::sim::tables::GameTables::shared();
+        let state = tables.vehicles.iter().find(|row| row.id == vehicle.cfg_id)
+            .map_or("", |row| row.main_camera_state_name.as_str());
+        CameraStateKind::for_vehicle(vehicle.cfg_id, state)
     } else if ctx.survival.in_water {
         CameraStateKind::Swim
     } else if matches!(ctx.survival.active_item(), HotbarItem::Build(_)) {

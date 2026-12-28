@@ -22,6 +22,8 @@ pub fn setting_value(profile: &PlayerProfileSave, key: &str) -> f32 {
     match key {
         "music_vol" => profile.music_volume,
         "sfx_vol" => profile.sfx_volume,
+        // [DESIGNED] Our own setting, a multiplier on the camera distance.
+        "camera_distance" => profile.native_settings.get(key).copied().unwrap_or(1.0).clamp(0.5, 3.0),
         "FrameRateQuality" => f32::from(profile.fps_tier),
         "RenderQuality" if !custom => f32::from(1 + 2 * preset),
         "ShadowQuality" if !custom => f32::from(1 + preset),

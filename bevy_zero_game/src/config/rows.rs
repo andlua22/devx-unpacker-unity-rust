@@ -835,6 +835,9 @@ pub struct VehicleCfgEntry {
     pub icon: String,
     #[serde(default)]
     pub vehicle_type: i32,
+    /// The camera state of camera.ab its driver gets; empty in two rows.
+    #[serde(default)]
+    pub main_camera_state_name: String,
     #[serde(default)]
     pub garage_shop_price: i32,
     #[serde(default)]

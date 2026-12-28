@@ -6,6 +6,7 @@
 //! `right`, `fov`) and 5-ray near-clip terrain/structure wall culling (`CullingRayCast`).
 
 use bevy::prelude::*;
+use serde::Deserialize;
 
 use crate::world_physics::{ReplicatedStructure, TerrainColliderGrid};
 
@@ -20,6 +21,7 @@ pub enum TpCameraMode {
 }
 
 /// Canonical gameplay camera states matching APK `BattleCamera` / `vThirdPersonCamera` presets.
+/// The `Drive*` states and `MechaControl` are the names of cfg.VehicleCfg `mainCameraStateName`.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[repr(u8)]
@@ -33,11 +35,16 @@ pub enum CameraStateKind {
     Scope = 5,
     Build = 6,
     Swim = 7,
-    CarGo = 8,
-    Boat = 9,
-    Tank = 10,
-    Helicopter = 11,
+    DriveCar = 8,
+    DriveShip = 9,
+    DriveTank = 10,
+    DriveSmallPlane = 11,
     Dead = 12,
+    DriveMoto = 13,
+    DriveMiddlePlane = 14,
+    DriveBigPlane = 15,
+    DriveBigTank = 16,
+    MechaControl = 17,
 }
 
 #[allow(dead_code)]
@@ -52,12 +59,42 @@ impl CameraStateKind {
             Self::Scope => "Scope",
             Self::Build => "Build",
             Self::Swim => "Swim",
-            Self::CarGo => "CarGo",
-            Self::Boat => "Boat",
-            Self::Tank => "Tank",
-            Self::Helicopter => "Helicopter",
+            Self::DriveCar => "DriveCar",
+            Self::DriveShip => "DriveShip",
+            Self::DriveTank => "DriveTank",
+            Self::DriveSmallPlane => "DriveSmallPlane",
             Self::Dead => "Dead",
+            Self::DriveMoto => "DriveMoto",
+            Self::DriveMiddlePlane => "DriveMiddlePlane",
+            Self::DriveBigPlane => "DriveBigPlane",
+            Self::DriveBigTank => "DriveBigTank",
+            Self::MechaControl => "MechaControl",
         }
+    }
+
+    /// The state of camera.ab that this one takes its values from. `Aim` and
+    /// `Build` are our own.
+    fn original_name(self) -> Option<&'static str> {
+        match self {
+            Self::Aim | Self::Build => None,
+            Self::Prone => Some("Pa"),
+            Self::Scope => Some("jimiao"),
+            Self::Dead => Some("Die"),
+            _ => Some(self.label()),
+        }
+    }
+
+    /// The camera of the vehicle of cfg.VehicleCfg row `cfg_id` with its
+    /// `mainCameraStateName`.
+    pub fn for_vehicle(cfg_id: i32, state_name: &str) -> Self {
+        [
+            Self::DriveCar, Self::DriveShip, Self::DriveTank, Self::DriveSmallPlane, Self::DriveMoto,
+            Self::DriveMiddlePlane, Self::DriveBigPlane, Self::DriveBigTank, Self::MechaControl,
+        ]
+        .into_iter()
+        .find(|kind| kind.label() == state_name)
+        // [DESIGNED] two rows name no state: the helicopter monster flies, the other drives.
+        .unwrap_or(if cfg_id == 86400 { Self::DriveSmallPlane } else { Self::DriveCar })
     }
 }
 
@@ -127,7 +164,33 @@ impl VThirdPersonCameraState {
 /// Collection mirroring APK `vThirdPersonCameraListData`.
 #[derive(Debug, Clone)]
 pub struct VThirdPersonCameraListData {
-    pub states: [VThirdPersonCameraState; 13],
+    pub states: [VThirdPersonCameraState; 18],
+}
+
+/// The part of a dumped `vThirdPersonCameraState` the port reads.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OriginalState {
+    #[serde(rename = "Name")]
+    name: String,
+    default_distance: f32,
+    look_at_position: OriginalPoint,
+    fov: f32,
+    y_min_limit: f32,
+    y_max_limit: f32,
+    culling_min_dist: f32,
+}
+
+#[derive(Deserialize)]
+struct OriginalPoint {
+    x: f32,
+    y: f32,
+}
+
+#[derive(Deserialize)]
+struct OriginalStates {
+    #[serde(rename = "tpCameraStates")]
+    states: Vec<OriginalState>,
 }
 
 impl Default for VThirdPersonCameraListData {
@@ -142,7 +205,7 @@ impl Default for VThirdPersonCameraListData {
             fov_deg: fov,
             ..base.clone()
         };
-        Self {
+        let mut list = Self {
             states: [
                 make("Stand", 4.8, 1.68, 0.42, 60.0),
                 make("StandRush", 5.2, 1.68, 0.42, 66.0),
@@ -159,19 +222,77 @@ impl Default for VThirdPersonCameraListData {
                 },
                 make("Build", 6.2, 2.10, 0.25, 62.0),
                 make("Swim", 5.4, 1.25, 0.28, 62.0),
-                make("CarGo", 8.2, 2.25, 0.0, 64.0),
-                make("Boat", 9.6, 2.45, 0.0, 65.0),
-                make("Tank", 11.4, 2.75, 0.0, 65.0),
-                make("Helicopter", 13.8, 3.10, 0.0, 68.0),
+                make("DriveCar", 8.2, 2.25, 0.0, 64.0),
+                make("DriveShip", 9.6, 2.45, 0.0, 65.0),
+                make("DriveTank", 11.4, 2.75, 0.0, 65.0),
+                make("DriveSmallPlane", 13.8, 3.10, 0.0, 68.0),
                 make("Dead", 7.0, 1.20, 0.0, 58.0),
+                make("DriveMoto", 8.2, 2.25, 0.0, 64.0),
+                make("DriveMiddlePlane", 13.8, 3.10, 0.0, 68.0),
+                make("DriveBigPlane", 13.8, 3.10, 0.0, 68.0),
+                make("DriveBigTank", 11.4, 2.75, 0.0, 65.0),
+                make("MechaControl", 8.2, 2.25, 0.0, 64.0),
             ],
+        };
+        // The values above only stand in when the original's file cannot be read.
+        let path = crate::config::resolve_assets_root().join("config/camera_states.json");
+        match std::fs::read_to_string(&path).map_err(|error| error.to_string())
+            .and_then(|text| list.apply_original(&text).map_err(|error| error.to_string()))
+        {
+            Ok(missing) if missing.is_empty() => {}
+            Ok(missing) => warn!("{} lacks the camera states {missing:?}", path.display()),
+            Err(error) => warn!("Camera states were not read from {}: {error}", path.display()),
         }
+        list
     }
 }
 
 impl VThirdPersonCameraListData {
     pub fn get(&self, kind: CameraStateKind) -> &VThirdPersonCameraState {
         &self.states[kind as usize]
+    }
+
+    /// Takes the original's distance, look-at point, field of view and pitch
+    /// limits from the dump of its camera states. Returns the names not in it.
+    fn apply_original(&mut self, json: &str) -> Result<Vec<&'static str>, serde_json::Error> {
+        use CameraStateKind as Kind;
+        let original: OriginalStates = serde_json::from_str(json)?;
+        let mut missing = Vec::new();
+        for kind in [
+            Kind::Stand, Kind::StandRush, Kind::Crouch, Kind::Prone, Kind::Scope, Kind::Swim, Kind::Dead,
+            Kind::DriveCar, Kind::DriveShip, Kind::DriveTank, Kind::DriveSmallPlane, Kind::DriveMoto,
+            Kind::DriveMiddlePlane, Kind::DriveBigPlane, Kind::DriveBigTank, Kind::MechaControl,
+        ] {
+            let Some(name) = kind.original_name() else { continue; };
+            let Some(from) = original.states.iter().find(|state| state.name == name) else {
+                missing.push(name);
+                continue;
+            };
+            let state = &mut self.states[kind as usize];
+            // Negative pitch looks up, as in the original.
+            state.y_min_limit = from.y_min_limit.to_radians();
+            state.y_max_limit = from.y_max_limit.to_radians();
+            // The scope stays at the eye, with the field of view of its optic.
+            if kind == Kind::Scope {
+                continue;
+            }
+            state.default_distance = from.default_distance;
+            // [DESIGNED] the wheel may zoom in to half of it, or to 2.2 m from the far cameras.
+            state.min_distance = (from.default_distance * 0.5).min(2.2);
+            // lookAt.x is the shoulder offset, lookAt.y the height.
+            state.right = from.look_at_position.x;
+            state.height = from.look_at_position.y;
+            state.look_at_position = Vec3::new(state.right, state.height, 0.0);
+            state.fov_deg = from.fov;
+            state.culling_min_dist = from.culling_min_dist;
+        }
+        // Our aiming and building cameras tilt as far as the standing one, so
+        // that the view does not jump when they take over.
+        let (min, max) = (self.get(Kind::Stand).y_min_limit, self.get(Kind::Stand).y_max_limit);
+        for kind in [Kind::Aim, Kind::Build] {
+            (self.states[kind as usize].y_min_limit, self.states[kind as usize].y_max_limit) = (min, max);
+        }
+        Ok(missing)
     }
 }
 
@@ -259,6 +380,8 @@ pub struct VThirdPersonCamera {
     pub shake: CameraShakeEffect,
     pub current_cpos_distance: f32,
     pub user_zoom_offset: f32,
+    /// [DESIGNED] The player's multiplier on the distance of every third-person state.
+    pub distance_scale: f32,
 }
 
 impl VThirdPersonCamera {
@@ -291,6 +414,7 @@ impl VThirdPersonCamera {
             shake: CameraShakeEffect::default(),
             current_cpos_distance: radius,
             user_zoom_offset: 0.0,
+            distance_scale: 1.0,
         }
     }
 
@@ -363,9 +487,10 @@ impl VThirdPersonCamera {
             + right_vec * right_offset
             + Vec3::Y * (target_pos.y + self.smoothed_height - ads_blend * 0.08);
 
-        let base_dist = (self.lerp_state.default_distance + self.user_zoom_offset)
+        let default_distance = self.lerp_state.default_distance * self.distance_scale;
+        let base_dist = (default_distance + self.user_zoom_offset)
             .clamp(self.lerp_state.min_distance, self.lerp_state.max_distance);
-        let target_ads_dist = self.lerp_state.default_distance.min(2.45);
+        let target_ads_dist = default_distance.min(2.45);
         let desired_dist = base_dist + (target_ads_dist - base_dist) * ads_blend;
 
         let ideal_cam_pos = self.focus + dir * desired_dist;
@@ -499,6 +624,60 @@ fn ray_aabb_intersect(
 mod tests {
     use super::*;
     use crate::world_physics::BuildPieceKind;
+
+    #[test]
+    fn camera_states_load_from_data() {
+        let text = std::fs::read_to_string(crate::config::resolve_assets_root().join("config/camera_states.json")).unwrap();
+        let mut list = VThirdPersonCameraListData::default();
+        assert_eq!(list.apply_original(&text).unwrap(), Vec::<&str>::new());
+        let stand = list.get(CameraStateKind::Stand);
+        assert_eq!((stand.default_distance, stand.fov_deg, stand.right, stand.height), (1.7, 56.0, 0.2, 1.85));
+        assert_eq!((stand.y_min_limit, stand.y_max_limit), ((-70.0_f32).to_radians(), 60.0_f32.to_radians()));
+        for (kind, distance) in [
+            (CameraStateKind::Prone, 1.3), (CameraStateKind::DriveCar, 8.0), (CameraStateKind::DriveMoto, 5.0),
+            (CameraStateKind::DriveBigTank, 9.0), (CameraStateKind::Scope, 0.0),
+        ] {
+            assert_eq!(list.get(kind).default_distance, distance, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn every_modelled_vehicle_resolves_a_camera_state() {
+        let tables = crate::sim::tables::GameTables::shared();
+        let list = VThirdPersonCameraListData::default();
+        let models = crate::config::resolve_assets_root().join("models");
+        let mut modelled = 0;
+        for row in &tables.vehicles {
+            let kind = CameraStateKind::for_vehicle(row.id, &row.main_camera_state_name);
+            // A named state is the row's own.
+            if !row.main_camera_state_name.is_empty() {
+                assert_eq!(kind.label(), row.main_camera_state_name, "vehicle {}", row.id);
+            }
+            let stem = row.ab_path.rsplit('/').next().and_then(|file| file.strip_suffix(".ab")).unwrap_or_default();
+            if models.join(format!("{stem}.glb")).is_file() {
+                modelled += 1;
+                assert!(list.get(kind).default_distance > 0.0, "vehicle {}", row.id);
+            }
+        }
+        assert!(modelled > 20, "{modelled}");
+        assert_eq!(CameraStateKind::for_vehicle(86400, ""), CameraStateKind::DriveSmallPlane);
+        assert_eq!(CameraStateKind::for_vehicle(87777, ""), CameraStateKind::DriveCar);
+    }
+
+    #[test]
+    fn the_distance_setting_scales_the_camera() {
+        let mut rig = VThirdPersonCamera::new(Vec3::ZERO, 0.0, 0.0, 4.8);
+        let mut distance = |scale: f32| {
+            rig.distance_scale = scale;
+            let mut tf = Transform::default();
+            for frame in 0..120 {
+                tf = rig.camera_movement(Vec3::Y * 10.0, 0.0, 0.0, 0.0, 16.0 / 9.0, None, &[], 1.0 / 60.0, frame as f32).0;
+            }
+            tf.translation.distance(rig.focus)
+        };
+        assert!((distance(1.0) - 1.7).abs() < 0.02);
+        assert!((distance(2.0) - 3.4).abs() < 0.02);
+    }
 
     #[test]
     fn car_camera_tracks_behind_the_nose_across_the_yaw_seam() {
