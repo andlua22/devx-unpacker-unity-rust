@@ -99,11 +99,8 @@ fn deliver(ctx: &mut WalletCtx, request: &WalletRequest) -> Option<String> {
             let store = ctx.store.as_deref_mut().unwrap_or(&mut fallback);
             store.remove_one(id, &mut ctx.profile);
             ctx.ui_state.store_selected_instance = store.selected_instance_id;
-            Some(if request.op == LOBBY_OP_SELL {
-                format!("Sold item for +{} Gold!", crate::net::wallet::SELL_GOLD)
-            } else {
-                format!("Dismantled item for +{} Coupons!", crate::net::wallet::DISMANTLE_COUPONS)
-            })
+            // The server said what it paid.
+            None
         }
         LOBBY_OP_CLAIM_ACHIEVEMENT => {
             if !ctx.profile.lobby_meta.claimed_achievement_ids.contains(&id) {

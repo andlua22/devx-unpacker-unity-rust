@@ -13,7 +13,9 @@ use crate::config::{GameConfigs, LocalizationDb, PlayerProfileSave};
 use crate::store_mgr::StoreMgr;
 use crate::ui::reward_panel as rewards;
 
-/// What the depot pays for one item sold or dismantled; no cfg has it. [designed]
+/// The most the depot pays for one item sold or dismantled; no cfg has it. An
+/// item the lobby shop sells brings at most its cheapest price, see
+/// [`WalletRules::sell_gold`]. [designed]
 pub const SELL_GOLD: u32 = 120;
 pub const DISMANTLE_COUPONS: u32 = 10;
 /// The price of a bigger blueprint slot; no cfg has it. [designed]
@@ -133,6 +135,8 @@ pub fn is_wallet_op(op: u8) -> bool {
 pub struct WalletRules {
     /// shop id -> money type, unit price, buy limit.
     shop: HashMap<i32, (i32, u64, i32)>,
+    /// item id -> its cheapest price here, and whether one of its offers takes gold.
+    resale: HashMap<i32, (u64, bool)>,
     achievements: HashMap<i32, Balance>,
     sign_ins: HashMap<i32, Balance>,
     activities: HashMap<i32, Balance>,
@@ -144,14 +148,20 @@ impl WalletRules {
     pub fn from_configs(configs: &GameConfigs) -> Self {
         // Only the names need a language, and no name is kept.
         let l10n = LocalizationDb::default();
-        let shop = configs
-            .shop_cfgs
-            .iter()
-            .filter_map(|s| {
-                let offer = StoreMgr::offer_price(s.shop_id, configs)?;
-                Some((s.shop_id, (offer.money_type, offer.unit_price, offer.limit)))
-            })
-            .collect();
+        let mut shop = HashMap::new();
+        let mut resale: HashMap<i32, (u64, bool)> = HashMap::new();
+        for s in &configs.shop_cfgs {
+            let Some(offer) = StoreMgr::offer_price(s.shop_id, configs) else {
+                continue;
+            };
+            shop.insert(s.shop_id, (offer.money_type, offer.unit_price, offer.limit));
+            // An offer in a money the wallet does not hold cannot be bought.
+            if matches!(offer.money_type, 1..=3) {
+                let row = resale.entry(offer.item_id).or_insert((u64::MAX, false));
+                row.0 = row.0.min(offer.unit_price);
+                row.1 |= offer.money_type == 1;
+            }
+        }
         let achievements = configs
             .achievement_tasks
             .iter()
@@ -176,6 +186,7 @@ impl WalletRules {
             .collect();
         Self {
             shop,
+            resale,
             achievements,
             sign_ins,
             activities,
@@ -186,6 +197,29 @@ impl WalletRules {
             remodel: configs.recreate_role_money(),
         }
     }
+
+    /// Gold for selling one `item_id`. Never more than the number any offer of
+    /// it asks, whatever the money, so buying and selling gains nothing. An item
+    /// no offer sells can only have been given, and brings the flat value. [designed]
+    fn sell_gold(&self, item_id: i32) -> u32 {
+        self.resale
+            .get(&item_id)
+            .map_or(SELL_GOLD, |&(cheapest, _)| capped(SELL_GOLD, cheapest))
+    }
+
+    /// Coupons for dismantling one `item_id`, under the same cap. An item sold
+    /// for gold brings none, or gold would turn into coupons. [designed]
+    fn dismantle_coupons(&self, item_id: i32) -> u32 {
+        match self.resale.get(&item_id) {
+            None => DISMANTLE_COUPONS,
+            Some((_, true)) => 0,
+            Some(&(cheapest, false)) => capped(DISMANTLE_COUPONS, cheapest),
+        }
+    }
+}
+
+fn capped(value: u32, price: u64) -> u32 {
+    u32::try_from(price).map_or(value, |price| value.min(price))
 }
 
 #[derive(Debug, Default, Clone, Serialize, Deserialize)]
@@ -350,14 +384,27 @@ impl WalletBook {
                 claim(account, "mail", gold.as_ref())
             }
             // The inventory is the client's, so the server cannot tell whether
-            // the item is there; it only sets what one item is worth.
-            LOBBY_OP_SELL => {
-                account.balance.add(Balance { gold: SELL_GOLD, ..default() });
-                Ok("Sold.".to_owned())
-            }
-            LOBBY_OP_DISMANTLE => {
-                account.balance.add(Balance { coupons: DISMANTLE_COUPONS, ..default() });
-                Ok("Dismantled.".to_owned())
+            // the item is there; it only sets what one item (`param`) is worth.
+            LOBBY_OP_SELL | LOBBY_OP_DISMANTLE => {
+                let sell = op == LOBBY_OP_SELL;
+                let value = match (param > 0, sell) {
+                    (false, _) => 0,
+                    (true, true) => self.rules.sell_gold(param),
+                    (true, false) => self.rules.dismantle_coupons(param),
+                };
+                if value == 0 {
+                    return Err("Nothing is paid for this item. It stays in your depot.".to_owned());
+                }
+                account.balance.add(if sell {
+                    Balance { gold: value, ..default() }
+                } else {
+                    Balance { coupons: value, ..default() }
+                });
+                Ok(if sell {
+                    format!("Sold item for +{value} Gold!")
+                } else {
+                    format!("Dismantled item for +{value} Coupons!")
+                })
             }
             LOBBY_OP_RESET_TALENT => {
                 let cost = self.rules.talent_reset;
@@ -389,7 +436,7 @@ impl WalletBook {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::load_small_configs_for_tests;
+    use crate::config::{load_item_configs_for_tests, load_small_configs_for_tests};
 
     fn file(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("devx-wallet-{name}-{}", std::process::id()));
@@ -541,6 +588,43 @@ mod tests {
         assert_eq!(synced.balance, bought.balance);
         assert!(client.wallet_synced);
         std::fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn no_offer_sells_or_dismantles_for_more_than_it_costs() {
+        let rules = WalletRules::from_configs(&load_item_configs_for_tests());
+        let item_of: HashMap<i32, i32> = load_item_configs_for_tests()
+            .shop_cfgs
+            .iter()
+            .map(|s| (s.shop_id, s.shop_to_item_id))
+            .collect();
+        let start = Balance { gold: 1_000_000, coupons: 1_000_000, diamond: 1_000_000 };
+        let sum = |b: Balance| u64::from(b.gold) + u64::from(b.coupons) + u64::from(b.diamond);
+        let mut book = WalletBook::new(rules.clone(), None);
+        let mut tried = 0;
+        for (&shop_id, &(money_type, price, _)) in &rules.shop {
+            if !matches!(money_type, 1..=3) {
+                continue;
+            }
+            for op in [LOBBY_OP_SELL, LOBBY_OP_DISMANTLE] {
+                let name = format!("{shop_id}-{op}");
+                let (done, bought, message) =
+                    book.apply(&name, LOBBY_OP_SHOP_BUY, shop_id, 1, &start.encode());
+                assert!(done, "offer {shop_id}: {message}");
+                let (_, after, _) = book.apply(&name, op, 1, item_of[&shop_id], "");
+                // No money is created, and gold never becomes coupons.
+                assert!(sum(after) - sum(bought) <= price, "offer {shop_id} op {op}");
+                if money_type == 1 {
+                    assert_eq!(after.coupons, bought.coupons, "offer {shop_id} op {op}");
+                }
+                assert!(sum(after) <= sum(start), "offer {shop_id} op {op}");
+                tried += 1;
+            }
+        }
+        assert!(tried > 1000, "{tried}");
+        // An item only ever given keeps the flat values; no item brings nothing.
+        assert_eq!(book.apply("new", LOBBY_OP_SELL, 1, 999_999_999, "0,0,0").1.gold, SELL_GOLD);
+        assert!(!book.apply("new", LOBBY_OP_SELL, 1, 0, "0,0,0").0);
     }
 
     #[test]
