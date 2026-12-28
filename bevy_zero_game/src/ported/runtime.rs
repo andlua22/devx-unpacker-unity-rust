@@ -183,8 +183,13 @@ fn make_clickable(doc: &mut UiPanelDoc, slots: &[usize]) {
             mark(child, targets);
         }
     }
-    let targets: Vec<_> = doc
-        .script_bindings
+    let targets = slot_targets(doc, slots);
+    mark(&mut doc.root, &targets);
+}
+
+/// The objects in the root's `GameObjects` slots of those numbers.
+pub fn slot_targets(doc: &UiPanelDoc, slots: &[usize]) -> Vec<devx_unity_schema::AssetRef> {
+    doc.script_bindings
         .iter()
         .filter(|b| {
             b.field_name == "GameObjects"
@@ -192,8 +197,7 @@ fn make_clickable(doc: &mut UiPanelDoc, slots: &[usize]) {
                 && b.slot_index.is_some_and(|i| slots.contains(&i))
         })
         .filter_map(|b| b.target_go_ref)
-        .collect();
-    mark(&mut doc.root, &targets);
+        .collect()
 }
 
 /// A panel's place in the stack: open already, or to be made.

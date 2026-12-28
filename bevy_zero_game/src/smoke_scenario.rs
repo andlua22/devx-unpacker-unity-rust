@@ -31,6 +31,7 @@ use crate::ported::runtime::{
 };
 use crate::states::AppState;
 use crate::ui::panel_loader::{BoundNodeButtonMeta, BoundUiClick, BoundUiPanel};
+use crate::ui::panel_report;
 use crate::ui::widgets::{spawn_item_cell, spawn_scroll_list};
 
 /// Frames with nothing loading before the screen counts as ready.
@@ -140,6 +141,9 @@ pub enum Step {
         node: String,
         equals: String,
     },
+    /// Writes `controls.json`: the controls with no action, of the open panels
+    /// and of every panel the client loads.
+    ReportControls,
 }
 
 /// What `put` sets; what is left out stays.
@@ -762,6 +766,26 @@ fn advance(world: &mut World, run: &mut Run, step: &Step) -> Result<bool, String
             } else {
                 Err(format!("{panel} node {node} reads {text:?}"))
             }
+        }
+        Step::ReportControls => {
+            let open = panel_report::unbound_open_controls(world)?;
+            let registry = world
+                .get_resource::<PanelRegistry>()
+                .ok_or("there is no panel registry")?;
+            let all = panel_report::unbound_controls(registry)?;
+            let listed = |panels: &BTreeMap<String, Vec<String>>| {
+                panels
+                    .iter()
+                    .map(|(panel, names)| {
+                        (panel.clone(), serde_json::json!({"count": names.len(), "unbound": names}))
+                    })
+                    .collect::<serde_json::Map<_, _>>()
+            };
+            let report = serde_json::json!({"open": listed(&open), "loaded": listed(&all)});
+            let text = serde_json::to_string_pretty(&report).map_err(|e| e.to_string())?;
+            let path = run.out.join("controls.json");
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            Ok(true)
         }
         Step::Capture(name) => {
             if name.is_empty() || name.contains(['/', '\\', '.']) {

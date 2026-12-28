@@ -12,6 +12,7 @@ pub mod loading_panel;
 pub mod login;
 pub mod main_lobby;
 pub mod panel_loader;
+pub mod panel_report;
 pub mod reward_panel;
 pub mod vehicle_hud;
 pub mod widgets;
