@@ -4747,6 +4747,19 @@ mod tests {
     }
 
     #[test]
+    fn a_shot_from_the_muzzle_over_an_edge_is_not_refused() {
+        let (mut world, address, pid) = gunner_world(AKM);
+        let feet = world.players[&pid].pos;
+        let at = feet + Vec3::Z * 10.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+        // The top of this fence is above the hand (1.25 m) and below the muzzle.
+        world.structures = vec![structure(1, pid, BuildPieceKind::Fence, 1, feet + Vec3::new(0.0, -0.1, 2.0))];
+        fire(&mut world, &address, AKM);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y * 1.25);
+        assert!(world.enemies[0].hp < 1000);
+    }
+
+    #[test]
     fn a_9mm_gun_takes_9mm_when_it_has_any() {
         let (mut world, address, pid) = gunner_world(REVOLVER);
         let at = world.players[&pid].pos + Vec3::Z * 10.0;

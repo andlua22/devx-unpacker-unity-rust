@@ -15,6 +15,9 @@ use crate::sim::{
 };
 use crate::world_physics::{LootDropKind, PlayerHitbox, WATER_SWIM_DEPTH};
 
+/// [designed] How far above the shooter's hand a second path of a shot is tried.
+const MUZZLE_LIFT_M: f32 = 0.15;
+
 impl ServerWorld {
     /// Validates one firearm discharge against `cfg.GunCfg` and consumes its authoritative ammo.
     fn begin_authoritative_shot(&mut self, pid: u16, gun_id: i32) -> bool {
@@ -121,8 +124,14 @@ impl ServerWorld {
     }
 
     /// [designed] Whether terrain or a structure is in the way of a shot from
-    /// `from` to `to`, along the arc of its projectile.
+    /// `from` to `to`. The client's projectile leaves the muzzle, a little above the
+    /// hand that `from` is, so a path that is clear from either counts.
     fn shot_is_blocked(&self, from: Vec3, to: Vec3, stats: &GunStats) -> bool {
+        self.arc_is_blocked(from, to, stats) && self.arc_is_blocked(from + Vec3::Y * MUZZLE_LIFT_M, to, stats)
+    }
+
+    /// Whether the arc of a projectile from `from` to `to` meets terrain or a structure.
+    fn arc_is_blocked(&self, from: Vec3, to: Vec3, stats: &GunStats) -> bool {
         let gravity = stats.drop_acceleration();
         let flight = from.distance(to) / stats.bullet_speed.max(1.0);
         // The point lies on what was struck, which must not count as being in the way. A
