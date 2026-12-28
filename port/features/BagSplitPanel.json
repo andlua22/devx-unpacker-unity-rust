@@ -152,12 +152,12 @@
         "bevy_zero_game/src/ported/bag_split_panel.rs": "68dda822ccae605d8e5bebd54a3f1f4e69133ea622191ad56fdffde9ceeeddad",
         "bevy_zero_game/src/ported/bag_split_panel_gen.rs": "ea23ef36e864c992304f0bc16ed1cd9e1beb1981e8343fe4c521632d1d7ed0a3",
         "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
-        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "bevy_zero_game/src/ui/panel_loader.rs": "160bcffafaad2cd631e9d23e7af2e64d1fa1a5e994d1df897c526715298cdc14",
         "port/scenarios/BagSplitPanel.json": "eaab4f59c4774101cc4572b93a5bc468746b3ed032bb91bfff806ce29dec1eed"
       },
-      "duration_ms": 1640,
+      "duration_ms": 2429,
       "source_sha256": "aeee949ccdd2de8bd5c2dba22a47c513d186c5af5f10f3c032819359ef0ad357",
-      "at": 1798430551
+      "at": 1798446447
     },
     {
       "name": "clippy",
@@ -168,12 +168,12 @@
         "bevy_zero_game/src/ported/bag_split_panel.rs": "68dda822ccae605d8e5bebd54a3f1f4e69133ea622191ad56fdffde9ceeeddad",
         "bevy_zero_game/src/ported/bag_split_panel_gen.rs": "ea23ef36e864c992304f0bc16ed1cd9e1beb1981e8343fe4c521632d1d7ed0a3",
         "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
-        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "bevy_zero_game/src/ui/panel_loader.rs": "160bcffafaad2cd631e9d23e7af2e64d1fa1a5e994d1df897c526715298cdc14",
         "port/scenarios/BagSplitPanel.json": "eaab4f59c4774101cc4572b93a5bc468746b3ed032bb91bfff806ce29dec1eed"
       },
-      "duration_ms": 11051,
+      "duration_ms": 536,
       "source_sha256": "aeee949ccdd2de8bd5c2dba22a47c513d186c5af5f10f3c032819359ef0ad357",
-      "at": 1798430562
+      "at": 1798446447
     },
     {
       "name": "test",
@@ -184,12 +184,12 @@
         "bevy_zero_game/src/ported/bag_split_panel.rs": "68dda822ccae605d8e5bebd54a3f1f4e69133ea622191ad56fdffde9ceeeddad",
         "bevy_zero_game/src/ported/bag_split_panel_gen.rs": "ea23ef36e864c992304f0bc16ed1cd9e1beb1981e8343fe4c521632d1d7ed0a3",
         "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
-        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "bevy_zero_game/src/ui/panel_loader.rs": "160bcffafaad2cd631e9d23e7af2e64d1fa1a5e994d1df897c526715298cdc14",
         "port/scenarios/BagSplitPanel.json": "eaab4f59c4774101cc4572b93a5bc468746b3ed032bb91bfff806ce29dec1eed"
       },
-      "duration_ms": 1158,
+      "duration_ms": 1325,
       "source_sha256": "aeee949ccdd2de8bd5c2dba22a47c513d186c5af5f10f3c032819359ef0ad357",
-      "at": 1798430563
+      "at": 1798446448
     },
     {
       "name": "scenario",
@@ -200,29 +200,29 @@
         "bevy_zero_game/src/ported/bag_split_panel.rs": "68dda822ccae605d8e5bebd54a3f1f4e69133ea622191ad56fdffde9ceeeddad",
         "bevy_zero_game/src/ported/bag_split_panel_gen.rs": "ea23ef36e864c992304f0bc16ed1cd9e1beb1981e8343fe4c521632d1d7ed0a3",
         "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
-        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "bevy_zero_game/src/ui/panel_loader.rs": "160bcffafaad2cd631e9d23e7af2e64d1fa1a5e994d1df897c526715298cdc14",
         "port/scenarios/BagSplitPanel.json": "eaab4f59c4774101cc4572b93a5bc468746b3ed032bb91bfff806ce29dec1eed"
       },
-      "duration_ms": 27224,
+      "duration_ms": 4433,
       "source_sha256": "aeee949ccdd2de8bd5c2dba22a47c513d186c5af5f10f3c032819359ef0ad357",
-      "at": 1798430590
+      "at": 1798446453
     },
     {
       "name": "screenshot",
       "command": "screenshot",
       "exit": 2,
-      "artifact_sha256": "9fa46c916a25003dde4ebbb058ee221ffaa6c8e6e0a96258ebf0595d6dfbeadb",
+      "artifact_sha256": "ece53256fdf18052463026c4ea8e4f2d8818565be9cd16e52c1735d8becbea25",
       "inputs": {
         "bevy_zero_game/assets/ui_panels/BagSplitPanel.json": "12b598f47a8e8bc5716c672df95c47b6248a18ef5c4cff01cd048936644d8e91",
         "bevy_zero_game/src/ported/bag_split_panel.rs": "68dda822ccae605d8e5bebd54a3f1f4e69133ea622191ad56fdffde9ceeeddad",
         "bevy_zero_game/src/ported/bag_split_panel_gen.rs": "ea23ef36e864c992304f0bc16ed1cd9e1beb1981e8343fe4c521632d1d7ed0a3",
         "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
-        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "bevy_zero_game/src/ui/panel_loader.rs": "160bcffafaad2cd631e9d23e7af2e64d1fa1a5e994d1df897c526715298cdc14",
         "port/scenarios/BagSplitPanel.json": "eaab4f59c4774101cc4572b93a5bc468746b3ed032bb91bfff806ce29dec1eed"
       },
       "duration_ms": 1,
       "source_sha256": "aeee949ccdd2de8bd5c2dba22a47c513d186c5af5f10f3c032819359ef0ad357",
-      "at": 1798430590
+      "at": 1798446453
     }
   ],
   "unknowns": [],

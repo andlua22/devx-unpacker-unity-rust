@@ -32,6 +32,7 @@ pub(crate) enum NativeLobbyPanel {
     Friends,
     Leaderboard,
     UnionJoin,
+    UnionInfo,
     Chat,
     Face,
     Talent,
@@ -45,11 +46,10 @@ pub(crate) enum NativeLobbyPanel {
     Blueprints,
     WeaponSkins,
     Community,
-    Vip,
-    Magazine,
     Privilege,
     FirstPunch,
-    LadderNotice,
+    LadderTask,
+    Exchange,
     Achievement,
     Activity,
     DailyGift,
@@ -76,6 +76,7 @@ impl NativeLobbyPanel {
             Self::Friends => "FriendPanel",
             Self::Leaderboard => "LeaderboardPanel",
             Self::UnionJoin => "JunTuanJoinPanel",
+            Self::UnionInfo => "JunTuanInforPanel",
             Self::Chat => "ChatPanel",
             Self::Face => "FacePanel",
             Self::Talent => "TalentPanel1",
@@ -89,13 +90,10 @@ impl NativeLobbyPanel {
             Self::Blueprints => "BluePrintBuildPanel",
             Self::WeaponSkins => "WeaponsInstitutePanel",
             Self::Community => "CommunityEntrancePanel",
-            // `test/lite4.0.apk` omits standalone `vippanel.ab` / `fashionmagazinepanel.ab` UI
-            // prefabs (shipping only atlas icons); route cleanly to their exported equivalents.
-            Self::Vip => "PrivilegePanel",
-            Self::Magazine => "ActivityNewPanel",
             Self::Privilege => "PrivilegePanel",
             Self::FirstPunch => "FirstPunchPanel",
-            Self::LadderNotice => "LadderNoticePanel",
+            Self::LadderTask => "LadderTaskPanel",
+            Self::Exchange => "VendingExchangePanel",
             Self::Achievement => "AchievementPanel",
             Self::Activity => "ActivityNewPanel",
             Self::DailyGift => "DailyGiftPanel",
@@ -115,6 +113,7 @@ impl NativeLobbyPanel {
             Self::Friends => "Friends",
             Self::Leaderboard => "Leaderboard",
             Self::UnionJoin => "Union",
+            Self::UnionInfo => "Legion",
             Self::Chat => "Chat",
             Self::Face => "Appearance",
             Self::Talent => "Talents",
@@ -128,11 +127,10 @@ impl NativeLobbyPanel {
             Self::Blueprints => "Blueprints",
             Self::WeaponSkins => "Weapon skins",
             Self::Community => "Community",
-            Self::Vip => "VIP",
-            Self::Magazine => "Fashion magazine",
             Self::Privilege => "Privileges",
             Self::FirstPunch => "First charge",
-            Self::LadderNotice => "Ladder pass",
+            Self::LadderTask => "Ladder pass",
+            Self::Exchange => "Exchange",
             Self::Achievement => "Achievements",
             Self::Activity => "Activities",
             Self::DailyGift => "Daily gift",
@@ -182,6 +180,15 @@ impl NativeLobbyBindings {
         }
     }
 
+    /// The buttons of this panel that `SUBSTITUTIONS` names.
+    pub(super) fn bind_substitutions(&mut self, bound: &BoundUiPanel) {
+        for substitution in substitutions(&bound.panel_name) {
+            if let Some(action) = substitution.instead.action() {
+                self.bind_all(bound, substitution.button, action);
+            }
+        }
+    }
+
     pub(super) fn bind_root_slot(&mut self, bound: &BoundUiPanel, slot: usize, action: LobbyAction) {
         if let Some(entity) = bound.game_object_slot(slot) {
             self.bind(bound, entity, action);
@@ -208,6 +215,398 @@ pub(super) fn mark_nodes_interactive_recursive(node: &mut UiPanelNodeDto, names:
     }
 }
 
+/// What a lobby button does when it does not do what the original's handler
+/// does with a server behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Instead {
+    /// On screen, and a click only says that it is not open yet.
+    NotAvailable,
+    /// Opens another exported panel.
+    Opens(NativeLobbyPanel),
+    /// Asks the original's question, then enters the Personal Island.
+    PersonalIsland,
+    /// Not shown.
+    Hidden,
+}
+
+pub(super) struct Substitution {
+    pub panel: &'static str,
+    pub button: &'static str,
+    pub instead: Instead,
+    /// Why, for the reader and for the test that asks for it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub reason: &'static str,
+}
+
+const fn main_button(button: &'static str, instead: Instead, reason: &'static str) -> Substitution {
+    Substitution {
+        panel: "MainPanel",
+        button,
+        instead,
+        reason,
+    }
+}
+
+/// Every substitution of the lobby. Nothing that only lacks a server or a panel
+/// is hidden (decided 28.12): it stays on screen and says it is not open. Only
+/// a state the game is not in hides a button. Paid, VIP and lottery actions
+/// grant and charge nothing.
+pub(super) const SUBSTITUTIONS: &[Substitution] = {
+    use Instead::{Hidden, NotAvailable, Opens, PersonalIsland};
+    &[
+        main_button(
+            "btn_cheku",
+            PersonalIsland,
+            "BattleBaseMgr.EnterBattleBase: the base on map 3 is not built yet (step 9, 5b).",
+        ),
+        main_button(
+            "btn_drawing",
+            Opens(NativeLobbyPanel::Blueprints),
+            "OnDrawing [ARM64 0x17E2F98] asks the server and opens HallDrawingPanel on the reply; that screen is step 14's.",
+        ),
+        main_button(
+            "btn_gold",
+            Opens(NativeLobbyPanel::ShopRecharge),
+            "[DESIGNED] no click registration of the gold plus button was found.",
+        ),
+        main_button(
+            "btn_Vip",
+            NotAvailable,
+            "OnVipBtn [ARM64 0x17E513C] opens VipPanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_yuekan",
+            NotAvailable,
+            "OnYueKanBtn opens FashionMagazinePanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_competition",
+            NotAvailable,
+            "[ARM64 0x1811504] shows the competition scene, which the APK does not have.",
+        ),
+        main_button(
+            "btn_firepower",
+            NotAvailable,
+            "[ARM64 0x1811760] shows the FirePower scene, which the APK does not have.",
+        ),
+        main_button(
+            "btn_communityServer",
+            NotAvailable,
+            "[ARM64 0x181192C] opens CommunityGatePanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_worldcup2022",
+            NotAvailable,
+            "[ARM64 0x1811D44] opens WorldCup2022BetPanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_panelJump",
+            NotAvailable,
+            "OnPanelJumpBtn opens ActivityJumpPanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_oldUser",
+            NotAvailable,
+            "[ARM64 0x1811210] opens ReturnPanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_qitianle",
+            NotAvailable,
+            "A seven day event of the server; the APK has no QitianlePanel.",
+        ),
+        main_button(
+            "btn_pay_activity",
+            NotAvailable,
+            "Folds the paid events the server lists; there are none, and nothing is sold.",
+        ),
+        main_button(
+            "btn_vivoright",
+            NotAvailable,
+            "The vivo store's button (onShow checks the package name); there is no store SDK.",
+        ),
+        main_button(
+            "btn_Shoujihyz",
+            NotAvailable,
+            "Phone binding opens ShoujihyzPanel, which the APK does not have.",
+        ),
+        main_button(
+            "btn_verifyCode",
+            NotAvailable,
+            "A button of the original's anti-cheat SDK; no such check is made.",
+        ),
+        main_button(
+            "btn_QQGame",
+            NotAvailable,
+            "Tencent's platform button; there is no platform SDK.",
+        ),
+        main_button(
+            "btn_cj",
+            NotAvailable,
+            "MainPanel.onInit hides it; ToCj needs a download of the original server.",
+        ),
+        main_button(
+            "btn_huya",
+            NotAvailable,
+            "MainPanel.onInit hides it; there is no platform behind it.",
+        ),
+        main_button(
+            "btn_download",
+            NotAvailable,
+            "Shows resources to download; there is no resource server.",
+        ),
+        main_button(
+            "btn_Gm",
+            Hidden,
+            "Shown to a GM role only (RoleMgr.IfShowGm).",
+        ),
+        main_button(
+            "btn_Back_to_game",
+            Hidden,
+            "Shown only while a match runs; it lies where Start is.",
+        ),
+        Substitution {
+            panel: "WeaponsInstitutePanel",
+            button: "btn_lvup",
+            instead: NotAvailable,
+            reason: "A skin upgrade is a server's to grant, and no server rule exists.",
+        },
+        Substitution {
+            panel: "TalentGetPanel",
+            button: "btn_open_one",
+            instead: NotAvailable,
+            reason: "A lottery: nothing is drawn or charged.",
+        },
+        Substitution {
+            panel: "TalentGetPanel",
+            button: "btn_open_ten",
+            instead: NotAvailable,
+            reason: "A lottery: nothing is drawn or charged.",
+        },
+        Substitution {
+            panel: "TalentGetPanel",
+            button: "btn_buyonegold",
+            instead: NotAvailable,
+            reason: "A lottery: nothing is drawn or charged.",
+        },
+        Substitution {
+            panel: "TalentGetPanel",
+            button: "btn_buyfivegold",
+            instead: NotAvailable,
+            reason: "A lottery: nothing is drawn or charged.",
+        },
+        Substitution {
+            panel: "ActivityNewPanel",
+            button: "btn_open1",
+            instead: NotAvailable,
+            reason: "A lottery: nothing is drawn or charged.",
+        },
+        Substitution {
+            panel: "ActivityNewPanel",
+            button: "btn_open10",
+            instead: NotAvailable,
+            reason: "A lottery: nothing is drawn or charged.",
+        },
+        Substitution {
+            panel: "ActivityNewPanel",
+            button: "btn_share_sub",
+            instead: NotAvailable,
+            reason: "The only button of the wheel page; it shares through a platform SDK.",
+        },
+        Substitution {
+            panel: "ActivityNewPanel",
+            button: "btn_convertcdk",
+            instead: NotAvailable,
+            reason: "A gift code is a server's to check, and no server does.",
+        },
+        Substitution {
+            panel: "DailyGiftPanel",
+            button: "btn_GotoConvert",
+            instead: NotAvailable,
+            reason: "A paid daily pack (cfg.DaylyGiftCfg has a price); nothing is sold.",
+        },
+        Substitution {
+            panel: "FirstPunchPanel",
+            button: "btn_punch",
+            instead: NotAvailable,
+            reason: "A reward for a payment; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "PrivilegePanel",
+            button: "btn_get_all",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "PrivilegePanel",
+            button: "btn_one_month",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "PrivilegePanel",
+            button: "btn_month_by_month",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "PrivilegePanel",
+            button: "btn_huifu",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_receive",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_receiveAll",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_getnewmangift",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_gethaohua",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_getyeargift",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_openlanzuan",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_renewlanzuan",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_tipsyear",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_tipshaohua",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+        Substitution {
+            panel: "TeQuanLanZuanPanel",
+            button: "btn_web",
+            instead: NotAvailable,
+            reason: "A subscription (VIP) action; nothing is sold, so nothing is given.",
+        },
+    ]
+};
+
+pub(super) fn substitutions(panel: &str) -> impl Iterator<Item = &'static Substitution> {
+    SUBSTITUTIONS.iter().filter(move |s| s.panel == panel)
+}
+
+impl Instead {
+    pub(super) fn action(self) -> Option<LobbyAction> {
+        match self {
+            Self::NotAvailable => Some(LobbyAction::NotAvailable),
+            Self::Opens(panel) => Some(LobbyAction::OpenNativePanel(panel)),
+            Self::PersonalIsland => Some(LobbyAction::AskEnterBase),
+            Self::Hidden => None,
+        }
+    }
+}
+
+/// Puts on screen the buttons the prefab parks outside it. [DESIGNED]
+pub(super) fn arrange_main_panel(doc: &mut UiPanelDoc) {
+    fn take(node: &mut UiPanelNodeDto, name: &str) -> Option<UiPanelNodeDto> {
+        if let Some(at) = node.children.iter().position(|child| child.name == name) {
+            return Some(node.children.remove(at));
+        }
+        node.children.iter_mut().find_map(|child| take(child, name))
+    }
+    fn place(node: &mut UiPanelNodeDto, x: f32, y: f32) {
+        let [from_x, from_y, ..] = node.canvas_rect;
+        shift_node_subtree(node, x - from_x, y - from_y);
+    }
+
+    /// The prefab parks these cards beside the screen with a canvas group at
+    /// alpha 0, which the server's list changes.
+    fn show(node: &mut UiPanelNodeDto) {
+        node.canvas_group_alpha = None;
+        node.effective_alpha = 1.0;
+        for child in &mut node.children {
+            show(child);
+        }
+    }
+
+    // The mode cards: the prefab's column, with its own left edge and card
+    // height, one card under the other.
+    if let Some([x, y, ..]) =
+        find_panel_node_mut(&mut doc.root, "btn_cheku").map(|cheku| cheku.canvas_rect)
+    {
+        for (row, name) in [
+            "btn_competition",
+            "btn_firepower",
+            "btn_communityServer",
+            "btn_huaijiufu",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if let Some(card) = find_panel_node_mut(&mut doc.root, name) {
+                place(card, x, y + 136.0 * (row + 1) as f32);
+                show(card);
+            }
+        }
+    }
+    if let Some(card) = find_panel_node_mut(&mut doc.root, "btn_competition") {
+        // Its label shares a name with the server line, which gets the server's name.
+        if let Some(label) = find_panel_node_mut(card, "txt_current_server") {
+            label.name = "txt_competition".to_owned();
+        }
+    }
+    // Platform buttons that share a place or are parked off screen go into the
+    // free band under the currencies.
+    for (name, x, y) in [
+        ("btn_Shoujihyz", 1000.0, 62.0),
+        ("btn_cj", 753.0, 54.0),
+        ("btn_huya", 876.0, 54.0),
+    ] {
+        if let Some(mut button) = take(&mut doc.root, name) {
+            place(&mut button, x, y);
+            doc.root.children.push(button);
+        }
+    }
+    // The trade house button goes into the empty first place of the row of
+    // middle buttons, so that it folds away with them.
+    let first = find_panel_node_mut(&mut doc.root, "m_middle_btns").map(|row| row.canvas_rect);
+    if let Some([x, ..]) = first
+        && let Some(y) = find_panel_node_mut(&mut doc.root, "btn_rank").map(|n| n.canvas_rect[1])
+        && let Some(mut button) = take(&mut doc.root, "btn_openserver")
+    {
+        place(&mut button, x, y);
+        if let Some(row) = find_panel_node_mut(&mut doc.root, "m_middle_btns") {
+            row.children.insert(0, button);
+        }
+    }
+}
+
 pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
     use NativeLobbyPanel as Panel;
     let mut bindings = NativeLobbyBindings::new(bound);
@@ -218,18 +617,18 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
         (18, Panel::Chat),
         (40, Panel::Talent),
         (43, Panel::Friends),
-        (44, Panel::UnionJoin),
         (47, Panel::Store),
         (53, Panel::Privilege),
-        (76, Panel::Vip),
         (79, Panel::Blueprints),
         (85, Panel::Achievement),
         (88, Panel::Leaderboard),
         (90, Panel::WeaponSkins),
         (98, Panel::Face),
-        (127, Panel::Magazine),
         (10, Panel::FirstPunch),
-        (26, Panel::LadderNotice),
+        // `OnPassCheck` [ARM64 0x17E55EC] shows the notice panel only when the
+        // server sends ladder info with task type 0 and the notice is still
+        // wanted; without that info, the tasks.
+        (26, Panel::LadderTask),
         (58, Panel::BlueDiamond),
         (87, Panel::LobbyMarket),
         (102, Panel::Activity),
@@ -238,19 +637,19 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
     ] {
         bindings.bind_root_slot(bound, slot, LobbyAction::OpenNativePanel(panel));
     }
+    // `OnUnionBtn` [ARM64 0x17E3634].
+    bindings.bind_root_slot(bound, 44, LobbyAction::OpenUnion);
     bindings.bind_root_slot(bound, 3, LobbyAction::SwitchTab(LobbyTab::Settings));
     bindings.bind_root_slot(bound, 4, LobbyAction::OpenMail);
     bindings.bind_root_slot(bound, 30, LobbyAction::OpenWarChoice(0));
     bindings.bind_root_slot(bound, 28, LobbyAction::OpenWarChoice(0));
+    // `<onInit>b__16_5` [ARM64 0x17F66EC]: the nostalgia card opens the war choice.
     bindings.bind_root_slot(bound, 133, LobbyAction::OpenWarChoice(1));
-    // Currency '+' buttons route to ShopRechargePanel, Blueprint '+' to BluePrintBuildPanel,
-    // Vehicle to Store Vehicles tab, Avatar & Frame to InforPanel, Help to Lobby Help,
-    // Battle modes to WarChoicePanel.
+    // Currency '+' buttons route to ShopRechargePanel, the third one to the
+    // exchange [`<onInit>b__16_11` 0x1811110], Avatar & Frame to InforPanel.
     for (slot, panel) in [
         (7, Panel::ShopRecharge),
-        (9, Panel::ShopRecharge),
-        (39, Panel::ShopRecharge),
-        (84, Panel::Blueprints),
+        (39, Panel::Exchange),
         (21, Panel::RoleInfo),
         (22, Panel::RoleInfo),
         (24, Panel::RoleInfo),
@@ -267,12 +666,7 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
     ] {
         bindings.bind_all(bound, avatar_node, LobbyAction::OpenNativePanel(Panel::RoleInfo));
     }
-    // `btn_cheku` (`行动基地` / Personal Island) deploys straight to the player's Personal Island (`map_id = 6`).
-    bindings.bind_root_slot(bound, 112, LobbyAction::EnterPersonalIsland);
     bindings.bind_root_slot(bound, 130, LobbyAction::ShowLobbyHelp);
-    bindings.bind_root_slot(bound, 68, LobbyAction::OpenWarChoice(0));
-    bindings.bind_root_slot(bound, 81, LobbyAction::OpenWarChoice(0));
-    bindings.bind_root_slot(bound, 122, LobbyAction::OpenWarChoice(1));
     if let Some(e) = bound.first("btn_actMgrStore") {
         bindings.bind(bound, e, LobbyAction::OpenNativePanel(Panel::Store));
     }
@@ -287,6 +681,7 @@ pub(super) fn bind_main_panel(bound: &BoundUiPanel, mut commands: Commands) {
             bindings.bind(bound, e, LobbyAction::PlayLobbyEmote(action_id));
         }
     }
+    bindings.bind_substitutions(bound);
     if let Some(root) = bound.by_canvas_path("") {
         // The binding registry goes with the root, as on the login screen, so a
         // scenario can click the buttons by name.
@@ -1645,9 +2040,7 @@ pub(super) fn spawn_native_weapons_institute(
     if let Some(back_e) = bound.first("btn_back") {
         bindings.bind(&bound, back_e, LobbyAction::SwitchTab(LobbyTab::Overview));
     }
-    if let Some(lvup_e) = bound.first("btn_lvup") {
-        bindings.bind(&bound, lvup_e, LobbyAction::DeployMatch);
-    }
+    bindings.bind_substitutions(&bound);
     for (cell_name, prop_idx) in cell_actions {
         if let Some(entity) = bound.first(&cell_name) {
             bindings.bind(&bound, entity, LobbyAction::EquipWeapon(prop_idx));
@@ -1712,11 +2105,11 @@ mod tests {
             NativeLobbyPanel::Blueprints,
             NativeLobbyPanel::WeaponSkins,
             NativeLobbyPanel::Community,
-            NativeLobbyPanel::Vip,
-            NativeLobbyPanel::Magazine,
             NativeLobbyPanel::Privilege,
             NativeLobbyPanel::FirstPunch,
-            NativeLobbyPanel::LadderNotice,
+            NativeLobbyPanel::LadderTask,
+            NativeLobbyPanel::UnionInfo,
+            NativeLobbyPanel::Exchange,
             NativeLobbyPanel::Achievement,
             NativeLobbyPanel::Activity,
             NativeLobbyPanel::DailyGift,
@@ -1868,11 +2261,21 @@ mod tests {
         }
         let mut slots = HashMap::new();
         slots.insert("GameObjects".to_owned(), go_slots);
+        // The buttons of the table are found by name; give them their slots.
+        let nodes = [
+            ("btn_cheku", 112),
+            ("btn_drawing", 84),
+            ("btn_gold", 9),
+            ("btn_competition", 68),
+            ("btn_firepower", 81),
+            ("btn_communityServer", 122),
+        ]
+        .map(|(name, slot)| (name.to_owned(), vec![slot_entities[&slot]]));
         let bound = BoundUiPanel {
             panel_name: "MainPanel".to_owned(),
             ref_w: 1920.0,
             ref_h: 1080.0,
-            nodes: HashMap::new(),
+            nodes: HashMap::from(nodes),
             by_path,
             by_go_ref: HashMap::new(),
             children_of: HashMap::new(),
@@ -1908,7 +2311,8 @@ mod tests {
         for (slot, expected_panel) in [
             (7usize, NativeLobbyPanel::ShopRecharge),
             (9, NativeLobbyPanel::ShopRecharge),
-            (39, NativeLobbyPanel::ShopRecharge),
+            (39, NativeLobbyPanel::Exchange),
+            (26, NativeLobbyPanel::LadderTask),
             (84, NativeLobbyPanel::Blueprints),
             (21, NativeLobbyPanel::RoleInfo),
             (22, NativeLobbyPanel::RoleInfo),
@@ -1925,23 +2329,44 @@ mod tests {
         ));
         assert!(matches!(
             bindings.action(&click(slot_entities[&112])),
-            Some(LobbyAction::EnterPersonalIsland)
+            Some(LobbyAction::AskEnterBase)
+        ));
+        assert!(matches!(
+            bindings.action(&click(slot_entities[&44])),
+            Some(LobbyAction::OpenUnion)
         ));
         assert!(matches!(
             bindings.action(&click(slot_entities[&130])),
             Some(LobbyAction::ShowLobbyHelp)
         ));
-        assert!(matches!(
-            bindings.action(&click(slot_entities[&68])),
-            Some(LobbyAction::OpenWarChoice(0))
-        ));
-        assert!(matches!(
-            bindings.action(&click(slot_entities[&81])),
-            Some(LobbyAction::OpenWarChoice(0))
-        ));
-        assert!(matches!(
-            bindings.action(&click(slot_entities[&122])),
-            Some(LobbyAction::OpenWarChoice(1))
-        ));
+        for slot in [68, 81, 122] {
+            assert!(matches!(
+                bindings.action(&click(slot_entities[&slot])),
+                Some(LobbyAction::NotAvailable)
+            ));
+        }
+    }
+
+    #[test]
+    fn every_substitution_has_a_reason() {
+        fn has(node: &UiPanelNodeDto, name: &str) -> bool {
+            node.name == name || node.children.iter().any(|child| has(child, name))
+        }
+        let mut seen = HashSet::new();
+        for substitution in SUBSTITUTIONS {
+            let Substitution {
+                panel,
+                button,
+                reason,
+                ..
+            } = substitution;
+            assert!(!reason.trim().is_empty(), "{button} has no reason");
+            assert!(seen.insert((panel, button)), "{button} is listed twice");
+            let doc = load_ui_panel_doc(&format!("ui_panels/{panel}.json")).unwrap();
+            assert!(has(&doc.root, button), "{panel} has no {button}");
+            if let Instead::Opens(target) = substitution.instead {
+                load_ui_panel_doc(&format!("ui_panels/{}.json", target.name())).unwrap();
+            }
+        }
     }
 }

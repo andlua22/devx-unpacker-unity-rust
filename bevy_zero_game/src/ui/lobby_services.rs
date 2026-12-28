@@ -1,4 +1,4 @@
-//! Interactive config-backed document preparers, click binders, and tests for all 17
+//! Interactive config-backed document preparers, click binders, and tests for the
 //! native `MainPanel` destination prefabs (`ShopOutBattlePanel`, `TalentPanel1`,
 //! `BluePrintBuildPanel`, `AchievementPanel`, `FriendPanel`, `JunTuanJoinPanel`,
 //! `LeaderboardPanel`, `ChatPanel`, `ActivityNewPanel`, and promotional/appearance screens).
@@ -2793,10 +2793,6 @@ fn prepare_shop_recharge_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) -> 
         (5, 3280, 640, "$49.99"),
         (6, 6480, 1280, "$99.99"),
     ];
-    let claimed = ctx
-        .store_mgr
-        .map(|s| &s.claimed_recharge_packs[..])
-        .unwrap_or(&[]);
     let icons = list_ui_icon_assets("shop");
     let mut cell_btns = Vec::new();
     let mut queued = Vec::new();
@@ -2807,9 +2803,9 @@ fn prepare_shop_recharge_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) -> 
             let (id, amount, bonus, price_str) = packs[idx];
             cell.is_interactive = true;
             cell.widget_kind = Some("Button".to_owned());
-            let first = !claimed.contains(&id);
-            set_node_active_all(cell, "m_first", first);
-            set_node_active_all(cell, "m_zeng", first);
+            // Nothing was ever bought, so every pack still shows its first bonus.
+            set_node_active_all(cell, "m_first", true);
+            set_node_active_all(cell, "m_zeng", true);
             set_node_active_all(cell, "m_limit", false);
             set_node_text(cell, "txt_first", "First 2x");
             set_node_text(cell, "txt_token_num", &format!("{amount} Coupons"));
@@ -2827,6 +2823,192 @@ fn prepare_shop_recharge_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) -> 
     }
     apply_queued_cell_icons(doc, queued);
     cell_btns
+}
+
+/// Empties the texts of these nodes: in the prefab they stand for what a
+/// server sends.
+fn blank_texts(node: &mut UiPanelNodeDto, names: &[&str]) {
+    if names.contains(&node.name.as_str())
+        && let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = node.graphic
+    {
+        text.clear();
+    }
+    for child in &mut node.children {
+        blank_texts(child, names);
+    }
+}
+
+/// Removes the sample rows of every node with one of these names.
+fn empty_rows(node: &mut UiPanelNodeDto, holders: &[&str]) {
+    if holders.contains(&node.name.as_str()) {
+        node.children.clear();
+        return;
+    }
+    for child in &mut node.children {
+        empty_rows(child, holders);
+    }
+}
+
+/// The same for the `content` of these scroll lists.
+fn empty_lists(node: &mut UiPanelNodeDto, lists: &[&str]) {
+    if lists.contains(&node.name.as_str()) {
+        empty_rows(node, &["content"]);
+        return;
+    }
+    for child in &mut node.children {
+        empty_lists(child, lists);
+    }
+}
+
+/// `SC.UI.LobbyMarketPanel` with nothing listed: there is no market server.
+fn prepare_lobby_market_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) {
+    sanitize_and_localize_tree(&mut doc.root, ctx.l10n);
+    set_node_active_all(&mut doc.root, "m_shangjia_content", false);
+    empty_lists(&mut doc.root, &["scp_items", "scp_search"]);
+    empty_rows(&mut doc.root, &["m_menu_content"]);
+    set_node_text(&mut doc.root, "txt_myq", &ctx.profile.diamond.to_string());
+    set_node_text(&mut doc.root, "txt_coupon", &ctx.profile.coupons.to_string());
+}
+
+/// `SC.UI.LadderTaskPanel`, read only. Its pages are tasks, rewards and the
+/// exchange (`Tab2PageEnum`, the tasks first); levels, tasks and goods come
+/// from a server, so they stay empty.
+fn prepare_ladder_task_panel_doc(
+    doc: &mut UiPanelDoc,
+    ui_state: &MainLobbyUiState,
+    ctx: &LobbySvcView,
+) {
+    sanitize_and_localize_tree(&mut doc.root, ctx.l10n);
+    empty_lists(
+        &mut doc.root,
+        &[
+            "scp_ladder_lavel_award",
+            "scp_week",
+            "scp_week_task",
+            "scp_season_task",
+            "scp_normal_shop",
+            "scp_gift_preview",
+        ],
+    );
+    blank_texts(
+        &mut doc.root,
+        &[
+            "txt_seasonTime",
+            "txt_saiji",
+            "txt_saiji_time",
+            "txt_level",
+            "txt_exp",
+            "txt_exp_progress",
+            "txt_weekProgress_des",
+            "txt_week_progress",
+            "txt_season_progress",
+            "txt_des",
+            "txt_haveNum",
+            "txt_convertMoneyNum",
+            "txt_LadderCupon",
+            "txt_selectGiftBag",
+        ],
+    );
+    // The bonus badge of the week's tasks is a server's too.
+    if let Some(week) = find_panel_node_mut(&mut doc.root, "m_week_content")
+        && let Some(picture) = find_panel_node_mut(week, "RawImage")
+    {
+        set_node_active_all(picture, "Image (1)", false);
+    }
+    for sample in [
+        "m_stage",
+        "SelectDes",
+        "m_awardItem_Icon",
+        "m_touxiangk",
+        "m_tryOn_Tips",
+        "m_select_ItemDes",
+        "m_exp_item",
+        "m_seasonExp_item",
+        "m_already_get",
+        "m_task_red",
+        "btn_ladder_red",
+        "btn_convert_red",
+        "m_week_red",
+        "m_season_red",
+    ] {
+        set_node_active_all(&mut doc.root, sample, false);
+    }
+    // Nobody has bought the track: its button lies where "claim all" would.
+    if let Some(rewards) = find_panel_node_mut(&mut doc.root, "m_Ladder_page") {
+        set_node_active_all(rewards, "btn_all_get", false);
+    }
+    set_node_text(&mut doc.root, "txt_coupons", &ctx.profile.coupons.to_string());
+
+    let page = ui_state.native_panel_page;
+    for (index, (tab, body)) in [
+        ("btn_task", "m_task_page"),
+        ("btn_ladder", "m_Ladder_page"),
+        ("btn_convert_shop", "m_convert_page"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let shown = index as i32 == page;
+        set_btn_toggle_state(&mut doc.root, tab, shown);
+        set_node_active_all(&mut doc.root, body, shown);
+    }
+    let season = ui_state.native_secondary_idx == 1;
+    set_btn_toggle_state(&mut doc.root, "btn_week", !season);
+    set_btn_toggle_state(&mut doc.root, "btn_season", season);
+    set_node_active_all(&mut doc.root, "m_week_content", !season);
+    set_node_active_all(&mut doc.root, "m_season_content", season);
+}
+
+/// `SC.UI.TeQuanLanZuanPanel` for somebody who has claimed nothing: the prefab
+/// lays each "claimed" state and each tooltip over its claim button.
+fn prepare_blue_diamond_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) {
+    sanitize_and_localize_tree(&mut doc.root, ctx.l10n);
+    for state in [
+        "btn_received",
+        "btn_getednewmangift",
+        "btn_gettedyeargift",
+        "btn_gettedhaohua",
+        "btn_renewlanzuan",
+        "m_tipsyearinfo",
+        "m_tipshaohuainfo",
+    ] {
+        set_node_active_all(&mut doc.root, state, false);
+    }
+    // "Cannot be claimed", written across the claim button; its "?" stays.
+    blank_texts(&mut doc.root, &["m_tipsyear", "m_tipshaohua"]);
+}
+
+/// `SC.UI.JunTuanInforPanel` for a member. The profile holds the legion's
+/// name only; members, rank and notice are a server's and stay empty.
+fn prepare_union_info_panel_doc(
+    doc: &mut UiPanelDoc,
+    ui_state: &MainLobbyUiState,
+    ctx: &LobbySvcView,
+) {
+    sanitize_and_localize_tree(&mut doc.root, ctx.l10n);
+    empty_lists(&mut doc.root, &["scp_member", "scp_items"]);
+    blank_texts(
+        &mut doc.root,
+        &["txt_lv", "txt_1", "txt_2", "txt_3", "txt_4", "txt_notice"],
+    );
+    set_node_active_all(&mut doc.root, "m_red_dot", false);
+    set_node_text(
+        &mut doc.root,
+        "txt_unionName",
+        &ctx.profile.lobby_meta.legion_name,
+    );
+    let info = ui_state.native_panel_page == 1;
+    set_btn_toggle_state(&mut doc.root, "btn_UnionMember", !info);
+    set_btn_toggle_state(&mut doc.root, "btn_UnionInfo", info);
+    set_node_active_all(&mut doc.root, "m_unionMember", !info);
+    set_node_active_all(&mut doc.root, "m_UnionInfo", info);
+}
+
+/// `SC.UI.VendingExchangePanel`: coupons for trade coupons.
+fn prepare_exchange_panel_doc(doc: &mut UiPanelDoc, ctx: &LobbySvcView) {
+    sanitize_and_localize_tree(&mut doc.root, ctx.l10n);
+    set_node_text(&mut doc.root, "txt_coupon_num", &ctx.profile.coupons.to_string());
+    set_node_text(&mut doc.root, "txt_split_num", "0");
 }
 
 fn prepare_misc_lobby_panel_doc(
@@ -2848,17 +3030,10 @@ fn prepare_misc_lobby_panel_doc(
             ] {
                 set_node_active_all(&mut doc.root, hide, false);
             }
-            set_node_text(&mut doc.root, "txt_tiaojian", "Daily survival pack ready to claim");
-            set_node_text(&mut doc.root, "txt_num", "250");
-            set_node_text(&mut doc.root, "txt_presentPrice", "FREE");
-        }
-        NativeLobbyPanel::LadderNotice => {
-            if let Some(close_btn) = find_panel_node_mut(&mut doc.root, "btn_close") {
-                close_btn.active_self = true;
-                close_btn.is_interactive = true;
-                close_btn.widget_kind = Some("Button".to_owned());
-                resize_node_canvas_rect(close_btn, [1760.0, 32.0, 88.0, 88.0]);
-            }
+            // The pack is paid and nothing is sold: no price, count or "ready"
+            // line of our own.
+            blank_texts(&mut doc.root, &["txt_tiaojian", "txt_num"]);
+            set_node_text(&mut doc.root, "txt_presentPrice", ctx.l10n.tr("购买"));
         }
         NativeLobbyPanel::FirstPunch => {
             let duration = ctx
@@ -2873,7 +3048,8 @@ fn prepare_misc_lobby_panel_doc(
             set_node_text(&mut doc.root, "txt_number", "500");
         }
         NativeLobbyPanel::Privilege | NativeLobbyPanel::BlueDiamond => {
-            set_node_text(&mut doc.root, "txt_remain_time", "Survivor Pass Active");
+            // Nobody holds a subscription, so no time of one remains.
+            blank_texts(&mut doc.root, &["txt_remain_time"]);
             set_node_text(&mut doc.root, "name", "Daily Gold Crate");
             set_node_text(&mut doc.root, "txt_num", "x1");
         }
@@ -2891,12 +3067,6 @@ fn prepare_misc_lobby_panel_doc(
                 "txt_desc",
                 "Pure Bevy 0.20 Survival Server • 100P UDP Island Ready",
             );
-        }
-        NativeLobbyPanel::LobbyMarket => {
-            set_node_active_all(&mut doc.root, "m_shangjia_content", false);
-            set_node_text(&mut doc.root, "txt_myq", &ctx.profile.diamond.to_string());
-            set_node_text(&mut doc.root, "txt_coupon", &ctx.profile.coupons.to_string());
-            set_node_text(&mut doc.root, "txt_name", "Player Trade Stall");
         }
         _ => {}
     }
@@ -3054,6 +3224,11 @@ pub(super) fn spawn_configured_native_panel(
         NativeLobbyPanel::Activity => {
             activity_cells = prepare_activity_panel_doc(&mut doc, ui_state, &view);
         }
+        NativeLobbyPanel::LobbyMarket => prepare_lobby_market_panel_doc(&mut doc, &view),
+        NativeLobbyPanel::LadderTask => prepare_ladder_task_panel_doc(&mut doc, ui_state, &view),
+        NativeLobbyPanel::UnionInfo => prepare_union_info_panel_doc(&mut doc, ui_state, &view),
+        NativeLobbyPanel::Exchange => prepare_exchange_panel_doc(&mut doc, &view),
+        NativeLobbyPanel::BlueDiamond => prepare_blue_diamond_panel_doc(&mut doc, &view),
         other => prepare_misc_lobby_panel_doc(&mut doc, other, &view),
     }
 
@@ -3166,8 +3341,9 @@ pub(super) fn spawn_configured_native_panel(
                 "btn_back",
                 LobbyAction::OpenNativePanel(NativeLobbyPanel::Shop),
             );
-            for (cell_name, pack_id) in recharge_cells {
-                bindings.bind_all(&bound, &cell_name, LobbyAction::PurchaseRechargePack(pack_id));
+            // A payment: nothing is charged and nothing given.
+            for (cell_name, _) in recharge_cells {
+                bindings.bind_all(&bound, &cell_name, LobbyAction::NotAvailable);
             }
         }
         NativeLobbyPanel::RoleInfo => {
@@ -3347,10 +3523,6 @@ pub(super) fn spawn_configured_native_panel(
                 "btn_back",
                 LobbyAction::OpenNativePanel(NativeLobbyPanel::Talent),
             );
-            bindings.bind_all(&bound, "btn_open_one", LobbyAction::DrawTalentPoints(0));
-            bindings.bind_all(&bound, "btn_open_ten", LobbyAction::DrawTalentPoints(1));
-            bindings.bind_all(&bound, "btn_buyonegold", LobbyAction::DrawTalentPoints(2));
-            bindings.bind_all(&bound, "btn_buyfivegold", LobbyAction::DrawTalentPoints(3));
             for btn_curr in ["btn_add_coupon", "btn_myq"] {
                 bindings.bind_all(
                     &bound,
@@ -3494,24 +3666,70 @@ pub(super) fn spawn_configured_native_panel(
                 bindings.bind_all(&bound, &btn_name, act);
             }
             bindings.bind_all(&bound, "btn_receive", LobbyAction::ClaimDailySignIn);
-            bindings.bind_all(&bound, "btn_convertcdk", LobbyAction::RedeemCdkCode);
-            for spin_btn in ["btn_open1", "btn_open10"] {
-                bindings.bind_all(&bound, spin_btn, LobbyAction::SpinActivityWheel);
+        }
+        NativeLobbyPanel::LadderTask => {
+            for (name, page) in [("btn_task", 0), ("btn_ladder", 1), ("btn_convert_shop", 2)] {
+                bindings.bind_all(&bound, name, LobbyAction::SetNativePanelPage(page));
+            }
+            for (name, page) in [("btn_week", 0), ("btn_season", 1)] {
+                bindings.bind_all(&bound, name, LobbyAction::SetNativePanelSubPage(page));
+            }
+            bindings.bind_all(
+                &bound,
+                "btn_coupons",
+                LobbyAction::OpenNativePanel(NativeLobbyPanel::ShopRecharge),
+            );
+            // Paid and server actions: they grant and charge nothing.
+            for name in [
+                "btn_LadderCupon",
+                "btn_buy",
+                "btn_buyLevel",
+                "btn_buy_ladder",
+                "btn_buy_Ladder",
+                "btn_all_get",
+                "btn_getweekAward",
+                "btn_getseasonAward",
+                "btn_reduce",
+                "btn_add",
+                "btn_max",
+                "btn_duihuan",
+            ] {
+                bindings.bind_all(&bound, name, LobbyAction::NotAvailable);
             }
         }
-        NativeLobbyPanel::DailyGift => {
-            bindings.bind_all(&bound, "btn_GotoConvert", LobbyAction::ClaimDailyGift);
+        NativeLobbyPanel::UnionInfo => {
+            bindings.bind_all(&bound, "btn_UnionMember", LobbyAction::SetNativePanelPage(0));
+            bindings.bind_all(&bound, "btn_UnionInfo", LobbyAction::SetNativePanelPage(1));
+            for name in [
+                "btn_apply",
+                "btn_clean",
+                "ckb_auto",
+                "btn_recruit",
+                "btn_dissolve",
+                "btn_exit",
+                "btn_fixed",
+                "btn_changeName",
+            ] {
+                bindings.bind_all(&bound, name, LobbyAction::NotAvailable);
+            }
         }
-        NativeLobbyPanel::FirstPunch => {
-            bindings.bind_all(&bound, "btn_punch", LobbyAction::ClaimFirstPunch);
+        NativeLobbyPanel::Exchange => {
+            for name in ["btn_confirm", "btn_up", "btn_down", "btn_help"] {
+                bindings.bind_all(&bound, name, LobbyAction::NotAvailable);
+            }
         }
-        NativeLobbyPanel::LadderNotice => {
-            bindings.bind_all(&bound, "btn_goto", LobbyAction::OpenWarChoice(0));
+        NativeLobbyPanel::LobbyMarket => {
+            for name in [
+                "btn_changemoney",
+                "btn_publicnotice",
+                "btn_openBuy",
+                "btn_search",
+                "btn_close_search",
+            ] {
+                bindings.bind_all(&bound, name, LobbyAction::NotAvailable);
+            }
         }
         NativeLobbyPanel::Privilege | NativeLobbyPanel::BlueDiamond => {
-            for btn in ["btn_get_all", "btn_receive", "btn_receiveAll"] {
-                bindings.bind_all(&bound, btn, LobbyAction::ClaimVipDaily);
-            }
             bindings.bind_all(
                 &bound,
                 "m_goto_shop",
@@ -3523,9 +3741,11 @@ pub(super) fn spawn_configured_native_panel(
         }
         _ => {}
     }
+    bindings.bind_substitutions(&bound);
 
     if let Some(entity) = bound.by_canvas_path("") {
-        root.commands().entity(entity).insert(bindings);
+        // As on MainPanel, so a scenario can click the buttons by name.
+        root.commands().entity(entity).insert((bindings, bound.clone()));
     }
     Some(())
 }
@@ -3597,6 +3817,9 @@ mod tests {
             (NativeLobbyPanel::Face, "FacePanel"),
             (NativeLobbyPanel::Community, "CommunityEntrancePanel"),
             (NativeLobbyPanel::LobbyMarket, "LobbyMarketPanel"),
+            (NativeLobbyPanel::LadderTask, "LadderTaskPanel"),
+            (NativeLobbyPanel::UnionInfo, "JunTuanInforPanel"),
+            (NativeLobbyPanel::Exchange, "VendingExchangePanel"),
         ] {
             let mut doc = load_ui_panel_doc(&format!("ui_panels/{file}.json")).unwrap();
             match panel {
@@ -3666,6 +3889,14 @@ mod tests {
                 NativeLobbyPanel::Activity => {
                     prepare_activity_panel_doc(&mut doc, &ui_state, &ctx);
                 }
+                NativeLobbyPanel::LobbyMarket => prepare_lobby_market_panel_doc(&mut doc, &ctx),
+                NativeLobbyPanel::LadderTask => {
+                    prepare_ladder_task_panel_doc(&mut doc, &ui_state, &ctx);
+                }
+                NativeLobbyPanel::UnionInfo => {
+                    prepare_union_info_panel_doc(&mut doc, &ui_state, &ctx);
+                }
+                NativeLobbyPanel::Exchange => prepare_exchange_panel_doc(&mut doc, &ctx),
                 other => prepare_misc_lobby_panel_doc(&mut doc, other, &ctx),
             }
             let mut texts = Vec::new();

@@ -13,10 +13,9 @@
       ]
     },
     {
-      "reason": "Not loaded yet: memory/step10-plan.md names it in P-10.",
+      "reason": "OnPassCheck [ARM64 0x17E55EC] shows it only when the server's ladder info has task type 0 and LADDER_NOTICE_SHOW_KEY is 1. No server sends that info, so the pass button opens LadderTaskPanel.",
       "panels": [
-        "JunTuanInforPanel",
-        "LadderTaskPanel"
+        "LadderNoticePanel"
       ]
     },
     {
@@ -295,7 +294,6 @@
         "UnionMemberInfo",
         "UpdatePanel",
         "VendingBuyPanel",
-        "VendingExchangePanel",
         "VendingPanel",
         "VendingRecordPanel",
         "WarEndPanel",

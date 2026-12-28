@@ -569,12 +569,7 @@ pub fn apply_panel_default_view_rules(
             }
         }
         "MainPanel" => {
-            for extra in [
-                "m_posture_tip",
-                "btn_Back_to_game",
-                "btn_Gm",
-                "btn_openserver",
-            ] {
+            for extra in ["m_posture_tip", "btn_Back_to_game", "btn_Gm"] {
                 opts.hidden_nodes.insert(extra.to_owned());
             }
         }

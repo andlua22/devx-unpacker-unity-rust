@@ -359,7 +359,18 @@ fn slot_node(world: &mut World, panel: &str, slot: usize) -> Result<Entity, Stri
         .ok_or_else(|| format!("{panel} has no node in slot {slot}"))
 }
 
+/// The node of that name, or else the child that takes its clicks: a toggle
+/// with no size of its own is clicked on its picture.
 fn named_node(world: &mut World, panel: &str, node: &str) -> Result<Entity, String> {
+    let hitbox = world
+        .query::<(Entity, &BoundNodeButtonMeta)>()
+        .iter(world)
+        .filter(|(_, meta)| meta.panel_name == panel && meta.node_name == node)
+        .map(|(entity, _)| entity)
+        .collect::<Vec<_>>();
+    if let Some(&entity) = hitbox.iter().find(|&&entity| visible(world, entity)) {
+        return Ok(entity);
+    }
     world
         .query::<&BoundUiPanel>()
         .iter(world)

@@ -278,7 +278,6 @@ pub struct StoreMgr {
     pub selected_instance_id: Option<i32>,
     pub bought_counts: HashMap<i32, i32>,
     pub equipped_by_cat: HashMap<u8, i32>,
-    pub claimed_recharge_packs: Vec<u32>,
 }
 
 impl Default for StoreMgr {
@@ -297,7 +296,6 @@ impl Default for StoreMgr {
             selected_instance_id: None,
             bought_counts: HashMap::new(),
             equipped_by_cat: HashMap::from([(StoreCategory::Fashion as u8, -100)]),
-            claimed_recharge_packs: Vec::new(),
         }
     }
 }
@@ -1975,31 +1973,6 @@ impl StoreMgr {
         }
         profile.coupons += coupon_gain;
         Ok(format!("Dismantled item for +{coupon_gain} Coupons!"))
-    }
-
-    pub fn purchase_recharge_pack(&mut self, pack_id: u32, profile: &mut PlayerProfileSave) -> u64 {
-        const PACKS: &[(u32, u64, u64)] = &[
-            (1, 60, 60),
-            (2, 300, 150),
-            (3, 680, 220),
-            (4, 1280, 320),
-            (5, 3280, 640),
-            (6, 6480, 1280),
-        ];
-        let (base, first_bonus) = PACKS
-            .iter()
-            .find(|&&(id, _, _)| id == pack_id)
-            .map(|&(_, b, fb)| (b, fb))
-            .unwrap_or((60, 0));
-        let bonus = if self.claimed_recharge_packs.contains(&pack_id) {
-            0
-        } else {
-            self.claimed_recharge_packs.push(pack_id);
-            first_bonus
-        };
-        let total = base + bonus;
-        profile.coupons += total;
-        total
     }
 }
 
