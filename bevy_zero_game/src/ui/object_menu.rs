@@ -100,7 +100,7 @@ impl RowNames {
 #[derive(Resource, Default)]
 pub(super) struct ObjectMenu {
     pub open_on: Option<u32>,
-    /// What each shown row does, by its node.
+    /// What a click on each node of a shown row does.
     rows: Vec<(Entity, Row)>,
 }
 
@@ -110,8 +110,9 @@ pub(super) struct ObjectColumn {
     pub root: Option<Entity>,
     /// The text of `txt_aimedBtnsTopName`.
     title: Option<Entity>,
-    /// Each row and the text of its label.
-    rows: Vec<(Entity, Entity)>,
+    /// Each row, the text of its label and every node of it that takes a
+    /// click: the pointer lands on the row's child image, not on the row.
+    rows: Vec<(Entity, Entity, Vec<Entity>)>,
 }
 
 impl ObjectColumn {
@@ -123,11 +124,11 @@ impl ObjectColumn {
             .iter()
             .filter(|node| panel.all("b").contains(node))
             .filter_map(|&row| {
-                let label = panel
-                    .subtree_entities(row)
-                    .into_iter()
+                let parts = panel.subtree_entities(row);
+                let label = *parts
+                    .iter()
                     .find(|node| panel.all("txt_btnFonts").contains(node))?;
-                Some((row, text_of(label)))
+                Some((row, text_of(label), parts))
             })
             .collect();
         Self {
@@ -193,7 +194,7 @@ pub(super) fn update_object_menu(
         write(title, structure_name(part, &configs, &l10n));
     }
     let mut shown = Vec::new();
-    for (index, &(node, label)) in panel.object.rows.iter().enumerate() {
+    for (index, &(node, label, ref parts)) in panel.object.rows.iter().enumerate() {
         let row = rows.get(index).copied();
         BoundUiPanel::set_entity_active(node, row.is_some(), &mut visibility, &mut layout);
         let Some(row) = row else {
@@ -206,7 +207,7 @@ pub(super) fn update_object_menu(
             value = format!("{value} [{key}]");
         }
         write(label, value);
-        shown.push((node, row));
+        shown.extend(parts.iter().map(|&part| (part, row)));
     }
     menu.rows = shown;
 }
@@ -389,6 +390,93 @@ mod tests {
         IntoSystem::into_system(handle_native_battle_panel_clicks).initialize(&mut world);
         IntoSystem::into_system(ask_demolish).initialize(&mut world);
         IntoSystem::into_system(answer_demolish).initialize(&mut world);
+    }
+
+    /// The prepared `BattlePanel` as the HUD spawns it, with the systems of
+    /// its object column over the structures given.
+    fn column_app(structures: &[ReplicatedStructure]) -> App {
+        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+        prepare_battle_panel_doc(&mut doc);
+        doc.textures.clear();
+        let options = battle_panel_options(Vec2::new(1920.0, 1080.0), 1.0);
+        let mut app = App::new();
+        app.add_plugins((bevy::app::TaskPoolPlugin::default(), AssetPlugin::default()))
+            .init_resource::<crate::ui::panel_loader::UiPreviewInteractionState>()
+            .init_resource::<NetClientState>()
+            .init_resource::<SurvivalSessionState>()
+            .init_resource::<NextState<AppState>>()
+            .init_resource::<GameConfigs>()
+            .init_resource::<CraftUiCatalog>()
+            .init_resource::<LocalizationDb>()
+            .init_resource::<PlayerProfileSave>()
+            .init_resource::<RowNames>()
+            .init_resource::<ObjectMenu>()
+            .init_resource::<Modals>()
+            .add_message::<BoundUiClick>()
+            .add_message::<OpenPortedAbout>()
+            .add_message::<DemolishAsked>()
+            .add_systems(
+                Startup,
+                move |mut commands: Commands, assets: Res<AssetServer>| {
+                    let mut object = None;
+                    commands.spawn(Node::default()).with_children(|root| {
+                        let font = bevy::text::FontSource::sans_serif();
+                        let bound = crate::ui::panel_loader::spawn_retained_panel_into(
+                            root, &doc, &assets, None, &font, &options,
+                        );
+                        object = Some(ObjectColumn::bind(&bound));
+                    });
+                    commands.spawn(OperatesPanel {
+                        root: None,
+                        upgrade_btn: None,
+                        hammer: None,
+                        object: object.unwrap(),
+                    });
+                },
+            )
+            .add_systems(Update, (click_object_menu, update_object_menu).chain());
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        for part in structures {
+            client.structures.insert(part.id, part.clone());
+        }
+        app
+    }
+
+    /// The nodes of each row of the column that take a click, the row first.
+    fn row_buttons(app: &mut App) -> Vec<Vec<Entity>> {
+        let mut columns = app.world_mut().query::<&OperatesPanel>();
+        let column = columns.single(app.world()).unwrap();
+        let rows = column.object.rows.clone();
+        let takes_a_click = |part: &Entity| {
+            app.world()
+                .get::<crate::ui::panel_loader::BoundNodeButtonMeta>(*part)
+                .is_some()
+        };
+        rows.iter()
+            .map(|(_, _, parts)| parts.iter().copied().filter(takes_a_click).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_click_on_a_row_s_child_image_does_the_row() {
+        let mut app = column_app(&[part(BuildPieceKind::Wall, 1, false)]);
+        app.world_mut().resource_mut::<ObjectMenu>().open_on = Some(1);
+        app.update();
+        // The second row of a wall is Demolish. A real pointer lands on the
+        // last node over it, its child.
+        let row = row_buttons(&mut app)[1].clone();
+        assert!(row.len() > 1, "the row has a child that takes the click");
+        app.world_mut().trigger(bevy::ui_widgets::Activate {
+            entity: row[row.len() - 1],
+        });
+        app.update();
+        let asked: Vec<_> = app
+            .world_mut()
+            .resource_mut::<Messages<DemolishAsked>>()
+            .drain()
+            .collect();
+        assert_eq!(asked, [DemolishAsked(1)]);
+        assert_eq!(app.world().resource::<ObjectMenu>().open_on, None);
     }
 
     #[test]
