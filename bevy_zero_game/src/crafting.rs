@@ -23,6 +23,11 @@ const ACCOUNT_ITEM_TYPES: [i32; 28] = [
 
 /// The ids under 100 are currencies, points, cards and horns, except the two
 /// defibrillators a downed player uses in a match. [designed]
+///
+/// Open: item 4 (重启徽章) is refused with the rest, though its description also
+/// says it is spent in a match, and two battle vending shops take it as their price
+/// (ShopCfg 20043 and 20062). Which container holds it is unknown, so decide before
+/// vending machines are ported.
 const DEFIBRILLATOR_IDS: [i32; 2] = [8, 99];
 
 /// The ItemCfg rows named 兑换券 that no type, depot or shop row marks: the vouchers
