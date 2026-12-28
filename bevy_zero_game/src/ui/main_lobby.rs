@@ -3954,6 +3954,41 @@ mod establish_tests {
     }
 
     #[test]
+    fn a_claim_only_the_server_holds_is_recorded_and_handed_over() {
+        let file = format!("devx-held-claim-{}.json", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        let mut app = character_action_app(path.clone());
+        app.insert_resource(crate::config::load_small_configs_for_tests());
+        {
+            let mut profile = app.world_mut().resource_mut::<PlayerProfileSave>();
+            profile.activate_role("ClaimAcc", 10);
+            profile.complete_role_creation("ClaimAcc", 10);
+        }
+        test_server::connect(&mut app);
+        let claim_next = |app: &mut App| {
+            act(app, LobbyAction::ClaimAchievementReward);
+            test_server::answer(app);
+            app.world().resource::<PlayerProfileSave>().clone()
+        };
+        let before = app.world().resource::<PlayerProfileSave>().clone();
+        let first = claim_next(&mut app);
+        assert_eq!(first.lobby_meta.claimed_achievement_ids.len(), 1);
+        // The answer never got here: the profile is as it was before it.
+        *app.world_mut().resource_mut::<PlayerProfileSave>() = before;
+        let again = claim_next(&mut app);
+        assert_eq!(again.lobby_meta, first.lobby_meta);
+        assert_eq!(again.lobby_store_items, first.lobby_store_items);
+        assert_eq!(
+            (again.gold, again.coupons, again.diamond),
+            (first.gold, first.coupons, first.diamond)
+        );
+        // So the next claim moves on to the next achievement.
+        let next = claim_next(&mut app);
+        assert_eq!(next.lobby_meta.claimed_achievement_ids.len(), 2);
+        std::fs::remove_file(path).ok();
+    }
+
+    #[test]
     fn the_mail_button_opens_the_ported_panel() {
         use crate::ported::runtime::OpenPorted;
 

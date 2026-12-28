@@ -363,7 +363,8 @@ fn stand_in_server(
     }
 }
 
-/// Hands out a reward once the GlobalServer has paid its money.
+/// Hands out a reward once the GlobalServer has paid its money, or when it
+/// says it paid before and the mail here still waits.
 fn take_claim_replies(
     mut wallet: MessageReader<WalletReply>,
     mut replies: MessageWriter<MailReply>,
@@ -387,7 +388,7 @@ fn take_claim_replies(
         let id = reply.request.target_id;
         let of_all = all.waiting.contains(&id);
         all.waiting.retain(|&w| w != id);
-        if reply.accepted
+        if reply.hands_over()
             && let Some(mail) = server.0.iter_mut().find(|m| m.id == id)
             && mail.can_get_reward
         {
@@ -1987,6 +1988,26 @@ mod tests {
         assert_eq!(ids(&mut app), [3, 2]);
         assert_eq!(label(&mut app, slot::TXT_MAIL_NAME), "title 2");
         assert!(cell_shows(&mut app, 2, cell_slot::IS_SELECT));
+    }
+
+    /// A GlobalServer that paid these claims before.
+    fn holds_claims(mut gs: ResMut<Client2Gs>, profile: Res<PlayerProfileSave>) {
+        for asked in gs.asked() {
+            let paid = crate::net::wallet::ALREADY_CLAIMED.to_owned();
+            gs.answer_wallet(asked.op, asked.target_id, false, Balance::of(&profile), paid);
+        }
+    }
+
+    #[test]
+    fn a_mail_only_the_server_holds_as_claimed_is_handed_over() {
+        let mut app = opened(vec![mail(1, false, true)]);
+        app.add_systems(Update, holds_claims.before(pay_claims));
+        let before = gold(&app);
+        click(&mut app, slot::BTN_CAN_GET_AWARD);
+        assert_eq!(meta(&app).claimed_mail_ids, [1]);
+        assert_eq!(popup(&app), Some(vec![101]));
+        assert!(active(&mut app, slot::BTN_YET_GET_AWARD));
+        assert_eq!(gold(&app), before, "the money is not paid again");
     }
 
     #[test]

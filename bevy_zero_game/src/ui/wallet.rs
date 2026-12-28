@@ -80,7 +80,7 @@ pub(crate) fn apply_wallet_replies(mut ctx: WalletCtx, mut out: MessageWriter<Wa
         ctx.profile.gold = u64::from(reply.balance.gold);
         ctx.profile.coupons = u64::from(reply.balance.coupons);
         ctx.profile.diamond = u64::from(reply.balance.diamond);
-        let message = if reply.accepted {
+        let message = if reply.hands_over() {
             deliver(&mut ctx, &reply.request).unwrap_or_else(|| reply.message.clone())
         } else {
             reply.message.clone()
@@ -116,9 +116,10 @@ fn deliver(ctx: &mut WalletCtx, request: &WalletRequest) -> Option<String> {
             None
         }
         LOBBY_OP_CLAIM_ACHIEVEMENT => {
-            if !ctx.profile.lobby_meta.claimed_achievement_ids.contains(&id) {
-                ctx.profile.lobby_meta.claimed_achievement_ids.push(id);
+            if ctx.profile.lobby_meta.claimed_achievement_ids.contains(&id) {
+                return None;
             }
+            ctx.profile.lobby_meta.claimed_achievement_ids.push(id);
             let title = crate::ui::main_lobby::achievement_title(&ctx.configs, &ctx.l10n, id);
             let grants = rewards::achievement_grants(&ctx.configs, &ctx.l10n, id);
             let summary = hand_over(ctx, &title, grants);
@@ -126,17 +127,19 @@ fn deliver(ctx: &mut WalletCtx, request: &WalletRequest) -> Option<String> {
         }
         LOBBY_OP_CLAIM_SIGNIN => {
             let day = id.max(0) as u32;
-            if !ctx.profile.lobby_meta.signed_in_days.contains(&day) {
-                ctx.profile.lobby_meta.signed_in_days.push(day);
+            if ctx.profile.lobby_meta.signed_in_days.contains(&day) {
+                return None;
             }
+            ctx.profile.lobby_meta.signed_in_days.push(day);
             let grants = rewards::sign_in_grants(&ctx.configs, &ctx.l10n, day);
             let summary = hand_over(ctx, &format!("7-Day Sign-In: Day {day}"), grants);
             Some(format!("Checked in Day {day} ({summary})!"))
         }
         LOBBY_OP_CLAIM_ACTIVITY => {
-            if !ctx.profile.lobby_meta.claimed_activity_ids.contains(&id) {
-                ctx.profile.lobby_meta.claimed_activity_ids.push(id);
+            if ctx.profile.lobby_meta.claimed_activity_ids.contains(&id) {
+                return None;
             }
+            ctx.profile.lobby_meta.claimed_activity_ids.push(id);
             let grants = rewards::activity_grants(&ctx.configs, &ctx.l10n, id);
             let summary = hand_over(ctx, &format!("Event Task #{id}"), grants);
             Some(format!("Claimed Event #{id} ({summary})!"))

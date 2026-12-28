@@ -22,6 +22,8 @@ pub const DISMANTLE_COUPONS: u32 = 10;
 pub const BLUEPRINT_EXPAND_GOLD: u64 = 200;
 /// The talent reset price when `cfg.TalentResetCfg` is empty. [designed]
 const TALENT_RESET_FALLBACK: u64 = 500;
+/// Said when a claim was paid before.
+pub const ALREADY_CLAIMED: &str = "Already claimed.";
 /// How many answered requests are kept per account, to answer a repeat. [designed]
 const ANSWERS_KEPT: usize = 32;
 /// The days of the sign-in panel.
@@ -151,6 +153,16 @@ pub struct WalletReply {
     pub accepted: bool,
     pub balance: Balance,
     pub message: String,
+}
+
+impl WalletReply {
+    /// Whether the client has to record and hand over what it asked for: the
+    /// server did it now, or it holds a claim that the client has no record
+    /// of. A role keeps that record and its items in one file, so without the
+    /// record it never got them. The money is not paid again. [designed]
+    pub fn hands_over(&self) -> bool {
+        self.accepted || self.message == ALREADY_CLAIMED
+    }
 }
 
 /// Whether `op` moves money, so that its answer carries a balance to take over.
@@ -414,7 +426,7 @@ impl WalletBook {
         let claim = |account: &mut Account, kind: &str, reward: Option<&Balance>| {
             let reward = *reward.ok_or_else(|| "Unknown reward.".to_owned())?;
             if !account.claimed.insert(format!("{kind}:{target_id}")) {
-                return Err("Already claimed.".to_owned());
+                return Err(ALREADY_CLAIMED.to_owned());
             }
             account.balance.add(reward);
             Ok("Claimed.".to_owned())
