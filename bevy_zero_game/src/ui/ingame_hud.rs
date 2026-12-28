@@ -2876,7 +2876,7 @@ fn update_battle_minimap_blips(
     for peer in client.visible_peers.values().filter(|peer| peer.player_id != local.player_id) {
         push_world(Vec2::new(peer.pos[0], peer.pos[2]), 5.0, Color::srgb(0.95, 0.52, 0.73));
     }
-    for e in client.enemies.values().filter(|enemy| map.show_bosses || !enemy.kind.is_world_boss()) {
+    for e in client.enemies.values() {
         if e.hp == 0 {
             continue;
         }
@@ -2888,7 +2888,7 @@ fn update_battle_minimap_blips(
         };
         push_world(Vec2::new(e.pos.x, e.pos.z), sz, col);
     }
-    for v in client.vehicles.values().filter(|vehicle| map.show_vehicles && vehicle.driver_id != local.player_id) {
+    for v in client.vehicles.values().filter(|vehicle| vehicle.driver_id != local.player_id) {
         let col = match v.kind {
             VehicleKind::CustomShopTank => Color::srgb(1.0, 0.72, 0.24),
             VehicleKind::HuracanSportsCar => Color::srgb(1.0, 0.38, 0.42),

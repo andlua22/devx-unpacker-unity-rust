@@ -2,15 +2,13 @@
 //! zoom/pan controls, live world markers (player, vehicles, bosses, structures, loot),
 //! `cfg.MapIconCfg.json` legend filtering, and custom tactical markers synced to the compass.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::picking::Pickable;
-use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
-use bevy::ui_widgets::{Activate, Button, observe};
 
 use crate::config::{BattleMapCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root};
 use crate::net::transport::NetClientState;
@@ -24,6 +22,7 @@ use crate::ui::panel_loader::{
 use crate::ui::widgets::{
     UiTextInput, UiTextInputChanged, attach_text_input_observers,
 };
+use crate::ui::alert_box::AlertMgr;
 use crate::war_choice::WarChoiceState;
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, TerrainColliderGrid, VehicleKind, map_world_spec,
@@ -77,10 +76,8 @@ impl MapMarkerKind {
 /// Player-placed tactical map pin rendered on `BattleMapPanel`, `BattleMinimap`, and compass.
 #[derive(Debug, Clone)]
 pub struct CustomMapMarker {
-    pub id: u32,
     pub world_xz: Vec2,
     pub kind: MapMarkerKind,
-    pub label: String,
 }
 
 /// Persistent in-game full-map & tactical marker controller resource.
@@ -91,13 +88,14 @@ pub struct BattleMapState {
     pub pan_offset: Vec2,
     pub selected_mark_kind: MapMarkerKind,
     pub mark_palette_open: bool,
-    pub show_vehicles: bool,
-    pub show_bosses: bool,
+    /// The "buildings not maintained" check box. With no cabinet in the port,
+    /// that is every building. [DESIGNED]
     pub show_structures: bool,
+    /// The map settings panel lies over the map.
+    pub settings_panel_open: bool,
     pub coord_x_text: String,
     pub coord_z_text: String,
     pub markers: Vec<CustomMapMarker>,
-    next_marker_id: u32,
     pub map_id: i32,
     pub map_center_xz: Vec2,
     pub world_half_extent: f32,
@@ -105,7 +103,6 @@ pub struct BattleMapState {
     pub flip_z: bool,
     pub(crate) artwork: Option<Handle<Image>>,
     pub(super) landmarks: Vec<landmarks::Landmark>,
-    pub map_title: String,
 }
 
 impl Default for BattleMapState {
@@ -127,11 +124,9 @@ impl BattleMapState {
             pan_offset: Vec2::ZERO,
             selected_mark_kind: MapMarkerKind::Attack,
             mark_palette_open: false,
-            show_vehicles: true,
-            show_bosses: true,
             show_structures: true,
+            settings_panel_open: false,
             markers: Vec::new(),
-            next_marker_id: 1,
             map_id: spec.map_id,
             map_center_xz: spec.map_center_xz,
             world_half_extent: spec.map_half_extent,
@@ -139,7 +134,6 @@ impl BattleMapState {
             flip_z: spec.map_flip_z,
             artwork: None,
             landmarks: Vec::new(),
-            map_title: spec.name_en.to_owned(),
             coord_x_text: format!("{:.0}", spec.spawn_xz.x),
             coord_z_text: format!("{:.0}", spec.spawn_xz.y),
         }
@@ -192,23 +186,18 @@ impl BattleMapState {
         )
     }
 
-    /// Adds a custom tactical marker clamped inside the active map bounds and returns its ID.
-    pub fn add_marker(&mut self, world_xz: Vec2, kind: MapMarkerKind) -> u32 {
+    /// Adds a custom tactical marker clamped inside the active map bounds.
+    pub fn add_marker(&mut self, world_xz: Vec2, kind: MapMarkerKind) {
         let min_b = self.map_center_xz - Vec2::splat(self.world_half_extent);
         let max_b = self.map_center_xz + Vec2::splat(self.world_half_extent);
         let clamped = world_xz.clamp(min_b, max_b);
         if self.markers.len() >= MAX_CUSTOM_MARKERS {
             self.markers.remove(0);
         }
-        let id = self.next_marker_id;
-        self.next_marker_id = self.next_marker_id.wrapping_add(1).max(1);
         self.markers.push(CustomMapMarker {
-            id,
             world_xz: clamped,
             kind,
-            label: format!("{} ({:.0}, {:.0})", kind.label(), clamped.x, clamped.y),
         });
-        id
     }
 
     pub fn delete_last_marker(&mut self) -> bool {
@@ -218,7 +207,103 @@ impl BattleMapState {
     pub fn clear_markers(&mut self) {
         self.markers.clear();
     }
+
+    /// Shuts the map with whatever lies over it.
+    fn close(&mut self) {
+        self.open = false;
+        self.mark_palette_open = false;
+        self.settings_panel_open = false;
+    }
+
+    fn zoom_by(&mut self, delta: f32) {
+        self.zoom = (self.zoom + delta).clamp(MIN_ZOOM, MAX_ZOOM);
+    }
+
+    /// A click on one of the check boxes. `false` when the port has nothing the
+    /// box could show or hide.
+    fn press_check_box(&mut self, name: &str) -> bool {
+        let structures = name == CHECK_STRUCTURES;
+        if structures {
+            self.show_structures = !self.show_structures;
+        }
+        structures
+    }
+
+    fn check_box_on(&self, name: &str) -> bool {
+        name == CHECK_STRUCTURES && self.show_structures
+    }
 }
+
+const MIN_ZOOM: f32 = 1.0;
+const MAX_ZOOM: f32 = 4.0;
+/// One press of the slider's buttons. [DESIGNED]
+const ZOOM_STEP: f32 = 0.5;
+/// The fill's left, width and top and the handle's top at a zoom, from where
+/// the prefab has them with the slider full. The fill shrinks about its middle,
+/// so the middle moves down by half of what is missing.
+fn slider_places([left, width, top, at]: [f32; 4], zoom: f32) -> [f32; 4] {
+    let level = ((zoom - MIN_ZOOM) / (MAX_ZOOM - MIN_ZOOM)).clamp(0.0, 1.0);
+    let missing = 1.0 - level;
+    [
+        left + width * missing * 0.5,
+        width * level,
+        top + 50.0 * missing,
+        at + 100.0 * missing,
+    ]
+}
+
+/// "Not open yet". [cfg.Strings]
+const NOT_OPEN_STRING: i32 = 532;
+/// "Buildings and facilities not maintained": the one box with something to
+/// show. The others wait for tool cabinets, team mates, death places and
+/// launchers.
+const CHECK_STRUCTURES: &str = "ckb_no_toolbox_build";
+const CHECK_BOXES: [&str; 5] = [
+    "ckb_tool_box_pos",
+    "ckb_team_pos",
+    "ckb_die_pos",
+    CHECK_STRUCTURES,
+    "ckb_no_fasheqi",
+];
+/// Buttons of the map that have nothing behind them: teleport and the list of
+/// vending machines.
+const MAP_NOT_OPEN: [&str; 2] = ["btn_transfer", "btn_shouhuoji_xiala"];
+/// The switches of the settings panel, none of which the map can follow yet.
+const SETTING_NOT_OPEN: [&str; 33] = [
+    "btn_tool_box",
+    "btn_second_battle",
+    "btn_team_mark",
+    "btn_die_pos",
+    "btn_airdrop",
+    "btn_main",
+    "m_main_toggle",
+    "btn_main_1",
+    "btn_main_2",
+    "btn_main_4",
+    "btn_main_5",
+    "btn_main_6",
+    "btn_plant",
+    "btn_plant_toggle",
+    "btn_plant_1",
+    "btn_plant_3",
+    "btn_plant_5",
+    "btn_tree",
+    "btn_tree_Toggle",
+    "btn_tree_1",
+    "btn_tree_2",
+    "btn_lajitong",
+    "btn_lajitong_toggle",
+    "btn_btn_lajitong_2",
+    "btn_lajitong_1",
+    "btn_lajitong_2",
+    "btn_xiangzi",
+    "btn_xiangzi_toggle",
+    "btn_xiangzi_2",
+    "btn_xiangzi_1",
+    "btn_xiangzi_3",
+    "d1",
+    "d2",
+];
 
 /// Returns signed normalized compass offset `[-1, 1]` (or `None` when no marker exists) plus kind
 /// for the latest custom marker relative to camera forward.
@@ -248,9 +333,21 @@ struct BattleMapOverlayRoot {
     map_canvas_entity: Option<Entity>,
     palette_entity: Option<Entity>,
     mark_type_text: Option<Entity>,
-    coords_label: Option<Entity>,
+    /// Each check box's name and its tick.
+    ticks: Vec<(&'static str, Entity)>,
+    /// The filled part and the handle of the zoom slider.
+    slide_fill: Option<Entity>,
+    slide_handle: Option<Entity>,
+    /// Where the prefab has them: the fill's left, width and top, and the
+    /// handle's top, in percent. Read on the first frame.
+    slide_rest: Option<[f32; 4]>,
     player_pin: Option<Entity>,
     pin_pool: Vec<MapPinWidgets>,
+}
+
+#[derive(Component)]
+struct BattleMapSettingRoot {
+    bound: BoundUiPanel,
 }
 
 #[derive(Clone, Copy)]
@@ -258,19 +355,6 @@ struct MapPinWidgets {
     root: Entity,
     icon: Entity,
 }
-
-#[derive(Component, Clone, Copy)]
-enum MapPanelAction {
-    Close,
-    ToggleFilterVehicles,
-    ToggleFilterBosses,
-    ToggleFilterStructures,
-    ZoomStep(f32),
-    ResetView,
-}
-
-#[derive(Component)]
-struct MapInfoReadoutText;
 
 /// Removes the prefab preview; the live canvas receives the selected world's image handle.
 pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState) {
@@ -287,13 +371,18 @@ pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState
         "m_fanzhongli",
         "m_lineDrawer",
         "m_dolphinArea",
+        // The countdowns of the air drop, the plane and the cargo ship, which
+        // the port does not run yet.
+        "m_refresh",
+        // The opened lists of vending machines, with their sample rows.
+        "m_shouhuoji_xiala",
+        "m_fanmaiji_xiala",
+        "m_VendingMachineBtnEF",
         "m_buildTouchSet",
         "m_kongxibiaozhi",
         "m_kongxizhuangzhi_root",
         "m_sangshishouling",
         "m_choosed",
-        "m_left",
-        "m_map_slide_root",
         "m_role_sprite",
         "m_VendingMachineLine",
         "m_icons",
@@ -301,8 +390,6 @@ pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState
         "m_teamMapInfos",
         "m_shouHuoJi_img",
         "m_fanzhongli_img",
-        "btn_transfer",
-        "btn_latter_map_setting",
         "m_tip",
         "tip_ts",
         "buff",
@@ -329,20 +416,6 @@ pub fn prepare_battle_map_panel_doc(doc: &mut UiPanelDoc, state: &BattleMapState
         palette.active_self = state.mark_palette_open;
     }
     set_node_text(&mut doc.root, "txt_mark_type", state.selected_mark_kind.label());
-    if let Some(btn_confirm) = find_panel_node_mut(&mut doc.root, "btn_confirm_mark") {
-        set_node_text(btn_confirm, "Text", "Mark");
-    }
-    if let Some(inp_x) = find_panel_node_mut(&mut doc.root, "inp_x") {
-        set_node_text(inp_x, "X", "X:");
-    }
-    if let Some(inp_z) = find_panel_node_mut(&mut doc.root, "inp_z") {
-        set_node_text(inp_z, "y", "Z:");
-    }
-    if let Some(you) = find_panel_node_mut(&mut doc.root, "you") {
-        set_node_text(you, "Text", &state.map_title);
-    }
-    set_node_text(&mut doc.root, "txt_feiji", "Gunship: Active");
-    set_node_text(&mut doc.root, "txt_kongtou", "Airdrop: Ready");
 }
 
 fn hide_all_named(node: &mut UiPanelNodeDto, target: &str) {
@@ -373,6 +446,7 @@ impl Plugin for BattleMapPlugin {
                 Update,
                 (
                     handle_battle_map_inputs,
+                    sync_map_setting_panel,
                     handle_battle_map_drag_and_zoom,
                     sync_battle_map_overlay,
                     landmarks::sync_landmarks,
@@ -483,22 +557,31 @@ fn spawn_battle_map_overlay(
         .iter()
         .next()
         .map_or(Vec2::new(1920.0, 1080.0), |w| Vec2::new(w.width(), w.height()));
+    spawn_map_setting_panel(&mut commands, &asset_server, &l10n, win_size);
     let fit_scale = compute_panel_canvas_metrics(&doc, win_size, true).scale;
-    let whitelist = HashSet::from([
-        "btn_close".to_owned(),
-        "btn_mark_type".to_owned(),
-        "btn_delete_mark".to_owned(),
-        "btn_clear_marks".to_owned(),
-        "btn_confirm_mark".to_owned(),
-        "btn_single_mark_attack".to_owned(),
-        "btn_single_mark_defend".to_owned(),
-        "btn_single_mark_item".to_owned(),
-    ]);
+    let whitelist = [
+        "btn_close",
+        "btn_mark_type",
+        "btn_delete_mark",
+        "btn_clear_marks",
+        "btn_confirm_mark",
+        "btn_single_mark_attack",
+        "btn_single_mark_defend",
+        "btn_single_mark_item",
+        "btn_latter_map_setting",
+        "btn_up",
+        "btn_down",
+    ]
+    .into_iter()
+    .chain(CHECK_BOXES)
+    .chain(MAP_NOT_OPEN)
+    .map(str::to_owned)
+    .collect();
     let opts = UiRetainedOptions {
         fullscreen: true,
         viewport_size: Some(win_size),
         fit_scale,
-        localize_text: false,
+        localize_text: true,
         preview_mode: false,
         hide_offscreen_nodes: true,
         interactive_whitelist: Some(whitelist),
@@ -673,8 +756,17 @@ fn spawn_battle_map_overlay(
                         }
                     }
 
-                    // Populate clean right-sidebar tactical controls inside `you` (`[1471.2..1920.0]`).
-                    let coords_label = Some(spawn_right_sidebar_controls(frame, &font, metrics.scale));
+                    let within = |owner: &str, name: &str| {
+                        let owner = bound.first(owner)?;
+                        let all = bound.all(name);
+                        bound.subtree_entities(owner).into_iter().find(|e| all.contains(e))
+                    };
+                    let ticks = CHECK_BOXES
+                        .into_iter()
+                        .filter_map(|name| Some((name, within(name, "Checkmark")?)))
+                        .collect();
+                    let slide_fill = within("m_map_slide", "Fill");
+                    let slide_handle = within("m_map_slide", "Handle");
 
                     overlay_info = Some(BattleMapOverlayRoot {
                         bound,
@@ -682,7 +774,10 @@ fn spawn_battle_map_overlay(
                         map_canvas_entity,
                         palette_entity,
                         mark_type_text,
-                        coords_label,
+                        ticks,
+                        slide_fill,
+                        slide_handle,
+                        slide_rest: None,
                         player_pin,
                         pin_pool,
                     });
@@ -695,126 +790,109 @@ fn spawn_battle_map_overlay(
         );
 }
 
-fn spawn_right_sidebar_controls(
-    frame: &mut ChildSpawnerCommands,
-    font: &FontSource,
-    scale: f32,
-) -> Entity {
-    let sx = 1492.0 * scale;
-    let sy = 190.0 * scale;
-    let sw = 408.0 * scale;
-    let mut readout_e = Entity::PLACEHOLDER;
-
-    frame
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(sx),
-                top: Val::Px(sy),
-                width: Val::Px(sw),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px((10.0 * scale).max(6.0)),
-                padding: UiRect::all(Val::Px((12.0 * scale).max(8.0))),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(0.06, 0.09, 0.14, 0.78)),
-            BorderColor::all(Color::srgba(0.35, 0.50, 0.70, 0.65)),
-        ))
-        .with_children(|col| {
-            readout_e = col
-                .spawn((
-                    MapInfoReadoutText,
-                    Pickable::IGNORE,
-                    Text::new("Zoom 1.0x | Markers: 0/8"),
-                    TextFont {
-                        font: font.clone(),
-                        font_size: FontSize::Px((15.0 * scale).clamp(11.0, 16.0)),
-                        ..default()
-                    },
-                    TextColor(Color::srgb(0.92, 0.96, 1.0)),
-                ))
-                .id();
-
-            // Layer toggle & Zoom strip
-            col.spawn(Node {
-                flex_direction: FlexDirection::Row,
-                flex_wrap: FlexWrap::Wrap,
-                column_gap: Val::Px(6.0),
-                row_gap: Val::Px(6.0),
-                ..default()
-            })
-            .with_children(|row| {
-                for (label, act) in [
-                    ("Vehicles", MapPanelAction::ToggleFilterVehicles),
-                    ("Bosses", MapPanelAction::ToggleFilterBosses),
-                    ("Structures", MapPanelAction::ToggleFilterStructures),
-                    ("Zoom +", MapPanelAction::ZoomStep(0.5)),
-                    ("Zoom -", MapPanelAction::ZoomStep(-0.5)),
-                    ("Reset View", MapPanelAction::ResetView),
-                    ("Close [M]", MapPanelAction::Close),
-                ] {
-                    row.spawn((
-                        Button,
-                        Hovered::default(),
-                        act,
-                        Node {
-                            padding: UiRect::axes(Val::Px(10.0), Val::Px(6.0)),
-                            border: UiRect::all(Val::Px(1.0)),
-                            border_radius: BorderRadius::all(Val::Px(5.0)),
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgb(0.15, 0.22, 0.32)),
-                        BorderColor::all(Color::srgb(0.42, 0.60, 0.82)),
-                        observe(on_map_panel_action),
-                    ))
-                    .with_children(|b| {
-                        b.spawn((
-                            Pickable::IGNORE,
-                            Text::new(label),
-                            TextFont {
-                                font: font.clone(),
-                                font_size: FontSize::Px((13.5 * scale).clamp(10.5, 15.0)),
-                                ..default()
-                            },
-                            TextColor(Color::WHITE),
-                        ));
-                    });
-                }
-            });
-        });
-
-    readout_e
+/// Folds the lists of the settings panel, as they start, and hides the arrows
+/// that have no picture.
+fn prepare_map_setting_doc(doc: &mut UiPanelDoc) {
+    for name in ["m_mains", "m_plants", "m_trees", "m_lajitong", "m_xiangzi", "open"] {
+        hide_all_named(&mut doc.root, name);
+    }
+    for row in [
+        "btn_tool_box",
+        "btn_second_battle",
+        "btn_team_mark",
+        "btn_airdrop",
+        "btn_die_pos",
+    ] {
+        if let Some(row) = find_panel_node_mut(&mut doc.root, row) {
+            hide_all_named(row, "close");
+        }
+    }
 }
 
-fn on_map_panel_action(
-    activate: On<Activate>,
-    actions: Query<&MapPanelAction>,
-    mut map_state: ResMut<BattleMapState>,
-    mut survival: ResMut<SurvivalSessionState>,
+/// The settings panel over the map, hidden until its button is pressed.
+fn spawn_map_setting_panel(
+    commands: &mut Commands,
+    asset_server: &AssetServer,
+    l10n: &LocalizationDb,
+    win_size: Vec2,
 ) {
-    let Ok(&act) = actions.get(activate.entity) else {
+    let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattleMapSettingPanel.json") else {
+        warn!("BattleMapSettingPanel.json missing; the map settings are unavailable");
         return;
     };
-    match act {
-        MapPanelAction::Close => {
-            map_state.open = false;
-            map_state.mark_palette_open = false;
-            survival.map_open = false;
-        }
-        MapPanelAction::ToggleFilterVehicles => map_state.show_vehicles = !map_state.show_vehicles,
-        MapPanelAction::ToggleFilterBosses => map_state.show_bosses = !map_state.show_bosses,
-        MapPanelAction::ToggleFilterStructures => {
-            map_state.show_structures = !map_state.show_structures
-        }
-        MapPanelAction::ZoomStep(delta) => {
-            map_state.zoom = (map_state.zoom + delta).clamp(1.0, 4.0);
-        }
-        MapPanelAction::ResetView => {
-            map_state.zoom = 1.0;
-            map_state.pan_offset = Vec2::ZERO;
-        }
+    prepare_map_setting_doc(&mut doc);
+    let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
+    let opts = UiRetainedOptions {
+        fullscreen: true,
+        viewport_size: Some(win_size),
+        fit_scale: metrics.scale,
+        localize_text: true,
+        preview_mode: false,
+        hide_offscreen_nodes: true,
+        interactive_whitelist: Some(
+            std::iter::once("btn_close")
+                .chain(SETTING_NOT_OPEN)
+                .map(str::to_owned)
+                .collect(),
+        ),
+        ..default()
+    };
+    let mut bound_panel = None;
+    commands
+        .spawn((
+            InGameRoot,
+            DespawnOnExit(AppState::InGame),
+            ZIndex(36),
+            Visibility::Hidden,
+            Pickable::default(),
+            Node {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+        ))
+        .with_children(|outer| {
+            outer
+                .spawn(Node {
+                    position_type: PositionType::Relative,
+                    width: Val::Px(metrics.frame_size.x),
+                    height: Val::Px(metrics.frame_size.y),
+                    overflow: Overflow::clip(),
+                    ..default()
+                })
+                .with_children(|frame| {
+                    bound_panel = Some(spawn_retained_panel_into(
+                        frame,
+                        &doc,
+                        asset_server,
+                        Some(l10n),
+                        &FontSource::sans_serif(),
+                        &opts,
+                    ));
+                });
+        })
+        .insert(BattleMapSettingRoot {
+            bound: bound_panel.expect("spawned inside the child builder"),
+        });
+}
+
+fn sync_map_setting_panel(
+    map_state: Res<BattleMapState>,
+    mut root_q: Query<(&mut Visibility, &mut Node), With<BattleMapSettingRoot>>,
+) {
+    let shown = map_state.open && map_state.settings_panel_open;
+    for (mut visibility, mut node) in &mut root_q {
+        *visibility = if shown {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        };
+        node.display = if shown { Display::Flex } else { Display::None };
     }
 }
 
@@ -823,7 +901,7 @@ fn on_map_canvas_click(
     map_q: Query<(&ComputedNode, &UiGlobalTransform)>,
     mut map_state: ResMut<BattleMapState>,
 ) {
-    if !map_state.open || click.button == PointerButton::Middle {
+    if !map_state.open || map_state.settings_panel_open || click.button == PointerButton::Middle {
         return;
     }
     let Ok((computed, gt)) = map_q.get(click.entity) else {
@@ -852,6 +930,10 @@ fn handle_battle_map_inputs(
     mut clicks: MessageReader<BoundUiClick>,
     mut text_changes: MessageReader<UiTextInputChanged>,
     overlay_q: Query<&BattleMapOverlayRoot>,
+    setting_q: Query<&BattleMapSettingRoot>,
+    configs: Res<GameConfigs>,
+    l10n: Res<LocalizationDb>,
+    mut alerts: Option<ResMut<AlertMgr>>,
 ) {
     if survival.settings_blocks_input() { clicks.clear(); text_changes.clear(); return; }
     for ev in text_changes.read() {
@@ -863,24 +945,41 @@ fn handle_battle_map_inputs(
     }
 
     if actions.down(24) && !survival.craft_menu_open && !survival.modal_cursor {
-        map_state.open = !map_state.open;
-        map_state.mark_palette_open = false;
+        if map_state.open {
+            map_state.close();
+        } else {
+            map_state.open = true;
+            map_state.mark_palette_open = false;
+        }
     }
     survival.map_open = map_state.open;
 
     let Ok(overlay) = overlay_q.single() else {
         return;
     };
+    let mut not_open = false;
+    let setting = setting_q.single().ok().map(|root| &root.bound.panel_name);
     for click in clicks.read() {
-        if click.panel_name != overlay.bound.panel_name {
+        let name = click.node_name.as_str();
+        if Some(&click.panel_name) == setting {
+            if name == "btn_close" {
+                map_state.settings_panel_open = false;
+            } else {
+                not_open |= SETTING_NOT_OPEN.contains(&name);
+            }
             continue;
         }
-        match click.node_name.as_str() {
+        if click.panel_name != overlay.bound.panel_name || map_state.settings_panel_open {
+            continue;
+        }
+        match name {
             "btn_close" => {
-                map_state.open = false;
-                map_state.mark_palette_open = false;
+                map_state.close();
                 survival.map_open = false;
             }
+            "btn_latter_map_setting" => map_state.settings_panel_open = true,
+            "btn_up" => map_state.zoom_by(ZOOM_STEP),
+            "btn_down" => map_state.zoom_by(-ZOOM_STEP),
             "btn_mark_type" => {
                 map_state.mark_palette_open = !map_state.mark_palette_open;
             }
@@ -908,8 +1007,12 @@ fn handle_battle_map_inputs(
                 let kind = map_state.selected_mark_kind;
                 map_state.add_marker(Vec2::new(wx, wz), kind);
             }
-            _ => {}
+            _ if CHECK_BOXES.contains(&name) => not_open |= !map_state.press_check_box(name),
+            _ => not_open |= MAP_NOT_OPEN.contains(&name),
         }
+    }
+    if not_open && let Some(alerts) = alerts.as_mut() {
+        alerts.show(configs.get_string(&l10n, NOT_OPEN_STRING, &[]));
     }
 }
 
@@ -919,7 +1022,7 @@ fn handle_battle_map_drag_and_zoom(
     scroll: Res<AccumulatedMouseScroll>,
     mut map_state: ResMut<BattleMapState>,
 ) {
-    if !map_state.open {
+    if !map_state.open || map_state.settings_panel_open {
         return;
     }
     let scroll_y = match scroll.unit {
@@ -927,7 +1030,7 @@ fn handle_battle_map_drag_and_zoom(
         MouseScrollUnit::Pixel => scroll.delta.y * 0.004,
     };
     if scroll_y.abs() > 0.001 {
-        map_state.zoom = (map_state.zoom + scroll_y).clamp(1.0, 4.0);
+        map_state.zoom_by(scroll_y);
     }
     if (mouse_btn.pressed(MouseButton::Left) || mouse_btn.pressed(MouseButton::Right))
         && motion.delta.length_squared() > 0.0
@@ -945,7 +1048,7 @@ fn sync_battle_map_overlay(
     client: Res<NetClientState>,
     map_state: Res<BattleMapState>,
     freighter_opt: Option<Res<crate::boss_vehicles::CoastalFreighterState>>,
-    mut root_q: Query<(&BattleMapOverlayRoot, &mut Visibility, &mut Node)>,
+    mut root_q: Query<(&mut BattleMapOverlayRoot, &mut Visibility, &mut Node)>,
     mut nodes_q: Query<
         &mut Node,
         Without<BattleMapOverlayRoot>,
@@ -955,7 +1058,7 @@ fn sync_battle_map_overlay(
     mut tfs_q: Query<&mut UiTransform>,
     mut texts_q: Query<&mut Text>,
 ) {
-    let Ok((overlay, mut root_vis, mut root_node)) = root_q.single_mut() else {
+    let Ok((mut overlay, mut root_vis, mut root_node)) = root_q.single_mut() else {
         return;
     };
     if !map_state.open {
@@ -1000,35 +1103,38 @@ fn sync_battle_map_overlay(
         t.0 = map_state.selected_mark_kind.label().to_owned();
     }
 
-    if let Some(readout_e) = overlay.coords_label
-        && let Ok(mut t) = texts_q.get_mut(readout_e)
-    {
-        let p = client
-            .local_player_state()
-            .map(|lp| format!("Pos ({:.0}, {:.0})", lp.pos[0], lp.pos[2]))
-            .unwrap_or_else(|| "Pos (0, 0)".to_owned());
-        let last_pin = map_state
-            .markers
-            .last()
-            .map(|m| format!("\nPin #{}: {}", m.id, m.label))
-            .unwrap_or_default();
-        t.0 = format!(
-            "Map #{}: {} | {p} | Zoom {:.1}x | Markers {}/{MAX_CUSTOM_MARKERS}\nVeh: {} ({}) | Bosses: {} ({}) | Builds: {} ({}){last_pin}",
-            map_state.map_id,
-            map_state.map_title,
-            map_state.zoom,
-            map_state.markers.len(),
-            client.vehicles.len(),
-            if map_state.show_vehicles { "ON" } else { "OFF" },
-            client
-                .enemies
-                .values()
-                .filter(|e| e.hp > 0 && e.kind.is_world_boss())
-                .count(),
-            if map_state.show_bosses { "ON" } else { "OFF" },
-            client.structures.len(),
-            if map_state.show_structures { "ON" } else { "OFF" },
-        );
+    for &(name, tick) in &overlay.ticks {
+        BoundUiPanel::set_entity_active(tick, map_state.check_box_on(name), &mut vis_q, &mut nodes_q);
+    }
+    // The zoom slider runs from the bottom up. Its fill is a level bar that the
+    // prefab turns upright.
+    if let (Some(fill), Some(handle)) = (overlay.slide_fill, overlay.slide_handle) {
+        let percent = |value: Val| match value {
+            Val::Percent(percent) => Some(percent),
+            _ => None,
+        };
+        if overlay.slide_rest.is_none()
+            && let Ok([fill, handle]) = nodes_q.get_many_mut([fill, handle])
+            && let (Some(left), Some(width), Some(top), Some(at)) = (
+                percent(fill.left),
+                percent(fill.width),
+                percent(fill.top),
+                percent(handle.top),
+            )
+        {
+            overlay.slide_rest = Some([left, width, top, at]);
+        }
+        if let Some(rest) = overlay.slide_rest {
+            let [left, width, top, at] = slider_places(rest, map_state.zoom);
+            if let Ok(mut node) = nodes_q.get_mut(fill) {
+                node.left = Val::Percent(left);
+                node.width = Val::Percent(width);
+                node.top = Val::Percent(top);
+            }
+            if let Ok(mut node) = nodes_q.get_mut(handle) {
+                node.top = Val::Percent(at);
+            }
+        }
     }
 
     // Place local player directional arrow.
@@ -1045,75 +1151,7 @@ fn sync_battle_map_overlay(
         }
     }
 
-    // Populate pooled pins: custom tactical markers first, then vehicles, bosses, structures, loot.
-    let mut entries: Vec<(Vec2, &'static str, Color, f32)> = Vec::new();
-    for m in &map_state.markers {
-        entries.push((m.world_xz, m.kind.icon_path(), m.kind.tint(), 26.0));
-    }
-    if map_state.show_vehicles {
-        for v in client.vehicles.values() {
-            let tint = match v.kind {
-                VehicleKind::GunshipHeli => Color::srgb(0.98, 0.85, 0.30),
-                VehicleKind::ArmoredTank => Color::srgb(0.45, 0.88, 0.98),
-                VehicleKind::CustomShopTank => Color::srgb(0.98, 0.56, 0.22),
-                VehicleKind::Speedboat => Color::srgb(0.28, 0.94, 0.92),
-                VehicleKind::WoodenBoat => Color::srgb(0.48, 0.92, 0.72),
-                VehicleKind::OffroadJeep => Color::WHITE,
-                VehicleKind::CargoTruck => Color::srgb(0.86, 0.78, 0.58),
-                VehicleKind::HuracanSportsCar => Color::srgb(1.0, 0.35, 0.42),
-            };
-            entries.push((
-                Vec2::new(v.pos.x, v.pos.z),
-                "ui/affine_2026_11_17/BattleMapPanel_zaiju_che.png",
-                tint,
-                22.0,
-            ));
-        }
-        if let Some(fr) = freighter_opt.as_deref().filter(|f| f.active) {
-            entries.push((
-                Vec2::new(fr.pos.x, fr.pos.z),
-                "ui/affine_2026_11_17/BattleMapPanel_zaiju_che.png",
-                Color::srgb(0.55, 0.82, 1.0),
-                24.0,
-            ));
-        }
-    }
-    if map_state.show_bosses {
-        for e in client.enemies.values() {
-            if e.hp > 0 && e.kind.is_world_boss() {
-                let tint = match e.kind {
-                    EnemyKind::BossHelicopter => Color::srgb(1.0, 0.52, 0.18),
-                    EnemyKind::BossTank => Color::srgb(0.96, 0.20, 0.28),
-                    _ => Color::srgb(1.0, 0.36, 0.28),
-                };
-                entries.push((
-                    Vec2::new(e.pos.x, e.pos.z),
-                    "ui/affine_2026_11_17/BattleMapPanel_icon_monster.png",
-                    tint,
-                    28.0,
-                ));
-            }
-        }
-    }
-    if map_state.show_structures {
-        for s in client.structures.values() {
-            let tex = match s.kind {
-                BuildPieceKind::Turret | BuildPieceKind::ElectricTurret => {
-                    "ui/affine_2026_11_17/BattleMapPanel_map_tb_10.png"
-                }
-                BuildPieceKind::Generator | BuildPieceKind::Battery => {
-                    "ui/affine_2026_11_17/BattleMapPanel_lingdigui.png"
-                }
-                _ => "ui/affine_2026_11_17/1BattlePanel_map_lingdigui.png",
-            };
-            entries.push((
-                Vec2::new(s.pos.x, s.pos.z),
-                tex,
-                Color::srgb(0.40, 0.95, 0.62),
-                18.0,
-            ));
-        }
-    }
+    let entries = map_pins(&map_state, &client, freighter_opt.as_deref());
     for (idx, pin) in overlay.pin_pool.iter().enumerate() {
         if let Some((w_xz, icon_path, tint, size_px)) = entries.get(idx).copied() {
             let uv = map_state.world_to_uv(w_xz);
@@ -1137,7 +1175,80 @@ fn sync_battle_map_overlay(
             n.display = Display::None;
         }
     }
-    let _ = HashMap::<String, Entity>::new;
+}
+
+/// What the map marks beside the player: the placed marks first, then vehicles,
+/// world bosses and structures, each with its image, tint and size.
+fn map_pins(
+    map_state: &BattleMapState,
+    client: &NetClientState,
+    freighter: Option<&crate::boss_vehicles::CoastalFreighterState>,
+) -> Vec<(Vec2, &'static str, Color, f32)> {
+    let mut entries: Vec<(Vec2, &'static str, Color, f32)> = Vec::new();
+    for m in &map_state.markers {
+        entries.push((m.world_xz, m.kind.icon_path(), m.kind.tint(), 26.0));
+    }
+    for v in client.vehicles.values() {
+        let tint = match v.kind {
+            VehicleKind::GunshipHeli => Color::srgb(0.98, 0.85, 0.30),
+            VehicleKind::ArmoredTank => Color::srgb(0.45, 0.88, 0.98),
+            VehicleKind::CustomShopTank => Color::srgb(0.98, 0.56, 0.22),
+            VehicleKind::Speedboat => Color::srgb(0.28, 0.94, 0.92),
+            VehicleKind::WoodenBoat => Color::srgb(0.48, 0.92, 0.72),
+            VehicleKind::OffroadJeep => Color::WHITE,
+            VehicleKind::CargoTruck => Color::srgb(0.86, 0.78, 0.58),
+            VehicleKind::HuracanSportsCar => Color::srgb(1.0, 0.35, 0.42),
+        };
+        entries.push((
+            Vec2::new(v.pos.x, v.pos.z),
+            "ui/affine_2026_11_17/BattleMapPanel_zaiju_che.png",
+            tint,
+            22.0,
+        ));
+    }
+    if let Some(fr) = freighter.filter(|f| f.active) {
+        entries.push((
+            Vec2::new(fr.pos.x, fr.pos.z),
+            "ui/affine_2026_11_17/BattleMapPanel_zaiju_che.png",
+            Color::srgb(0.55, 0.82, 1.0),
+            24.0,
+        ));
+    }
+    for e in client.enemies.values() {
+        if e.hp > 0 && e.kind.is_world_boss() {
+            let tint = match e.kind {
+                EnemyKind::BossHelicopter => Color::srgb(1.0, 0.52, 0.18),
+                EnemyKind::BossTank => Color::srgb(0.96, 0.20, 0.28),
+                _ => Color::srgb(1.0, 0.36, 0.28),
+            };
+            entries.push((
+                Vec2::new(e.pos.x, e.pos.z),
+                "ui/affine_2026_11_17/BattleMapPanel_icon_monster.png",
+                tint,
+                28.0,
+            ));
+        }
+    }
+    if map_state.show_structures {
+        for s in client.structures.values() {
+            let tex = match s.kind {
+                BuildPieceKind::Turret | BuildPieceKind::ElectricTurret => {
+                    "ui/affine_2026_11_17/BattleMapPanel_map_tb_10.png"
+                }
+                BuildPieceKind::Generator | BuildPieceKind::Battery => {
+                    "ui/affine_2026_11_17/BattleMapPanel_lingdigui.png"
+                }
+                _ => "ui/affine_2026_11_17/1BattlePanel_map_lingdigui.png",
+            };
+            entries.push((
+                Vec2::new(s.pos.x, s.pos.z),
+                tex,
+                Color::srgb(0.40, 0.95, 0.62),
+                18.0,
+            ));
+        }
+    }
+    entries
 }
 
 #[cfg(test)]
@@ -1181,9 +1292,9 @@ mod tests {
     #[test]
     fn battle_map_marker_add_delete_clear_and_compass_bearing() {
         let mut st = BattleMapState::default();
-        let id1 = st.add_marker(Vec2::new(30.0, -40.0), MapMarkerKind::Attack);
+        st.add_marker(Vec2::new(30.0, -40.0), MapMarkerKind::Attack);
         assert_eq!(st.markers.len(), 1);
-        assert_eq!(st.markers[0].id, id1);
+        assert_eq!(st.markers[0].world_xz, Vec2::new(30.0, -40.0));
 
         let bearing = active_compass_marker_bearing(Vec2::ZERO, 0.0, &st.markers).unwrap();
         assert_eq!(bearing.1, MapMarkerKind::Attack);
@@ -1216,6 +1327,70 @@ mod tests {
         assert!(!doc.textures.iter().any(|tex| tex.asset_path.as_deref().is_some_and(|path| path.ends_with("/Map_map.png"))));
         assert_eq!(map_node.canvas_rect[2], 1080.0);
         assert_eq!(map_node.canvas_rect[3], 1080.0);
+    }
+
+    #[test]
+    fn each_shown_check_box_hides_its_icons() {
+        let mut doc = load_ui_panel_doc("ui_panels/BattleMapPanel.json").unwrap();
+        let mut map = BattleMapState::default();
+        prepare_battle_map_panel_doc(&mut doc, &map);
+        let mut client = NetClientState::default();
+        client.structures.insert(
+            1,
+            crate::world_physics::ReplicatedStructure {
+                id: 1,
+                owner_id: 1,
+                kind: BuildPieceKind::Wall,
+                tier: 1,
+                is_open: false,
+                pos: Vec3::ZERO,
+                rot_steps: 0,
+                hp: 1,
+                max_hp: 1,
+            },
+        );
+        let pins = |map: &BattleMapState| map_pins(map, &client, None).len();
+        assert_eq!(pins(&map), 1);
+        for name in CHECK_BOXES {
+            let shown = find_panel_node_dto(&doc.root, name).unwrap();
+            assert!(shown.active_self, "{name}");
+            let on = map.check_box_on(name);
+            assert_eq!(map.press_check_box(name), name == CHECK_STRUCTURES, "{name}");
+            if name == CHECK_STRUCTURES {
+                assert!(on && !map.check_box_on(name));
+                assert_eq!(pins(&map), 0);
+                map.press_check_box(name);
+            } else {
+                // Nothing to show: off, and it stays off.
+                assert!(!on && !map.check_box_on(name), "{name}");
+            }
+            assert_eq!(pins(&map), 1, "{name}");
+        }
+    }
+
+    #[test]
+    fn the_zoom_slider_runs_from_the_bottom_up() {
+        let rest = [-10.0, 50.0, 40.0, -8.0];
+        assert_eq!(slider_places(rest, MAX_ZOOM), rest);
+        // Empty, at the lower end of the track.
+        assert_eq!(slider_places(rest, MIN_ZOOM), [15.0, 0.0, 90.0, 92.0]);
+    }
+
+    #[test]
+    fn no_debug_line_sidebar_or_fake_timers() {
+        let mut doc = load_ui_panel_doc("ui_panels/BattleMapPanel.json").unwrap();
+        prepare_battle_map_panel_doc(&mut doc, &BattleMapState::default());
+        for timer in ["m_refresh", "m_shouhuoji_xiala", "m_fanmaiji_xiala"] {
+            assert!(!find_panel_node_dto(&doc.root, timer).unwrap().active_self, "{timer}");
+        }
+        // The buttons with nothing behind them are still there.
+        for shown in ["m_left", "m_map_slide_root", "btn_transfer", "btn_latter_map_setting"] {
+            assert!(find_panel_node_dto(&doc.root, shown).unwrap().active_self, "{shown}");
+        }
+        let settings = load_ui_panel_doc("ui_panels/BattleMapSettingPanel.json").unwrap();
+        for name in SETTING_NOT_OPEN.into_iter().chain(["btn_close"]) {
+            assert!(find_panel_node_dto(&settings.root, name).is_some(), "{name}");
+        }
     }
 
     #[test]
