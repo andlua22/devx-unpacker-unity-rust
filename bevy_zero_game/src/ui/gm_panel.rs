@@ -1033,9 +1033,17 @@ mod tests {
             gm: &mut gm,
         };
 
-        // Gold, an avatar, a price of the lobby shop and a pass box, typed in
-        // the panel or in chat. None is a depot item.
-        for command in ["additem 1", "/gm additem 900000000", "additem 70035 5", "gm additem 31101"] {
+        // Gold, an avatar, a price of the lobby shop, a pass box, a mall voucher
+        // and an exchange voucher, typed in the panel or in chat. None is a depot
+        // item.
+        for command in [
+            "additem 1",
+            "/gm additem 900000000",
+            "additem 70035 5",
+            "gm additem 31101",
+            "additem 82000",
+            "/gm additem 70066 3",
+        ] {
             let answer = execute_gm_command(command, &mut ctx);
             assert!(answer.contains("cannot go into the battle bag"), "{command}: {answer}");
             assert!(!answer.contains("Granted"), "{command}: {answer}");

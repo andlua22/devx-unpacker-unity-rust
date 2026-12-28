@@ -25,11 +25,18 @@ const ACCOUNT_ITEM_TYPES: [i32; 28] = [
 /// defibrillators a downed player uses in a match. [designed]
 const DEFIBRILLATOR_IDS: [i32; 2] = [8, 99];
 
+/// The ItemCfg rows named 兑换券 that no type, depot or shop row marks: the vouchers
+/// of the lobby mall (82000, 83000) and of exchanges that give only account goods.
+/// Other ExchangeItemCfg prices stay, as matches harvest and spend some of them.
+/// [designed]
+const LOBBY_VOUCHER_IDS: [i32; 11] =
+    [70066, 70067, 70068, 70069, 70077, 70256, 70271, 70353, 70379, 82000, 83000];
+
 /// The items that belong to the account (the lobby's StoreMgr) and never enter a
 /// battle bag (BagMgr). The original keeps the two containers apart; which ItemCfg
 /// rows fall on each side is not in its client, so this rule is [designed]: what
 /// the depot holds, what the lobby shop takes as a price, the lobby goods by type,
-/// and the ids under 100 but the defibrillators.
+/// the lobby vouchers, and the ids under 100 but the defibrillators.
 pub fn account_item_ids(configs: &GameConfigs) -> BTreeSet<i32> {
     // The depot's sources, as in StoreMgr::is_depot_item.
     let depot = configs.item_cfgs.iter().filter(|item| item.sell_scene == 1).map(|item| item.id)
@@ -56,6 +63,7 @@ pub fn account_item_ids(configs: &GameConfigs) -> BTreeSet<i32> {
     depot
         .chain(lobby_shop)
         .chain(by_type)
+        .chain(LOBBY_VOUCHER_IDS)
         .chain(under_100)
         .filter(|&id| id > 0)
         .collect()
@@ -924,8 +932,15 @@ mod tests {
         for id in [1, 4, 6, 70035, 900_000_000, 31101] {
             assert!(catalog.is_account_item(id), "account item {id}");
         }
-        // The defibrillators, wood, ammunition, a bandage and a craftable vehicle.
-        for id in [8, 99, 50001, 53202, 55101, 86001] {
+        let vouchers = configs.item_cfgs.iter().filter(|item| item.name.contains("兑换券"));
+        assert!(vouchers.clone().count() >= LOBBY_VOUCHER_IDS.len());
+        for item in vouchers {
+            assert!(catalog.is_account_item(item.id), "voucher {}", item.id);
+        }
+        // The defibrillators, wood, ammunition, a bandage, a craftable vehicle, and
+        // exchange prices that a match gives or takes: an egg coin, a Christmas
+        // gift, a badge, a windmill and a birthday cake.
+        for id in [8, 99, 50001, 53202, 55101, 86001, 70059, 70380, 50097, 56010, 58025] {
             assert!(catalog.item(id).is_some(), "ItemCfg row {id}");
             assert!(!catalog.is_account_item(id), "battle item {id}");
         }
