@@ -286,6 +286,10 @@ impl VThirdPersonCameraListData {
             state.fov_deg = from.fov;
             state.culling_min_dist = from.culling_min_dist;
         }
+        // [DESIGNED] aiming never pulls the camera back from where standing has it.
+        let stand = self.get(Kind::Stand).default_distance;
+        let aim = &mut self.states[Kind::Aim as usize];
+        aim.default_distance = aim.default_distance.min(stand);
         // Our aiming and building cameras tilt as far as the standing one, so
         // that the view does not jump when they take over.
         let (min, max) = (self.get(Kind::Stand).y_min_limit, self.get(Kind::Stand).y_max_limit);
@@ -636,6 +640,8 @@ mod tests {
         for (kind, distance) in [
             (CameraStateKind::Prone, 1.3), (CameraStateKind::DriveCar, 8.0), (CameraStateKind::DriveMoto, 5.0),
             (CameraStateKind::DriveBigTank, 9.0), (CameraStateKind::Scope, 0.0),
+            // Ours is 2.45 m, which is farther than the original stands.
+            (CameraStateKind::Aim, 1.7),
         ] {
             assert_eq!(list.get(kind).default_distance, distance, "{kind:?}");
         }
