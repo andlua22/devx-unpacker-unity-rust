@@ -1,0 +1,16 @@
+{
+  "steps": [
+    {"wait_state": "LoginLobby"},
+    {"goto": "MainLobby"},
+    "wait_ready",
+    {"open_about": {"panel": "BagItemInfoPanel", "arg": 50001}},
+    "wait_ready",
+    {"assert_slots": "BagItemInfoPanel"},
+    {"assert_hidden": {"panel": "BagItemInfoPanel", "slot": 6}},
+    {"capture": "BagItemInfoPanel"},
+    {"close": "BagItemInfoPanel"},
+    {"open_about": {"panel": "BagItemInfoPanel", "arg": 55101}},
+    "wait_ready",
+    {"capture": "BagItemInfoPanel_recipe"}
+  ]
+}

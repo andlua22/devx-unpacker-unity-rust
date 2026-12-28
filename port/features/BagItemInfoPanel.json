@@ -2,7 +2,7 @@
   "id": "BagItemInfoPanel",
   "kind": "panel",
   "title": "BagItemInfoPanel",
-  "status": "installed",
+  "status": "implemented",
   "priority": 3012,
   "deps": [],
   "source": {
@@ -12,62 +12,68 @@
       {
         "name": "onInit",
         "rva": "0x1930D00",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "CloseImpl",
         "rva": "0x1930E9C",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "onShow",
         "rva": "0x1930F3C",
-        "status": "todo"
+        "status": "ported",
+        "note": "the skin experience card time icon is not shown"
       },
       {
         "name": "SetBtnCallBack",
         "rva": "0x19313B8",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "onHide",
         "rva": "0x1931A14",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "View.onHide only"
       },
       {
         "name": "IsJumpToGiftBag",
         "rva": "0x1931A88",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "no way in either table is named for the gift bag; no gift bag screen"
       },
       {
         "name": "ShowWayDesc",
         "rva": "0x1931B84",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "Awake",
         "rva": "0x1931C6C",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "Unity bindings; the generated slots"
       },
       {
         "name": ".ctor",
         "rva": "0x1932088",
-        "status": "todo"
+        "status": "not_applicable",
+        "note": "plain fields"
       },
       {
         "name": "<onInit>b__9_0",
         "rva": "0x1932194",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<onInit>b__9_1",
         "rva": "0x19321FC",
-        "status": "todo"
+        "status": "ported"
       },
       {
         "name": "<>c__DisplayClass14_1.<SetBtnCallBack>b__0",
         "rva": "0x193227C",
-        "status": "todo"
+        "status": "ported",
+        "note": "no market server: the base market button shows the not-open notice"
       }
     ],
     "opens": []
@@ -82,7 +88,89 @@
     "module": "ported::bag_item_info_panel",
     "plugin": "BagItemInfoPanelPlugin"
   },
-  "checks": [],
+  "checks": [
+    {
+      "name": "validate",
+      "command": "validate",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/BagItemInfoPanel.json": "1e617cfe13f7fb8d3e951cc226e573c6d47a928470ee66642ee1a0f1c8d018e1",
+        "bevy_zero_game/src/ported/bag_item_info_panel.rs": "b9fedfb2e251cf3aaf6386a64f6ed5a071d96e1381445398851f214ff62e49ff",
+        "bevy_zero_game/src/ported/bag_item_info_panel_gen.rs": "9f9f9883854561d7383721516412dfb266af4e09b6459861680aa8699190d794",
+        "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
+        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "port/scenarios/BagItemInfoPanel.json": "b6cf958f7982e837bf161d478868ffa22f02a1c13eb744e4b4eb176338f44f38"
+      },
+      "duration_ms": 1652,
+      "source_sha256": "7dab11e2edbb91be16532402e266f8d6828c752d77dc591dacaa3c57e16c3a11",
+      "at": 1798430745
+    },
+    {
+      "name": "clippy",
+      "command": "cargo clippy --all-targets --message-format=short",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/BagItemInfoPanel.json": "1e617cfe13f7fb8d3e951cc226e573c6d47a928470ee66642ee1a0f1c8d018e1",
+        "bevy_zero_game/src/ported/bag_item_info_panel.rs": "b9fedfb2e251cf3aaf6386a64f6ed5a071d96e1381445398851f214ff62e49ff",
+        "bevy_zero_game/src/ported/bag_item_info_panel_gen.rs": "9f9f9883854561d7383721516412dfb266af4e09b6459861680aa8699190d794",
+        "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
+        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "port/scenarios/BagItemInfoPanel.json": "b6cf958f7982e837bf161d478868ffa22f02a1c13eb744e4b4eb176338f44f38"
+      },
+      "duration_ms": 211,
+      "source_sha256": "7dab11e2edbb91be16532402e266f8d6828c752d77dc591dacaa3c57e16c3a11",
+      "at": 1798430745
+    },
+    {
+      "name": "test",
+      "command": "cargo nextest run ported:: --color=never --status-level=pass --no-tests=pass",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/BagItemInfoPanel.json": "1e617cfe13f7fb8d3e951cc226e573c6d47a928470ee66642ee1a0f1c8d018e1",
+        "bevy_zero_game/src/ported/bag_item_info_panel.rs": "b9fedfb2e251cf3aaf6386a64f6ed5a071d96e1381445398851f214ff62e49ff",
+        "bevy_zero_game/src/ported/bag_item_info_panel_gen.rs": "9f9f9883854561d7383721516412dfb266af4e09b6459861680aa8699190d794",
+        "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
+        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "port/scenarios/BagItemInfoPanel.json": "b6cf958f7982e837bf161d478868ffa22f02a1c13eb744e4b4eb176338f44f38"
+      },
+      "duration_ms": 879,
+      "source_sha256": "7dab11e2edbb91be16532402e266f8d6828c752d77dc591dacaa3c57e16c3a11",
+      "at": 1798430746
+    },
+    {
+      "name": "scenario",
+      "command": "cargo run -- --smoke-scenario port/scenarios/BagItemInfoPanel.json --out port/.verify/BagItemInfoPanel --no-audio",
+      "exit": 0,
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/BagItemInfoPanel.json": "1e617cfe13f7fb8d3e951cc226e573c6d47a928470ee66642ee1a0f1c8d018e1",
+        "bevy_zero_game/src/ported/bag_item_info_panel.rs": "b9fedfb2e251cf3aaf6386a64f6ed5a071d96e1381445398851f214ff62e49ff",
+        "bevy_zero_game/src/ported/bag_item_info_panel_gen.rs": "9f9f9883854561d7383721516412dfb266af4e09b6459861680aa8699190d794",
+        "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
+        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "port/scenarios/BagItemInfoPanel.json": "b6cf958f7982e837bf161d478868ffa22f02a1c13eb744e4b4eb176338f44f38"
+      },
+      "duration_ms": 27306,
+      "source_sha256": "7dab11e2edbb91be16532402e266f8d6828c752d77dc591dacaa3c57e16c3a11",
+      "at": 1798430773
+    },
+    {
+      "name": "screenshot",
+      "command": "screenshot",
+      "exit": 2,
+      "artifact_sha256": "a1805331f6220ee21eb44483d1e9b4969e23cbeb07dcb087379ac2708381ec88",
+      "inputs": {
+        "bevy_zero_game/assets/ui_panels/BagItemInfoPanel.json": "1e617cfe13f7fb8d3e951cc226e573c6d47a928470ee66642ee1a0f1c8d018e1",
+        "bevy_zero_game/src/ported/bag_item_info_panel.rs": "b9fedfb2e251cf3aaf6386a64f6ed5a071d96e1381445398851f214ff62e49ff",
+        "bevy_zero_game/src/ported/bag_item_info_panel_gen.rs": "9f9f9883854561d7383721516412dfb266af4e09b6459861680aa8699190d794",
+        "bevy_zero_game/src/ported/runtime.rs": "47c5e2175657829de0cb24a0845cafb4c7dd7ee53bfc7b7bfba5dfe65b2ee6fd",
+        "bevy_zero_game/src/ui/panel_loader.rs": "bae2cf207b7918ae006aa31ec50e86bcfc3bb461366564fccc4cd5d67b3b415f",
+        "port/scenarios/BagItemInfoPanel.json": "b6cf958f7982e837bf161d478868ffa22f02a1c13eb744e4b4eb176338f44f38"
+      },
+      "duration_ms": 1,
+      "source_sha256": "7dab11e2edbb91be16532402e266f8d6828c752d77dc591dacaa3c57e16c3a11",
+      "at": 1798430773
+    }
+  ],
   "unknowns": [],
   "installed_sha256": "1e617cfe13f7fb8d3e951cc226e573c6d47a928470ee66642ee1a0f1c8d018e1"
 }

@@ -3,6 +3,10 @@
 
 pub mod announce_panel;
 pub mod announce_panel_gen;
+pub mod bag_item_info_panel;
+pub mod bag_item_info_panel_gen;
+pub mod bag_split_panel;
+pub mod bag_split_panel_gen;
 pub mod cfg;
 pub mod mail_panel;
 pub mod mail_panel_gen;
@@ -16,6 +20,8 @@ impl Plugin for PortedPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(runtime::PortedRuntimePlugin);
         app.add_plugins(announce_panel::AnnouncePanelPlugin);
+        app.add_plugins(bag_item_info_panel::BagItemInfoPanelPlugin);
+        app.add_plugins(bag_split_panel::BagSplitPanelPlugin);
         app.add_plugins(mail_panel::MailPanelPlugin);
     }
 }

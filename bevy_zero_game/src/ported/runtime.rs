@@ -34,6 +34,9 @@ pub struct PortedArg(pub u32);
 pub enum Modal {
     /// Stops movement and fire; Esc and its own X close it.
     Dialog,
+    /// As [`Modal::Dialog`], but it lies over the bag and the crafting page it
+    /// was opened from, which stay.
+    Popup,
     /// Stops movement and fire; it ends by a choice, a timer or its own code.
     Held,
     /// Ends as [`Modal::Held`] does, and the player still moves, as a downed one
@@ -79,6 +82,11 @@ impl Modals {
     pub fn blocks_input(&self) -> bool {
         self.0.iter().any(|(_, kind)| *kind != Modal::Crawl)
     }
+
+    /// A screen is open that the bag and the map must not cover.
+    pub fn covers_bag(&self) -> bool {
+        self.0.iter().any(|(_, kind)| *kind != Modal::Popup)
+    }
 }
 
 /// The ported panels that are modal, by name.
@@ -87,7 +95,6 @@ struct ModalPanels(Vec<(&'static str, Modal)>);
 
 /// Makes a ported panel modal: opening it puts it on [`Modals`] and closing it,
 /// by any way, takes it off.
-#[allow(dead_code)]
 pub fn declare_modal(app: &mut App, name: &'static str, kind: Modal) {
     app.init_resource::<ModalPanels>();
     app.world_mut()
@@ -95,6 +102,9 @@ pub fn declare_modal(app: &mut App, name: &'static str, kind: Modal) {
         .0
         .push((name, kind));
 }
+
+/// Where popups begin: over the bag and crafting page, under the confirm box.
+const POPUP_Z: i32 = 250;
 
 /// Marks one cell of a list, so that a click anywhere in it names the cell.
 #[derive(Component, Clone, Copy, Debug)]
@@ -150,6 +160,14 @@ pub fn register_panel(app: &mut App, entry: PortedEntry) {
         .resource_mut::<PanelRegistry>()
         .0
         .push(entry);
+}
+
+/// A node an `ItemHead` in the panel holds, by its field name.
+pub fn item_head(panel: &BoundUiPanel, field: &str) -> Option<Entity> {
+    panel
+        .controller_slots
+        .values()
+        .find_map(|fields| fields.get(field)?.first().copied().flatten())
 }
 
 /// The action whose listener slot holds the clicked node; the innermost wins.
@@ -216,6 +234,7 @@ fn open_panels(
     registry: Res<PanelRegistry>,
     open: Query<(Entity, &PortedPanel, &GlobalZIndex, Option<&PortedArg>)>,
     mut modals: ResMut<Modals>,
+    declared: Res<ModalPanels>,
     assets: Res<AssetServer>,
     l10n: Option<Res<LocalizationDb>>,
     state: Option<Res<State<AppState>>>,
@@ -260,7 +279,15 @@ fn open_panels(
         }
         stack.push(top);
     }
-    for (z, panel) in (PORTED_Z..).zip(&stack) {
+    let (mut below, mut above) = (PORTED_Z, POPUP_Z);
+    for panel in &stack {
+        let popup = declared
+            .0
+            .iter()
+            .any(|&(name, kind)| name == panel.name && kind == Modal::Popup);
+        let layer = if popup { &mut above } else { &mut below };
+        let z = *layer;
+        *layer += 1;
         if let Some(entity) = panel.entity {
             commands.entity(entity).insert(GlobalZIndex(z));
             continue;

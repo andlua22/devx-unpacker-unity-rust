@@ -75,6 +75,63 @@ fn category_matches(drawing: &DrawingCfgEntry, context: &CraftContext, tab: i32)
     }
 }
 
+/// The page lists this drawing: it is in the tab, and it takes the item whose
+/// uses are asked for. [ARM64 0x19361D0]
+fn listed(
+    drawing: &DrawingCfgEntry,
+    context: &CraftContext,
+    survival: &SurvivalSessionState,
+) -> bool {
+    category_matches(drawing, context, survival.craft_secondary_tab)
+        && match survival.craft_use_item {
+            Some((item_id, true)) => drawing.material.iter().any(|m| m.item_id == item_id),
+            _ => true,
+        }
+}
+
+/// `BagAndBuildPanel.FindUseToBuild`: the crafting page's first tab, filtered to
+/// the drawings that take the item. [ARM64 0x192ED98]
+pub(super) fn show_uses(
+    catalog: &CraftCatalog,
+    survival: &mut SurvivalSessionState,
+    inventory: &BTreeMap<i32, i32>,
+    item_id: i32,
+) {
+    survival.craft_menu_open = true;
+    survival.bag_build_tab = BagBuildTab::Craft;
+    survival.craft_primary_tab = 1;
+    survival.craft_secondary_tab = 1;
+    survival.craft_use_item = Some((item_id, true));
+    reset_category_selection(catalog, survival, inventory);
+}
+
+/// Opens the crafting page on the drawing that makes the item, in a tab that
+/// lists it (`FindComposeToBuild`). False when nothing makes it.
+pub(crate) fn show_drawing(
+    drawings: &[DrawingCfgEntry],
+    survival: &mut SurvivalSessionState,
+    item_id: i32,
+) -> bool {
+    let Some(drawing) = drawings.iter().find(|d| d.target_item_id == item_id) else {
+        return false;
+    };
+    let context = survival.craft_context();
+    let tab = [12, 4, 13, 14, 18]
+        .into_iter()
+        .flat_map(|primary| secondary_tabs(primary).iter().map(move |&tab| (primary, tab)))
+        .find(|&(_, tab)| category_matches(drawing, &context, tab));
+    let (primary, secondary) = tab.unwrap_or((1, 1));
+    survival.craft_menu_open = true;
+    survival.bag_build_tab = BagBuildTab::Craft;
+    survival.craft_primary_tab = primary;
+    survival.craft_secondary_tab = secondary;
+    survival.craft_use_item = None;
+    survival.craft_selected_drawing = Some(drawing.id);
+    survival.craft_selected_queue = None;
+    survival.craft_quantity = 1;
+    true
+}
+
 pub(super) fn reset_category_selection(
     catalog: &CraftCatalog,
     survival: &mut SurvivalSessionState,
@@ -84,7 +141,7 @@ pub(super) fn reset_category_selection(
     let selected = catalog
         .visible_drawings(&context)
         .into_iter()
-        .find(|drawing| category_matches(drawing, &context, survival.craft_secondary_tab));
+        .find(|drawing| listed(drawing, &context, survival));
     survival.craft_selected_drawing = selected.map(|drawing| drawing.id);
     survival.craft_quantity = selected.map_or(0, |drawing| {
         maximum_craft_quantity(drawing, inventory).min(1)
@@ -595,7 +652,7 @@ fn bind_panel(
                 .ok_or_else(|| format!("Production page slot {slot} did not spawn"))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    for slot in [10, 24, 34, 40, 52, 66] {
+    for slot in [10, 24, 34, 40, 52] {
         hide_entity(commands, page[slot]);
     }
     hide_entity(commands, page[4]); // Native OnInit hides the cooking category.
@@ -640,6 +697,10 @@ fn bind_panel(
         (3, InGameHudAction::CancelCraftQueue),
         (9, InGameHudAction::AcquireCraftDrawing),
         (12, InGameHudAction::LearnCraftDrawing),
+        // The product's picture, locked or not, tells where to get it.
+        (27, InGameHudAction::CraftProductInfo),
+        (28, InGameHudAction::CraftProductInfo),
+        (66, InGameHudAction::ToggleCraftUseFilter),
     ] {
         attach_action(commands, page[slot], action);
     }
@@ -727,8 +788,11 @@ fn bind_panel(
             .ok_or("Native queue Background is missing")?;
         attach_action(commands, hitbox, InGameHudAction::SelectCraftQueue(index));
     }
-    for cell in fixed_materials.iter().chain(&scroll_materials) {
-        hide_entity(commands, cell.slots[0]);
+    for cells in [&fixed_materials, &scroll_materials] {
+        for (index, cell) in cells.iter().enumerate() {
+            attach_action(commands, cell.root, InGameHudAction::CraftMaterialInfo(index));
+            hide_entity(commands, cell.slots[0]);
+        }
     }
     let input_ref = slot_ref(doc, prepared.page_controller, 25)?;
     let input_source =
@@ -909,6 +973,10 @@ pub(super) fn update_crafting_panel(
     mut commands: Commands,
 ) {
     if !survival.craft_menu_open {
+        // `produceInfo.Clear` when the page closes.
+        if survival.craft_use_item.is_some() {
+            survival.craft_use_item = None;
+        }
         return;
     }
     let show_bag = survival.bag_build_tab == BagBuildTab::Bag;
@@ -928,7 +996,7 @@ pub(super) fn update_crafting_panel(
     let recipes = catalog
         .visible_drawings(&context)
         .into_iter()
-        .filter(|drawing| category_matches(drawing, &context, survival.craft_secondary_tab))
+        .filter(|drawing| listed(drawing, &context, &survival))
         .collect::<Vec<_>>();
     let positions = recipes
         .iter()
@@ -952,6 +1020,16 @@ pub(super) fn update_crafting_panel(
                 *scroll = default();
             }
             panel.last_tab = survival.craft_secondary_tab;
+        }
+        // The filter's box: shown once a use was asked for, ticked while it holds.
+        let filter = survival.craft_use_item;
+        active(panel.page[66], filter.is_some(), &mut nodes, &mut visibility);
+        for node in panel.bound.subtree_entities(panel.page[66]) {
+            if panel.bound.all("Checkmark").contains(&node)
+                && let Ok(mut tick) = images.get_mut(node)
+            {
+                tick.color.set_alpha(if filter.is_some_and(|f| f.1) { 1.0 } else { 0.0 });
+            }
         }
         for (tab, _, group) in PRIMARY_TABS {
             active(

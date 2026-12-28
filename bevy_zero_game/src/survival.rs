@@ -97,6 +97,9 @@ pub struct SurvivalSessionState {
     pub craft_primary_tab: i32,
     pub craft_secondary_tab: i32,
     pub craft_selected_queue: Option<usize>,
+    /// The item whose uses the crafting page lists, and whether that filter is
+    /// ticked (`BagProducePage.produceInfo` and `IsSearch`).
+    pub craft_use_item: Option<(i32, bool)>,
     pub hovered_prompt: String,
     /// `hovered_prompt` names something the interact key does now, so the pill shows it.
     pub action_prompt: bool,
@@ -163,6 +166,7 @@ impl Default for SurvivalSessionState {
             craft_primary_tab: 1,
             craft_secondary_tab: 1,
             craft_selected_queue: None,
+            craft_use_item: None,
             hovered_prompt: String::new(),
             action_prompt: false,
             active_chunk: "A-57".to_owned(),

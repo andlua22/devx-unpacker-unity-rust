@@ -3,6 +3,8 @@
   "ActivityNewPanel": 68,
   "AnnouncePanel": 1,
   "BagAndBuildPanel": 87,
+  "BagItemInfoPanel": 1,
+  "BagSplitPanel": 1,
   "BattleCarPanel": 34,
   "BattleMapPanel": 26,
   "BattlePanel": 99,

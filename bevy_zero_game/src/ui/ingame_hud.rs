@@ -24,6 +24,7 @@ use crate::config::{
 };
 use crate::crafting::{CraftCatalog, CraftContext};
 use crate::effect_mgr::EffectMgr;
+use crate::ported::runtime::OpenPortedAbout;
 use crate::net::protocol::{
     BagAction, OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
@@ -49,6 +50,7 @@ mod native_bag;
 mod native_crafting;
 #[path = "radar.rs"]
 mod radar;
+pub(crate) use native_crafting::show_drawing;
 use native_crafting::{
     spawn_crafting_panel, update_crafting_panel, update_crafting_quantity_input,
 };
@@ -195,6 +197,10 @@ enum InGameHudAction {
     BagCombineStacks,
     BagDiscardSelected,
     BagOneKeyEquip,
+    BagFindUse,
+    CraftProductInfo,
+    CraftMaterialInfo(usize),
+    ToggleCraftUseFilter,
     SelectBuildPiece(BuildPieceKind),
 }
 
@@ -230,6 +236,7 @@ impl Plugin for InGameHudPlugin {
                     update_crafting_quantity_input,
                     update_crafting_panel,
                     native_bag::update_bag_panel,
+                    announce_discard,
                 )
                     .chain()
                     .after(crate::ui::main_lobby::BattleSettingsSet)
@@ -1395,6 +1402,7 @@ struct HudActionCtx<'w> {
     craft_catalog: Res<'w, CraftUiCatalog>,
     audio: Option<ResMut<'w, AudioManager>>,
     fx: Option<ResMut<'w, EffectMgr>>,
+    open: MessageWriter<'w, OpenPortedAbout>,
 }
 
 fn handle_native_battle_panel_clicks(
@@ -1739,10 +1747,50 @@ fn on_ingame_hud_action(
                 }
             }
         }
+        // `btn_get`: where to get the drawing itself. [ARM64 0x1940E68]
         InGameHudAction::AcquireCraftDrawing => {
-            ctx.survival.status_banner =
-                "Find blueprints in military crates, bosses, or Research Bench".to_owned();
-            ctx.survival.status_banner_secs = 4.0;
+            if let Some(drawing_id) = ctx.survival.craft_selected_drawing {
+                open_item_info(&mut ctx.open, drawing_id);
+            }
+        }
+        InGameHudAction::CraftProductInfo | InGameHudAction::CraftMaterialInfo(_) => {
+            let drawing = ctx
+                .survival
+                .craft_selected_drawing
+                .and_then(|id| ctx.craft_catalog.catalog.drawing(id));
+            let item_id = match act {
+                InGameHudAction::CraftMaterialInfo(index) => {
+                    drawing.and_then(|d| d.material.get(index)).map(|m| m.item_id)
+                }
+                _ => drawing.map(|d| d.target_item_id),
+            };
+            if let Some(item_id) = item_id {
+                open_item_info(&mut ctx.open, item_id);
+            }
+        }
+        InGameHudAction::ToggleCraftUseFilter => {
+            if let Some((item_id, on)) = ctx.survival.craft_use_item {
+                ctx.survival.craft_use_item = Some((item_id, !on));
+                native_crafting::reset_category_selection(
+                    &ctx.craft_catalog.catalog,
+                    &mut ctx.survival,
+                    &ctx.client.inventory,
+                );
+            }
+        }
+        InGameHudAction::BagFindUse => {
+            let Some(ref mut bag) = ctx.bag else {
+                return;
+            };
+            if let Some(item_id) = bag.selected.and_then(|sel| bag.slot(sel)).map(|i| i.item_id) {
+                bag.selected = None;
+                native_crafting::show_uses(
+                    &ctx.craft_catalog.catalog,
+                    &mut ctx.survival,
+                    &ctx.client.inventory,
+                    item_id,
+                );
+            }
         }
         InGameHudAction::SubmitCraftRecipe => {
             let result = prepare_craft_request(&ctx.configs, &ctx.survival, &ctx.client.inventory)
@@ -1869,16 +1917,16 @@ fn on_ingame_hud_action(
                 bag.coffer_expanded = !bag.coffer_expanded;
             }
         }
+        // `BagPage.OnClickSplit`: the count is chosen in `BagSplitPanel`.
         InGameHudAction::BagSplitSelected => {
-            let Some(ref mut bag) = ctx.bag else {
-                return;
-            };
-            if bag.split_selected(&ctx.configs) {
-                ctx.survival.status_banner = "Split stack cleanly".to_owned();
-                ctx.survival.status_banner_secs = 2.0;
-            } else {
-                ctx.survival.status_banner = "No free slot available for split".to_owned();
-                ctx.survival.status_banner_secs = 2.5;
+            let ins_id = ctx
+                .bag
+                .as_ref()
+                .and_then(|bag| bag.selected.and_then(|sel| bag.slot(sel)))
+                .and_then(|item| u32::try_from(item.ins_id).ok());
+            if let Some(ins_id) = ins_id {
+                ctx.open
+                    .write(OpenPortedAbout(crate::ported::bag_split_panel::PANEL, ins_id));
             }
         }
         InGameHudAction::BagCombineStacks => {
@@ -1905,8 +1953,6 @@ fn on_ingame_hud_action(
                     ctx.client.send_bag_action(item_id, BagAction::Discard, part as u8);
                     left -= part;
                 }
-                ctx.survival.status_banner = format!("Dropped item #{item_id} x{qty}");
-                ctx.survival.status_banner_secs = 2.5;
             }
         }
         InGameHudAction::BagOneKeyEquip => {
@@ -1930,6 +1976,27 @@ fn on_ingame_hud_action(
                 b.build_bar_expanded = ctx.survival.build_mode;
             }
         }
+    }
+}
+
+/// Shows `BagItemInfoPanel`, the "where to get it" box, for an item.
+fn open_item_info(open: &mut MessageWriter<OpenPortedAbout>, item_id: i32) {
+    if let Ok(item_id) = u32::try_from(item_id) {
+        open.write(OpenPortedAbout(crate::ported::bag_item_info_panel::PANEL, item_id));
+    }
+}
+
+/// Says that the server took the discarded stack (`SDiscardItemHandle`, cfg.Strings
+/// 42). [ARM64 0x1950C40]
+fn announce_discard(
+    mut bag: ResMut<BagMgr>,
+    mut alerts: ResMut<crate::ui::alert_box::AlertMgr>,
+    configs: Res<GameConfigs>,
+    l10n: Res<LocalizationDb>,
+) {
+    if bag.discard_confirmed {
+        bag.discard_confirmed = false;
+        alerts.force_show_str_id(&configs, &l10n, 42, &[]);
     }
 }
 
@@ -2931,6 +2998,7 @@ mod crafting_tests {
         .insert_resource(configs)
         .init_resource::<NetClientState>()
         .init_resource::<SurvivalSessionState>()
+        .add_message::<OpenPortedAbout>()
         .init_resource::<NextState<AppState>>();
         app.world_mut()
             .resource_mut::<NetClientState>()

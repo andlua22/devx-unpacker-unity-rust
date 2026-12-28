@@ -78,6 +78,8 @@ pub struct BagMgr {
     last_inventory_snapshot: BTreeMap<i32, i32>,
     /// Slot, item and count of the last discard, until that item next goes down.
     discarded_from: Option<(BagSelection, i32, i32)>,
+    /// Set when the server has taken a discarded stack, until the HUD says so.
+    pub discard_confirmed: bool,
 }
 
 impl Default for BagMgr {
@@ -99,6 +101,7 @@ impl Default for BagMgr {
             equipped_optic_id: None,
             last_inventory_snapshot: BTreeMap::new(),
             discarded_from: None,
+            discard_confirmed: false,
         }
     }
 }
@@ -314,6 +317,7 @@ impl BagMgr {
                         && slot_opt.as_ref().is_some_and(|it| it.item_id == item_id)
                     {
                         Self::take_from(slot_opt, &mut to_remove);
+                        self.discard_confirmed = true;
                     }
                 }
                 for slot_opt in self
@@ -444,24 +448,35 @@ impl BagMgr {
     }
 
     /// Splits the selected stack in half into a free bag slot (`OnClickSplit`).
-    pub fn split_selected(&mut self, configs: &GameConfigs) -> bool {
-        let Some(sel) = self.selected else {
+    /// The record with this instance id, wherever it lies.
+    pub fn item_by_ins(&self, ins_id: u64) -> Option<&BagItem> {
+        self.all_slots_iter()
+            .flatten()
+            .find(|item| item.ins_id == ins_id)
+    }
+
+    /// `BagMgr.BreakItem`: moves `count` of a Bag stack into a free Bag slot.
+    /// The server holds counts by item id, so the split is the client's layout.
+    pub fn split(&mut self, ins_id: u64, count: i32, configs: &GameConfigs) -> bool {
+        let Some(index) = self
+            .bag_slots
+            .iter()
+            .position(|slot| slot.as_ref().is_some_and(|item| item.ins_id == ins_id))
+        else {
             return false;
         };
-        let Some(cur) = self.slot(sel).cloned() else {
+        let Some(empty) = self.bag_slots.iter().position(Option::is_none) else {
             return false;
         };
-        if cur.num <= 1 {
-            return false;
-        }
-        let Some(empty_idx) = self.bag_slots.iter().position(Option::is_none) else {
+        let Some(item) = self.bag_slots[index]
+            .as_mut()
+            .filter(|item| count >= 1 && count < item.num)
+        else {
             return false;
         };
-        let half = cur.num / 2;
-        if let Some(Some(slot)) = self.slot_mut(sel) {
-            slot.num -= half;
-        }
-        self.bag_slots[empty_idx] = Some(self.make_item(cur.item_id, half, configs));
+        item.num -= count;
+        let item_id = item.item_id;
+        self.bag_slots[empty] = Some(self.make_item(item_id, count, configs));
         true
     }
 
@@ -839,7 +854,10 @@ mod tests {
             zone: BagZone::Bag,
             index: wood_idx,
         });
-        assert!(bag.split_selected(&configs));
+        let wood = bag.bag_slots[wood_idx].as_ref().unwrap().ins_id;
+        assert!(!bag.split(wood, 120, &configs), "a whole stack does not split");
+        assert!(bag.split(wood, 30, &configs));
+        assert_eq!(bag.bag_slots[wood_idx].as_ref().unwrap().num, 90);
         assert_eq!(bag.get_item_num(50001), 120);
         assert!(bag.combine_stacks(&configs) >= 1);
         assert_eq!(bag.get_item_num(50001), 120);

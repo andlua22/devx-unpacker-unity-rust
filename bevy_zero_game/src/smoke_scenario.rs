@@ -24,10 +24,11 @@ use bevy::ui_widgets::{Activate, Button, observe};
 use bevy::window::{PrimaryWindow, WindowRef};
 use serde::{Deserialize, Serialize};
 
-use crate::config::PlayerProfileStorage;
+use crate::bag_mgr::BagMgr;
+use crate::config::{GameConfigs, PlayerProfileStorage};
 use crate::net::transport::NetClientState;
 use crate::ported::runtime::{
-    ClosePorted, ListCell, OpenPorted, PanelRegistry, PortedPanel, clicked_cell,
+    ClosePorted, ListCell, OpenPorted, OpenPortedAbout, PanelRegistry, PortedPanel, clicked_cell,
 };
 use crate::states::AppState;
 use crate::ui::panel_loader::{BoundNodeButtonMeta, BoundUiClick, BoundUiPanel};
@@ -85,6 +86,11 @@ pub enum Step {
     WaitState(String),
     /// Opens a ported panel.
     Open(String),
+    /// Opens a ported panel about something, as the row or button of it would.
+    OpenAbout {
+        panel: String,
+        arg: u32,
+    },
     Close(String),
     /// Until nothing on screen is still loading.
     WaitReady,
@@ -629,6 +635,13 @@ fn advance(world: &mut World, run: &mut Run, step: &Step) -> Result<bool, String
             }
             Ok(open_panel(world, name).is_some())
         }
+        Step::OpenAbout { panel: name, arg } => {
+            let (panel, _) = registered(world, name)?;
+            if first {
+                world.write_message(OpenPortedAbout(panel, *arg));
+            }
+            Ok(open_panel(world, name).is_some())
+        }
         Step::Close(name) => {
             let (panel, _) = registered(world, name)?;
             if first {
@@ -717,6 +730,13 @@ fn advance(world: &mut World, run: &mut Run, step: &Step) -> Result<bool, String
             }
             if let Some(bag) = &state.bag {
                 client.put_inventory(bag.clone());
+                // The bag follows the inventory only in a battle; a screen opened
+                // about one of its stacks needs them elsewhere too.
+                if world.contains_resource::<BagMgr>() && world.contains_resource::<GameConfigs>() {
+                    world.resource_scope(|world, mut stacks: Mut<BagMgr>| {
+                        stacks.sync_from_inventory(bag, world.resource::<GameConfigs>());
+                    });
+                }
             }
             Ok(true)
         }

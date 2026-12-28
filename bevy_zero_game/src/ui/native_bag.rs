@@ -288,7 +288,6 @@ pub(super) fn prepare_bag_page(doc: &mut UiPanelDoc) -> Result<PreparedBagPage, 
                 "txt_box_countdown",
                 "btn_destroy",
                 "btn_sell",
-                "btn_yongtu",
                 "btn_disrobe_skin",
                 "btn_disrobe_gun_part",
                 "btn_unload_bullet",
@@ -345,23 +344,11 @@ pub(super) fn prepare_bag_page(doc: &mut UiPanelDoc) -> Result<PreparedBagPage, 
                     // Replace negative Unity VerticalLayoutGroup container bounds with onscreen column bounds.
                     child.canvas_rect = [1471.0, 150.0, 200.0, 820.0];
                     child.canvas_render_rect = None;
-                    let labels = [
-                        ("btn_use", "Use"),
-                        ("btn_equip", "Equip"),
-                        ("btn_to_shortcut_bar", "To Hotbar"),
-                        ("btn_out_shortcut_bar", "Unpin"),
-                        ("btn_to_coffer_bar", "Safe Box"),
-                        ("btn_split", "Split"),
-                        ("btn_combination", "Stack All"),
-                        ("btn_discard", "Drop"),
-                    ];
+                    // The buttons keep the prefab's own labels, which are localized.
                     for btn in &mut child.children {
                         let dy = 150.0 - btn.canvas_rect[1];
                         if dy.abs() > 0.1 {
                             shift_node_subtree(btn, 0.0, dy);
-                        }
-                        if let Some((_, lbl)) = labels.iter().find(|(n, _)| *n == btn.name) {
-                            set_node_label_direct(btn, lbl);
                         }
                     }
                 }
@@ -570,6 +557,7 @@ pub(super) fn bind_bag_page(
         (9, InGameHudAction::BagSplitSelected),
         (1, InGameHudAction::BagCombineStacks),
         (3, InGameHudAction::BagDiscardSelected),
+        (44, InGameHudAction::BagFindUse),
     ] {
         if let Some(&e) = desc.get(slot)
             && e != Entity::PLACEHOLDER
@@ -1061,15 +1049,17 @@ pub(super) fn update_bag_panel(
                 && bag.bag_slots.iter().any(Option::is_none);
             let can_combine = sel.zone == BagZone::Bag;
 
+            // In the prefab's order, top to bottom.
             let btns = [
-                (13_usize, can_use),
-                (6, can_equip),
+                (3_usize, true),
+                (44, true),
+                (9, can_split),
+                (1, can_combine),
                 (10, can_to_quick),
                 (7, can_out_quick),
                 (43, can_coffer),
-                (9, can_split),
-                (1, can_combine),
-                (3, true),
+                (13, can_use),
+                (6, can_equip),
             ];
             let mut row = 0_usize;
             for (slot, show) in btns {

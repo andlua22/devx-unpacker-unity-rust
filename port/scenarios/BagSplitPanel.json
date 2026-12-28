@@ -1,0 +1,22 @@
+{
+  "steps": [
+    {"wait_state": "LoginLobby"},
+    {"goto": "MainLobby"},
+    "wait_ready",
+    {"put": {"bag": {"50001": 120}}},
+    {"open_about": {"panel": "BagSplitPanel", "arg": 1}},
+    "wait_ready",
+    {"assert_slots": "BagSplitPanel"},
+    {"assert_text": {"panel": "BagSplitPanel", "slot": 3, "equals": "120"}},
+    {"assert_text": {"panel": "BagSplitPanel", "slot": 4, "equals": "60"}},
+    {"assert_visible": {"panel": "BagSplitPanel", "slot": 7}},
+    {"assert_hidden": {"panel": "BagSplitPanel", "slot": 10}},
+    {"capture": "BagSplitPanel"},
+    {"click": {"panel": "BagSplitPanel", "slot": 6}},
+    {"wait_frames": 5},
+    {"assert_text": {"panel": "BagSplitPanel", "slot": 4, "equals": "59"}},
+    {"click": {"panel": "BagSplitPanel", "slot": 7}},
+    {"wait_frames": 5},
+    {"assert_closed": "BagSplitPanel"}
+  ]
+}

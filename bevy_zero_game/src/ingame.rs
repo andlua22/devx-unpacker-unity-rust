@@ -201,9 +201,12 @@ fn sync_modal_state(
     message_box: Option<Res<MessageBoxState>>,
     mut survival: ResMut<SurvivalSessionState>,
     map: Option<ResMut<crate::ui::battle_map::BattleMapState>>,
+    mut covered: Local<bool>,
 ) {
-    // The bag and the map lie above ported panels: a new modal screen shuts them.
-    if modals.frees_cursor() && !survival.modal_cursor {
+    // The bag and the map lie above ported panels: a new modal screen shuts them,
+    // unless it is a popup of theirs.
+    let was_covered = std::mem::replace(&mut *covered, modals.covers_bag());
+    if *covered && !was_covered {
         survival.craft_menu_open = false;
         survival.map_open = false;
         if let Some(mut map) = map {
@@ -241,7 +244,7 @@ fn close_modal_on_escape(
     {
         return;
     }
-    let Some((name, Modal::Dialog)) = modals.top() else {
+    let Some((name, Modal::Dialog | Modal::Popup)) = modals.top() else {
         return;
     };
     keys.clear_just_pressed(KeyCode::Escape);
@@ -3335,6 +3338,35 @@ mod tests {
         assert_eq!(throttle(&app), 1.0);
         let mut panels = app.world_mut().query::<&crate::ported::runtime::PortedPanel>();
         assert_eq!(panels.iter(app.world()).count(), 0);
+    }
+
+    #[test]
+    fn a_popup_lies_over_the_bag_and_esc_leaves_the_bag_open() {
+        let mut app = modal_app();
+        crate::ported::runtime::declare_modal(&mut app, "popup", Modal::Popup);
+        frame(&mut app, &[KeyCode::KeyW], &[]);
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .craft_menu_open = true;
+        app.world_mut()
+            .resource_mut::<Modals>()
+            .open("popup", Modal::Popup);
+        frame(&mut app, &[], &[]);
+        assert_eq!(throttle(&app), 0.0);
+        let survival = app.world().resource::<SurvivalSessionState>();
+        assert!(survival.craft_menu_open && survival.modal_cursor);
+
+        // A screen that opens over the popup still shuts the bag.
+        app.world_mut()
+            .write_message(crate::ported::runtime::OpenPorted("MailPanel"));
+        frame(&mut app, &[], &[]);
+        assert!(!app.world().resource::<SurvivalSessionState>().craft_menu_open);
+        frame(&mut app, &[KeyCode::Escape], &[]);
+        frame(&mut app, &[], &[KeyCode::Escape]);
+        frame(&mut app, &[KeyCode::Escape], &[]);
+        assert!(!app.world().resource::<Modals>().is_open("popup"));
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(!keys.just_pressed(KeyCode::Escape));
     }
 
     #[test]

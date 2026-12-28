@@ -13,13 +13,6 @@
       ]
     },
     {
-      "reason": "Not loaded yet: memory/step10-plan.md names it in P-7.",
-      "panels": [
-        "BagItemInfoPanel",
-        "BagSplitPanel"
-      ]
-    },
-    {
       "reason": "Not loaded yet: memory/step10-plan.md names it in P-9.",
       "panels": [
         "BattleMapSettingPanel"
