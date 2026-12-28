@@ -15,6 +15,7 @@ mod vehicles;
 
 use bevy::prelude::*;
 
+use crate::combat_consts::HitZone;
 use crate::crafting::{CraftCatalog, ItemAmount, ItemInventory};
 use crate::net::protocol::TICK_HZ;
 use crate::net::transport::{ServerPlayer, ServerWorld};
@@ -38,8 +39,14 @@ pub(crate) const STARTER_HIDE_HELMET_ID: i32 = 54003;
 
 /// Maximum delay between `OP_SPEND_AMMO` and its delayed projectile hit packet.
 pub(crate) const SHOT_HIT_WINDOW_TICKS: u32 = (3.5 * TICK_HZ) as u32;
-pub(crate) const PLAYER_HIT_RADIUS_M: f32 = 3.0;
-pub(crate) const EXPLOSIVE_PLAYER_RADIUS_M: f32 = 8.5;
+/// [designed] The most shots of one player that may await their hits.
+pub(crate) const MAX_PENDING_SHOTS: usize = 64;
+/// How far a hit point may be from its victim.
+pub(crate) const HIT_RADIUS_M: f32 = 3.0;
+/// [designed] A direct hit does this share of its damage to a vehicle.
+pub(crate) const VEHICLE_HIT_FACTOR: f32 = 0.65;
+/// [designed] A blast loses this share of its damage at the rim of its radius.
+pub(crate) const BLAST_EDGE_LOSS: f32 = 0.75;
 
 pub(crate) fn initial_inventory(catalog: &CraftCatalog) -> ItemInventory {
     // Retain existing local-host starter quantities + starter blueprint & gear items for Bag/Learn flows.
@@ -79,6 +86,37 @@ pub(crate) fn load_battle_level_thresholds() -> Vec<(u8, u32)> {
         }
     }
     vec![(1, 8400), (2, 10500), (3, 12600), (4, 14700), (5, 16800)]
+}
+
+/// [designed] Where damage comes from; death messages and building damage read it.
+#[derive(Debug, Clone, Copy)]
+#[allow(dead_code)] // the fields have no reader yet
+pub(crate) struct DamageSource {
+    pub kind: DamageKind,
+    /// Player id, 0 for none.
+    pub attacker: u16,
+    /// Item ids, 0 for none.
+    pub weapon: i32,
+    pub ammo: i32,
+    pub body_part: Option<HitZone>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DamageKind {
+    Melee,
+    Gun,
+    Blast,
+    VehicleWeapon,
+    Ram,
+    Turret,
+    Monster,
+    Wreck,
+}
+
+impl DamageSource {
+    pub(crate) fn new(kind: DamageKind, attacker: u16) -> Self {
+        Self { kind, attacker, weapon: 0, ammo: 0, body_part: None }
+    }
 }
 
 /// The widest ring round the map hub on which a killed player comes back.

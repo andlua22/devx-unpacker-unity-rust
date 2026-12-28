@@ -281,6 +281,8 @@ impl BagAction {
 pub const OP_MELEE_SWING: u8 = 26;
 pub const OP_HIT_VEHICLE: u8 = 27;
 pub const OP_RESET_VEHICLE: u8 = 28;
+/// An explosive shot went off at `pos`.
+pub const OP_DETONATE: u8 = 29;
 
 /// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
 pub const MAX_SYNC_EFFECTS: usize = 8;

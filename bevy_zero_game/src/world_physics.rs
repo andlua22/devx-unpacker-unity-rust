@@ -238,6 +238,16 @@ impl PlayerHitbox {
         let local = self.inverse_yaw * (point - self.center);
         0.5 + 0.5 * if self.horizontal { local.z / self.half.z } else { local.y / self.half.y }
     }
+
+    pub fn center(&self) -> Vec3 {
+        self.center
+    }
+
+    /// The point of the hitbox nearest to `point`.
+    pub fn closest_point(&self, point: Vec3) -> Vec3 {
+        let local = self.inverse_yaw * (point - self.center);
+        self.center + self.inverse_yaw.inverse() * local.clamp(-self.half, self.half)
+    }
 }
 
 /// Enumerates Phase 3 & Phase 4 APK building/defense piece families (`cfg.BuildPart.json`).
@@ -603,6 +613,25 @@ pub struct ReplicatedEnemy {
     /// Independent bazooka/laser "just fired" window.
     pub bazooka_flash: f32,
     pub respawn_secs: f32,
+}
+
+impl ReplicatedEnemy {
+    /// The box that rays and blasts meet.
+    pub fn aabb(&self) -> (Vec3, Vec3) {
+        let r = self.kind.collider_radius();
+        let h = self.kind.collider_height();
+        (self.pos + Vec3::new(-r, 0.0, -r), self.pos + Vec3::new(r, h, r))
+    }
+
+    pub fn center(&self) -> Vec3 {
+        let (min, max) = self.aabb();
+        (min + max) * 0.5
+    }
+
+    pub fn closest_point(&self, point: Vec3) -> Vec3 {
+        let (min, max) = self.aabb();
+        point.clamp(min, max)
+    }
 }
 
 impl ReplicatedEnemy {
@@ -1392,10 +1421,7 @@ pub fn raycast_world(
         if enemy.hp == 0 {
             continue;
         }
-        let r = enemy.kind.collider_radius();
-        let h = enemy.kind.collider_height();
-        let bmin = enemy.pos + Vec3::new(-r, 0.0, -r);
-        let bmax = enemy.pos + Vec3::new(r, h, r);
+        let (bmin, bmax) = enemy.aabb();
         if let Some((t, normal)) = ray_aabb_intersect(origin, dir_n, bmin, bmax)
             && t > 0.05
             && t <= max_dist
@@ -2091,6 +2117,18 @@ pub struct ReplicatedVehicle {
 }
 
 impl ReplicatedVehicle {
+    /// The middle of the hull that rays and blasts meet.
+    pub fn center(&self) -> Vec3 {
+        self.model_origin() + self.rotation() * (Vec3::Y * self.kind.hull_raycast_half_extents().y)
+    }
+
+    /// The point of the hull nearest to `point`.
+    pub fn closest_point(&self, point: Vec3) -> Vec3 {
+        let (center, rotation) = (self.center(), self.rotation());
+        let half = self.kind.hull_raycast_half_extents();
+        center + rotation * (rotation.inverse() * (point - center)).clamp(-half, half)
+    }
+
     /// A whole, parked vehicle with the HP, tank, consumption and model of its `cfg.VehicleCfg`
     /// row; `None` without a row. Every vehicle is built here.
     pub(crate) fn spawn(tables: &GameTables, id: u16, cfg_id: i32, pos: Vec3, yaw: f32) -> Option<Self> {
@@ -2681,7 +2719,7 @@ pub fn raycast_vehicles(
         }
         let h = v.kind.hull_raycast_half_extents();
         let rotation = v.rotation();
-        let center = v.model_origin() + rotation * (Vec3::Y * h.y);
+        let center = v.center();
         if let Some((dist, normal)) = ray_aabb_intersect(rotation.inverse() * (origin - center), rotation.inverse() * dir_n, -h, h)
             && dist <= best.as_ref().map_or(max_dist, |previous| previous.dist) {
             best = Some(WorldRayHit {

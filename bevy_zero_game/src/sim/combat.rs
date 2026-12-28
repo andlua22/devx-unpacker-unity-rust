@@ -1,29 +1,21 @@
-//! Infantry combat: shots, ammo and reload, melee, and hits on players and monsters.
+//! Infantry combat: shots, ammo and reload, melee, and the server's verdict on every hit.
 
 use bevy::prelude::*;
 
-use crate::combat_consts::{HIT_FLAG_SPLASH, HitZone, melee_zone_factor};
-use crate::gun_stats::scaled_damage;
+use crate::combat_consts::{HitZone, melee_zone_factor};
+use crate::gun_stats::{GunStats, scaled_damage};
 use crate::net::protocol::{
     NetEffectBroadcast, NetSoundBroadcast, PLAYER_ANIM_RELOAD, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, TICK_HZ,
 };
-use crate::net::transport::{ServerShot, ServerWorld};
+use crate::net::transport::{ServerPlayer, ServerShot, ServerWorld};
 use crate::sim::{
-    EXPLOSIVE_PLAYER_RADIUS_M, IRON_ITEM_ID, PLAYER_HIT_RADIUS_M, RIFLE_AMMO_ITEM_ID,
-    SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, WOOD_ITEM_ID,
+    BLAST_EDGE_LOSS, DamageKind, DamageSource, HIT_RADIUS_M, IRON_ITEM_ID, MAX_PENDING_SHOTS,
+    RIFLE_AMMO_ITEM_ID, SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, VEHICLE_HIT_FACTOR, WOOD_ITEM_ID,
 };
-use crate::world_physics::{LootDropKind, WATER_SWIM_DEPTH};
+use crate::world_physics::{LootDropKind, PlayerHitbox, WATER_SWIM_DEPTH};
 
 impl ServerWorld {
-    fn ammo_item_for_gun(gun_id: i32) -> i32 {
-        if gun_id == crate::weapons::HARPOON_ID {
-            53904
-        } else {
-            RIFLE_AMMO_ITEM_ID
-        }
-    }
-
     /// Validates one firearm discharge against `cfg.GunCfg` and consumes its authoritative ammo.
     fn begin_authoritative_shot(&mut self, pid: u16, gun_id: i32) -> bool {
         let Some(stats) = self.gun_stats.get(gun_id).cloned() else {
@@ -46,28 +38,18 @@ impl ServerWorld {
         {
             return false;
         }
-        if let Some(shot) = player.last_shot
-            && shot.gun_id == gun_id
-            && shot.tick == tick
-            && player.pending_shot_hits > 0
+        if let Some((last_gun, last_tick)) = player.last_fire
+            && last_gun == gun_id
         {
-            return true;
-        }
-        if let Some(shot) = player.last_shot
-            && shot.gun_id == gun_id
-        {
-            let elapsed = tick.wrapping_sub(shot.tick) as f32 / TICK_HZ as f32;
+            let elapsed = tick.wrapping_sub(last_tick) as f32 / TICK_HZ as f32;
             let required = stats.fire_interval.min(stats.auto_fire_interval).max(0.0);
             if elapsed + (1.0 / TICK_HZ as f32) < required {
                 return false;
             }
         }
 
-        let ammo_item = Self::ammo_item_for_gun(gun_id);
-        let reserve = player
-            .inventory
-            .amount(ammo_item)
-            .clamp(0, i32::from(u16::MAX)) as u16;
+        let ammo = stats.shot_ammo(|item_id| player.inventory.amount(item_id));
+        let reserve = ammo.held.clamp(0, i32::from(u16::MAX)) as u16;
         if reserve == 0 {
             return false;
         }
@@ -78,76 +60,141 @@ impl ServerWorld {
         if current_magazine == 0 {
             return false;
         }
-        if !player.spend(&[(ammo_item, 1)]) {
+        if !player.spend(&[(ammo.item_id, 1)]) {
             return false;
         }
         player
             .gun_magazines
             .insert(gun_id, current_magazine.saturating_sub(1));
-        player.last_shot = Some(ServerShot {
+        player.last_fire = Some((gun_id, tick));
+        player
+            .shots
+            .retain(|shot| tick.wrapping_sub(shot.tick) <= SHOT_HIT_WINDOW_TICKS);
+        while player.shots.len() >= MAX_PENDING_SHOTS {
+            player.shots.pop_front();
+        }
+        player.shots.push_back(ServerShot {
             gun_id,
+            ammo_id: ammo.ammo_id,
             tick,
-            origin: player.pos,
+            origin: crate::world_physics::hand_origin(player.pos, player.prone, player.crouch),
+            hits: if stats.is_explosive { 1 } else { u16::from(stats.pellets.max(1)) },
+            blast: stats.is_explosive,
         });
-        player.pending_shot_hits = if stats.is_explosive {
-            16
-        } else {
-            u16::from(stats.pellets.max(1))
-        };
         true
     }
 
-    fn has_pending_shot(&self, pid: u16) -> bool {
+    fn has_direct_shot(&self, pid: u16) -> bool {
         self.players.get(&pid).is_some_and(|player| {
-            player.pending_shot_hits > 0
-                && player.last_shot.is_some_and(|shot| {
-                    self.tick.wrapping_sub(shot.tick) <= SHOT_HIT_WINDOW_TICKS
+            player.shots.iter().any(|shot| {
+                !shot.blast && self.tick.wrapping_sub(shot.tick) <= SHOT_HIT_WINDOW_TICKS
+            })
+        })
+    }
+
+    /// The oldest shot of `pid` that a hit at `point` may use: live, of the asked
+    /// kind, in range and with a clear path.
+    fn shot_for_hit(&self, pid: u16, point: Vec3, blast: bool) -> Option<(usize, ServerShot)> {
+        if !point.is_finite() {
+            return None;
+        }
+        self.players.get(&pid)?.shots.iter().copied().enumerate().find(|(_, shot)| {
+            shot.blast == blast
+                && self.tick.wrapping_sub(shot.tick) <= SHOT_HIT_WINDOW_TICKS
+                && self.gun_stats.get(shot.gun_id).is_some_and(|stats| {
+                    shot.origin.distance(point) <= stats.range_m.max(1.0) * 1.15 + 4.0
+                        && !self.shot_is_blocked(shot.origin, point, stats)
                 })
         })
     }
 
-    fn authoritative_player_hit_damage(
-        &self,
-        attacker_id: u16,
-        victim_id: u16,
-        param_a: u8,
-        hit_point: [f32; 3],
-    ) -> Option<u16> {
-        if attacker_id == victim_id {
-            return None;
-        }
-        let attacker = self.players.get(&attacker_id)?;
-        if attacker.pending_shot_hits == 0 {
-            return None;
-        }
-        let shot = attacker.last_shot?;
-        if self.tick.wrapping_sub(shot.tick) > SHOT_HIT_WINDOW_TICKS {
-            return None;
-        }
-        let stats = self.gun_stats.get(shot.gun_id)?;
-        let victim = self.players.get(&victim_id)?;
-        if victim.hp == 0 {
-            return None;
-        }
-        let point = Vec3::from_array(hit_point);
-        if !point.is_finite() {
-            return None;
-        }
-        if shot.origin.distance(point) > stats.range_m.max(1.0) * 1.15 + 4.0 {
-            return None;
-        }
-        if param_a & HIT_FLAG_SPLASH != 0 {
-            let distance = victim.pos.distance(point);
-            if distance > EXPLOSIVE_PLAYER_RADIUS_M {
-                return None;
+    fn spend_hit(&mut self, pid: u16, index: usize) {
+        let Some(player) = self.players.get_mut(&pid) else {
+            return;
+        };
+        if let Some(shot) = player.shots.get_mut(index) {
+            shot.hits = shot.hits.saturating_sub(1);
+            if shot.hits == 0 {
+                player.shots.remove(index);
             }
-            Some(stats.player_splash_damage(distance))
-        } else {
-            if victim.pos.distance(point) > PLAYER_HIT_RADIUS_M {
-                return None;
-            }
-            Some(stats.damage_at_zone(&self.combat_consts, HitZone::from_wire(param_a)))
         }
+    }
+
+    /// [designed] Whether terrain or a structure is in the way of a shot from
+    /// `from` to `to`, along the arc of its projectile.
+    fn shot_is_blocked(&self, from: Vec3, to: Vec3, stats: &GunStats) -> bool {
+        let gravity = stats.drop_acceleration();
+        let flight = from.distance(to) / stats.bullet_speed.max(1.0);
+        // The point lies on what was struck, which must not count as being in the way. A
+        // rocket meets the ground at a shallow angle, so its end is raised off it.
+        let (to, slack) = if stats.is_explosive { (to + Vec3::Y * 0.25, 0.3) } else { (to, 0.1) };
+        let steps = if gravity > 0.0 { 4 } else { 1 };
+        let at = |step: u32| {
+            let share = step as f32 / steps as f32;
+            from.lerp(to, share) + Vec3::Y * (0.5 * gravity * flight * flight * share * (1.0 - share))
+        };
+        (0..steps).any(|step| {
+            self.is_blocked(at(step), at(step + 1), if step + 1 == steps { slack } else { 0.0 })
+        })
+    }
+
+    /// Whether the segment meets terrain or a structure more than `slack` short of its end.
+    fn is_blocked(&self, from: Vec3, to: Vec3, slack: f32) -> bool {
+        let reach = from.distance(to) - slack;
+        let Ok(direction) = Dir3::new(to - from) else {
+            return false;
+        };
+        reach > 0.0
+            && crate::world_physics::raycast_world(
+                &self.terrain,
+                &self.structures,
+                &[],
+                &[],
+                &[],
+                Ray3d::new(from, direction),
+                reach,
+                None,
+            )
+            .is_some()
+    }
+
+    /// The damage of one direct hit of `shot`, times `factor`.
+    fn hit_damage(&self, shot: &ServerShot, factor: f32) -> u16 {
+        self.gun_stats.get(shot.gun_id).map_or(0, |stats| {
+            let role = self.gun_stats.role_factor(shot.ammo_id).unwrap_or(stats.role_damage_factor);
+            scaled_damage(stats.base_damage, role, factor)
+        })
+    }
+
+    fn gun_source(attacker: u16, shot: &ServerShot, body_part: Option<HitZone>) -> DamageSource {
+        DamageSource {
+            weapon: shot.gun_id,
+            ammo: shot.ammo_id,
+            body_part,
+            ..DamageSource::new(DamageKind::Gun, attacker)
+        }
+    }
+
+    /// The hitbox of a player who can be hit; a driver inside a closed hull has none.
+    fn player_hitbox(&self, peer: &ServerPlayer) -> Option<PlayerHitbox> {
+        let vehicle = self.vehicles.iter().find(|vehicle| vehicle.driver_id == peer.player_id);
+        if let Some(vehicle) = vehicle {
+            return vehicle
+                .kind
+                .exposes_driver_visual()
+                .then(|| PlayerHitbox::new_seated(peer.player_id, peer.pos, peer.yaw));
+        }
+        Some(PlayerHitbox::new(
+            peer.player_id,
+            peer.pos,
+            peer.yaw,
+            peer.prone,
+            peer.crouch,
+            matches!(
+                peer.anim_state,
+                PLAYER_ANIM_SWIM_IDLE | PLAYER_ANIM_SWIM_MOVE | PLAYER_ANIM_UNDERWATER_SWIM
+            ),
+        ))
     }
 
     /// The server's own path of a swing: it damages what the ray meets and never
@@ -169,35 +216,8 @@ impl ServerWorld {
         let peers: Vec<_> = self
             .players
             .values()
-            .filter(|peer| {
-                peer.hp > 0
-                    && !self.vehicles.iter().any(|vehicle| {
-                        vehicle.driver_id == peer.player_id && !vehicle.kind.exposes_driver_visual()
-                    })
-            })
-            .map(|peer| {
-                if self
-                    .vehicles
-                    .iter()
-                    .any(|vehicle| vehicle.driver_id == peer.player_id)
-                {
-                    crate::world_physics::PlayerHitbox::new_seated(peer.player_id, peer.pos, peer.yaw)
-                } else {
-                    crate::world_physics::PlayerHitbox::new(
-                        peer.player_id,
-                        peer.pos,
-                        peer.yaw,
-                        peer.prone,
-                        peer.crouch,
-                        matches!(
-                            peer.anim_state,
-                            PLAYER_ANIM_SWIM_IDLE
-                                | PLAYER_ANIM_SWIM_MOVE
-                                | PLAYER_ANIM_UNDERWATER_SWIM
-                        ),
-                    )
-                }
-            })
+            .filter(|peer| peer.hp > 0)
+            .filter_map(|peer| self.player_hitbox(peer))
             .collect();
         let ray = Ray3d::new(origin, aim);
         let world_hit = crate::world_physics::raycast_world(
@@ -217,14 +237,17 @@ impl ServerWorld {
             return;
         };
         use crate::world_physics::WorldHitTarget;
+        let weapon = match tool { 1 => 51011, 2 => 51015, _ => 0 };
+        let source = DamageSource { weapon, ..DamageSource::new(DamageKind::Melee, pid) };
         match hit.target {
             WorldHitTarget::ResourceNode(id) => self.op_harvest_node(pid, u32::from(id), tool),
-            WorldHitTarget::Enemy(id) => self.hit_enemy(pid, id, damage),
-            WorldHitTarget::Vehicle(id) => self.damage_vehicle(pid, id, damage),
+            WorldHitTarget::Enemy(id) => self.hit_enemy(source, id, damage),
+            WorldHitTarget::Vehicle(id) => self.damage_vehicle(source, id, damage),
             WorldHitTarget::Player(id) if self.battle_rules.pvp_enabled => {
                 let Some(victim) = peers.iter().find(|peer| peer.id == id) else { return; };
                 let zone = HitZone::from_body_fraction(victim.body_fraction(hit.point));
-                self.damage_player(pid, id, scaled_damage(damage, 1.0, melee_zone_factor(zone)));
+                let source = DamageSource { body_part: Some(zone), ..source };
+                self.damage_player(source, id, scaled_damage(damage, 1.0, melee_zone_factor(zone)));
             }
             _ => return,
         }
@@ -239,9 +262,9 @@ impl ServerWorld {
                     player.reloading = false;
                     let gun_id = i32::from(player.held_item_id);
                     if let Some(stats) = self.gun_stats.get(gun_id) {
-                        let reserve = player
-                            .inventory
-                            .amount(Self::ammo_item_for_gun(gun_id))
+                        let reserve = stats
+                            .shot_ammo(|item_id| player.inventory.amount(item_id))
+                            .held
                             .clamp(0, i32::from(u16::MAX)) as u16;
                         player
                             .gun_magazines
@@ -264,7 +287,7 @@ impl ServerWorld {
         {
             return;
         }
-        if !self.has_pending_shot(pid) {
+        if !self.has_direct_shot(pid) {
             let gun_id = self
                 .players
                 .get(&pid)
@@ -273,20 +296,24 @@ impl ServerWorld {
                 return;
             }
         }
-        let Some(dmg) =
-            self.authoritative_player_hit_damage(pid, victim_id, param_a, pos)
-        else {
+        let point = Vec3::from_array(pos);
+        let near = self.players.get(&victim_id).is_some_and(|victim| {
+            victim.hp > 0 && victim.pos.distance(point) <= HIT_RADIUS_M
+        });
+        if victim_id == pid || !near {
+            return;
+        }
+        let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
             return;
         };
-        if let Some(attacker) = self.players.get_mut(&pid) {
-            attacker.pending_shot_hits = attacker.pending_shot_hits.saturating_sub(1);
-        }
-        self.damage_player(pid, victim_id, dmg);
+        let zone = HitZone::from_wire(param_a);
+        let dmg = self.hit_damage(&shot, self.combat_consts.zone_damage_factor(zone));
+        self.spend_hit(pid, index);
+        self.damage_player(Self::gun_source(pid, &shot, Some(zone)), victim_id, dmg);
     }
 
-    /// Takes `dmg` from a player on behalf of `pid`; a kill respawns the victim
-    /// and pays the attacker.
-    fn damage_player(&mut self, pid: u16, victim_id: u16, dmg: u16) {
+    /// Takes `dmg` from a player; a kill respawns the victim and pays the attacker.
+    pub(crate) fn damage_player(&mut self, source: DamageSource, victim_id: u16, dmg: u16) {
         let Some(victim) = self.players.get_mut(&victim_id) else {
             return;
         };
@@ -298,8 +325,17 @@ impl ServerWorld {
                 }
             }
             let max_hp = victim.max_hp;
-            self.respawn(victim_id, crate::sim::MAX_RESPAWN_RADIUS, max_hp, true, true);
-            if let Some(attacker) = self.players.get_mut(&pid) {
+            let radius = crate::sim::MAX_RESPAWN_RADIUS;
+            match source.kind {
+                DamageKind::Monster => self.respawn(victim_id, 14.0, 100, false, false),
+                DamageKind::Wreck => self.respawn(victim_id, radius, max_hp, false, true),
+                _ => self.respawn(victim_id, radius, max_hp, true, true),
+            }
+            // Nobody is paid for a monster's kill, a wreck's or his own.
+            if !matches!(source.kind, DamageKind::Monster | DamageKind::Wreck)
+                && source.attacker != victim_id
+                && let Some(attacker) = self.players.get_mut(&source.attacker)
+            {
                 attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
                 attacker.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 15)]);
                 attacker.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 10)]);
@@ -315,15 +351,116 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
-    pub(crate) fn op_hit_enemy(&mut self, pid: u16, target_id: u32, param_b: u8, vehicle_damage: Option<u16>) {
+    /// A monster hit: a vehicle gun's damage, or else that of a queued shot.
+    pub(crate) fn op_hit_enemy(&mut self, pid: u16, target_id: u32, param_a: u8, pos: [f32; 3], vehicle_damage: Option<u16>) {
         let enemy_id = target_id as u16;
-        let dmg = vehicle_damage.unwrap_or_else(|| u16::from(param_b.clamp(5, 85)));
-        self.hit_enemy(pid, enemy_id, dmg);
+        if let Some(dmg) = vehicle_damage {
+            self.hit_enemy(DamageSource::new(DamageKind::VehicleWeapon, pid), enemy_id, dmg);
+            return;
+        }
+        let point = Vec3::from_array(pos);
+        let near = self.enemies.iter().any(|enemy| {
+            enemy.id == enemy_id && enemy.hp > 0 && enemy.closest_point(point).distance(point) <= HIT_RADIUS_M
+        });
+        if !near {
+            return;
+        }
+        let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
+            return;
+        };
+        let zone = HitZone::from_wire(param_a);
+        let dmg = self.hit_damage(&shot, self.combat_consts.zone_damage_factor(zone));
+        self.spend_hit(pid, index);
+        self.hit_enemy(Self::gun_source(pid, &shot, Some(zone)), enemy_id, dmg);
     }
 
-    /// Damages a monster for `pid` and pays the kill.
-    fn hit_enemy(&mut self, pid: u16, enemy_id: u16, dmg: u16) {
-        if let Some((killed_kind, drop_pos)) = self.damage_enemy(enemy_id, dmg) {
+    /// A vehicle hit: a vehicle gun's damage, or else that of a queued shot.
+    pub(crate) fn op_hit_vehicle(&mut self, pid: u16, target_id: u32, pos: [f32; 3], vehicle_damage: Option<u16>) {
+        let veh_id = target_id as u16;
+        if let Some(dmg) = vehicle_damage {
+            self.damage_vehicle(DamageSource::new(DamageKind::VehicleWeapon, pid), veh_id, dmg);
+            return;
+        }
+        let point = Vec3::from_array(pos);
+        let near = self.vehicles.iter().any(|vehicle| {
+            vehicle.id == veh_id && vehicle.hp > 0 && vehicle.closest_point(point).distance(point) <= HIT_RADIUS_M
+        });
+        if !near {
+            return;
+        }
+        let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
+            return;
+        };
+        let dmg = self.gun_stats.get(shot.gun_id).map_or(0, |stats| {
+            scaled_damage(stats.base_damage, 1.0, VEHICLE_HIT_FACTOR)
+        });
+        self.spend_hit(pid, index);
+        self.damage_vehicle(Self::gun_source(pid, &shot, None), veh_id, dmg);
+    }
+
+    /// The explosion of a rocket of `pid` at `pos`: it hurts monsters, vehicles and
+    /// players in its `ThrowCfg` radius that it can see, the shooter too.
+    pub(crate) fn op_detonate(&mut self, pid: u16, pos: [f32; 3]) {
+        let point = Vec3::from_array(pos);
+        let Some((index, shot)) = self.shot_for_hit(pid, point, true) else {
+            return;
+        };
+        if let Some(player) = self.players.get_mut(&pid) {
+            player.shots.remove(index);
+        }
+        let Some((damage, radius)) = self.gun_stats.blast(shot.ammo_id) else {
+            return;
+        };
+        // Off the surface it went off on, towards the shooter.
+        let origin = point + (shot.origin - point).normalize_or(Vec3::Y) * 0.2 + Vec3::Y * 0.1;
+        // [designed] The share of the damage for a target whose nearest point is
+        // `nearest` and whose middle is `middle`.
+        let share = |nearest: Vec3, middle: Vec3| {
+            let distance = nearest.distance(point);
+            (distance <= radius && !self.is_blocked(origin, middle, 0.0))
+                .then(|| 1.0 - BLAST_EDGE_LOSS * distance / radius)
+        };
+        let pvp = self.battle_rules.pvp_enabled;
+        let players: Vec<(u16, f32)> = self
+            .players
+            .values()
+            .filter(|peer| peer.hp > 0 && (pvp || peer.player_id == pid))
+            .filter_map(|peer| {
+                let hitbox = self.player_hitbox(peer)?;
+                Some((peer.player_id, share(hitbox.closest_point(point), hitbox.center())?))
+            })
+            .collect();
+        let vehicles: Vec<(u16, f32)> = self
+            .vehicles
+            .iter()
+            .filter(|vehicle| vehicle.hp > 0)
+            .filter_map(|vehicle| Some((vehicle.id, share(vehicle.closest_point(point), vehicle.center())?)))
+            .collect();
+        let enemies: Vec<(u16, f32)> = self
+            .enemies
+            .iter()
+            .filter(|enemy| enemy.hp > 0)
+            .filter_map(|enemy| Some((enemy.id, share(enemy.closest_point(point), enemy.center())?)))
+            .collect();
+
+        let source = DamageSource { kind: DamageKind::Blast, ..Self::gun_source(pid, &shot, None) };
+        let role = self.gun_stats.role_factor(shot.ammo_id).unwrap_or(1.0);
+        // Players first: a driver the blast kills is out of the seat before the wreck.
+        for (id, share) in players {
+            self.damage_player(source, id, scaled_damage(damage, role, share));
+        }
+        for (id, share) in vehicles {
+            self.damage_vehicle(source, id, scaled_damage(damage, 1.0, share));
+        }
+        for (id, share) in enemies {
+            self.hit_enemy(source, id, scaled_damage(damage, 1.0, share));
+        }
+    }
+
+    /// Damages a monster and pays the attacker for a kill.
+    fn hit_enemy(&mut self, source: DamageSource, enemy_id: u16, dmg: u16) {
+        let pid = source.attacker;
+        if let Some((killed_kind, drop_pos)) = self.damage_enemy(source, enemy_id, dmg) {
             if let Some(attacker) = self.players.get_mut(&pid) {
                 let mult = if killed_kind.is_world_boss() { 4 } else { 1 };
                 attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 15 * mult)]);

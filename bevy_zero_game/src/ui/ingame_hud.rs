@@ -2608,7 +2608,7 @@ fn update_ingame_survival_widgets(
         {
             t.0 = match slotted {
                 Some(item) if sel && active_gun.is_some_and(|(_, preset)| preset.id == item.item_id) => {
-                    format!("{}/{}", active_gun.unwrap().0.cur_mag, crate::weapons::reserve_ammo(&hud.client, Some(item.item_id)))
+                    format!("{}/{}", active_gun.unwrap().0.cur_mag, crate::weapons::reserve_ammo(&hud.client, active_gun.map(|(_, preset)| &preset.stats)))
                 }
                 Some(item) if item.num > 1 => format!("x{}", item.num),
                 Some(_) => format!("[{}]", i + 1),

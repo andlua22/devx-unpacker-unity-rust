@@ -1,7 +1,7 @@
 //! Pure `std::net::UdpSocket` authoritative server (up to 100 players) and client transport
 //! running on Bevy `FixedUpdate`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -106,16 +106,25 @@ pub struct ServerPlayer {
     last_input_seq: Option<u32>,
     pub(crate) last_swing_tick: Option<u32>,
     pub gun_magazines: HashMap<i32, u16>,
-    pub last_shot: Option<ServerShot>,
-    pub pending_shot_hits: u16,
+    /// Gun and tick of the latest shot, for the fire interval.
+    pub(crate) last_fire: Option<(i32, u32)>,
+    /// The shots still awaiting their hits, oldest first.
+    pub shots: VecDeque<ServerShot>,
 }
 
 /// One server-registered firearm discharge used to validate delayed hit packets.
 #[derive(Debug, Clone, Copy)]
 pub struct ServerShot {
     pub gun_id: i32,
+    /// The bullet or throw row that decides the hit.
+    pub ammo_id: i32,
     pub tick: u32,
+    /// Where the shooter's hand was.
     pub origin: Vec3,
+    /// The hits it may still report.
+    pub hits: u16,
+    /// Explosive: it ends in one detonation, not in direct hits.
+    pub blast: bool,
 }
 
 impl ServerPlayer {
@@ -589,8 +598,8 @@ impl ServerWorld {
                 last_input_seq: None,
                 last_swing_tick: None,
                 gun_magazines: HashMap::new(),
-                last_shot: None,
-                pending_shot_hits: 0,
+                last_fire: None,
+                shots: VecDeque::new(),
             },
         );
         self.addr_to_id.insert(addr, player_id);
@@ -879,8 +888,8 @@ impl ServerWorld {
                     last_input_seq: None,
                     last_swing_tick: None,
                     gun_magazines: HashMap::new(),
-                    last_shot: None,
-                    pending_shot_hits: 0,
+                    last_fire: None,
+                    shots: VecDeque::new(),
                 },
             );
             idx += 1;
@@ -2449,6 +2458,7 @@ mod tests {
     use super::*;
     use crate::monster_controller::monster_hp;
     use crate::sim::building::part_hp;
+    use crate::sim::{DamageKind, DamageSource};
     use crate::sim::ids::{
         HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, PORT_BOSS_MONSTER_TABLE, TANK_MONSTER_TABLE,
     };
@@ -2795,7 +2805,11 @@ mod tests {
 
         let consts = world.combat_consts.clone();
         let stats = world.gun_stats.get(52211).unwrap().clone();
-        let expected = stats.damage_at_zone(&consts, crate::combat_consts::HitZone::Torso);
+        let expected = crate::gun_stats::scaled_damage(
+            stats.base_damage,
+            stats.role_damage_factor,
+            consts.bullet_body_damage_factor,
+        );
         let hit = (victim_pos + Vec3::Y).to_array();
         let apply_hit = |world: &mut ServerWorld| {
             world.apply_world_op(
@@ -3617,24 +3631,20 @@ mod tests {
 
     #[test]
     fn a_destroyed_vehicle_takes_65_hp_from_its_driver() {
-        use crate::net::protocol::OP_HIT_VEHICLE;
-        let (mut world, address, pid) = world_with_player();
+        let (mut world, _, pid) = world_with_player();
         let driver_address = "127.0.0.1:31043".parse().unwrap();
         world.next_player_id = HIGH_ID;
         let driver_id = world
             .accept_or_reject_client(driver_address, "Account_B".to_owned())
             .unwrap();
         let (car_id, car_pos) = (world.vehicles[0].id, world.vehicles[0].pos);
-        let hit = |world: &mut ServerWorld, damage: u8| {
-            world.apply_world_op(&address, OP_HIT_VEHICLE, u32::from(car_id), 0, damage, [0.0; 3]);
+        let hit = |world: &mut ServerWorld, damage: u16| {
+            world.damage_vehicle(DamageSource::new(DamageKind::Gun, pid), car_id, damage);
         };
         world.vehicles[0].driver_id = driver_id;
         world.vehicles[0].hp = 200;
         world.vehicles[0].velocity = Vec3::X;
-        // The client's damage byte counts, held to 4..=180.
-        hit(&mut world, 0);
-        assert_eq!(world.vehicles[0].hp, 196);
-        hit(&mut world, 255);
+        hit(&mut world, 184);
         assert_eq!(world.vehicles[0].hp, 16);
         assert_eq!(world.players[&driver_id].hp, 100);
         hit(&mut world, 16);
@@ -4205,29 +4215,25 @@ mod tests {
 
     #[test]
     fn a_hit_enemy_kill_pays_wood_and_iron_four_times_as_much_for_a_boss() {
-        use crate::net::protocol::OP_HIT_ENEMY;
         for (kind, mult, exp, drop, effect, respawn) in [
             (EnemyKind::Infected, 1, 150, LootDropKind::DropSack, 4, 35.0),
             (EnemyKind::PortBossMech, 4, 500, LootDropKind::SeniorCrate, 39, 90.0),
         ] {
-            let (mut world, address, pid) = world_with_player();
-            // No weapon, ammo or range is checked outside a vehicle.
-            let id = u32::from(lone_enemy(&mut world, kind, Vec3::splat(900.0), 100));
+            let (mut world, address, pid) = gunner_world(AKM);
+            let at = world.players[&pid].pos + Vec3::Z * 10.0;
+            let id = lone_enemy(&mut world, kind, at, 100);
             world.loot_drops.clear();
-            let hit = |world: &mut ServerWorld, damage: u8| {
-                world.apply_world_op(&address, OP_HIT_ENEMY, id, 0, damage, [0.0; 3]);
-            };
             let items = [WOOD_ITEM_ID, IRON_ITEM_ID];
             let before = items.map(|item| held(&world, pid, item));
-            // The client's damage byte counts, held to 5..=85.
-            hit(&mut world, 0);
-            assert_eq!(world.enemies[0].hp, 95);
-            hit(&mut world, 255);
+            // An AKM round that counts as 53207: 110 x 0.82.
+            fire(&mut world, &address, AKM);
+            hit_enemy(&mut world, &address, id, at + Vec3::Y);
             assert_eq!(world.enemies[0].hp, 10);
             assert_eq!(items.map(|item| held(&world, pid, item)), before);
             let battle_exp = world.players[&pid].battle_exp;
 
-            hit(&mut world, 10);
+            fire(&mut world, &address, AKM);
+            hit_enemy(&mut world, &address, id, at + Vec3::Y);
             assert_eq!((world.enemies[0].hp, world.enemies[0].respawn_secs), (0, respawn));
             assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 15 * mult);
             assert_eq!(held(&world, pid, IRON_ITEM_ID), before[1] + 8 * mult);
@@ -4235,6 +4241,219 @@ mod tests {
             assert_eq!(world.loot_drops.iter().map(|d| d.kind).collect::<Vec<_>>(), [drop]);
             assert_eq!(world.pending_effects.last().unwrap().effect_id, effect);
             assert_eq!(world.pending_sounds.iter().any(|s| s.sound_id == 274), kind.is_world_boss());
+        }
+    }
+
+    const AKM: i32 = 52211;
+    const REVOLVER: i32 = 52001;
+    const RPG: i32 = 52501;
+
+    /// A world with one player holding `gun` on empty ground.
+    fn gunner_world(gun: i32) -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        world.vehicles.clear();
+        world.nodes.clear();
+        let player = world.players.get_mut(&pid).unwrap();
+        player.pos = Vec3::Y * 20.0;
+        player.has_gun = true;
+        player.held_item_id = gun as u16;
+        (world, address, pid)
+    }
+
+    /// Fires one round, two seconds after whatever came before.
+    fn fire(world: &mut ServerWorld, address: &SocketAddr, gun: i32) {
+        world.tick += 60;
+        world.apply_world_op(address, crate::net::protocol::OP_SPEND_AMMO, gun as u32, 0, 0, [0.0; 3]);
+    }
+
+    /// A torso hit on a monster, with the largest damage byte a client can claim.
+    fn hit_enemy(world: &mut ServerWorld, address: &SocketAddr, id: u16, at: Vec3) {
+        let torso = crate::combat_consts::HitZone::Torso.wire();
+        world.apply_world_op(address, crate::net::protocol::OP_HIT_ENEMY, u32::from(id), torso, 255, at.to_array());
+    }
+
+    fn hit_vehicle(world: &mut ServerWorld, address: &SocketAddr, id: u16, at: Vec3) {
+        world.apply_world_op(address, crate::net::protocol::OP_HIT_VEHICLE, u32::from(id), 0, 255, at.to_array());
+    }
+
+    fn detonate(world: &mut ServerWorld, address: &SocketAddr, at: Vec3) {
+        world.apply_world_op(address, crate::net::protocol::OP_DETONATE, 0, 0, 0, at.to_array());
+    }
+
+    /// A jeep standing at `at`.
+    fn lone_vehicle(world: &mut ServerWorld, at: Vec3) -> u16 {
+        let mut car = crate::world_physics::generate_default_vehicles(&TerrainColliderGrid::default())
+            .into_iter()
+            .find(|car| car.kind == crate::world_physics::VehicleKind::OffroadJeep)
+            .unwrap();
+        car.pos = at;
+        car.driver_id = 0;
+        let id = car.id;
+        world.vehicles = vec![car];
+        id
+    }
+
+    #[test]
+    fn a_hit_without_a_shot_is_ignored() {
+        let (mut world, address, pid) = gunner_world(AKM);
+        let at = world.players[&pid].pos + Vec3::Z * 10.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.enemies[0].hp, 1000);
+        let car = lone_vehicle(&mut world, at + Vec3::X * 20.0);
+        let (hp, hull) = (world.vehicles[0].hp, world.vehicles[0].center());
+        hit_vehicle(&mut world, &address, car, hull);
+        assert_eq!(world.vehicles[0].hp, hp);
+
+        // With a shot the server's numbers count, not the byte.
+        fire(&mut world, &address, AKM);
+        hit_vehicle(&mut world, &address, car, hull);
+        assert_eq!(world.vehicles[0].hp, hp - 72, "110 x 0.65");
+        // A point nowhere near the monster named does not hit it.
+        fire(&mut world, &address, AKM);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::X * 5.0);
+        assert_eq!(world.enemies[0].hp, 1000);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.enemies[0].hp, 1000 - 90);
+    }
+
+    #[test]
+    fn three_shots_then_three_late_hits_all_count() {
+        let (mut world, address, pid) = gunner_world(AKM);
+        let at = world.players[&pid].pos + Vec3::Z * 10.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+        for _ in 0..3 {
+            world.tick += 4;
+            world.apply_world_op(&address, crate::net::protocol::OP_SPEND_AMMO, AKM as u32, 0, 0, [0.0; 3]);
+        }
+        assert_eq!(world.players[&pid].shots.len(), 3);
+        world.tick += 60;
+        for _ in 0..4 {
+            hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        }
+        assert_eq!(world.enemies[0].hp, 1000 - 3 * 90);
+        // A shot lapses after 3.5 s.
+        fire(&mut world, &address, AKM);
+        world.tick += 106;
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.enemies[0].hp, 1000 - 3 * 90);
+    }
+
+    #[test]
+    fn a_wall_blocks_a_shot() {
+        let (mut world, address, pid) = gunner_world(AKM);
+        let feet = world.players[&pid].pos;
+        let at = feet + Vec3::Z * 10.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, feet + Vec3::Z * 5.0)];
+        fire(&mut world, &address, AKM);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.enemies[0].hp, 1000);
+        world.structures.clear();
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.enemies[0].hp, 1000 - 90);
+    }
+
+    #[test]
+    fn a_9mm_gun_takes_9mm_when_it_has_any() {
+        let (mut world, address, pid) = gunner_world(REVOLVER);
+        let at = world.players[&pid].pos + Vec3::Z * 10.0;
+        let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+        // None of its own: 5.56 is spent, and the hit counts as 53001 (x0.75).
+        fire(&mut world, &address, REVOLVER);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.players[&pid].ammo(), 59);
+        assert_eq!(world.enemies[0].hp, 1000 - 45);
+        // Armour-piercing 9 mm, the third of its ids (x0.984).
+        set_items(&mut world, pid, 53003, 5);
+        fire(&mut world, &address, REVOLVER);
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!((world.players[&pid].ammo(), held(&world, pid, 53003)), (59, 4));
+        assert_eq!(world.enemies[0].hp, 1000 - 45 - 59);
+    }
+
+    #[test]
+    fn an_rpg_without_a_rocket_does_not_fire() {
+        let (mut world, address, pid) = gunner_world(RPG);
+        fire(&mut world, &address, RPG);
+        assert!(world.players[&pid].shots.is_empty());
+        assert_eq!(world.players[&pid].ammo(), 60);
+        set_items(&mut world, pid, 53503, 1);
+        fire(&mut world, &address, RPG);
+        assert_eq!(world.players[&pid].shots.len(), 1);
+        assert_eq!((world.players[&pid].ammo(), held(&world, pid, 53503)), (60, 0));
+    }
+
+    #[test]
+    fn a_rocket_detonation_kills_at_the_blast_point() {
+        let (mut world, address, pid) = gunner_world(RPG);
+        set_items(&mut world, pid, 53501, 2);
+        let at = world.players[&pid].pos + Vec3::Z * 30.0;
+        lone_enemy(&mut world, EnemyKind::Infected, at, 240);
+        // No shot, no blast.
+        detonate(&mut world, &address, at);
+        assert_eq!(world.enemies[0].hp, 240);
+        fire(&mut world, &address, RPG);
+        // The rocket has no direct hit of its own.
+        let enemy = world.enemies[0].id;
+        hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+        assert_eq!(world.enemies[0].hp, 240);
+        let wood = held(&world, pid, WOOD_ITEM_ID);
+        detonate(&mut world, &address, at);
+        assert_eq!(world.enemies[0].hp, 0);
+        assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + 15);
+        // One rocket, one blast.
+        world.enemies[0].hp = 240;
+        detonate(&mut world, &address, at);
+        assert_eq!(world.enemies[0].hp, 240);
+    }
+
+    #[test]
+    fn a_wall_shields_from_a_blast() {
+        let (mut world, address, pid) = gunner_world(RPG);
+        set_items(&mut world, pid, 53501, 2);
+        let feet = world.players[&pid].pos;
+        let at = feet + Vec3::Z * 30.0;
+        lone_enemy(&mut world, EnemyKind::Infected, at + Vec3::Z * 3.0, 240);
+        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 1.5)];
+        fire(&mut world, &address, RPG);
+        detonate(&mut world, &address, at);
+        assert_eq!(world.enemies[0].hp, 240);
+        world.structures.clear();
+        // The tube holds one rocket: a fresh magazine for the second.
+        world.players.get_mut(&pid).unwrap().gun_magazines.clear();
+        fire(&mut world, &address, RPG);
+        detonate(&mut world, &address, at);
+        assert_eq!(world.enemies[0].hp, 0);
+    }
+
+    #[test]
+    fn a_blast_does_the_damage_of_the_rocket_spent() {
+        for (rocket, damage) in [(53503, 400), (53501, 2000)] {
+            let (mut world, address, pid) = gunner_world(RPG);
+            let other = world
+                .accept_or_reject_client("127.0.0.1:31043".parse().unwrap(), "Account_B".to_owned())
+                .unwrap();
+            world.battle_rules.pvp_enabled = false;
+            let at = world.players[&pid].pos + Vec3::Z * 3.0;
+            world.players.get_mut(&other).unwrap().pos = at;
+            lone_enemy(&mut world, EnemyKind::Infected, at, 10_000);
+            for id in [pid, other] {
+                let player = world.players.get_mut(&id).unwrap();
+                (player.hp, player.max_hp) = (5000, 5000);
+            }
+            set_items(&mut world, pid, rocket, 1);
+            fire(&mut world, &address, RPG);
+            detonate(&mut world, &address, at);
+            assert_eq!(world.enemies[0].hp, 10_000 - damage, "{rocket}");
+            // The shooter is 3 m less the 0.42 of his hitbox away, inside the 5 m, and is
+            // hurt with PvP off; the other player is not.
+            let share = 1.0 - 0.75 * (3.0 - 0.42) / 5.0;
+            let own = (damage as f32 * 0.75 * share).round() as u16;
+            assert_eq!(world.players[&pid].hp, 5000 - own, "{rocket}");
+            assert_eq!(world.players[&other].hp, 5000);
         }
     }
 

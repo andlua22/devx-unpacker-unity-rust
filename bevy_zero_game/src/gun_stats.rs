@@ -7,10 +7,11 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use crate::combat_consts::{CombatConsts, HitZone};
 use crate::config::{
     BulletCfgEntry, BulletTrailCfgEntry, DecodedOcFile, GunCfgEntry, ThrowCfgEntry,
 };
+use crate::sim::RIFLE_AMMO_ITEM_ID;
+use crate::weapons::HARPOON_ID;
 
 /// Native `GunCfg.factors` indices used by the original runtime.
 pub mod factor {
@@ -58,6 +59,8 @@ pub struct GunStats {
     pub use_in_water: bool,
     pub is_explosive: bool,
     pub primary_bullet_id: i32,
+    /// `GunCfg.bulletIds`, in the row's order.
+    pub bullet_ids: Vec<i32>,
     pub splash_damage: u16,
     pub splash_radius: f32,
     pub muzzle_effect_id: i32,
@@ -93,6 +96,7 @@ impl Default for GunStats {
             use_in_water: false,
             is_explosive: false,
             primary_bullet_id: 0,
+            bullet_ids: Vec::new(),
             splash_damage: 0,
             splash_radius: 0.0,
             muzzle_effect_id: 1,
@@ -185,6 +189,7 @@ impl GunStats {
             use_in_water: gun.use_in_water,
             is_explosive,
             primary_bullet_id,
+            bullet_ids: gun.bullet_ids.iter().copied().filter(|id| *id > 0).collect(),
             splash_damage: 0,
             splash_radius: 0.0,
             muzzle_effect_id: gun
@@ -232,23 +237,43 @@ impl GunStats {
         }
     }
 
-    /// Authoritative hit damage shared by the local prediction and the BattleServer.
-    pub fn damage_at_zone(&self, consts: &CombatConsts, zone: HitZone) -> u16 {
-        scaled_damage(
-            self.base_damage,
-            self.role_damage_factor,
-            consts.zone_damage_factor(zone),
-        )
+    /// The item one shot of this gun spends, given how many of each item is
+    /// `held`: the first of `GunCfg.bulletIds` that there is any of.
+    pub fn shot_ammo(&self, held: impl Fn(i32) -> i32) -> ShotAmmo {
+        if let Some(id) = self.bullet_ids.iter().copied().find(|&id| held(id) > 0) {
+            return ShotAmmo { item_id: id, held: held(id), ammo_id: id };
+        }
+        let first = self.bullet_ids.first().copied().unwrap_or(self.primary_bullet_id);
+        if self.is_explosive || self.id == HARPOON_ID {
+            return ShotAmmo { item_id: first, held: 0, ammo_id: first };
+        }
+        // [designed] Until the other calibres can be had, a gun without its own
+        // rounds spends 5.56 and hits as its first bullet id.
+        ShotAmmo { item_id: RIFLE_AMMO_ITEM_ID, held: held(RIFLE_AMMO_ITEM_ID), ammo_id: first }
     }
 
-    /// Native player splash curve used by explosive rounds.
-    pub fn player_splash_damage(&self, distance_m: f32) -> u16 {
-        let distance = distance_m.max(0.0);
-        let damage = f32::from(self.base_damage)
-            * self.role_damage_factor
-            * (1.0 - distance / 8.5).clamp(0.0, 1.0);
-        damage.clamp(18.0, 75.0).round() as u16
+    /// The downward acceleration (m/s2) of this gun's projectile.
+    pub fn drop_acceleration(&self) -> f32 {
+        if self.is_explosive {
+            self.gravity.max(4.5)
+        } else if !self.bullet_down {
+            0.0
+        } else if self.gravity > 0.01 {
+            self.gravity
+        } else {
+            9.81
+        }
     }
+}
+
+/// What a shot takes from the bag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShotAmmo {
+    pub item_id: i32,
+    /// How many of `item_id` are held.
+    pub held: i32,
+    /// The bullet or throw row that decides the hit.
+    pub ammo_id: i32,
 }
 
 /// The native damage column used by `BagProducePage`, `BagGWeapon`, and `MockServer`.
@@ -304,6 +329,10 @@ fn stats_primary_bullet_id(gun: &GunCfgEntry) -> i32 {
 #[derive(Debug, Clone, Default)]
 pub struct GunStatsTable {
     by_id: HashMap<i32, GunStats>,
+    /// `BulletCfg.roleDamageFactor` by bullet id.
+    role_factors: HashMap<i32, f32>,
+    /// `ThrowCfg` damage and radius by throw id.
+    blasts: HashMap<i32, (u16, f32)>,
 }
 
 impl GunStatsTable {
@@ -338,7 +367,26 @@ impl GunStatsTable {
                 .with_throw_cfg(throws_by_id.get(&stats_primary_bullet_id(gun)).copied());
             by_id.insert(gun.id, stats);
         }
-        Self { by_id }
+        let role_factors = bullets_by_id
+            .values()
+            .map(|cfg| (cfg.id, cfg.role_damage_factor))
+            .filter(|(_, factor)| factor.is_finite() && *factor > 0.0)
+            .collect();
+        let blasts = throws
+            .iter()
+            .filter(|cfg| cfg.damage > 0 && cfg.radius > 0.0)
+            .map(|cfg| (cfg.id, (cfg.damage.min(i32::from(u16::MAX)) as u16, cfg.radius)))
+            .collect();
+        Self { by_id, role_factors, blasts }
+    }
+
+    pub fn role_factor(&self, bullet_id: i32) -> Option<f32> {
+        self.role_factors.get(&bullet_id).copied()
+    }
+
+    /// The damage at the centre and the radius (m) of the blast of `throw_id`.
+    pub fn blast(&self, throw_id: i32) -> Option<(u16, f32)> {
+        self.blasts.get(&throw_id).copied()
     }
 
     pub fn load_from_config_dir(dir: &Path) -> Result<Self, String> {

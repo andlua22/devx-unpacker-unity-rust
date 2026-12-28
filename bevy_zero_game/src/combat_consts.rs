@@ -10,9 +10,6 @@ use serde_json::Value;
 
 use crate::config::DecodedOcFile;
 
-/// Bit set in `WorldOp::param_a` when the hit came from an explosive splash.
-pub const HIT_FLAG_SPLASH: u8 = 0x80;
-
 /// [designed] Body-zone factors of a melee hit on a player. `ConstsBs` has no
 /// melee zone key, so these copy the `Bullet*DamageFactor` values; tune them here.
 pub const MELEE_HEAD_FACTOR: f32 = 1.5;
@@ -47,7 +44,7 @@ impl HitZone {
     }
 
     pub fn from_wire(raw: u8) -> Self {
-        match raw & !HIT_FLAG_SPLASH {
+        match raw {
             1 => Self::Head,
             2 => Self::Arm,
             3 => Self::Leg,
@@ -198,11 +195,6 @@ impl CombatConsts {
         }
         .max(0.0)
     }
-
-    pub fn body_part_damage_multiplier(&self, fraction: f32) -> (HitZone, f32) {
-        let zone = HitZone::from_body_fraction(fraction);
-        (zone, self.zone_damage_factor(zone))
-    }
 }
 
 fn float_value(values: &HashMap<String, Value>, key: &str, fallback: f32) -> f32 {
@@ -238,9 +230,6 @@ mod tests {
         assert_eq!(HitZone::from_body_fraction(0.9), HitZone::Head);
         assert_eq!(HitZone::from_body_fraction(0.5), HitZone::Torso);
         assert_eq!(HitZone::from_body_fraction(0.1), HitZone::Leg);
-        assert_eq!(
-            HitZone::from_wire(HIT_FLAG_SPLASH | HitZone::Torso.wire()),
-            HitZone::Torso
-        );
+        assert_eq!(HitZone::from_wire(HitZone::Head.wire()), HitZone::Head);
     }
 }

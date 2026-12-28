@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
 use crate::net::transport::ServerWorld;
-use crate::sim::WOOD_ITEM_ID;
+use crate::sim::{DamageKind, DamageSource, WOOD_ITEM_ID};
 use crate::world_physics::LootDropKind;
 
 impl ServerWorld {
@@ -65,7 +65,7 @@ impl ServerWorld {
                     self.vehicles[vi].weapon_cooldown = 0.45;
                     self.vehicles[vi].velocity.x *= 0.65;
                     self.vehicles[vi].velocity.z *= 0.65;
-                    if let Some((killed_kind, drop_pos)) = self.damage_enemy(eid, 42) {
+                    if let Some((killed_kind, drop_pos)) = self.damage_enemy(DamageSource::new(DamageKind::Ram, v_driver), eid, 42) {
                         let dk = if killed_kind.is_world_boss() {
                             LootDropKind::SeniorCrate
                         } else {
@@ -152,13 +152,9 @@ impl ServerWorld {
         Some(weapon.damage())
     }
 
-    pub(crate) fn op_hit_vehicle(&mut self, pid: u16, target_id: u32, param_b: u8, vehicle_damage: Option<u16>) {
-        let dmg = vehicle_damage.unwrap_or_else(|| u16::from(param_b.clamp(4, 180)));
-        self.damage_vehicle(pid, target_id as u16, dmg);
-    }
-
-    /// Damages a vehicle for `pid`; its wreck costs the driver 65 HP.
-    pub(crate) fn damage_vehicle(&mut self, pid: u16, veh_id: u16, dmg: u16) {
+    /// Damages a vehicle; its wreck costs the driver 65 HP.
+    pub(crate) fn damage_vehicle(&mut self, source: DamageSource, veh_id: u16, dmg: u16) {
+        let pid = source.attacker;
         let mut blast_victim: Option<(u16, Vec3)> = None;
         if let Some(v) = self
             .vehicles
@@ -191,13 +187,11 @@ impl ServerWorld {
         if let Some((driver_id, v_pos)) = blast_victim
             && let Some(driver) = self.players.get_mut(&driver_id)
         {
-            driver.hp = driver.hp.saturating_sub(65);
-            if driver.hp == 0 {
-                let max_hp = driver.max_hp;
-                self.respawn(driver_id, crate::sim::MAX_RESPAWN_RADIUS, max_hp, false, true);
-            } else {
+            // A driver who survives is put beside the wreck.
+            if driver.hp > 65 {
                 driver.pos = v_pos + Vec3::new(2.4, 0.6, 0.0);
             }
+            self.damage_player(DamageSource::new(DamageKind::Wreck, pid), driver_id, 65);
         }
     }
 

@@ -279,19 +279,9 @@ mod tests {
             "Phase 4 loot drops must replicate in WorldStateSync"
         );
 
-        // Hit an enemy until dead -> DropSack appears -> Place Auto Turret!
-        let enemy_id = *client.enemies.keys().next().unwrap();
+        // Place Auto Turret!
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
-            for _ in 0..4 {
-                client.send_world_op(
-                    protocol::OP_HIT_ENEMY,
-                    u32::from(enemy_id),
-                    0,
-                    50,
-                    Vec3::ZERO,
-                );
-            }
             client.send_place_build(
                 crate::world_physics::BuildPieceKind::Turret,
                 0,
@@ -864,10 +854,12 @@ mod tests {
         let cfg_dir = crate::config::resolve_assets_root().join("config");
         let gun_stats = crate::gun_stats::GunStatsTable::load_from_config_dir(&cfg_dir).unwrap();
         let consts = crate::combat_consts::CombatConsts::load_from_config_dir(&cfg_dir).unwrap();
-        let expected_damage = gun_stats
-            .get(52211)
-            .unwrap()
-            .damage_at_zone(&consts, crate::combat_consts::HitZone::Torso);
+        let akm = gun_stats.get(52211).unwrap();
+        let expected_damage = crate::gun_stats::scaled_damage(
+            akm.base_damage,
+            akm.role_damage_factor,
+            consts.bullet_body_damage_factor,
+        );
         frenzy_bs.world.apply_world_op(
             &f1,
             protocol::OP_HIT_PLAYER,

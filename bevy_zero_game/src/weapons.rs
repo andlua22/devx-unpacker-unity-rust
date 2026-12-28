@@ -8,13 +8,13 @@ use bevy::prelude::*;
 use bevy::ui_widgets::Button;
 
 use crate::audio_mgr::AudioManager;
-use crate::combat_consts::HIT_FLAG_SPLASH;
+use crate::combat_consts::HitZone;
 use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs};
 use crate::effect_mgr::EffectMgr;
-use crate::gun_stats::{GunStats, GunStatsTable, scaled_damage};
+use crate::gun_stats::{GunStats, GunStatsTable};
 use crate::ingame::{ArenaFollowCamera, ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
-    OP_HARVEST_NODE, OP_HIT_ENEMY, OP_HIT_PLAYER, OP_HIT_VEHICLE, OP_RELOAD_WEAPON, OP_SPEND_AMMO,
+    OP_DETONATE, OP_HARVEST_NODE, OP_HIT_ENEMY, OP_HIT_PLAYER, OP_HIT_VEHICLE, OP_RELOAD_WEAPON, OP_SPEND_AMMO,
 };
 use crate::net::transport::NetClientState;
 use crate::player_controller::{BasePlayerController, PlayerController};
@@ -664,8 +664,6 @@ pub struct BulletControl {
     pub ttl: f32,
     pub thickness: f32,
     pub max_streak_len: f32,
-    pub base_damage: u16,
-    pub role_damage_factor: f32,
     pub from_local_player: bool,
 }
 
@@ -678,20 +676,6 @@ impl BulletControl {
         self.vel += accel * dt;
         self.ttl = (self.ttl - dt).max(0.0);
         (self.prev_pos, *pos)
-    }
-}
-
-fn effective_bullet_gravity(stats: &GunStats) -> f32 {
-    if stats.is_explosive {
-        stats.gravity.max(4.5)
-    } else if stats.bullet_down {
-        if stats.gravity > 0.01 {
-            stats.gravity
-        } else {
-            9.81
-        }
-    } else {
-        0.0
     }
 }
 
@@ -742,7 +726,7 @@ impl BulletMgr {
                 BulletKind::Standard
             };
             let vel = dir * preset.stats.bullet_speed;
-            let grav = effective_bullet_gravity(&preset.stats);
+            let grav = preset.stats.drop_acceleration();
             let thickness = match kind {
                 BulletKind::RpgRocket => 1.55,
                 BulletKind::ShotgunPellet => 0.58,
@@ -774,8 +758,6 @@ impl BulletMgr {
                     ttl: if kind == BulletKind::RpgRocket { 3.2 } else { 0.9 },
                     thickness,
                     max_streak_len,
-                    base_damage: preset.stats.base_damage,
-                    role_damage_factor: preset.stats.role_damage_factor,
                     from_local_player: true,
                 },
                 Mesh3d(shared.tracer_mesh.clone()),
@@ -817,8 +799,6 @@ impl BulletMgr {
                 ttl: 0.65,
                 thickness,
                 max_streak_len: 1.75,
-                base_damage: 0,
-                role_damage_factor: 1.0,
                 from_local_player: false,
             },
             Mesh3d(shared.tracer_mesh.clone()),
@@ -909,8 +889,19 @@ pub fn supported_gun(id: i32) -> bool { KNOWN_GUN_MAP.iter().any(|spec| spec.gun
 
 pub const HARPOON_ID: i32 = 53903;
 
-pub(crate) fn reserve_ammo(client: &NetClientState, id: Option<i32>) -> u16 {
-    if id == Some(HARPOON_ID) { client.inventory.get(&53904).copied().unwrap_or(0).clamp(0, i32::from(u16::MAX)) as u16 } else { client.ammo }
+/// The rounds that the gun of `stats` can load, counted as the server counts them.
+pub(crate) fn reserve_ammo(client: &NetClientState, stats: Option<&GunStats>) -> u16 {
+    let Some(stats) = stats else {
+        return client.ammo;
+    };
+    let held = |item_id| {
+        if item_id == crate::sim::RIFLE_AMMO_ITEM_ID {
+            i32::from(client.ammo)
+        } else {
+            client.inventory.get(&item_id).copied().unwrap_or(0)
+        }
+    };
+    stats.shot_ammo(held).held.clamp(0, i32::from(u16::MAX)) as u16
 }
 
 #[derive(SystemSet, Debug, Clone, Hash, PartialEq, Eq)]
@@ -921,7 +912,9 @@ pub fn sync_active_equipment(
 ) {
     let item = survival.active_item();
     let id = if let HotbarItem::Firearm(id) = item { Some(id) } else { None };
-    gun.select_item(id, reserve_ammo(&client, id));
+    let stats = id.and_then(|id| gun.catalog.presets.iter().find(|preset| preset.id == id)).map(|preset| &preset.stats);
+    let reserve = reserve_ammo(&client, stats);
+    gun.select_item(id, reserve);
 }
 
 #[derive(SystemParam)]
@@ -967,7 +960,7 @@ fn handle_weapon_and_gun_input_system(
     let modal_open = ctx.survival.screen_blocks_input();
     let driving = ctx.survival.driving_vehicle_id != 0;
 
-    let reserve = reserve_ammo(&ctx.client, ctx.gun.current_preset().map(|preset| preset.id));
+    let reserve = reserve_ammo(&ctx.client, ctx.gun.current_preset().map(|preset| &preset.stats));
     if ctx.gun.step_timers(dt, reserve)
         && let Some(p) = ctx.gun.current_preset()
     {
@@ -1049,10 +1042,15 @@ fn handle_weapon_and_gun_input_system(
                     ctx.audio.play_2d(&preset.reload_sfx, 0.85);
                 } else {
                     ctx.audio.play_2d("GunLoad_QSZ92_huandanjia", 0.55);
-                    ctx.survival.hovered_prompt = format!(
-                        "Out of Ammo! Press [{}] to Craft 15x Ammo",
-                        crate::settings::action_label(&ctx.configs, &ctx.profile, 601),
-                    );
+                    // The quick craft makes 5.56 only.
+                    ctx.survival.hovered_prompt = if preset.stats.shot_ammo(|_| 0).item_id == crate::sim::RIFLE_AMMO_ITEM_ID {
+                        format!(
+                            "Out of Ammo! Press [{}] to Craft 15x Ammo",
+                            crate::settings::action_label(&ctx.configs, &ctx.profile, 601),
+                        )
+                    } else {
+                        "Out of Ammo!".to_owned()
+                    };
                 }
                 return;
             }
@@ -1128,7 +1126,7 @@ fn handle_weapon_and_gun_input_system(
                 muzzle,
                 aim_target,
                 preset.stats.bullet_speed,
-                effective_bullet_gravity(&preset.stats),
+                preset.stats.drop_acceleration(),
             )
             .unwrap_or(cam_fwd);
             let spread_deg = if scoped {
@@ -1453,62 +1451,8 @@ fn step_bullets_system(
                         },
                         Transform::from_translation(hp_pt + Vec3::Y * 0.5),
                     ));
-                    for e in &enemies {
-                        if e.hp > 0 && e.pos.distance(hp_pt) <= 7.5 {
-                            let splash_dmg = (f32::from(bullet.base_damage)
-                                * (1.0 - (e.pos.distance(hp_pt) / 9.0)))
-                                .clamp(20.0, 85.0)
-                                .round() as u8;
-                            ctx.client.send_world_op(
-                                OP_HIT_ENEMY,
-                                u32::from(e.id),
-                                0,
-                                splash_dmg,
-                                hp_pt,
-                            );
-                        }
-                    }
-                    let local_pid = ctx.client.local_player_id;
-                    let peer_splashes: Vec<(u16, f32)> = ctx
-                        .client
-                        .visible_peers
-                        .iter()
-                        .filter(|&(&pid, _)| Some(pid) != local_pid)
-                        .map(|(&pid, peer_net)| (pid, Vec3::from_array(peer_net.pos).distance(hp_pt)))
-                        .collect();
-                    for (pid, d) in peer_splashes {
-                        if d <= 7.0
-                            && !vehicles
-                                .iter()
-                                .any(|v| v.driver_id == pid && !v.kind.exposes_driver_visual())
-                        {
-                            let splash_dmg = (f32::from(bullet.base_damage) * (1.0 - (d / 8.5)))
-                                .clamp(18.0, 75.0)
-                                .round() as u8;
-                            ctx.client.send_world_op(
-                                OP_HIT_PLAYER,
-                                u32::from(pid),
-                                HIT_FLAG_SPLASH,
-                                splash_dmg,
-                                hp_pt,
-                            );
-                        }
-                    }
-                    for v in &vehicles {
-                        let d = v.pos.distance(hp_pt);
-                        if v.hp > 0 && d <= 8.0 {
-                            let splash_dmg = (f32::from(bullet.base_damage) * 1.4 * (1.0 - d / 9.5))
-                                .clamp(25.0, 140.0)
-                                .round() as u8;
-                            ctx.client.send_world_op(
-                                OP_HIT_VEHICLE,
-                                u32::from(v.id),
-                                0,
-                                splash_dmg,
-                                hp_pt,
-                            );
-                        }
-                    }
+                    ctx.client
+                        .send_world_op(OP_DETONATE, 0, 0, 0, hp_pt);
                 } else if let Some(target) = hit_target {
                     match target {
                         WorldHitTarget::Enemy(eid) => {
@@ -1518,40 +1462,22 @@ fn step_bullets_system(
                                 .map(|e| e.pos.y)
                                 .unwrap_or(hp_pt.y);
                             let fraction = ((hp_pt.y - target_y).max(0.0) / 1.9).clamp(0.0, 1.0);
-                            let (zone, mult) = ctx
-                                .configs
-                                .combat_consts
-                                .body_part_damage_multiplier(fraction);
-                            let dmg = scaled_damage(
-                                bullet.base_damage,
-                                bullet.role_damage_factor,
-                                mult,
-                            )
-                            .min(u16::from(u8::MAX)) as u8;
+                            let zone = HitZone::from_body_fraction(fraction);
                             ctx.fx
                                 .play_effect_at_world_pos(4, hp_pt, 0.0, Some(&ctx.configs));
                             ctx.audio.play_bullet_impact_sfx("flesh", hp_pt);
                             ctx.client
-                                .send_world_op(OP_HIT_ENEMY, u32::from(eid), zone.wire(), dmg, hp_pt);
+                                .send_world_op(OP_HIT_ENEMY, u32::from(eid), zone.wire(), 0, hp_pt);
                             ctx.survival.hit_marker_secs = 0.14;
                         }
                         WorldHitTarget::Player(pid) => {
                             let fraction = peers.iter().find(|peer| peer.id == pid).map_or(0.5, |peer| peer.body_fraction(hp_pt));
-                            let (zone, mult) = ctx
-                                .configs
-                                .combat_consts
-                                .body_part_damage_multiplier(fraction);
-                            let dmg = scaled_damage(
-                                bullet.base_damage,
-                                bullet.role_damage_factor,
-                                mult,
-                            )
-                            .min(u16::from(u8::MAX)) as u8;
+                            let zone = HitZone::from_body_fraction(fraction);
                             ctx.fx
                                 .play_effect_at_world_pos(4, hp_pt, 0.0, Some(&ctx.configs));
                             ctx.audio.play_bullet_impact_sfx("flesh", hp_pt);
                             ctx.client
-                                .send_world_op(OP_HIT_PLAYER, u32::from(pid), zone.wire(), dmg, hp_pt);
+                                .send_world_op(OP_HIT_PLAYER, u32::from(pid), zone.wire(), 0, hp_pt);
                             ctx.survival.hit_marker_secs = 0.14;
                         }
                         WorldHitTarget::ResourceNode(nid) => {
@@ -1576,14 +1502,11 @@ fn step_bullets_system(
                                 .send_world_op(OP_HARVEST_NODE, u32::from(nid), 0, 0, hp_pt);
                         }
                         WorldHitTarget::Vehicle(vid) => {
-                            let veh_dmg = (f32::from(bullet.base_damage) * 0.65)
-                                .clamp(6.0, 65.0)
-                                .round() as u8;
                             ctx.fx
                                 .play_effect_at_world_pos(6, hp_pt, 0.0, Some(&ctx.configs));
                             ctx.audio.play_bullet_impact_sfx("metal", hp_pt);
                             ctx.client
-                                .send_world_op(OP_HIT_VEHICLE, u32::from(vid), 0, veh_dmg, hp_pt);
+                                .send_world_op(OP_HIT_VEHICLE, u32::from(vid), 0, 0, hp_pt);
                         }
                         WorldHitTarget::Structure(sid) => {
                             let tier = structures
@@ -1934,7 +1857,7 @@ mod tests {
     }
 
     #[test]
-    fn bullet_control_ballistics_applies_gravity_headshot_and_rpg_splash() {
+    fn bullet_control_ballistics_applies_gravity() {
         let mut b = BulletControl {
             kind: BulletKind::RpgRocket,
             origin: Vec3::new(0.0, 20.0, 0.0),
@@ -1944,8 +1867,6 @@ mod tests {
             ttl: 3.0,
             thickness: 1.5,
             max_streak_len: 1.35,
-            base_damage: 130,
-            role_damage_factor: 1.0,
             from_local_player: true,
         };
         let mut pos = Vec3::new(0.0, 20.0, 0.0);

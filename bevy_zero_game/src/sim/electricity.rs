@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::net::transport::ServerWorld;
-use crate::sim::{IRON_ITEM_ID, WOOD_ITEM_ID};
+use crate::sim::{DamageKind, DamageSource, IRON_ITEM_ID, WOOD_ITEM_ID};
 use crate::world_physics::{BuildPieceKind, LootDropKind};
 
 impl ServerWorld {
@@ -125,7 +125,7 @@ impl ServerWorld {
                     *cd = fire_cd;
                     let _ = (dx, dz);
                     let e_id = self.enemies[ei].id;
-                    if let Some((killed_kind, drop_pos)) = self.damage_enemy(e_id, dmg) {
+                    if let Some((killed_kind, drop_pos)) = self.damage_enemy(DamageSource::new(DamageKind::Turret, owner_id), e_id, dmg) {
                         let dk = if killed_kind.is_world_boss() {
                             LootDropKind::SeniorCrate
                         } else {

@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::monster_controller::MonsterSpec;
 use crate::net::transport::ServerWorld;
+use crate::sim::{DamageKind, DamageSource};
 use crate::world_physics::EnemyKind;
 
 /// Radius (m) and turn rate (rad/s) of the circle an idle monster walks round its home.
@@ -16,7 +17,12 @@ pub(crate) fn patrol_circle(kind: EnemyKind, spec: &MonsterSpec) -> (f32, f32) {
 }
 
 impl ServerWorld {
-    pub(crate) fn damage_enemy(&mut self, enemy_id: u16, dmg: u16) -> Option<(EnemyKind, Vec3)> {
+    pub(crate) fn damage_enemy(
+        &mut self,
+        _source: DamageSource,
+        enemy_id: u16,
+        dmg: u16,
+    ) -> Option<(EnemyKind, Vec3)> {
         let enemy = self
             .enemies
             .iter_mut()
@@ -269,18 +275,7 @@ impl ServerWorld {
         }
 
         for (pid, dmg) in player_damage {
-            if let Some(p) = self.players.get_mut(&pid) {
-                p.hp = p.hp.saturating_sub(dmg);
-                if p.hp == 0 {
-                    for v in &mut self.vehicles {
-                        if v.driver_id == pid {
-                            v.driver_id = 0;
-                        }
-                    }
-                    self.respawn(pid, 14.0, 100, false, false);
-                }
-                self.world_rev = self.world_rev.wrapping_add(1);
-            }
+            self.damage_player(DamageSource::new(DamageKind::Monster, 0), pid, dmg);
         }
     }
 }
