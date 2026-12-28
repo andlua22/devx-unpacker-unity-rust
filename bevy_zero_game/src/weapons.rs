@@ -964,7 +964,7 @@ fn handle_weapon_and_gun_input_system(
 ) {
     let dt = ctx.time.delta_secs();
     let any_ui_hovered = ui_hovered_q.iter().any(|h| h.get());
-    let modal_open = ctx.survival.settings_blocks_input() || ctx.survival.craft_menu_open || ctx.survival.map_open;
+    let modal_open = ctx.survival.screen_blocks_input();
     let driving = ctx.survival.driving_vehicle_id != 0;
 
     let reserve = reserve_ammo(&ctx.client, ctx.gun.current_preset().map(|preset| preset.id));
@@ -1736,7 +1736,7 @@ fn update_aim_laser_and_muzzle_vfx_system(
         return;
     }
 
-    let modal_open = ctx.survival.craft_menu_open || ctx.survival.map_open;
+    let modal_open = ctx.survival.screen_blocks_input();
     let driving = ctx.survival.driving_vehicle_id != 0;
     let show_laser = if let (Ok((av_e, av_tf, pc)), Some(cam_tf)) = (local_q.single(), cam_q.iter().next()) {
         let mut mount_entities = Vec::new();

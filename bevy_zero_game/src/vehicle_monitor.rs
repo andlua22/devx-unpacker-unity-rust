@@ -720,7 +720,7 @@ fn drive_vehicle_audio_and_impacts_system(
     mut vehicles_q: Query<(Entity, &SpawnedVehicleVisual, &Transform, &mut VehicleMonitor)>,
 ) {
     let dt = time.delta_secs().clamp(0.0, 0.1);
-    let modal_open = survival.craft_menu_open || survival.map_open || survival.settings_open;
+    let modal_open = survival.screen_blocks_input();
     let want_local_horn =
         (!modal_open && keys.just_pressed(KeyCode::KeyH)) || std::mem::take(&mut pred.horn_requested);
 

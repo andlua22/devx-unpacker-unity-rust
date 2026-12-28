@@ -128,6 +128,10 @@ pub struct SurvivalSessionState {
     pub map_open: bool,
     pub settings_open: bool,
     pub settings_input_guard: bool,
+    /// A modal screen frees the cursor, and one that also stops the player;
+    /// mirrored from `ported::runtime::Modals` and the confirm box.
+    pub modal_cursor: bool,
+    pub modal_blocks_input: bool,
     pub auto_forward: bool,
     pub auto_gather: bool,
     pub gather_target: Option<crate::world_physics::ResourceNodeKind>,
@@ -189,6 +193,8 @@ impl Default for SurvivalSessionState {
             map_open: false,
             settings_open: false,
             settings_input_guard: false,
+            modal_cursor: false,
+            modal_blocks_input: false,
             auto_forward: false,
             auto_gather: false,
             gather_target: None,
@@ -205,6 +211,14 @@ impl SurvivalSessionState {
         self.settings_open || self.settings_input_guard
     }
 
+    /// A screen is up that stops the player from moving, firing and building.
+    pub fn screen_blocks_input(&self) -> bool {
+        self.settings_blocks_input()
+            || self.craft_menu_open
+            || self.map_open
+            || self.modal_blocks_input
+    }
+
     pub fn craft_context(&self) -> CraftContext {
         CraftContext {
             mode: self.craft_mode,
@@ -218,7 +232,7 @@ impl SurvivalSessionState {
 
 impl SurvivalSessionState {
     pub fn enter_build_mode(&mut self, piece: BuildPieceKind) {
-        if self.build_posture_blocked || self.settings_blocks_input() || self.craft_menu_open || self.map_open || self.in_water || self.driving_vehicle_id != 0 { return; }
+        if self.build_posture_blocked || self.screen_blocks_input() || self.in_water || self.driving_vehicle_id != 0 { return; }
         if !self.build_mode || self.active_build_piece != piece {
             self.ghost_valid = false;
             self.ghost_pos = Vec3::ZERO;

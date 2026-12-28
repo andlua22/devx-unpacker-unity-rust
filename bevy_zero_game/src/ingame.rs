@@ -41,6 +41,8 @@ use crate::net::protocol::{
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
+use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
+use crate::ui::alert_box::MessageBoxState;
 use crate::sim::building::next_tier;
 use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot};
@@ -192,8 +194,81 @@ pub(crate) struct SpawnedVehicleVisual {
 /// turrets, loot drops, spatial audio, and net sync.
 pub struct InGamePlugin;
 
+/// Mirrors the open modal screens and the confirm box into the survival state,
+/// which every gate on the cursor, movement and fire reads.
+fn sync_modal_state(
+    modals: Res<Modals>,
+    message_box: Option<Res<MessageBoxState>>,
+    mut survival: ResMut<SurvivalSessionState>,
+    map: Option<ResMut<crate::ui::battle_map::BattleMapState>>,
+) {
+    // The bag and the map lie above ported panels: a new modal screen shuts them.
+    if modals.frees_cursor() && !survival.modal_cursor {
+        survival.craft_menu_open = false;
+        survival.map_open = false;
+        if let Some(mut map) = map {
+            map.open = false;
+            map.mark_palette_open = false;
+        }
+    }
+    let confirm = message_box.is_some_and(|message| message.open);
+    let cursor = confirm || modals.frees_cursor();
+    let blocks = confirm || modals.blocks_input();
+    if (survival.modal_cursor, survival.modal_blocks_input) != (cursor, blocks) {
+        survival.modal_cursor = cursor;
+        survival.modal_blocks_input = blocks;
+    }
+}
+
+/// Esc closes the top modal screen that it may, before anything else reads it.
+fn close_modal_on_escape(
+    mut keys: ResMut<ButtonInput<KeyCode>>,
+    mut modals: ResMut<Modals>,
+    survival: Res<SurvivalSessionState>,
+    message_box: Option<Res<MessageBoxState>>,
+    rewards: Option<Res<crate::ui::reward_panel::RewardShowMgr>>,
+    gm: Option<Res<crate::ui::gm_panel::GmPanelState>>,
+    mut close: MessageWriter<ClosePorted>,
+) {
+    if !keys.just_pressed(KeyCode::Escape) {
+        return;
+    }
+    // These lie above and answer the key themselves.
+    if survival.settings_blocks_input()
+        || message_box.is_some_and(|message| message.open)
+        || rewards.is_some_and(|rewards| rewards.is_open())
+        || gm.is_some_and(|gm| gm.open)
+    {
+        return;
+    }
+    let Some((name, Modal::Dialog)) = modals.top() else {
+        return;
+    };
+    keys.clear_just_pressed(KeyCode::Escape);
+    modals.close(name);
+    close.write(ClosePorted(name));
+}
+
+fn add_modal_systems(app: &mut App) {
+    app.init_resource::<Modals>()
+        .add_message::<ClosePorted>()
+        .add_systems(
+            PreUpdate,
+            (
+                close_modal_on_escape
+                    .after(bevy::input::InputSystems)
+                    .after(crate::smoke_scenario::ScenarioInput)
+                    .before(crate::settings::sample_actions)
+                    .before(PortedSystems),
+                sync_modal_state.after(PortedSystems),
+            )
+                .run_if(in_state(AppState::InGame)),
+        );
+}
+
 impl Plugin for InGamePlugin {
     fn build(&self, app: &mut App) {
+        add_modal_systems(app);
         app.init_resource::<SurvivalSessionState>()
             .add_systems(PostUpdate, crate::actor_rig::anchor_battle_locomotion.after(bevy::app::AnimationSystems)
                 .before(TransformSystems::Propagate).run_if(in_state(AppState::InGame)))
@@ -889,7 +964,8 @@ fn handle_ingame_hotkeys_and_actions(
     let k_generator = KeybindProfile::keycode(&ctx.profile.keybinds.generator_key);
     let k_save = KeybindProfile::keycode(&ctx.profile.keybinds.save_base_key);
 
-    if ctx.actions.down(601) {
+    // A modal screen is not to be covered by the bag.
+    if ctx.actions.down(601) && !ctx.survival.modal_cursor {
         if ctx.survival.craft_menu_open
             && ctx.survival.bag_build_tab != crate::survival::BagBuildTab::Craft
         {
@@ -899,7 +975,7 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.craft_menu_open = !ctx.survival.craft_menu_open;
         }
     }
-    if ctx.actions.down(600) {
+    if ctx.actions.down(600) && !ctx.survival.modal_cursor {
         if ctx.survival.craft_menu_open
             && ctx.survival.bag_build_tab != crate::survival::BagBuildTab::Bag
         {
@@ -911,6 +987,7 @@ fn handle_ingame_hotkeys_and_actions(
     }
     let gm_open = ctx.gm_panel_opt.as_deref().is_some_and(|panel| panel.open);
     let modal_open = gm_open || ctx.survival.craft_menu_open || ctx.survival.map_open
+        || ctx.survival.modal_blocks_input
         || ctx.battle_map_opt.as_deref().is_some_and(|map| map.open);
     let snapshot = ctx.client.local_player_state().copied();
     ctx.survival.build_posture_blocked = gm_open || ctx.client.hp == 0
@@ -1447,6 +1524,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.hovered_prompt = driving_prompt(dv.kind, dv.is_chassis_row(), dv.kind.label(), &ctx.configs, &ctx.profile);
         if ctx.actions.down(if dv.kind.is_tank() || dv.kind.is_aircraft() { 21 } else { 501 })
             && !ctx.survival.craft_menu_open
+            && !ctx.survival.modal_blocks_input
             && !any_ui_hovered
             && ctx.survival.attack_cooldown <= 0.0
         {
@@ -2676,16 +2754,17 @@ fn arena_camera_controller_system(
         return;
     };
     let dt = ctx.time.delta_secs();
-    let modal_open = ctx.survival.settings_blocks_input() || ctx.survival.craft_menu_open
-        || ctx.survival.map_open
+    let modal_open = ctx.survival.screen_blocks_input()
         || ctx.gm_panel_opt.as_deref().is_some_and(|g| g.open);
-    if modal_open || ctx.keys.just_pressed(KeyCode::Escape) {
+    // A screen that leaves the player moving still takes the cursor.
+    let frees_cursor = modal_open || ctx.survival.modal_cursor;
+    if frees_cursor || ctx.keys.just_pressed(KeyCode::Escape) {
         *cursor_locked = false;
     } else if ctx.actions.down(800) {
         *cursor_locked = !*cursor_locked;
     }
     for mut copts in &mut ctx.cursor_q {
-        let want_grab = if *cursor_locked && !modal_open {
+        let want_grab = if *cursor_locked && !frees_cursor {
             bevy::window::CursorGrabMode::Locked
         } else {
             bevy::window::CursorGrabMode::None
@@ -2693,7 +2772,7 @@ fn arena_camera_controller_system(
         if copts.grab_mode != want_grab {
             copts.grab_mode = want_grab;
         }
-        let want_vis = !(*cursor_locked && !modal_open);
+        let want_vis = !(*cursor_locked && !frees_cursor);
         if copts.visible != want_vis {
             copts.visible = want_vis;
         }
@@ -3140,6 +3219,155 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The action, camera and modal systems over a driven car, with a window
+    /// whose cursor can be locked.
+    fn modal_app() -> App {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::state::app::StatesPlugin,
+        ))
+        .insert_state(AppState::InGame)
+        .init_asset::<Image>()
+        .init_asset::<Font>();
+        add_prompt_system(&mut app, Vec3::new(0.0, 200.0, 0.0));
+        app.init_resource::<ButtonInput<MouseButton>>()
+            .init_resource::<AccumulatedMouseMotion>()
+            .init_resource::<AccumulatedMouseScroll>()
+            .init_resource::<crate::vehicle_monitor::LocalVehiclePrediction>()
+            .add_plugins(crate::ported::runtime::PortedRuntimePlugin)
+            .add_systems(PreUpdate, crate::settings::sample_actions)
+            .add_systems(
+                Update,
+                arena_camera_controller_system.after(handle_ingame_hotkeys_and_actions),
+            );
+        add_modal_systems(&mut app);
+        for (name, kind) in [("MailPanel", Modal::Dialog), ("AnnouncePanel", Modal::Held)] {
+            crate::ported::runtime::register_panel(
+                &mut app,
+                crate::ported::runtime::PortedEntry {
+                    name,
+                    asset: if name == "MailPanel" {
+                        "ui_panels/MailPanel.json"
+                    } else {
+                        "ui_panels/AnnouncePanel.json"
+                    },
+                    slots: &[],
+                    clicks: Vec::new(),
+                },
+            );
+            crate::ported::runtime::declare_modal(&mut app, name, kind);
+        }
+        app.world_mut().spawn((
+            Window::default(),
+            bevy::window::PrimaryWindow,
+            bevy::window::CursorOptions::default(),
+        ));
+        let car = crate::world_physics::ReplicatedVehicle::spawn(
+            &crate::sim::tables::GameTables::shared(),
+            1,
+            VehicleKind::OffroadJeep.vehicle_cfg_id(),
+            Vec3::new(0.0, 200.0, 0.0),
+            0.0,
+        )
+        .unwrap();
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.local_player_id = Some(1);
+        client
+            .vehicles
+            .insert(1, crate::world_physics::ReplicatedVehicle { driver_id: 1, ..car });
+        app
+    }
+
+    /// One frame with `press` going down and `release` coming up.
+    fn frame(app: &mut App, press: &[KeyCode], release: &[KeyCode]) {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.clear();
+        for &key in press {
+            keys.press(key);
+        }
+        for &key in release {
+            keys.release(key);
+        }
+        app.update();
+    }
+
+    fn throttle(app: &App) -> f32 {
+        app.world()
+            .resource::<crate::vehicle_monitor::LocalVehiclePrediction>()
+            .input
+            .throttle
+    }
+
+    fn cursor_is_locked(app: &mut App) -> bool {
+        let mut cursors = app.world_mut().query::<&bevy::window::CursorOptions>();
+        let cursor = cursors.single(app.world()).unwrap();
+        cursor.grab_mode == bevy::window::CursorGrabMode::Locked
+    }
+
+    #[test]
+    fn a_modal_panel_blocks_movement_and_frees_the_cursor() {
+        let mut app = modal_app();
+        frame(&mut app, &[KeyCode::KeyW, KeyCode::ControlLeft], &[]);
+        frame(&mut app, &[], &[KeyCode::ControlLeft]);
+        assert_eq!(throttle(&app), 1.0);
+        assert!(cursor_is_locked(&mut app));
+
+        app.world_mut()
+            .resource_mut::<SurvivalSessionState>()
+            .craft_menu_open = true;
+        app.world_mut()
+            .write_message(crate::ported::runtime::OpenPorted("MailPanel"));
+        frame(&mut app, &[], &[]);
+        assert_eq!(throttle(&app), 0.0);
+        assert!(!cursor_is_locked(&mut app));
+        let survival = app.world().resource::<SurvivalSessionState>();
+        assert!(!survival.craft_menu_open, "the bag would cover the panel");
+
+        // Esc closes it and is not read by anything else.
+        frame(&mut app, &[KeyCode::Escape], &[]);
+        assert!(!app.world().resource::<Modals>().is_open("MailPanel"));
+        let keys = app.world().resource::<ButtonInput<KeyCode>>();
+        assert!(!keys.just_pressed(KeyCode::Escape));
+        frame(&mut app, &[], &[KeyCode::Escape]);
+        assert_eq!(throttle(&app), 1.0);
+        let mut panels = app.world_mut().query::<&crate::ported::runtime::PortedPanel>();
+        assert_eq!(panels.iter(app.world()).count(), 0);
+    }
+
+    #[test]
+    fn esc_leaves_a_held_screen_and_the_confirm_box_stops_the_player() {
+        let mut app = modal_app();
+        app.init_resource::<MessageBoxState>();
+        frame(&mut app, &[KeyCode::KeyW], &[]);
+        app.world_mut()
+            .write_message(crate::ported::runtime::OpenPorted("AnnouncePanel"));
+        frame(&mut app, &[], &[]);
+        frame(&mut app, &[KeyCode::Escape], &[]);
+        assert!(app.world().resource::<Modals>().is_open("AnnouncePanel"));
+        assert_eq!(throttle(&app), 0.0);
+        app.world_mut()
+            .write_message(ClosePorted("AnnouncePanel"));
+        frame(&mut app, &[], &[KeyCode::Escape]);
+        assert_eq!(throttle(&app), 1.0);
+
+        // A crawling player keeps moving but has the cursor.
+        app.world_mut()
+            .resource_mut::<Modals>()
+            .open("downed", Modal::Crawl);
+        frame(&mut app, &[], &[]);
+        assert_eq!(throttle(&app), 1.0);
+        assert!(app.world().resource::<SurvivalSessionState>().modal_cursor);
+        app.world_mut().resource_mut::<Modals>().close("downed");
+
+        app.world_mut()
+            .resource_mut::<MessageBoxState>()
+            .show_yes_no("", "", "");
+        frame(&mut app, &[], &[]);
+        assert_eq!(throttle(&app), 0.0);
+    }
 
     // Two loads of one GLB replace its scene, and Bevy then respawns what was spawned from it. A
     // monster's animation is bound once, so it stayed on a despawned skeleton.

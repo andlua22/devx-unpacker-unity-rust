@@ -204,6 +204,7 @@ pub struct InGameHudPlugin;
 impl Plugin for InGameHudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::ui::battle_chat::BattleChatPlugin)
+            .add_plugins(crate::ui::bag_toasts::BagToastsPlugin)
             .init_resource::<LoadingSceneTimer>()
             .init_resource::<CraftUiCatalog>()
             .add_systems(OnEnter(AppState::LoadingScene), spawn_loading_scene_ui)
@@ -1388,7 +1389,8 @@ fn handle_native_battle_panel_clicks(
     mut skin_cursor: Local<usize>,
     mut ctx: HudActionCtx,
 ) {
-    if ctx.survival.settings_blocks_input() { clicks.clear(); return; }
+    // Nor a click meant for a modal screen over the HUD.
+    if ctx.survival.settings_blocks_input() || ctx.survival.modal_cursor { clicks.clear(); return; }
     let Ok(holder) = holder_q.single() else {
         return;
     };

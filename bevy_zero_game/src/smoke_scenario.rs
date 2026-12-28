@@ -2,29 +2,47 @@
 //! happened: `--smoke-scenario <file.json> --out <dir>`. Exits 0 when every
 //! step passed with no missing asset and no logged error, otherwise 1.
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use bevy::camera::RenderTarget;
 use bevy::input::InputSystems;
+use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
+use bevy::input::touch::TouchPhase;
 use bevy::log::tracing::field::{Field, Visit};
 use bevy::log::tracing_subscriber::{Layer, layer::Context};
 use bevy::log::{BoxedLayer, tracing};
+use bevy::picking::hover::{HoverMap, Hovered};
+use bevy::picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput};
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
-use bevy::ui_widgets::Activate;
+use bevy::ui::UiGlobalTransform;
+use bevy::ui_widgets::{Activate, Button, observe};
+use bevy::window::{PrimaryWindow, WindowRef};
 use serde::{Deserialize, Serialize};
 
 use crate::config::PlayerProfileStorage;
-use crate::ported::runtime::{ClosePorted, OpenPorted, PanelRegistry, PortedPanel};
+use crate::net::transport::NetClientState;
+use crate::ported::runtime::{
+    ClosePorted, ListCell, OpenPorted, PanelRegistry, PortedPanel, clicked_cell,
+};
 use crate::states::AppState;
-use crate::ui::panel_loader::{BoundNodeButtonMeta, BoundUiPanel};
+use crate::ui::panel_loader::{BoundNodeButtonMeta, BoundUiClick, BoundUiPanel};
+use crate::ui::widgets::{spawn_item_cell, spawn_scroll_list};
 
 /// Frames with nothing loading before the screen counts as ready.
 const SETTLED_FRAMES: u32 = 30;
 /// Logged errors kept in the result.
 const MAX_ERRORS: usize = 100;
+/// Frames the pointer rests on a node before it acts, for picking to see it.
+const HOVER_FRAMES: u32 = 3;
+/// The panel name of the `list` step's screen.
+const LIST: &str = "ScenarioList";
+/// The item its rows show, wood.
+const LIST_ITEM: i32 = 50001;
 
 const STATES: [AppState; 8] = [
     AppState::Boot,
@@ -99,6 +117,41 @@ pub enum Step {
     },
     /// Saves `<name>.png`.
     Capture(String),
+    /// Puts the client where a server would have to bring it, for a gameplay
+    /// screen. A connected server's next snapshot replaces it.
+    Put(ClientState),
+    /// Shows a scrolling list of that many rows built from the shared pieces,
+    /// as the panel `ScenarioList` with nodes `list`, `status` and `row1` on.
+    List(usize),
+    /// Turns the mouse wheel over a node.
+    Wheel {
+        panel: String,
+        node: String,
+        lines: f32,
+    },
+    /// Presses and releases the mouse on a node's middle; fails when something
+    /// else is under the pointer there.
+    Tap {
+        panel: String,
+        node: String,
+    },
+    AssertNodeText {
+        panel: String,
+        node: String,
+        equals: String,
+    },
+}
+
+/// What `put` sets; what is left out stays.
+#[derive(Deserialize, Debug, Clone, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ClientState {
+    /// 0 is a death.
+    #[serde(default)]
+    pub hp: Option<u16>,
+    /// The whole inventory, as item id and count.
+    #[serde(default)]
+    pub bag: Option<BTreeMap<i32, i32>>,
 }
 
 #[derive(Serialize, Debug)]
@@ -200,9 +253,14 @@ pub fn error_layer(app: &mut App) -> Option<BoxedLayer> {
 
 struct ScenarioPlugin;
 
+/// Where a scenario presses its keys, in `PreUpdate`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ScenarioInput;
+
 impl Plugin for ScenarioPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(PreUpdate, drive.after(InputSystems));
+        app.add_systems(PreUpdate, drive.after(InputSystems).in_set(ScenarioInput))
+            .add_systems(Update, show_list_click);
     }
 }
 
@@ -365,6 +423,184 @@ fn nothing_loading(world: &mut World) -> bool {
             .all(|root| root.0.path().is_none() || settled(root.0.id().untyped()))
 }
 
+/// Sends the mouse to a node's middle, or does something with it there.
+fn pointer(world: &mut World, entity: Entity, action: PointerAction) -> Result<(), String> {
+    let (Some(node), Some(transform)) = (
+        world.get::<ComputedNode>(entity),
+        world.get::<UiGlobalTransform>(entity),
+    ) else {
+        return Err("the node has no layout".to_owned());
+    };
+    let position = transform.translation * node.inverse_scale_factor;
+    let window = world
+        .query_filtered::<Entity, With<PrimaryWindow>>()
+        .single(world)
+        .map_err(|e| e.to_string())?;
+    let target = RenderTarget::Window(WindowRef::Primary)
+        .normalize(Some(window))
+        .ok_or("there is no window")?;
+    world.write_message(PointerInput::new(
+        PointerId::Mouse,
+        Location { target, position },
+        action,
+    ));
+    Ok(())
+}
+
+/// The mouse is over the node or one of its parts.
+fn under_pointer(world: &World, node: Entity) -> bool {
+    let Some(hovered) = world
+        .get_resource::<HoverMap>()
+        .and_then(|map| map.get(&PointerId::Mouse))
+    else {
+        return false;
+    };
+    hovered.keys().any(|&hit| {
+        std::iter::successors(Some(hit), |&at| {
+            world.get::<ChildOf>(at).map(ChildOf::parent)
+        })
+        .any(|at| at == node)
+    })
+}
+
+/// Moves to the node and waits; an error if it is then not what the mouse is over.
+fn hover(world: &mut World, frames: u32, node: Entity, what: &str) -> Result<bool, String> {
+    pointer(world, node, PointerAction::Move { delta: Vec2::ZERO })?;
+    if frames < HOVER_FRAMES {
+        return Ok(false);
+    }
+    if under_pointer(world, node) {
+        Ok(true)
+    } else {
+        Err(format!("{what} is covered or out of view"))
+    }
+}
+
+/// The `list` step's screen.
+#[derive(Component)]
+struct ScenarioList;
+
+fn spawn_list(world: &mut World, rows: usize) {
+    let mut nodes = std::collections::HashMap::<String, Vec<Entity>>::new();
+    let mut commands = world.commands();
+    let font = TextFont {
+        font: bevy::text::FontSource::sans_serif(),
+        font_size: bevy::text::FontSize::Px(18.0),
+        ..default()
+    };
+    let status = commands
+        .spawn((Text::new(""), font.clone(), TextColor::WHITE))
+        .id();
+    let (list, viewport) = spawn_scroll_list(&mut commands, Val::Px(380.0), Val::Px(420.0));
+    nodes.insert("status".to_owned(), vec![status]);
+    nodes.insert("list".to_owned(), vec![viewport]);
+    for index in 0..rows {
+        let name = format!("row{}", index + 1);
+        let share = (index + 1) as f32 / rows as f32;
+        let icon = spawn_item_cell(
+            &mut commands,
+            Val::Px(40.0),
+            LIST_ITEM,
+            index as i32 + 1,
+            Some(share),
+        );
+        let text = commands
+            .spawn((
+                Text::new(format!("Row {}", index + 1)),
+                font.clone(),
+                TextColor::WHITE,
+            ))
+            .id();
+        let row = commands
+            .spawn((
+                ListCell(index),
+                Button,
+                Hovered::default(),
+                BoundNodeButtonMeta {
+                    panel_name: LIST.to_owned(),
+                    node_name: name.clone(),
+                    preview_mode: false,
+                },
+                Node {
+                    height: Val::Px(44.0),
+                    flex_shrink: 0.0,
+                    align_items: AlignItems::Center,
+                    column_gap: Val::Px(10.0),
+                    ..default()
+                },
+                observe(
+                    |activate: On<Activate>,
+                     metas: Query<&BoundNodeButtonMeta>,
+                     mut clicks: MessageWriter<BoundUiClick>| {
+                        if let Ok(meta) = metas.get(activate.entity) {
+                            clicks.write(BoundUiClick {
+                                panel_name: meta.panel_name.clone(),
+                                node_name: meta.node_name.clone(),
+                                entity: activate.entity,
+                            });
+                        }
+                    },
+                ),
+                ChildOf(viewport),
+            ))
+            .add_children(&[icon, text])
+            .id();
+        nodes.insert(name, vec![row]);
+    }
+    let frame = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(8.0),
+                padding: UiRect::all(Val::Px(12.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.05, 0.07, 0.11)),
+        ))
+        .add_children(&[status, list])
+        .id();
+    commands
+        .spawn((
+            ScenarioList,
+            BoundUiPanel {
+                panel_name: LIST.to_owned(),
+                nodes,
+                ..default()
+            },
+            GlobalZIndex(90),
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+        ))
+        .add_child(frame);
+    world.flush();
+}
+
+/// Writes which row of the `list` step's screen was clicked.
+fn show_list_click(
+    mut clicks: MessageReader<BoundUiClick>,
+    cells: Query<&ListCell>,
+    parents: Query<&ChildOf>,
+    lists: Query<&BoundUiPanel, With<ScenarioList>>,
+    mut texts: Query<&mut Text>,
+) {
+    for click in clicks.read() {
+        if click.panel_name == LIST
+            && let Some(cell) = clicked_cell(click, &cells, &parents)
+            && let Ok(panel) = lists.single()
+            && let Some(status) = panel.first("status")
+            && let Ok(mut text) = texts.get_mut(status)
+        {
+            text.0 = format!("Clicked row {}", cell + 1);
+        }
+    }
+}
+
 /// One frame of a step: `true` once it has passed.
 fn advance(world: &mut World, run: &mut Run, step: &Step) -> Result<bool, String> {
     let first = run.frames == 0;
@@ -466,6 +702,65 @@ fn advance(world: &mut World, run: &mut Run, step: &Step) -> Result<bool, String
                 Ok(true)
             } else {
                 Err(format!("{panel} slot {slot} reads {text:?}"))
+            }
+        }
+        Step::Put(state) => {
+            let mut client = world
+                .get_resource_mut::<NetClientState>()
+                .ok_or("there is no client")?;
+            if let Some(hp) = state.hp {
+                client.hp = hp;
+            }
+            if let Some(bag) = &state.bag {
+                client.put_inventory(bag.clone());
+            }
+            Ok(true)
+        }
+        Step::List(rows) => {
+            spawn_list(world, *rows);
+            Ok(true)
+        }
+        Step::Wheel { panel, node, lines } => {
+            let entity = named_node(world, panel, node)?;
+            if !hover(world, run.frames, entity, node)? {
+                return Ok(false);
+            }
+            let window = world
+                .query_filtered::<Entity, With<PrimaryWindow>>()
+                .single(world)
+                .map_err(|e| e.to_string())?;
+            world.write_message(MouseWheel {
+                unit: MouseScrollUnit::Line,
+                x: 0.0,
+                y: *lines,
+                phase: TouchPhase::Moved,
+                window,
+            });
+            Ok(true)
+        }
+        Step::Tap { panel, node } => {
+            let entity = named_node(world, panel, node)?;
+            if run.frames <= HOVER_FRAMES {
+                if hover(world, run.frames, entity, node)? {
+                    pointer(world, entity, PointerAction::Press(PointerButton::Primary))?;
+                }
+                return Ok(false);
+            }
+            pointer(world, entity, PointerAction::Release(PointerButton::Primary))?;
+            Ok(true)
+        }
+        Step::AssertNodeText {
+            panel,
+            node,
+            equals,
+        } => {
+            let entity = named_node(world, panel, node)?;
+            let mut text = String::new();
+            text_under(world, entity, &mut text);
+            if text == *equals {
+                Ok(true)
+            } else {
+                Err(format!("{panel} node {node} reads {text:?}"))
             }
         }
         Step::Capture(name) => {
@@ -623,6 +918,7 @@ mod tests {
         .init_state::<AppState>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<UiPreviewInteractionState>()
+        .init_resource::<crate::net::transport::NetClientState>()
         .init_resource::<Clicks>()
         .insert_resource(run)
         .add_plugins((crate::ported::PortedPlugin, ScenarioPlugin))
@@ -668,6 +964,22 @@ mod tests {
         assert_eq!(statuses(&result), ["passed"; 8]);
         assert_eq!(clicks.len(), 1, "{clicks:?}");
         assert_eq!(clicks[0].0, "AnnouncePanel");
+    }
+
+    #[test]
+    fn a_scenario_puts_client_state_and_lists_rows() {
+        let (result, _) = play(
+            "state",
+            r#"{"steps": [
+                {"put": {"hp": 0, "bag": {"50001": 100}}},
+                {"list": 40},
+                {"assert_node_text": {"panel": "ScenarioList", "node": "row30", "equals": "Row 30"}},
+                {"click_node": {"panel": "ScenarioList", "node": "row30"}},
+                {"wait_frames": 2},
+                {"assert_node_text": {"panel": "ScenarioList", "node": "status", "equals": "Clicked row 30"}}
+            ]}"#,
+        );
+        assert_eq!(result["ok"], true, "{result:#}");
     }
 
     #[test]

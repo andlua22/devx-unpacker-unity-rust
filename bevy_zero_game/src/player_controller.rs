@@ -1073,7 +1073,7 @@ fn update_local_player_controller_system(
     >,
 ) {
     let dt = ctx.time.delta_secs();
-    let modal_open = ctx.survival.settings_blocks_input() || ctx.survival.craft_menu_open || ctx.survival.map_open;
+    let modal_open = ctx.survival.screen_blocks_input();
     let driving = ctx.survival.driving_vehicle_id != 0;
 
     for (mut base, mut pc, mut driver) in &mut q {

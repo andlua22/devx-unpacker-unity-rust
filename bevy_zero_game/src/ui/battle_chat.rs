@@ -167,6 +167,7 @@ impl ChatContext<'_> {
         !self.survival.settings_blocks_input()
             && !self.survival.craft_menu_open
             && !self.survival.map_open
+            && !self.survival.modal_cursor
             && !self.map_opt.as_deref().is_some_and(|map| map.open)
             && !self.gm_opt.as_deref().is_some_and(|gm| gm.open)
             && !self.message_box_opt.as_deref().is_some_and(|message| message.open)

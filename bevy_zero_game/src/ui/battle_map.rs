@@ -862,7 +862,7 @@ fn handle_battle_map_inputs(
         }
     }
 
-    if actions.down(24) && !survival.craft_menu_open {
+    if actions.down(24) && !survival.craft_menu_open && !survival.modal_cursor {
         map_state.open = !map_state.open;
         map_state.mark_palette_open = false;
     }

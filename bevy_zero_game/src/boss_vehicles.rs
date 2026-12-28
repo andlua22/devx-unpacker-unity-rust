@@ -690,7 +690,7 @@ fn handle_custom_tank_and_boat_controls_system(
         return;
     };
 
-    if ctx.survival.settings_blocks_input() || ctx.survival.craft_menu_open || ctx.survival.map_open {
+    if ctx.survival.screen_blocks_input() {
         return;
     }
 

@@ -1941,6 +1941,22 @@ impl NetClientState {
         Ok(request_id)
     }
 
+    /// Whether this connection has had its first whole inventory, so that a
+    /// later count above an earlier one is something gained.
+    pub fn inventory_synced(&self) -> bool {
+        self.inventory_assembler.committed_revision().is_some()
+    }
+
+    /// Stands a bag in for the server's, for scenarios and tests that have no
+    /// server.
+    pub fn put_inventory(&mut self, counts: BTreeMap<i32, i32>) {
+        if !self.inventory_synced() {
+            let _ = self.inventory_assembler.receive(0, 0, 1, Vec::new());
+        }
+        self.inventory = counts;
+        self.apply_inventory_projection();
+    }
+
     fn apply_inventory_projection(&mut self) {
         let amount = |id| self.inventory.get(&id).copied().unwrap_or(0);
         self.wood = amount(WOOD_ITEM_ID) as u32;

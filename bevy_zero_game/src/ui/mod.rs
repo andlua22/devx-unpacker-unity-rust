@@ -1,6 +1,7 @@
 //! Pure-Bevy UI subsystem and menu-camera management.
 
 pub mod alert_box;
+pub mod bag_toasts;
 pub mod battle_chat;
 pub mod battle_map;
 pub mod gm_panel;

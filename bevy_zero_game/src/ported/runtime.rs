@@ -10,11 +10,111 @@ use crate::ui::panel_loader::{
     compute_panel_canvas_metrics, load_ui_panel_doc, spawn_retained_panel_stage,
 };
 
-/// Above the lobby and login screens.
+/// Above the lobby and login screens; panels opened later go above this.
 const PORTED_Z: i32 = 50;
 
+/// Opens a panel on top of the others, or raises it if it is open.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct OpenPorted(pub &'static str);
+
+/// [`OpenPorted`] about one thing, such as a structure or a drop, by its id. A
+/// panel open about something else is made anew.
+#[allow(dead_code)]
+#[derive(Message, Clone, Copy, Debug)]
+pub struct OpenPortedAbout(pub &'static str, pub u32);
+
+/// What an open panel is about; its module reads it at [`PortedOpened`].
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortedArg(pub u32);
+
+/// What a screen takes from the player while it is up in battle. Each one frees
+/// the cursor.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Modal {
+    /// Stops movement and fire; Esc and its own X close it.
+    Dialog,
+    /// Stops movement and fire; it ends by a choice, a timer or its own code.
+    Held,
+    /// Ends as [`Modal::Held`] does, and the player still moves, as a downed one
+    /// crawls.
+    Crawl,
+}
+
+/// The modal screens that are open, bottom first.
+#[derive(Resource, Default)]
+pub struct Modals(Vec<(&'static str, Modal)>);
+
+impl Modals {
+    /// Puts a screen on top, also one that is open already.
+    pub fn open(&mut self, name: &'static str, kind: Modal) {
+        self.close(name);
+        self.0.push((name, kind));
+    }
+
+    pub fn close(&mut self, name: &str) {
+        self.0.retain(|(open, _)| *open != name);
+    }
+
+    fn raise(&mut self, name: &str) {
+        if let Some(at) = self.0.iter().position(|(open, _)| *open == name) {
+            let entry = self.0.remove(at);
+            self.0.push(entry);
+        }
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub fn is_open(&self, name: &str) -> bool {
+        self.0.iter().any(|(open, _)| *open == name)
+    }
+
+    pub fn top(&self) -> Option<(&'static str, Modal)> {
+        self.0.last().copied()
+    }
+
+    pub fn frees_cursor(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    pub fn blocks_input(&self) -> bool {
+        self.0.iter().any(|(_, kind)| *kind != Modal::Crawl)
+    }
+}
+
+/// The ported panels that are modal, by name.
+#[derive(Resource, Default)]
+struct ModalPanels(Vec<(&'static str, Modal)>);
+
+/// Makes a ported panel modal: opening it puts it on [`Modals`] and closing it,
+/// by any way, takes it off.
+#[allow(dead_code)]
+pub fn declare_modal(app: &mut App, name: &'static str, kind: Modal) {
+    app.init_resource::<ModalPanels>();
+    app.world_mut()
+        .resource_mut::<ModalPanels>()
+        .0
+        .push((name, kind));
+}
+
+/// Marks one cell of a list, so that a click anywhere in it names the cell.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct ListCell(pub usize);
+
+/// The cell a click landed in.
+pub fn clicked_cell(
+    click: &BoundUiClick,
+    cells: &Query<&ListCell>,
+    parents: &Query<&ChildOf>,
+) -> Option<usize> {
+    std::iter::once(click.entity)
+        .chain(parents.iter_ancestors(click.entity))
+        .find_map(|entity| cells.get(entity).ok())
+        .map(|cell| cell.0)
+}
+
+/// Where panels open and close, in `PreUpdate`.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct PortedSystems;
 
 #[derive(Message, Clone, Copy, Debug)]
 pub struct ClosePorted(pub &'static str);
@@ -96,23 +196,72 @@ fn make_clickable(doc: &mut UiPanelDoc, slots: &[usize]) {
     mark(&mut doc.root, &targets);
 }
 
+/// A panel's place in the stack: open already, or to be made.
+struct Stacked {
+    name: &'static str,
+    entity: Option<Entity>,
+    arg: Option<u32>,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn open_panels(
     mut commands: Commands,
     mut requests: MessageReader<OpenPorted>,
+    mut about: MessageReader<OpenPortedAbout>,
     mut opened: MessageWriter<PortedOpened>,
     registry: Res<PanelRegistry>,
-    open: Query<&PortedPanel>,
+    open: Query<(Entity, &PortedPanel, &GlobalZIndex, Option<&PortedArg>)>,
+    mut modals: ResMut<Modals>,
     assets: Res<AssetServer>,
     l10n: Option<Res<LocalizationDb>>,
     state: Option<Res<State<AppState>>>,
     windows: Query<&Window>,
 ) {
-    let mut spawned: Vec<&str> = open.iter().map(|p| p.0).collect();
-    for &OpenPorted(name) in requests.read() {
-        if spawned.contains(&name) {
+    let requests: Vec<_> = requests
+        .read()
+        .map(|&OpenPorted(name)| (name, None))
+        .chain(
+            about
+                .read()
+                .map(|&OpenPortedAbout(name, arg)| (name, Some(arg))),
+        )
+        .collect();
+    if requests.is_empty() {
+        return;
+    }
+    let mut stack: Vec<_> = open.iter().collect();
+    stack.sort_by_key(|(_, _, z, _)| z.0);
+    let mut stack: Vec<Stacked> = stack
+        .into_iter()
+        .map(|(entity, panel, _, arg)| Stacked {
+            name: panel.0,
+            entity: Some(entity),
+            arg: arg.map(|a| a.0),
+        })
+        .collect();
+    for (name, arg) in requests {
+        let mut top = Stacked {
+            name,
+            entity: None,
+            arg,
+        };
+        if let Some(at) = stack.iter().position(|p| p.name == name) {
+            let found = stack.remove(at);
+            if arg.is_none() || arg == found.arg {
+                modals.raise(name);
+                top = found;
+            } else if let Some(old) = found.entity {
+                commands.entity(old).despawn();
+            }
+        }
+        stack.push(top);
+    }
+    for (z, panel) in (PORTED_Z..).zip(&stack) {
+        if let Some(entity) = panel.entity {
+            commands.entity(entity).insert(GlobalZIndex(z));
             continue;
         }
+        let name = panel.name;
         let Some(entry) = registry.0.iter().find(|e| e.name == name) else {
             warn!("no ported panel named {name}");
             continue;
@@ -139,7 +288,7 @@ fn open_panels(
         let mut bound = BoundUiPanel::default();
         let mut root = commands.spawn((
             PortedPanel(entry.name),
-            GlobalZIndex(PORTED_Z),
+            GlobalZIndex(z),
             Node {
                 position_type: PositionType::Absolute,
                 width: Val::Percent(100.0),
@@ -165,8 +314,10 @@ fn open_panels(
         if let Some(state) = &state {
             root.insert(DespawnOnExit(*state.get()));
         }
+        if let Some(arg) = panel.arg {
+            root.insert(PortedArg(arg));
+        }
         let root = root.insert(bound).id();
-        spawned.push(entry.name);
         opened.write(PortedOpened {
             panel: entry.name,
             root,
@@ -186,17 +337,46 @@ fn close_panels(
     }
 }
 
+fn add_modal(
+    added: On<Add<PortedPanel>>,
+    panels: Query<&PortedPanel>,
+    declared: Res<ModalPanels>,
+    mut modals: ResMut<Modals>,
+) {
+    let Ok(panel) = panels.get(added.entity) else {
+        return;
+    };
+    if let Some(&(name, kind)) = declared.0.iter().find(|(name, _)| *name == panel.0) {
+        modals.open(name, kind);
+    }
+}
+
+fn remove_modal(
+    removed: On<Remove<PortedPanel>>,
+    panels: Query<&PortedPanel>,
+    mut modals: ResMut<Modals>,
+) {
+    if let Ok(panel) = panels.get(removed.entity) {
+        modals.close(panel.0);
+    }
+}
+
 pub struct PortedRuntimePlugin;
 
 impl Plugin for PortedRuntimePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<PanelRegistry>()
+            .init_resource::<ModalPanels>()
+            .init_resource::<Modals>()
             .add_message::<OpenPorted>()
+            .add_message::<OpenPortedAbout>()
             .add_message::<ClosePorted>()
             .add_message::<PortedOpened>()
             .add_message::<BoundUiClick>()
+            .add_observer(add_modal)
+            .add_observer(remove_modal)
             // Before `Update`, so a panel's systems see it in the same frame.
-            .add_systems(PreUpdate, (close_panels, open_panels).chain());
+            .add_systems(PreUpdate, (close_panels, open_panels).chain().in_set(PortedSystems));
     }
 }
 
@@ -244,6 +424,92 @@ pub fn assert_opens_and_closes(plugin: impl Plugin, name: &'static str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn stack(app: &mut App) -> Vec<(&'static str, i32, Option<u32>)> {
+        let mut panels = app
+            .world_mut()
+            .query::<(&PortedPanel, &GlobalZIndex, Option<&PortedArg>)>();
+        let mut stack: Vec<_> = panels
+            .iter(app.world())
+            .map(|(p, z, arg)| (p.0, z.0, arg.map(|a| a.0)))
+            .collect();
+        stack.sort_by_key(|(_, z, _)| *z);
+        stack
+    }
+
+    #[test]
+    fn a_panel_opens_with_an_argument_on_top_and_is_raised_by_a_second_call() {
+        let mut app = headless(crate::ported::PortedPlugin);
+        app.world_mut().write_message(OpenPortedAbout("MailPanel", 7));
+        app.update();
+        app.world_mut().write_message(OpenPorted("AnnouncePanel"));
+        app.update();
+        assert_eq!(
+            stack(&mut app),
+            [("MailPanel", 50, Some(7)), ("AnnouncePanel", 51, None)]
+        );
+        // The same thing again only raises it; another thing remakes it.
+        app.world_mut().write_message(OpenPortedAbout("MailPanel", 7));
+        app.update();
+        assert_eq!(
+            stack(&mut app),
+            [("AnnouncePanel", 50, None), ("MailPanel", 51, Some(7))]
+        );
+        app.world_mut().write_message(OpenPortedAbout("MailPanel", 9));
+        app.update();
+        assert_eq!(
+            stack(&mut app),
+            [("AnnouncePanel", 50, None), ("MailPanel", 51, Some(9))]
+        );
+    }
+
+    #[test]
+    fn declared_panels_go_on_and_off_the_modal_stack() {
+        let mut app = headless(crate::ported::PortedPlugin);
+        declare_modal(&mut app, "MailPanel", Modal::Dialog);
+        declare_modal(&mut app, "AnnouncePanel", Modal::Crawl);
+        let top = |app: &App| app.world().resource::<Modals>().top().map(|(name, _)| name);
+        app.world_mut().write_message(OpenPorted("MailPanel"));
+        app.update();
+        app.world_mut().write_message(OpenPorted("AnnouncePanel"));
+        app.update();
+        assert_eq!(top(&app), Some("AnnouncePanel"));
+        app.world_mut().write_message(OpenPortedAbout("MailPanel", 1));
+        app.update();
+        assert_eq!(top(&app), Some("MailPanel"), "a remade panel stays listed");
+        app.world_mut().write_message(ClosePorted("MailPanel"));
+        app.update();
+        assert_eq!(top(&app), Some("AnnouncePanel"));
+        let modals = app.world().resource::<Modals>();
+        assert!(modals.frees_cursor() && !modals.blocks_input());
+        // A screen change despawns a panel without a close message.
+        let mut panels = app.world_mut().query_filtered::<Entity, With<PortedPanel>>();
+        let entity = panels.single(app.world()).unwrap();
+        app.world_mut().despawn(entity);
+        assert_eq!(top(&app), None);
+    }
+
+    #[test]
+    fn a_click_names_the_list_cell_it_landed_in() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let cell = world.spawn(ListCell(29)).id();
+        let part = world.spawn(ChildOf(cell)).id();
+        let outside = world.spawn_empty().id();
+        for (entity, expected) in [(part, Some(29)), (cell, Some(29)), (outside, None)] {
+            let click = BoundUiClick {
+                panel_name: String::new(),
+                node_name: String::new(),
+                entity,
+            };
+            let found = world
+                .run_system_once(move |cells: Query<&ListCell>, parents: Query<&ChildOf>| {
+                    clicked_cell(&click, &cells, &parents)
+                })
+                .unwrap();
+            assert_eq!(found, expected);
+        }
+    }
 
     #[test]
     fn a_ported_panel_is_written_in_the_game_font() {

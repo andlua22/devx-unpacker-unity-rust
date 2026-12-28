@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {"wait_state": "LoginLobby"},
+    {"goto": "MainLobby"},
+    "wait_ready",
+    {"list": 40},
+    "wait_ready",
+    {"capture": "ScenarioList_top"},
+    {"wheel": {"panel": "ScenarioList", "node": "list", "lines": -28}},
+    {"wait_frames": 5},
+    {"tap": {"panel": "ScenarioList", "node": "row30"}},
+    {"wait_frames": 2},
+    {"assert_node_text": {"panel": "ScenarioList", "node": "status", "equals": "Clicked row 30"}},
+    "wait_ready",
+    {"capture": "ScenarioList_row30"}
+  ]
+}
