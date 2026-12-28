@@ -3,6 +3,7 @@
 
 pub mod base_item_get_way_cfg;
 pub mod consts;
+pub mod do_button_cfg;
 pub mod gun_cfg;
 pub mod item_get_way_cfg;
 

@@ -272,7 +272,9 @@ fn add_modal_systems(app: &mut App) {
 impl Plugin for InGamePlugin {
     fn build(&self, app: &mut App) {
         add_modal_systems(app);
-        app.init_resource::<SurvivalSessionState>()
+        app.add_message::<DemolishAsked>()
+            .add_message::<ObjectMenuAsked>()
+            .init_resource::<SurvivalSessionState>()
             .add_systems(PostUpdate, crate::actor_rig::anchor_battle_locomotion.after(bevy::app::AnimationSystems)
                 .before(TransformSystems::Propagate).run_if(in_state(AppState::InGame)))
             .add_systems(OnEnter(AppState::LoadingScene), enter_ingame_arena)
@@ -875,6 +877,8 @@ struct InGameInputCtx<'w> {
     gm_panel_opt: Option<Res<'w, crate::ui::gm_panel::GmPanelState>>,
     veh_pred_opt: Option<ResMut<'w, crate::vehicle_monitor::LocalVehiclePrediction>>,
     vehicle_combat_opt: Option<Res<'w, VehicleCombatTable>>,
+    demolish: MessageWriter<'w, DemolishAsked>,
+    object_menu: MessageWriter<'w, ObjectMenuAsked>,
 }
 
 type LocalAvatarQuery<'w, 's> = Query<
@@ -926,10 +930,55 @@ pub(crate) fn driving_prompt(
     format!("{verb} {name} | {controls}{skin} [{}] Exit", key(11))
 }
 
+/// How long the interact key is held before it opens a menu. [DESIGNED]
+const HOLD_SECS: f32 = 0.4;
+
+/// A structure is to be demolished, once the player has said yes.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DemolishAsked(pub u32);
+
+/// The object menu of a structure is to be opened.
+#[derive(Message, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ObjectMenuAsked(pub u32);
+
+/// What a press of the interact key came to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Press {
+    Tap,
+    Hold,
+}
+
+/// The interact key between its press and what it did.
+#[derive(Default)]
+struct InteractKey(Option<f32>);
+
+impl InteractKey {
+    /// One frame of the key. A key that nothing can be held for stays a tap
+    /// however long it is down.
+    fn step(&mut self, down: bool, held: bool, dt: f32, has_hold: bool) -> Option<Press> {
+        if down {
+            self.0 = Some(0.0);
+        } else if let Some(time) = &mut self.0 {
+            *time += dt;
+        }
+        let time = self.0?;
+        if !held {
+            self.0 = None;
+            return Some(Press::Tap);
+        }
+        if has_hold && time >= HOLD_SECS {
+            self.0 = None;
+            return Some(Press::Hold);
+        }
+        None
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn handle_ingame_hotkeys_and_actions(
     mut commands: Commands,
     mut ctx: InGameInputCtx,
+    mut interact: Local<InteractKey>,
     cam_q: Query<&Transform, With<ArenaFollowCamera>>,
     avatar_q: LocalAvatarQuery,
     ui_hovered_q: Query<&Hovered, With<Button>>,
@@ -1403,34 +1452,6 @@ fn handle_ingame_hotkeys_and_actions(
 
     ctx.survival.aimed_loot_drop_id = near_drop.as_ref().map(|d| d.id);
     ctx.survival.near_vehicle_id = near_vehicle.as_ref().map(|v| v.id);
-    if !modal_open && !ctx.survival.build_mode && ctx.actions.down(11) {
-        if driving_v.is_some() {
-            ctx.client
-                .send_world_op(OP_ENTER_EXIT_VEHICLE, 0, 0, 0, Vec3::ZERO);
-            ctx.audio.play_2d("vehicle_common_xia", 0.85);
-        } else if let Some(ref veh) = near_vehicle {
-            ctx.client
-                .send_world_op(OP_ENTER_EXIT_VEHICLE, u32::from(veh.id), 0, 0, Vec3::ZERO);
-            ctx.audio.play_2d("vehicle_common_shang", 0.85);
-            let start_sfx = match veh.kind {
-                VehicleKind::GunshipHeli => "vehicle_zhishengji_qidong",
-                VehicleKind::HuracanSportsCar => "vehicle_lanbojini_qidong",
-                k if k.is_watercraft() => "Vehicle_boat_qidong",
-                k if k.is_tank() => "vehicle_kuanglongtk_qidong",
-                _ => "vehicle_hanma_qidong",
-            };
-            ctx.audio.play_2d(start_sfx, 0.65);
-        } else if let Some(drop) = near_drop.as_ref() {
-            ctx.client
-                .send_world_op(OP_LOOT_DROP, u32::from(drop.id), 0, 0, Vec3::ZERO);
-            ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
-        } else if let Some(ref gen_st) = near_gen {
-            ctx.client
-                .send_world_op(OP_REFUEL_OR_TOGGLE_POWER, gen_st.id, 0, 0, Vec3::ZERO);
-            ctx.audio.play_2d("sheshi_fadianji_yxz", 0.70);
-        }
-    }
-
     // Raycast world from camera center for crosshair context, build snap, doors, vehicles, and combat!
     let Some(cam_tf) = cam_tf_opt else {
         ctx.survival.ghost_valid = false;
@@ -1503,22 +1524,79 @@ fn handle_ingame_hotkeys_and_actions(
     if let Some(sid) = ctx.survival.aimed_structure_id
         && let Some((st_kind, st_tier, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.tier, s.pos))
     {
-        if !modal_open && !ctx.survival.build_mode && ctx.actions.down(11)
-            && matches!(st_kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
-        {
-            ctx.client
-                .send_world_op(OP_TOGGLE_DOOR, sid, 0, 0, Vec3::ZERO);
-            ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.75);
-        } else if ctx.survival.build_mode && ctx.actions.down(716) && next_tier(st_kind, st_tier).is_some() {
+        if ctx.survival.build_mode && ctx.actions.down(716) && next_tier(st_kind, st_tier).is_some() {
             ctx.client
                 .send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
             ctx.audio.play_at_pos(487, st_pos, Some(&ctx.configs));
             ctx.fx
                 .play_effect_at_world_pos(35, st_pos, 0.0, Some(&ctx.configs));
         } else if ctx.survival.build_mode {
-            for (id, opcode) in [(718, crate::net::protocol::OP_REPAIR_BUILD), (720, crate::net::protocol::OP_DEMOLISH_BUILD)] {
-                if ctx.actions.down(id) { ctx.client.send_world_op(opcode, sid, 0, 0, st_pos); }
+            if ctx.actions.down(718) {
+                ctx.client.send_world_op(crate::net::protocol::OP_REPAIR_BUILD, sid, 0, 0, st_pos);
             }
+            if ctx.actions.down(720) {
+                ctx.demolish.write(DemolishAsked(sid));
+            }
+        }
+    }
+
+    // The interact key: a tap acts when the key is let go, a hold opens the
+    // aimed structure's menu. What comes first wins. [DESIGNED]
+    if modal_open || ctx.survival.build_mode {
+        *interact = InteractKey::default();
+    } else {
+        let someone_first = driving_v.is_some() || near_vehicle.is_some() || near_drop.is_some();
+        let menu = ctx.survival.aimed_structure_id.filter(|_| !someone_first);
+        let press = interact.step(
+            ctx.actions.down(11),
+            ctx.actions.held(11),
+            dt,
+            menu.is_some(),
+        );
+        let door = ctx.survival.aimed_structure_id.filter(|id| {
+            ctx.client.structures.get(id).is_some_and(|s| {
+                matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
+            })
+        });
+        match press {
+            Some(Press::Hold) => {
+                if let Some(sid) = menu {
+                    ctx.object_menu.write(ObjectMenuAsked(sid));
+                }
+            }
+            Some(Press::Tap) if driving_v.is_some() => {
+                ctx.client
+                    .send_world_op(OP_ENTER_EXIT_VEHICLE, 0, 0, 0, Vec3::ZERO);
+                ctx.audio.play_2d("vehicle_common_xia", 0.85);
+            }
+            Some(Press::Tap) => {
+                if let Some(ref veh) = near_vehicle {
+                    ctx.client
+                        .send_world_op(OP_ENTER_EXIT_VEHICLE, u32::from(veh.id), 0, 0, Vec3::ZERO);
+                    ctx.audio.play_2d("vehicle_common_shang", 0.85);
+                    let start_sfx = match veh.kind {
+                        VehicleKind::GunshipHeli => "vehicle_zhishengji_qidong",
+                        VehicleKind::HuracanSportsCar => "vehicle_lanbojini_qidong",
+                        k if k.is_watercraft() => "Vehicle_boat_qidong",
+                        k if k.is_tank() => "vehicle_kuanglongtk_qidong",
+                        _ => "vehicle_hanma_qidong",
+                    };
+                    ctx.audio.play_2d(start_sfx, 0.65);
+                } else if let Some(drop) = near_drop.as_ref() {
+                    ctx.client
+                        .send_world_op(OP_LOOT_DROP, u32::from(drop.id), 0, 0, Vec3::ZERO);
+                    ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
+                } else if let Some(sid) = door {
+                    ctx.client
+                        .send_world_op(OP_TOGGLE_DOOR, sid, 0, 0, Vec3::ZERO);
+                    ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.75);
+                } else if let Some(ref gen_st) = near_gen {
+                    ctx.client
+                        .send_world_op(OP_REFUEL_OR_TOGGLE_POWER, gen_st.id, 0, 0, Vec3::ZERO);
+                    ctx.audio.play_2d("sheshi_fadianji_yxz", 0.70);
+                }
+            }
+            None => {}
         }
     }
 
@@ -1785,12 +1863,18 @@ fn handle_ingame_hotkeys_and_actions(
                             matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
                         }) {
                             action = true;
-                            let door = format!("[{interact}] Open/Close Door");
+                            let door = format!("[{interact}] Open/Close Door | Hold [{interact}] Menu");
                             upgrade.map_or_else(|| door.clone(), |upgrade| format!("{door} | {upgrade}"))
                         } else if st.is_some_and(|s| s.kind == BuildPieceKind::Generator) {
                             format!("Walk closer to the Generator | Grid Power {}%", ctx.client.base_power_pct)
                         } else {
-                            upgrade.unwrap_or_else(|| "Aim Build Piece".to_owned())
+                            // The line lights up: the key can be held on it.
+                            action = st.is_some();
+                            let menu = format!("Hold [{interact}] Menu");
+                            st.map_or_else(
+                                || "Aim Build Piece".to_owned(),
+                                |_| upgrade.map_or_else(|| menu.clone(), |upgrade| format!("{menu} | {upgrade}")),
+                            )
                         }
                     }
                     Some((d, WorldHitTarget::Player(pid))) if d <= 80.0 && crate::settings::setting_value(&ctx.profile, "OpenNameKey") > 0.5 => {
@@ -3189,6 +3273,8 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
         .init_resource::<SurvivalSessionState>()
         .init_resource::<NetClientState>()
         .init_resource::<TerrainColliderGrid>()
+        .add_message::<DemolishAsked>()
+        .add_message::<ObjectMenuAsked>()
         .insert_resource(ArenaSharedAssets {
             harpoon_preview_mesh: default(),
             harpoon_preview_material: default(),
@@ -3399,6 +3485,97 @@ mod tests {
             .show_yes_no("", "", "");
         frame(&mut app, &[], &[]);
         assert_eq!(throttle(&app), 0.0);
+    }
+
+    #[test]
+    fn a_tap_and_a_hold_do_different_things() {
+        let mut app = modal_app();
+        app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+            std::time::Duration::from_millis(100),
+        ));
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.vehicles.clear();
+        client.structures.insert(
+            7,
+            crate::world_physics::ReplicatedStructure {
+                id: 7,
+                owner_id: 1,
+                kind: BuildPieceKind::Door,
+                tier: 1,
+                is_open: false,
+                pos: Vec3::new(0.0, 200.5, -2.0),
+                rot_steps: 0,
+                hp: 100,
+                max_hp: 100,
+            },
+        );
+        frame(&mut app, &[], &[]);
+        let aimed = app.world().resource::<SurvivalSessionState>().aimed_structure_id;
+        assert_eq!(aimed, Some(7), "the door is in the sights");
+
+        // What the frames since the last call did: sounds played, menus asked.
+        let done = |app: &mut App| {
+            let audio = &mut app.world_mut().resource_mut::<crate::audio_mgr::AudioManager>();
+            let sounds: Vec<_> = audio
+                .pending
+                .drain(..)
+                .filter_map(|command| match command {
+                    crate::audio_mgr::AudioCommand::Play2d { clip_name, .. } => Some(clip_name),
+                    _ => None,
+                })
+                .collect();
+            let asked: Vec<_> = app
+                .world_mut()
+                .resource_mut::<Messages<ObjectMenuAsked>>()
+                .drain()
+                .collect();
+            (sounds, asked)
+        };
+        done(&mut app);
+        let toggled = vec!["sheshi_chuwuxiang_kai".to_owned()];
+
+        // The interact key is F. [cfg.PCKeyCodeCfg]
+        frame(&mut app, &[KeyCode::KeyF], &[]);
+        assert_eq!(done(&mut app), (vec![], vec![]), "nothing while it is down");
+        frame(&mut app, &[], &[KeyCode::KeyF]);
+        assert_eq!(done(&mut app), (toggled, vec![]));
+
+        frame(&mut app, &[KeyCode::KeyF], &[]);
+        let mut held = done(&mut app);
+        // Six tenths of a second; a message lives two frames.
+        for _ in 0..6 {
+            frame(&mut app, &[], &[]);
+            let (sounds, asked) = done(&mut app);
+            held.0.extend(sounds);
+            held.1.extend(asked);
+        }
+        assert_eq!(held, (vec![], vec![ObjectMenuAsked(7)]));
+        frame(&mut app, &[], &[KeyCode::KeyF]);
+        assert_eq!(done(&mut app), (vec![], vec![]), "a hold is not a tap as well");
+
+        // A vehicle in reach comes first, and the door stays as it is.
+        let car = crate::world_physics::ReplicatedVehicle::spawn(
+            &crate::sim::tables::GameTables::shared(),
+            1,
+            VehicleKind::OffroadJeep.vehicle_cfg_id(),
+            Vec3::new(1.5, 200.0, 0.0),
+            0.0,
+        )
+        .unwrap();
+        app.world_mut()
+            .resource_mut::<NetClientState>()
+            .vehicles
+            .insert(1, car);
+        frame(&mut app, &[], &[]);
+        done(&mut app);
+        frame(&mut app, &[KeyCode::KeyF], &[]);
+        frame(&mut app, &[], &[KeyCode::KeyF]);
+        let (sounds, _) = done(&mut app);
+        assert!(sounds.contains(&"vehicle_common_shang".to_owned()), "{sounds:?}");
+        assert!(
+            !sounds.iter().any(|sound| sound == "sheshi_chuwuxiang_kai"),
+            "{sounds:?}"
+        );
     }
 
     /// As over a demolish confirmation: the key that answers the box must not

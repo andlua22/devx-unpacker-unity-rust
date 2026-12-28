@@ -24,6 +24,8 @@ use crate::config::{
 };
 use crate::crafting::{CraftCatalog, CraftContext};
 use crate::effect_mgr::EffectMgr;
+use crate::ingame::{DemolishAsked, ObjectMenuAsked};
+use crate::ported::cfg::do_button_cfg;
 use crate::ported::runtime::OpenPortedAbout;
 use crate::net::protocol::{
     BagAction, OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
@@ -48,6 +50,8 @@ use crate::world_physics::{BuildPieceKind, EnemyKind, VehicleKind};
 mod native_bag;
 #[path = "native_crafting.rs"]
 mod native_crafting;
+#[path = "object_menu.rs"]
+mod object_menu;
 #[path = "radar.rs"]
 mod radar;
 pub(crate) use native_crafting::show_drawing;
@@ -103,10 +107,14 @@ struct BuildSubTile {
 }
 
 /// The `m_operatesPanel` entities that follow the aimed structure.
-#[derive(Component)]
+#[derive(Component, Default)]
 struct OperatesPanel {
     root: Option<Entity>,
     upgrade_btn: Option<Entity>,
+    /// `m_buildBaseBtns`, the hammer's column.
+    hammer: Option<Entity>,
+    /// `m_buildoperatesbtns`, the object's column, over the same place.
+    object: object_menu::ObjectColumn,
 }
 
 /// The operate buttons whose key works in build mode: the button's text, its
@@ -213,6 +221,10 @@ impl Plugin for InGameHudPlugin {
             .add_plugins(crate::ui::bag_toasts::BagToastsPlugin)
             .init_resource::<LoadingSceneTimer>()
             .init_resource::<CraftUiCatalog>()
+            .init_resource::<object_menu::ObjectMenu>()
+            .init_resource::<object_menu::RowNames>()
+            .add_message::<DemolishAsked>()
+            .add_message::<ObjectMenuAsked>()
             .add_systems(OnEnter(AppState::LoadingScene), spawn_loading_scene_ui)
             .add_systems(
                 Update,
@@ -221,6 +233,7 @@ impl Plugin for InGameHudPlugin {
                     .run_if(in_state(AppState::LoadingScene)),
             )
             .add_systems(OnEnter(AppState::InGame), spawn_ingame_hud.after(super::battle_map::select_battle_map))
+            .add_systems(OnExit(AppState::InGame), object_menu::forget_object_menu)
             .add_systems(
                 Update,
                 (
@@ -228,7 +241,15 @@ impl Plugin for InGameHudPlugin {
                     handle_ingame_message_box_results,
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
-                    update_operates_panel,
+                    (
+                        object_menu::open_and_shut_object_menu,
+                        object_menu::click_object_menu,
+                        object_menu::ask_demolish,
+                        object_menu::answer_demolish,
+                        update_operates_panel,
+                        object_menu::update_object_menu,
+                    )
+                        .chain(),
                     update_operate_key_labels,
                     sync_battle_live_hud_visibility,
                     radar::update_background,
@@ -450,6 +471,8 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
         "btn_opRepair".to_owned(),
         "btn_opChangeSkin".to_owned(),
         "btn_opRecycle".to_owned(),
+        // The rows of the object menu, `m_buildoperatesbtns`.
+        "b".to_owned(),
         "btn_chat".to_owned(),
         "btn_quckChat".to_owned(),
     ]);
@@ -529,7 +552,6 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         "m_reneng",
         "fs",
         "m_plantFinishTimeSlider",
-        "m_buildoperatesbtns",
         "btn_operate",
         "m_buildChilds",
         "scp_bagBuilds",
@@ -626,6 +648,8 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
             }
         }
     }
+
+    object_menu::prepare_object_menu(doc);
 
     // Initialize clean fill heights & crisp fill colors inside HP / Hunger / Water sliders.
     // Note: BattlePanel.json fill rects already share top-left anchors inside their frames.
@@ -1179,6 +1203,8 @@ fn spawn_ingame_hud(
         let operates = OperatesPanel {
             root: holder.bound.first("m_operatesPanel"),
             upgrade_btn: holder.bound.first("btn_opUp"),
+            hammer: holder.bound.first("m_buildBaseBtns"),
+            object: object_menu::ObjectColumn::bind(&holder.bound),
         };
         let keys = OperateKeyLabels(
             [("btn_opUp", "Upgrade", 716), ("btn_opDestory", "Demolish", 720), ("btn_opRepair", "Repair", 718)]
@@ -1403,6 +1429,7 @@ struct HudActionCtx<'w> {
     audio: Option<ResMut<'w, AudioManager>>,
     fx: Option<ResMut<'w, EffectMgr>>,
     open: MessageWriter<'w, OpenPortedAbout>,
+    demolish: MessageWriter<'w, DemolishAsked>,
 }
 
 fn handle_native_battle_panel_clicks(
@@ -1520,7 +1547,7 @@ fn handle_native_battle_panel_clicks(
             }
             "btn_opDestory" => {
                 if let Some(sid) = ctx.survival.aimed_structure_id {
-                    dispatch_builder_op(BuilderOpKind::Demolish, sid, &mut ctx);
+                    ctx.demolish.write(DemolishAsked(sid));
                 }
             }
             "btn_opChangeSkin" => {
@@ -2710,21 +2737,33 @@ fn update_ingame_survival_widgets(
     }
 }
 
-/// Shows the operate panel while a placed structure is aimed at, and its upgrade button only
-/// while that structure has a next level.
+/// Shows the operate panel while a placed structure is aimed at or its menu is
+/// open, with the hammer's column when a hammer or a piece is in hand and the
+/// object's otherwise, and the upgrade button only while there is a next level.
 fn update_operates_panel(
     panel_q: Query<&OperatesPanel>,
     survival: Res<SurvivalSessionState>,
     client: Res<NetClientState>,
+    menu: Option<Res<object_menu::ObjectMenu>>,
     mut vis_q: Query<&mut Visibility>,
     mut node_q: Query<&mut Node>,
 ) {
     let Ok(panel) = panel_q.single() else {
         return;
     };
-    let aimed = survival.aimed_structure_id;
+    let open_on = menu.and_then(|menu| menu.open_on);
+    let aimed = open_on.or(survival.aimed_structure_id);
     if let Some(root) = panel.root {
         BoundUiPanel::set_entity_active(root, aimed.is_some(), &mut vis_q, &mut node_q);
+    }
+    // The two columns lie over each other, as in the original.
+    let hammer = open_on.is_none()
+        && (survival.build_mode
+            || matches!(survival.active_item(), HotbarItem::Hammer | HotbarItem::Build(_)));
+    for (column, on) in [(panel.hammer, hammer), (panel.object.root, !hammer)] {
+        if let Some(column) = column {
+            BoundUiPanel::set_entity_active(column, on, &mut vis_q, &mut node_q);
+        }
     }
     let can_upgrade = aimed
         .and_then(|id| client.structures.get(&id))
@@ -2999,6 +3038,7 @@ mod crafting_tests {
         .init_resource::<NetClientState>()
         .init_resource::<SurvivalSessionState>()
         .add_message::<OpenPortedAbout>()
+        .add_message::<DemolishAsked>()
         .init_resource::<NextState<AppState>>();
         app.world_mut()
             .resource_mut::<NetClientState>()
@@ -3148,6 +3188,7 @@ mod crafting_tests {
         app.world_mut().spawn(OperatesPanel {
             root: Some(root),
             upgrade_btn: Some(button),
+            ..default()
         });
         let parts = [
             (BuildPieceKind::Wall, 1, true),
