@@ -121,6 +121,11 @@ impl ServerWorld {
             return;
         };
         let (kind, pos, before, max_hp) = (node.kind, node.pos, node.hp, node.max_hp);
+        // [designed] Coral is picked by the bare hand alone, so it takes a dive: no bullet,
+        // blast or weapon gets it from above the water.
+        if kind == ResourceNodeKind::Coral && hit != NodeHit::Hand {
+            return;
+        }
         let tool = match kind {
             ResourceNodeKind::TitaniumOre => Some(REFINED_AXE_ID),
             ResourceNodeKind::EnergyOre => Some(COLLECTOR_ID),

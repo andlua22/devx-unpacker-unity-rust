@@ -4595,6 +4595,7 @@ mod tests {
     #[test]
     fn coral_gives_parts() {
         use crate::net::protocol::MELEE_HELD_TOOL;
+        use crate::net::protocol::{OP_DETONATE, OP_HARVEST_NODE};
         const PARTS: i32 = 50030;
         let (mut world, address, pid) = gatherer();
         // The sea bed, some metres down.
@@ -4614,6 +4615,22 @@ mod tests {
         world.players.get_mut(&pid).unwrap().held_item_id = 55003;
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
         assert_eq!((world.nodes[0].hp, held(&world, pid, PARTS)), (1, parts));
+        // Nor to a bullet or a rocket from above the water.
+        world.players.get_mut(&pid).unwrap().pos.y = world.terrain.sea_level_y + 0.5;
+        let on_coral = (world.nodes[0].pos + Vec3::Y * 0.5).to_array();
+        for gun in [AKM, RPG] {
+            let player = world.players.get_mut(&pid).unwrap();
+            (player.has_gun, player.held_item_id, player.anim_state) = (true, gun as u16, 0);
+            set_items(&mut world, pid, crate::sim::RIFLE_AMMO_ITEM_ID, 60);
+            set_items(&mut world, pid, 53501, 1);
+            fire(&mut world, &address, gun);
+            assert_eq!(world.players[&pid].shots.len(), 1, "{gun}");
+            let op = if gun == RPG { OP_DETONATE } else { OP_HARVEST_NODE };
+            world.apply_world_op(&address, op, 1, 0, 0, on_coral);
+            assert!(world.players[&pid].shots.is_empty(), "{gun}");
+            assert_eq!((world.nodes[0].hp, held(&world, pid, PARTS)), (1, parts), "{gun}");
+        }
+        world.players.get_mut(&pid).unwrap().pos = bed;
 
         swing(&mut world, &address, pid, 0);
         assert_eq!(world.nodes[0].hp, 0);
