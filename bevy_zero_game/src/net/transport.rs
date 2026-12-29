@@ -55,7 +55,8 @@ use super::protocol::{
     PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
     PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, PLAYER_ANIM_WALK, PacketEnvelope,
-    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet, version_reject,
+    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet, node_bitmap, node_ids,
+    version_reject,
 };
 
 /// Server-owned authoritative state for one connected player or virtual stress-test peer.
@@ -220,6 +221,8 @@ pub struct ServerWorld {
     pub(crate) saved_players: HashMap<String, SavedPlayer>,
     /// What each player was last told of their lasting state.
     sent_progress: HashMap<u16, NetProgress>,
+    /// The bitmap of destroyed nodes as last sent.
+    sent_destroyed_nodes: Vec<u8>,
     pub(crate) detached_building_owners: HashMap<u32, String>,
     pub(crate) addr_to_id: HashMap<SocketAddr, u16>,
     grid: InterestGrid,
@@ -326,6 +329,7 @@ impl ServerWorld {
             rejected_realm_packets: 0,
             saved_players: HashMap::new(),
             sent_progress: HashMap::new(),
+            sent_destroyed_nodes: Vec::new(),
             detached_building_owners: HashMap::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
             grid: InterestGrid::default(),
@@ -1066,6 +1070,13 @@ impl ServerWorld {
         if send_sync {
             self.last_broadcast_rev = self.world_rev;
         }
+        // The whole set, as a client takes a node it is not told of for a full one.
+        let destroyed_nodes = send_sync
+            .then(|| node_bitmap(self.nodes.iter().filter(|n| n.hp == 0).map(|n| n.id)))
+            .filter(|bits| self.tick.is_multiple_of(60) || *bits != self.sent_destroyed_nodes);
+        if let Some(bits) = &destroyed_nodes {
+            self.sent_destroyed_nodes.clone_from(bits);
+        }
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
         for (pid, code, arg) in std::mem::take(&mut self.pending_notices) {
             if let Some((&addr, _)) = self.addr_to_id.iter().find(|(_, id)| **id == pid) {
@@ -1195,11 +1206,10 @@ impl ServerWorld {
                 let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = self
                     .nodes
                     .iter()
-                    .filter(|n| n.hp < n.max_hp)
+                    .filter(|n| n.hp > 0 && n.hp < n.max_hp)
                     .map(|n| (n.pos.distance_squared(viewer.pos), n))
                     .collect();
-                // Destroyed nodes first: a client takes a node it is not told of for a full one.
-                near_nodes.sort_by(|a, b| (a.1.hp > 0).cmp(&(b.1.hp > 0)).then_with(|| a.0.total_cmp(&b.0)));
+                near_nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let nodes = near_nodes
                     .into_iter()
                     .take(super::protocol::MAX_SYNC_NODES)
@@ -1298,6 +1308,10 @@ impl ServerWorld {
                     })
                     .collect();
 
+                // Before the world sync, so the client has the newer set when it reads that.
+                if let Some(bits) = &destroyed_nodes {
+                    out.push((addr, PacketKind::NodesDestroyed { bits: bits.clone() }));
+                }
                 out.push((
                     addr,
                     PacketKind::WorldStateSync {
@@ -1639,6 +1653,9 @@ pub struct NetClientState {
     pending_crafts: HashMap<u32, (PacketKind, u64)>,
     pub structures: HashMap<u32, ReplicatedStructure>,
     pub damaged_node_hps: HashMap<u16, u16>,
+    /// The destroyed nodes of the last `NodesDestroyed`; `damaged_node_hps` holds them as 0.
+    destroyed_nodes: Vec<u16>,
+    destroyed_nodes_seq: Option<u32>,
     pub enemies: HashMap<u16, ReplicatedEnemy>,
     pub loot_drops: HashMap<u16, ReplicatedLootDrop>,
     pub vehicles: HashMap<u16, crate::world_physics::ReplicatedVehicle>,
@@ -1704,6 +1721,8 @@ impl Default for NetClientState {
             pending_crafts: HashMap::new(),
             structures: HashMap::new(),
             damaged_node_hps: HashMap::new(),
+            destroyed_nodes: Vec::new(),
+            destroyed_nodes_seq: None,
             enemies: HashMap::new(),
             loot_drops: HashMap::new(),
             vehicles: HashMap::new(),
@@ -1757,6 +1776,8 @@ impl NetClientState {
         self.visible_peers.clear();
         self.structures.clear();
         self.damaged_node_hps.clear();
+        self.destroyed_nodes.clear();
+        self.destroyed_nodes_seq = None;
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
@@ -1817,6 +1838,8 @@ impl NetClientState {
         self.visible_peers.clear();
         self.structures.clear();
         self.damaged_node_hps.clear();
+        self.destroyed_nodes.clear();
+        self.destroyed_nodes_seq = None;
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
@@ -2247,6 +2270,7 @@ impl NetClientState {
                     }
                     self.base_power_pct = base_power_pct;
                     self.damaged_node_hps.clear();
+                    self.damaged_node_hps.extend(self.destroyed_nodes.iter().map(|&id| (id, 0)));
                     for n in nodes {
                         self.damaged_node_hps.insert(n.id, n.hp);
                     }
@@ -2321,6 +2345,19 @@ impl NetClientState {
                             },
                         );
                     }
+                }
+                PacketKind::NodesDestroyed { bits } => {
+                    if self.destroyed_nodes_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
+                        continue;
+                    }
+                    self.destroyed_nodes_seq = Some(env.seq);
+                    for id in &self.destroyed_nodes {
+                        if self.damaged_node_hps.get(id) == Some(&0) {
+                            self.damaged_node_hps.remove(id);
+                        }
+                    }
+                    self.destroyed_nodes = node_ids(&bits).collect();
+                    self.damaged_node_hps.extend(self.destroyed_nodes.iter().map(|&id| (id, 0)));
                 }
                 PacketKind::Notice { code, arg } => self.notice = Some((code, arg)),
                 PacketKind::ProgressSync(progress) => {
@@ -5828,13 +5865,52 @@ mod tests {
         });
         let nodes = nodes.expect("a world sync");
         assert_eq!(nodes.len(), 48);
-        assert_eq!((nodes[0].id, nodes[0].hp), (60, 0), "the destroyed node comes first");
+        assert!(nodes.iter().all(|node| node.hp > 0), "destroyed nodes travel in their own message");
         let enemies = sent.iter().find_map(|(_, kind)| match kind {
             PacketKind::EnemySync { enemies, .. } => Some(enemies),
             _ => None,
         });
         let ids: Vec<u16> = enemies.expect("an enemy sync").iter().map(|enemy| enemy.id).collect();
         assert_eq!(ids, [500].into_iter().chain(1..=29).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_client_sees_every_destroyed_node_however_far() {
+        let (mut world, address, _) = world_with_player();
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr().unwrap(), "3.14.0.0", "Account_A", 0).unwrap();
+        let (_, from) = server.recv_from(&mut [0_u8; 2048]).unwrap();
+        let mut seq = 0;
+        let mut sync = |world: &mut ServerWorld, client: &mut NetClientState| {
+            world.world_rev += 1;
+            for (_, kind) in world.step_and_build_snapshots(0.0).into_iter().filter(|(to, _)| *to == address) {
+                seq += 1;
+                server.send_to(&encode_packet(&PacketEnvelope { seq, kind }), from).unwrap();
+                client.poll_receive("Account_A", "3.14.0.0", 0);
+            }
+        };
+        let ids: Vec<u16> = world.nodes.iter().take(80).map(|node| node.id).collect();
+        assert_eq!(ids.len(), 80);
+        for node in &mut world.nodes[..80] {
+            node.hp = 0;
+        }
+        let damaged = &mut world.nodes[80];
+        damaged.hp -= 1;
+        let damaged = (damaged.id, damaged.hp);
+
+        sync(&mut world, &mut client);
+        let standing: Vec<u16> =
+            ids.iter().copied().filter(|id| client.damaged_node_hps.get(id) != Some(&0)).collect();
+        assert!(standing.is_empty(), "drawn as standing: {standing:?}");
+        assert_eq!(client.damaged_node_hps.get(&damaged.0), Some(&damaged.1));
+
+        // One stands again.
+        world.nodes[79].hp = world.nodes[79].max_hp;
+        sync(&mut world, &mut client);
+        assert_eq!(client.damaged_node_hps.get(&ids[79]), None);
+        assert_eq!(client.damaged_node_hps.get(&ids[78]), Some(&0));
     }
 
     #[test]

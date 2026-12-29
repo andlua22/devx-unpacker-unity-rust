@@ -3860,6 +3860,7 @@ fn read_index_accessor(doc: &GlbDoc, bin: &[u8], acc_idx: usize) -> Option<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::protocol::{node_bitmap, node_ids};
 
     #[test]
     fn loads_real_island_terrain_chunks_and_samples_exact_height_and_ray() {
@@ -4585,6 +4586,9 @@ mod tests {
             assert_eq!(nodes, generate_default_resource_nodes(&grid));
             let ids: std::collections::BTreeSet<_> = nodes.iter().map(|node| node.id).collect();
             assert_eq!(ids.len(), nodes.len(), "map {map_id}");
+            // Every id fits the bitmap of destroyed nodes.
+            let sent: std::collections::BTreeSet<_> = node_ids(&node_bitmap(ids.iter().copied())).collect();
+            assert_eq!(sent, ids, "map {map_id}");
             let boxes: Vec<_> = nodes.iter().filter(|node| node.kind.loot_box().is_some()).collect();
             assert_eq!(boxes.len(), BOXES_PER_MAP, "map {map_id}");
             let near = boxes.iter().filter(|node| node.pos.xz().distance(grid.spawn_xz) <= HUB_RING.1);

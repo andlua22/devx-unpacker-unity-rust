@@ -15,8 +15,12 @@ pub const MAX_SNAPSHOT_PEERS: usize = 48;
 /// Maximum replicated buildings serialized inside one MTU-bounded `WorldStateSync` packet.
 pub const MAX_SYNC_STRUCTURES: usize = 18;
 
-/// Maximum replicated resource node HPs inside one `WorldStateSync` packet, destroyed nodes first.
+/// Maximum damaged, still standing, resource node HPs inside one `WorldStateSync` packet, nearest
+/// first. Destroyed nodes travel all at once in `NodesDestroyed`.
 pub const MAX_SYNC_NODES: usize = 48;
+
+/// The largest bitmap of destroyed nodes: bit `id % 8` of byte `id / 8`, so ids under 2040.
+pub const MAX_NODE_BITMAP_BYTES: usize = 255;
 
 /// Maximum replicated AI creatures/bosses inside one MTU-bounded `EnemySync` packet.
 pub const MAX_SYNC_ENEMIES: usize = 30;
@@ -837,6 +841,34 @@ pub enum PacketKind {
         world_rev: u32,
         enemies: Vec<NetEnemyDto>,
     },
+    /// Every destroyed resource node of the map, as [`node_bitmap`] packs them. Sent on change
+    /// and every 2 s [designed].
+    NodesDestroyed {
+        bits: Vec<u8>,
+    },
+}
+
+/// The bitmap of `ids`, without trailing empty bytes. An id past the bitmap is left out.
+pub fn node_bitmap(ids: impl Iterator<Item = u16>) -> Vec<u8> {
+    let mut bits = Vec::new();
+    for id in ids {
+        let byte = usize::from(id / 8);
+        if byte >= MAX_NODE_BITMAP_BYTES {
+            continue;
+        }
+        if byte >= bits.len() {
+            bits.resize(byte + 1, 0);
+        }
+        bits[byte] |= 1 << (id % 8);
+    }
+    bits
+}
+
+/// The ids a bitmap of [`node_bitmap`] holds, in order.
+pub fn node_ids(bits: &[u8]) -> impl Iterator<Item = u16> + '_ {
+    bits.iter().zip(0_u16..).flat_map(|(&byte, index)| {
+        (0..8).filter(move |bit| byte & (1 << bit) != 0).map(move |bit| index * 8 + bit)
+    })
 }
 
 impl PacketKind {
@@ -860,6 +892,7 @@ impl PacketKind {
             | Self::WorldSnapshot { .. }
             | Self::WorldOp { .. }
             | Self::WorldStateSync { .. }
+            | Self::NodesDestroyed { .. }
             | Self::InventorySnapshot { .. }
             | Self::CraftRequest { .. }
             | Self::CraftStateSync { .. }
@@ -1453,6 +1486,10 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&e.max_hp.to_le_bytes());
                 out.extend_from_slice(&e.shield.to_le_bytes());
             });
+        }
+        PacketKind::NodesDestroyed { bits } => {
+            out.push(34);
+            write_list(&mut out, bits, MAX_NODE_BITMAP_BYTES, |out, &byte| out.push(byte));
         }
     }
     out
@@ -2172,6 +2209,9 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                 })
             })?,
         },
+        34 => PacketKind::NodesDestroyed {
+            bits: read_list(&mut cur, MAX_NODE_BITMAP_BYTES, "node bitmap byte", read_u8)?,
+        },
         other => return Err(format!("unknown packet tag {other}")),
     };
 
@@ -2821,6 +2861,7 @@ mod tests {
                     MAX_SYNC_KILLS
                 ],
             },
+            PacketKind::NodesDestroyed { bits: vec![u8::MAX; MAX_NODE_BITMAP_BYTES] },
             PacketKind::EnemySync {
                 world_rev: u32::MAX,
                 enemies: (0..MAX_SYNC_ENEMIES as u16)
