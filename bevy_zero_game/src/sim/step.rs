@@ -11,7 +11,7 @@ use crate::net::protocol::{
     PLAYER_ANIM_WALK,
 };
 use crate::net::transport::ServerWorld;
-use crate::sim::building::rebind_smelting;
+use crate::sim::building::{job_runs, rebind_smelting};
 use crate::sim::{
     DamageKind, DamageSource, FALL_SAFE_WATER_DEPTH, PLAYER_AIM_SPEED_FACTOR, PLAYER_CROUCH_SPEED,
     PLAYER_CROUCH_SPRINT_SPEED, PLAYER_MOVE_SPEED, PLAYER_PRONE_SPEED, PLAYER_SPRINT_SPEED,
@@ -126,10 +126,11 @@ impl ServerWorld {
                 player.pos,
                 &mut player.craft_queue,
             );
-            match player.craft_queue.advance(
+            match player.craft_queue.advance_where(
                 &self.craft_catalog,
                 &mut player.inventory,
                 f64::from(dt),
+                |entry| job_runs(&self.craft_catalog, &self.structures, entry),
             ) {
                 Ok(grants) if !grants.is_empty() => self.world_rev = self.world_rev.wrapping_add(1),
                 Ok(_) => {}

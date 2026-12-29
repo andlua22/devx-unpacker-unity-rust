@@ -3509,6 +3509,38 @@ mod tests {
         assert!(!restored.is_smelting(id));
     }
 
+    #[test]
+    fn a_smelting_job_waits_while_no_device_stands() {
+        use crate::net::protocol::OP_PICKUP_BUILDING;
+        let (mut world, address, pid) = smelter(1.0);
+        set_items(&mut world, pid, CLOTH_ITEM_ID, 5);
+        assert!(accepted(world.apply_craft_request(&address, 1, 65001, 1, -1)));
+        assert!(accepted(world.apply_craft_request(&address, 2, 57100, 1, -1)));
+        world.apply_world_op(&address, OP_PICKUP_BUILDING, 41, 0, 0, [0.0; 3]);
+        assert!(world.structures.is_empty());
+
+        let items = [IRON_ITEM_ID, BANDAGE_ITEM_ID];
+        let before = items.map(|id| held(&world, pid, id));
+        world.step_and_build_snapshots(60.0);
+        // The bandage behind the job is made; the job keeps its place and its time.
+        assert_eq!(gained(&world, pid, items, before), [0, 1]);
+        let queue = &world.players[&pid].craft_queue.entries;
+        assert_eq!((queue.len(), queue[0].drawing_id, queue[0].remaining_seconds), (1, 65001, 10.0));
+        assert!(!world.is_smelting(41));
+
+        // Somebody else's furnace does not take the job over, the player's own does.
+        let far = world.players[&pid].pos + Vec3::X * 500.0;
+        world.structures = vec![structure(76, 999, BuildPieceKind::Furnace, 1, far)];
+        world.step_and_build_snapshots(60.0);
+        assert_eq!(gained(&world, pid, items, before), [0, 1]);
+        world.structures.push(structure(77, pid, BuildPieceKind::Furnace, 1, far));
+        world.step_and_build_snapshots(0.1);
+        assert!(world.is_smelting(77));
+        world.step_and_build_snapshots(10.0);
+        assert_eq!(gained(&world, pid, items, before), [1, 1]);
+        assert!(world.players[&pid].craft_queue.entries.is_empty());
+    }
+
     const TITANIUM_ALLOY_ITEM_ID: i32 = 51009;
     const FUEL_ITEM_ID: i32 = crate::sim::FUEL_ITEM_ID;
 

@@ -636,13 +636,26 @@ impl CraftQueue {
         Ok(())
     }
 
-    /// Consumes a supplied simulation interval, preserving leftover time across FIFO items.
-    /// Grants and queue progress commit together; a failed interval changes neither.
+    /// [`Self::advance_where`] with nothing held back.
+    #[cfg(test)]
     pub fn advance(
         &mut self,
         catalog: &CraftCatalog,
         inventory: &mut ItemInventory,
         elapsed_seconds: f64,
+    ) -> Result<Vec<ItemAmount>, CraftError> {
+        self.advance_where(catalog, inventory, elapsed_seconds, |_| true)
+    }
+
+    /// Consumes a supplied simulation interval, preserving leftover time across FIFO items.
+    /// An entry that `runs` refuses keeps its place and its time, and the next one is worked on.
+    /// Grants and queue progress commit together; a failed interval changes neither.
+    pub fn advance_where(
+        &mut self,
+        catalog: &CraftCatalog,
+        inventory: &mut ItemInventory,
+        elapsed_seconds: f64,
+        runs: impl Fn(&CraftQueueEntry) -> bool,
     ) -> Result<Vec<ItemAmount>, CraftError> {
         if !elapsed_seconds.is_finite() || elapsed_seconds < 0.0 {
             return Err(CraftError::InvalidElapsed);
@@ -655,7 +668,8 @@ impl CraftQueue {
         let mut next_inventory = inventory.clone();
         let mut remaining_time = elapsed_seconds;
         let mut granted = Vec::new();
-        while let Some(front) = next_queue.entries.front_mut() {
+        while let Some(at) = next_queue.entries.iter().position(&runs) {
+            let front = &mut next_queue.entries[at];
             if remaining_time < front.remaining_seconds {
                 front.remaining_seconds -= remaining_time;
                 break;
@@ -669,7 +683,7 @@ impl CraftQueue {
             front.remaining_count -= 1;
             granted.push(output);
             if front.remaining_count == 0 {
-                next_queue.entries.pop_front();
+                next_queue.entries.remove(at);
             } else {
                 front.remaining_seconds = front.batch_seconds;
             }

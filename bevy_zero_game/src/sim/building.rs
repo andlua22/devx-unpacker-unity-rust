@@ -92,6 +92,18 @@ fn device_stands(structures: &[ReplicatedStructure], kind: i32, id: i64) -> bool
     structures.iter().any(|st| i64::from(st.id) == id && st.facility_kind() == Some(kind))
 }
 
+/// [designed] A smelting job goes on only while its device stands. It waits otherwise, in its
+/// place and with its materials, and the jobs behind it go on: the queue has no cancel to get
+/// them past it.
+pub(crate) fn job_runs(
+    catalog: &CraftCatalog,
+    structures: &[ReplicatedStructure],
+    entry: &CraftQueueEntry,
+) -> bool {
+    smelting_kind(catalog, entry)
+        .is_none_or(|kind| device_stands(structures, kind, entry.facility_id))
+}
+
 /// [designed] A smelting job belongs to a device of its kind. Where the one it was queued at is
 /// gone, or a reload gave the buildings new ids, it goes on at the player's nearest one.
 pub(crate) fn rebind_smelting(
@@ -194,18 +206,21 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
-    /// [designed] A furnace or refining device burns while the queue of a connected player
-    /// smelts in front with it.
+    /// [designed] A furnace or refining device burns while the job a connected player's queue
+    /// works on smelts in it.
     // The warmth of step 9 item 13 reads this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn is_smelting(&self, structure_id: u32) -> bool {
         self.players.values().any(|player| {
-            player.craft_queue.entries.front().is_some_and(|entry| {
-                entry.facility_id == i64::from(structure_id)
-                    && smelting_kind(&self.craft_catalog, entry).is_some_and(|kind| {
-                        device_stands(&self.structures, kind, entry.facility_id)
-                    })
-            })
+            player
+                .craft_queue
+                .entries
+                .iter()
+                .find(|entry| job_runs(&self.craft_catalog, &self.structures, entry))
+                .is_some_and(|entry| {
+                    entry.facility_id == i64::from(structure_id)
+                        && smelting_kind(&self.craft_catalog, entry).is_some()
+                })
         })
     }
 
