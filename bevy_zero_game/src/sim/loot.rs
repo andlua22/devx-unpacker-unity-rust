@@ -4,14 +4,14 @@
 use bevy::prelude::*;
 
 use crate::config::AirDropBoxCfgEntry;
-use crate::crafting::{CraftCatalog, ItemAmount};
+use crate::crafting::CraftCatalog;
 use crate::net::protocol::{
-    MAX_SYNC_EFFECTS, MAX_SYNC_SOUNDS, NOTICE_CRATE_LOCKED, NetEffectBroadcast, NetSoundBroadcast,
+    MAX_SYNC_EFFECTS, MAX_SYNC_SOUNDS, NetEffectBroadcast, NetSoundBroadcast,
 };
 use crate::net::transport::ServerWorld;
 use crate::sim::tables::GameTables;
 use crate::sim::{
-    BANDAGE_ITEM_ID, IRON_ITEM_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
+    BANDAGE_ITEM_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
     STONE_ITEM_ID, WOOD_ITEM_ID,
 };
 use crate::world_physics::{
@@ -60,14 +60,10 @@ fn empty_drop(kind: LootDropKind, pos: Vec3) -> ReplicatedLootDrop {
         id: 0,
         kind,
         pos,
-        ammo_bonus: 0,
-        wood_bonus: 0,
-        stone_bonus: 0,
-        iron_bonus: 0,
-        bandage_bonus: 0,
-        item: None,
+        stacks: Vec::new(),
         table_id: 0,
         unlock_secs: 0.0,
+        discarded: false,
         ttl_secs: DROP_TTL_SECS,
     }
 }
@@ -75,10 +71,12 @@ fn empty_drop(kind: LootDropKind, pos: Vec3) -> ReplicatedLootDrop {
 /// [designed] What a kill leaves, and the sack of field supplies: no smelted goods.
 pub(crate) fn field_sack(pos: Vec3) -> ReplicatedLootDrop {
     ReplicatedLootDrop {
-        ammo_bonus: 15,
-        wood_bonus: 25,
-        stone_bonus: 12,
-        bandage_bonus: 1,
+        stacks: vec![
+            (RIFLE_AMMO_ITEM_ID, 15),
+            (WOOD_ITEM_ID, 25),
+            (STONE_ITEM_ID, 12),
+            (BANDAGE_ITEM_ID, 1),
+        ],
         ..empty_drop(LootDropKind::DropSack, pos)
     }
 }
@@ -212,6 +210,19 @@ pub(crate) fn roll_drop_table(
     stacks
 }
 
+/// The stacks as piles of at most `ItemCfg.maxPileNum` each.
+pub(crate) fn piles(catalog: &CraftCatalog, stacks: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let mut piles = Vec::new();
+    for &(item_id, mut num) in stacks {
+        let limit = catalog.stack_limit(item_id).map_or(i32::MAX, |limit| limit.max(1));
+        while num > 0 {
+            piles.push((item_id, num.min(limit)));
+            num -= limit.min(num);
+        }
+    }
+    piles
+}
+
 impl ServerWorld {
     pub(crate) fn step_loot_drops(&mut self, dt: f32) {
         let prev_drops = self.loot_drops.len();
@@ -262,17 +273,18 @@ impl ServerWorld {
         }
     }
 
-    /// Gives the breaker of a box what its table rolls, and the battle exp of it.
+    /// Leaves the pile of what a broken box's table rolls, and gives the breaker the
+    /// battle exp of it.
     pub(crate) fn break_loot_box(&mut self, pid: u16, spec: &LootBoxSpec, pos: Vec3) {
-        let stacks =
+        let mut stacks =
             roll_drop_table(&self.tables, &self.craft_catalog, spec.drop_id, &mut self.loot_rng);
         let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
-        if let Some(breaker) = self.players.get_mut(&pid) {
-            for stack in stacks {
-                breaker.grant(&self.craft_catalog, &[stack]);
-            }
-            breaker.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, BOX_RIFLE_ROUNDS * gather)]);
-        }
+        stacks.push((RIFLE_AMMO_ITEM_ID, BOX_RIFLE_ROUNDS * gather));
+        self.push_loot_drop(ReplicatedLootDrop {
+            stacks: piles(&self.craft_catalog, &stacks),
+            ..empty_drop(LootDropKind::DropSack, pos)
+        });
+        self.world_rev = self.world_rev.wrapping_add(1);
         self.grant_battle_exp(pid, spec.exp);
         let Some(row) = self.tables.boxes.iter().find(|row| row.id == spec.box_id) else {
             return;
@@ -296,71 +308,12 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_loot_drop(&mut self, pid: u16, target_id: u32) {
-        let Some(p) = self.players.get_mut(&pid) else {
-            return;
-        };
-        let drop_id = target_id as u16;
-        let p_pos = p.pos;
-        let Some(idx) = self
-            .loot_drops
-            .iter()
-            .position(|d| d.id == drop_id && d.pos.distance(p_pos) <= 5.5)
-        else {
-            return;
-        };
-        let (table_id, locked) = (self.loot_drops[idx].table_id, self.loot_drops[idx].unlock_secs);
-        if locked > 0.0 {
-            self.pending_notices.push((pid, NOTICE_CRATE_LOCKED, locked.ceil() as i32));
-            return;
-        }
-        if table_id != 0 {
-            let stacks =
-                roll_drop_table(&self.tables, &self.craft_catalog, table_id, &mut self.loot_rng);
-            for stack in stacks {
-                p.grant(&self.craft_catalog, &[stack]);
-            }
-            self.loot_drops.remove(idx);
-            self.world_rev = self.world_rev.wrapping_add(1);
-            return;
-        }
-        // A discarded stack stays on the ground unless the picker receives it.
-        if self.loot_drops[idx].item.is_none_or(|(item_id, num)| {
-            p.inventory
-                .add_atomic(&self.craft_catalog, &[ItemAmount { item_id, num }])
-                .is_ok()
-        }) {
-            let drop = self.loot_drops.remove(idx);
-            p.grant(
-                &self.craft_catalog,
-                &[(RIFLE_AMMO_ITEM_ID, (drop.ammo_bonus) as i32)],
-            );
-            p.grant(
-                &self.craft_catalog,
-                &[(WOOD_ITEM_ID, (u32::from(drop.wood_bonus)) as i32)],
-            );
-            p.grant(
-                &self.craft_catalog,
-                &[(STONE_ITEM_ID, (u32::from(drop.stone_bonus)) as i32)],
-            );
-            p.grant(
-                &self.craft_catalog,
-                &[(IRON_ITEM_ID, (u32::from(drop.iron_bonus)) as i32)],
-            );
-            p.grant(
-                &self.craft_catalog,
-                &[(BANDAGE_ITEM_ID, i32::from(drop.bandage_bonus))],
-            );
-            self.world_rev = self.world_rev.wrapping_add(1);
-        }
-    }
-
     pub(crate) fn bag_discard(&mut self, pid: u16, item_id: i32, qty: i32) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
         let drop_pos = p.pos + Vec3::new(0.8, 0.0, 0.8);
-        let stacks = self.loot_drops.iter().filter(|d| d.item.is_some()).count();
+        let stacks = self.loot_drops.iter().filter(|d| d.discarded).count();
         if stacks < MAX_DISCARDED_STACKS
             && p.inventory.amount(item_id) >= qty
             && p.spend(&[(item_id, qty)])
@@ -396,7 +349,8 @@ impl ServerWorld {
     /// A sack holding exactly the stack a player threw away.
     fn spawn_discarded_stack(&mut self, pos: Vec3, item_id: i32, num: i32) {
         self.push_loot_drop(ReplicatedLootDrop {
-            item: Some((item_id, num)),
+            stacks: piles(&self.craft_catalog, &[(item_id, num)]),
+            discarded: true,
             ..empty_drop(LootDropKind::DropSack, pos)
         });
     }
@@ -407,7 +361,7 @@ impl ServerWorld {
         drop.pos.y = self.terrain.ground_y(drop.pos.x, drop.pos.z);
         // Generated loot and discarded stacks have separate room, so neither pushes the
         // other out. A crate is never pushed out.
-        let generated = |d: &ReplicatedLootDrop| d.item.is_none();
+        let generated = |d: &ReplicatedLootDrop| !d.discarded;
         if generated(&drop)
             && self.loot_drops.iter().filter(|d| generated(d)).count() >= MAX_GENERATED_DROPS
             && let Some(oldest) =
@@ -424,7 +378,9 @@ mod tests {
     use std::net::SocketAddr;
 
     use super::*;
-    use crate::net::protocol::{OP_LOOT_DROP, PacketKind};
+    use crate::crafting::ItemAmount;
+    use crate::net::protocol::{ContainerKind, NOTICE_CRATE_LOCKED, PacketKind};
+    use crate::sim::IRON_ITEM_ID;
     use crate::net::gs::BattleModeRules;
     use crate::world_physics::LOOT_BOXES;
 
@@ -458,7 +414,7 @@ mod tests {
 
     fn take(world: &mut ServerWorld, address: &SocketAddr) {
         let id = u32::from(world.loot_drops[0].id);
-        world.apply_world_op(address, OP_LOOT_DROP, id, 0, 0, [0.0; 3]);
+        world.take_from_container(address, ContainerKind::Drop, id, 0, 0);
     }
 
     #[test]

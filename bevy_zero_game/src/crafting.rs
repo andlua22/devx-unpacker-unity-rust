@@ -299,7 +299,6 @@ impl CraftCatalog {
     }
 
     /// Per-stack metadata only: aggregate inventory does not infer native bag slots.
-    #[allow(dead_code)]
     pub fn stack_limit(&self, item_id: i32) -> Result<i32, CraftError> {
         let item = self.item(item_id).ok_or(CraftError::UnknownItem(item_id))?;
         Ok(if item.is_pile_able {

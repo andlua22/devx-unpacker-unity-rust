@@ -37,7 +37,7 @@ use crate::config::{
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
-    BagAction, OP_HIT_VEHICLE, OP_LOOT_DROP, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
+    BagAction, OP_HIT_VEHICLE, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
@@ -1695,8 +1695,7 @@ fn handle_ingame_hotkeys_and_actions(
                     };
                     ctx.audio.play_2d(start_sfx, 0.65);
                 } else if let Some(drop) = near_drop.as_ref() {
-                    ctx.client
-                        .send_world_op(OP_LOOT_DROP, u32::from(drop.id), 0, 0, Vec3::ZERO);
+                    ctx.client.send_take_all(drop.id);
                     ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
                 } else if let Some(sid) = door {
                     ctx.client

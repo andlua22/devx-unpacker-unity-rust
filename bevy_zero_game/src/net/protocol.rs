@@ -308,7 +308,6 @@ pub const OP_CRAFT_RECIPE: u8 = 5;
 pub const OP_CONSUME_BANDAGE: u8 = 6;
 pub const OP_SPEND_AMMO: u8 = 7;
 pub const OP_HIT_ENEMY: u8 = 8;
-pub const OP_LOOT_DROP: u8 = 9;
 pub const OP_ENTER_EXIT_VEHICLE: u8 = 10;
 pub const OP_REFUEL_OR_TOGGLE_POWER: u8 = 11;
 pub const OP_REPAIR_VEHICLE: u8 = 12;

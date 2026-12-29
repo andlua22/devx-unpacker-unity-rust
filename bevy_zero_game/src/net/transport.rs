@@ -51,6 +51,7 @@ use super::protocol::{
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
     PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
+    ContainerKind,
     PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
     PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, PLAYER_ANIM_WALK, PacketEnvelope,
@@ -1547,6 +1548,19 @@ impl NetServerHandle {
                     );
                     self.send_to(src, reply);
                 }
+                PacketKind::ContainerOpen { kind, id } => {
+                    if let Some(reply) = self.world.open_container(&src, kind, id) {
+                        self.send_to(src, reply);
+                    }
+                }
+                // [designed] Only taking is open: nothing is put into a drop.
+                PacketKind::ContainerMove { kind, id, put: false, item_id, amount, .. } => {
+                    if let Some(reply) =
+                        self.world.take_from_container(&src, kind, id, item_id, amount)
+                    {
+                        self.send_to(src, reply);
+                    }
+                }
                 PacketKind::ChatMessage { channel, text, .. } => {
                     let outbound = self.world.record_chat_message(&src, channel, &text);
                     for (dst, pkt) in outbound {
@@ -1876,6 +1890,21 @@ impl NetClientState {
 
     pub fn send_pickup_building(&mut self, target_id: u32, pos: Vec3) {
         self.send_world_op(OP_PICKUP_BUILDING, target_id, 0, 0, pos);
+    }
+
+    /// Takes all that fits out of a drop on the ground.
+    pub fn send_take_all(&mut self, drop_id: u16) {
+        if self.phase != ClientLinkPhase::Connected {
+            return;
+        }
+        self.send_kind(PacketKind::ContainerMove {
+            kind: ContainerKind::Drop,
+            id: u32::from(drop_id),
+            put: false,
+            item_id: 0,
+            amount: 0,
+            wear: 0,
+        });
     }
 
     pub fn send_player_sex(&mut self, sex_male: bool) {
@@ -2237,14 +2266,10 @@ impl NetClientState {
                                 id: dto.id,
                                 kind: LootDropKind::from_u8(dto.kind),
                                 pos: Vec3::from_array(dto.pos),
-                                ammo_bonus: 0,
-                                wood_bonus: 0,
-                                stone_bonus: 0,
-                                iron_bonus: 0,
-                                bandage_bonus: 0,
-                                item: None,
+                                stacks: Vec::new(),
                                 table_id: 0,
                                 unlock_secs: 0.0,
+                                discarded: false,
                                 ttl_secs: 0.0,
                             },
                         );
@@ -2685,7 +2710,6 @@ mod tests {
 
     #[test]
     fn every_server_grant_path_refuses_an_account_item() {
-        use crate::net::protocol::OP_LOOT_DROP;
         use crate::world_physics::{LootDropKind, ReplicatedLootDrop};
         let (mut world, address, pid) = world_with_player();
         let before = world.players[&pid].inventory.clone();
@@ -2713,17 +2737,13 @@ mod tests {
             id: 100,
             kind: LootDropKind::DropSack,
             pos,
-            ammo_bonus: 0,
-            wood_bonus: 0,
-            stone_bonus: 0,
-            iron_bonus: 0,
-            bandage_bonus: 0,
-            item: Some((31101, 1)),
+            stacks: vec![(31101, 1)],
             table_id: 0,
             unlock_secs: 0.0,
+            discarded: true,
             ttl_secs: 240.0,
         }];
-        world.apply_world_op(&address, OP_LOOT_DROP, 100, 0, 0, [0.0; 3]);
+        world.take_from_container(&address, ContainerKind::Drop, 100, 0, 0);
         assert_eq!(world.loot_drops.len(), 1);
         assert_eq!(world.players[&pid].inventory, before);
         // Finished production, were a recipe ever to make one.
@@ -2792,8 +2812,10 @@ mod tests {
             world.apply_world_op(&address, OP_BAG_ACTION, item_id as u32, BagAction::Discard as u8, num, [0.0; 3]);
             assert_eq!(world.players[&pid].inventory.amount(item_id), before.amount(item_id) - i32::from(num));
             let drop = world.loot_drops.last().unwrap().clone();
-            assert_eq!(drop.item, Some((item_id, i32::from(num))));
-            world.apply_world_op(&address, super::super::protocol::OP_LOOT_DROP, u32::from(drop.id), 0, 0, [0.0; 3]);
+            assert!(drop.discarded);
+            assert!(drop.stacks.iter().all(|&(id, _)| id == item_id));
+            assert_eq!(drop.stacks.iter().map(|&(_, n)| n).sum::<i32>(), i32::from(num));
+            world.take_from_container(&address, ContainerKind::Drop, u32::from(drop.id), 0, 0);
             assert_eq!(world.players[&pid].inventory, before, "item {item_id}");
             assert!(world.loot_drops.iter().all(|d| d.id != drop.id));
         }
@@ -3006,7 +3028,7 @@ mod tests {
         for _ in 0..MAX_DISCARDED_STACKS {
             world.apply_world_op(&address, OP_BAG_ACTION, WOOD_ITEM_ID as u32, BagAction::Discard as u8, 1, [0.0; 3]);
         }
-        let stacks = |world: &ServerWorld| world.loot_drops.iter().filter(|d| d.item.is_some()).map(|d| d.id).collect::<Vec<_>>();
+        let stacks = |world: &ServerWorld| world.loot_drops.iter().filter(|d| d.discarded).map(|d| d.id).collect::<Vec<_>>();
         let (kept, wood) = (stacks(&world), world.players[&pid].inventory.amount(WOOD_ITEM_ID));
         assert_eq!(kept.len(), MAX_DISCARDED_STACKS);
         // No room: the discard is refused and the item stays in the bag.
@@ -4228,7 +4250,7 @@ mod tests {
         world.box_respawn_secs = [5.0, 5.0];
         // A toolbox has 1 HP, a red barrel 96 [observed cfg.BoxCfg], and a hit takes 22.
         let node = |id, kind: ResourceNodeKind| ReplicatedResourceNode {
-            id, kind, pos: Vec3::ZERO, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
+            id, kind, pos: world.players[&pid].pos, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
         };
         world.nodes = vec![node(1, ResourceNodeKind::LootBox(2)), node(2, ResourceNodeKind::LootBox(5))];
         assert_eq!([world.nodes[0].hp, world.nodes[1].hp], [1, 96]);
@@ -4236,7 +4258,14 @@ mod tests {
         let exp = world.players[&pid].battle_exp;
         let parts = held(&world, pid, 50030);
         let rounds = held(&world, pid, RIFLE_AMMO_ITEM_ID);
+        let take = |world: &mut ServerWorld| {
+            let id = u32::from(world.loot_drops[0].id);
+            world.take_from_container(&address, ContainerKind::Drop, id, 0, 0);
+        };
         hit(&mut world, 1);
+        // The box leaves a pile and pays only the exp.
+        assert_eq!((held(&world, pid, 50030), world.loot_drops.len()), (parts, 1));
+        take(&mut world);
         assert!(held(&world, pid, 50030) >= parts + 5);
         assert!(held(&world, pid, RIFLE_AMMO_ITEM_ID) >= rounds + 12);
         assert_eq!(world.players[&pid].battle_exp, exp + 50);
@@ -4254,6 +4283,7 @@ mod tests {
         assert_eq!(world.players[&pid].inventory, bag);
         let fuel = held(&world, pid, 50038);
         hit(&mut world, 2);
+        take(&mut world);
         assert!(held(&world, pid, 50038) > fuel, "a red barrel gives fuel");
         for _ in 0..5 {
             world.step_and_build_snapshots(1.0);

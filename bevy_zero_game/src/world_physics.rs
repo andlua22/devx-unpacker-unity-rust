@@ -786,24 +786,20 @@ impl LootDropKind {
     }
 }
 
-/// Replicated loot drop entity on the island (`OP_LOOT_DROP`).
+/// Replicated loot drop entity on the island. The server alone holds what is in it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedLootDrop {
     pub id: u16,
     pub kind: LootDropKind,
     pub pos: Vec3,
-    pub ammo_bonus: u16,
-    pub wood_bonus: u16,
-    pub stone_bonus: u16,
-    pub iron_bonus: u16,
-    pub bandage_bonus: u8,
-    /// Stack a player discarded, as (item id, count). Only the server holds it.
-    pub item: Option<(i32, i32)>,
-    /// The `cfg.DropItemCfg` table a crate rolls when it is opened; 0 = none. Only the
-    /// server holds it and `unlock_secs`.
+    /// What lies in it, as (item id, count) stacks.
+    pub stacks: Vec<(i32, i32)>,
+    /// The `cfg.DropItemCfg` table a crate rolls when it is first opened; 0 = none.
     pub table_id: i32,
     /// How long the crate stays locked.
     pub unlock_secs: f32,
+    /// A player threw it away: these have their own room among the drops.
+    pub discarded: bool,
     pub ttl_secs: f32,
 }
 

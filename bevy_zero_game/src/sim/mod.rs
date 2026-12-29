@@ -3,6 +3,7 @@
 
 pub(crate) mod building;
 mod combat;
+mod containers;
 mod electricity;
 mod gathering;
 pub(crate) mod ids;
