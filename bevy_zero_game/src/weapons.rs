@@ -1200,6 +1200,7 @@ fn handle_weapon_and_gun_input_system(
                 ResourceNodeKind::StoneOre => "Gather_scp_resource_1",
                 ResourceNodeKind::SulfurOre => "Gather_scp_resource_2",
                 ResourceNodeKind::IronOre => "Gather_scp_resource_3",
+                ResourceNodeKind::TitaniumOre => "Gather_scp_resource_4",
                 ResourceNodeKind::Nettle => "Gather_scp_resource_5",
                 ResourceNodeKind::Berry | ResourceNodeKind::Mushroom => "Gather_scp_collect_3",
                 ResourceNodeKind::LootBox(_) => "Gather_scp_collect_0",

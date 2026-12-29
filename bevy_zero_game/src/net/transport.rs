@@ -4276,7 +4276,7 @@ mod tests {
         let items = [STONE_ITEM_ID, IRON_ITEM_ID, SULFUR_ORE_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID, 50024, 50025];
         for (kind, expected) in [
             (ResourceNodeKind::StoneOre, [40, 0, 0, 0, 0, 0, 0]),
-            (ResourceNodeKind::IronOre, [0, 40, 0, 0, 0, 0, 0]),
+            (ResourceNodeKind::IronOre, [0, 36, 0, 0, 0, 0, 0]),
             (ResourceNodeKind::SulfurOre, [0, 0, 40, 0, 0, 0, 0]),
             (ResourceNodeKind::PineTree, [0, 0, 0, 40, 0, 0, 0]),
             (ResourceNodeKind::PalmTree, [0, 0, 0, 40, 0, 0, 0]),
@@ -4315,6 +4315,71 @@ mod tests {
         let stone_left = held(&world, pid, STONE_ITEM_ID);
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
         assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - stone_left), (225, 100));
+    }
+
+    #[test]
+    fn an_iron_node_gives_a_tenth_as_refined_ore() {
+        use crate::sim::REFINED_ORE_ITEM_ID;
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::IronOre, 1.8)];
+        let items = [IRON_ITEM_ID, REFINED_ORE_ITEM_ID];
+        let before = items.map(|id| held(&world, pid, id));
+        swing(&mut world, &address, pid, 0);
+        assert_eq!(gained(&world, pid, items, before), [36, 4]);
+        for _ in 0..9 {
+            swing(&mut world, &address, pid, 0);
+        }
+        assert_eq!((world.nodes[0].hp, gained(&world, pid, items, before)), (0, [360, 40]));
+    }
+
+    #[test]
+    fn only_a_refined_axe_takes_titanium() {
+        use crate::net::protocol::{MELEE_HELD_TOOL, OP_HARVEST_NODE};
+        use crate::sim::TITANIUM_ORE_ITEM_ID;
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::TitaniumOre, 1.8)];
+        assert_eq!(world.nodes[0].hp, 300);
+        for id in [55001, 55002, 55003] {
+            set_items(&mut world, pid, id, 1);
+        }
+        let bag = world.players[&pid].inventory.clone();
+        swing(&mut world, &address, pid, 0);
+        swing(&mut world, &address, pid, 1);
+        for axe in [55001, 55002] {
+            world.apply_input(&address, [0.0; 2], 0.0, 0, axe);
+            swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        }
+        // A bullet does not take it either.
+        world.nodes[0].pos = GROUND + Vec3::Z * 10.0;
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.has_gun, player.held_item_id) = (true, AKM as u16);
+        set_items(&mut world, pid, crate::sim::RIFLE_AMMO_ITEM_ID, 60);
+        fire(&mut world, &address, AKM);
+        assert_eq!(world.players[&pid].shots.len(), 1);
+        world.apply_world_op(&address, OP_HARVEST_NODE, 1, 0, 0, (world.nodes[0].pos + Vec3::Y).to_array());
+        assert_eq!(world.nodes[0].hp, 300);
+        set_items(&mut world, pid, crate::sim::RIFLE_AMMO_ITEM_ID, bag.amount(crate::sim::RIFLE_AMMO_ITEM_ID));
+        assert_eq!(world.players[&pid].inventory, bag);
+
+        world.nodes[0].pos = GROUND + Vec3::Z * 1.8;
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55003);
+        world.players.get_mut(&pid).unwrap().pos = GROUND;
+        let ore = held(&world, pid, TITANIUM_ORE_ITEM_ID);
+        for hit in 1..=4 {
+            swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+            assert_eq!(held(&world, pid, TITANIUM_ORE_ITEM_ID) - ore, 10 * hit);
+        }
+        assert_eq!(world.nodes[0].hp, 0);
+    }
+
+    #[test]
+    fn client_and_server_place_the_same_ore_kinds() {
+        for map_id in [1, 2, 3, 5] {
+            let (mut world, _, _) = world_with_player();
+            world.configure_battle_session(map_id, BattleModeRules::default());
+            let client = crate::world_physics::generate_default_resource_nodes(&TerrainColliderGrid::load_for_map(map_id));
+            assert_eq!(world.nodes, client, "map {map_id}");
+        }
     }
 
     #[test]

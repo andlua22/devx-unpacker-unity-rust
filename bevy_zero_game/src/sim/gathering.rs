@@ -4,7 +4,9 @@ use bevy::prelude::*;
 
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::roll_drop_table;
-use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, WOOD_ITEM_ID};
+use crate::sim::{
+    IRON_ITEM_ID, REFINED_ORE_ITEM_ID, STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, TITANIUM_ORE_ITEM_ID, WOOD_ITEM_ID,
+};
 use crate::world_physics::ResourceNodeKind;
 
 /// [observed Consts.GUIDE_ISLAND_*_ATTACK; only the tutorial's MockServer reads them] The
@@ -18,6 +20,15 @@ const AXE_PERCENT: u32 = 25;
 /// [observed Consts.GUIDE_ISLAND_TREE_TOTAL_OUTPUT and GUIDE_ISLAND_ROCK_TOTAL_OUTPUT] What
 /// a whole tree or ore node gives.
 const NODE_TOTAL_OUTPUT: i32 = 400;
+/// [designed] What a whole titanium node gives: the only scale seen is a paid pack of 40 or
+/// 130 titanium ore against 16000 to 36000 sulfur ore.
+const TITANIUM_NODE_YIELD: i32 = 40;
+/// [designed] The percent of an iron node's total that comes as refined ore.
+const REFINED_ORE_PERCENT: i32 = 10;
+/// The refined axe, the one tool of this port that takes titanium: `cfg.MineCfg` 10011 and
+/// 10018 list it and two tools that are not ported [observed]; that nothing else works is
+/// [designed], as what -1 and 0 in the list mean is unknown.
+const REFINED_AXE_ID: i32 = 55003;
 /// [designed] How far from a node's box the point of a bullet or blast on it may lie.
 pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
 
@@ -101,6 +112,9 @@ impl ServerWorld {
             return;
         };
         let (kind, pos, before, max_hp) = (node.kind, node.pos, node.hp, node.max_hp);
+        if kind == ResourceNodeKind::TitaniumOre && hit != NodeHit::Tool(REFINED_AXE_ID) {
+            return;
+        }
         let damage = if kind.loot_box().is_some() {
             hit.box_damage()
         } else if kind.plant_id().is_some() {
@@ -115,12 +129,18 @@ impl ServerWorld {
             node.respawn_secs = low + self.loot_rng.unit() * (high - low);
         }
         let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
-        let share = (given(after, max_hp, NODE_TOTAL_OUTPUT) - given(before, max_hp, NODE_TOTAL_OUTPUT)) * gather;
+        let paid = |total| (given(after, max_hp, total) - given(before, max_hp, total)) * gather;
+        let total = if kind == ResourceNodeKind::TitaniumOre { TITANIUM_NODE_YIELD } else { NODE_TOTAL_OUTPUT };
+        let share = paid(total);
         let gained = match kind {
             ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => vec![(WOOD_ITEM_ID, share)],
             ResourceNodeKind::StoneOre => vec![(STONE_ITEM_ID, share)],
             // Ingots until the furnace can smelt iron ore.
-            ResourceNodeKind::IronOre => vec![(IRON_ITEM_ID, share)],
+            ResourceNodeKind::IronOre => {
+                let refined = paid(NODE_TOTAL_OUTPUT * REFINED_ORE_PERCENT / 100);
+                vec![(IRON_ITEM_ID, share - refined), (REFINED_ORE_ITEM_ID, refined)]
+            }
+            ResourceNodeKind::TitaniumOre => vec![(TITANIUM_ORE_ITEM_ID, share)],
             ResourceNodeKind::SulfurOre => vec![(SULFUR_ORE_ITEM_ID, share)],
             ResourceNodeKind::Nettle | ResourceNodeKind::Berry | ResourceNodeKind::Mushroom => {
                 self.plant_yield(kind)
