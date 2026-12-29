@@ -12,10 +12,11 @@ use std::sync::{Arc, Mutex, OnceLock};
 use bevy::prelude::*;
 use serde::Deserialize;
 
-use crate::config::{AssetManifest, resolve_assets_root};
+use crate::config::{AssetManifest, LocalizationDb, resolve_assets_root};
 use crate::monster_controller::{MonsterSpec, monster_hp};
 use crate::scene_objects::MapSceneObjectsDb;
 use crate::sim::MAX_RESPAWN_RADIUS;
+use crate::sim::loot::LootRng;
 use crate::sim::ids::{MonsterRef, enemy_from_ref, monster_ref, vehicle_chassis};
 use crate::sim::monsters::patrol_circle;
 use crate::sim::tables::GameTables;
@@ -466,23 +467,78 @@ impl ReplicatedStructure {
     }
 }
 
+/// A kind of loot box or barrel.
+#[derive(Debug, PartialEq)]
+pub struct LootBoxSpec {
+    /// The `cfg.BoxCfg` row: its name, HP and the effect and sound of breaking.
+    pub box_id: i32,
+    /// The `cfg.DropItemCfg` table. BoxCfg has no drop field; the order and the
+    /// contents of 2501..2508 agree with BoxCfg 20001..20008 [inferred].
+    pub drop_id: i32,
+    pub model: &'static str,
+    /// From the bounds of the model.
+    pub radius: f32,
+    pub height: f32,
+    /// [designed] Battle exp for breaking it: the videos show +300 once, and
+    /// BoxCfg has no exp field.
+    pub exp: u32,
+}
+
+macro_rules! loot_box {
+    ($box_id:expr, $drop_id:expr, $stem:literal, $radius:expr, $height:expr, $exp:expr) => {
+        LootBoxSpec {
+            box_id: $box_id,
+            drop_id: $drop_id,
+            model: concat!("world_prefabs/", $stem, ".glb"),
+            radius: $radius,
+            height: $height,
+            exp: $exp,
+        }
+    };
+}
+
+pub const LOOT_BOXES: [LootBoxSpec; 8] = [
+    loot_box!(20001, 2501, "perfab_lanyoutong_01", 0.30, 0.93, 50),
+    loot_box!(20002, 2502, "perfab_huangyoutong_01", 0.30, 0.93, 50),
+    loot_box!(20003, 2503, "perfab_poxiangzi_01", 0.45, 0.69, 50),
+    loot_box!(20004, 2504, "perfab_bujixiang_01", 0.51, 1.01, 50),
+    loot_box!(20005, 2505, "perfab_danyaoxiang_01", 0.70, 0.63, 300),
+    loot_box!(20006, 2506, "perfab_hongyoutong_01", 0.30, 0.93, 50),
+    loot_box!(20007, 2507, "perfab_gaojidanyaoxiang_01", 0.70, 0.54, 300),
+    loot_box!(20008, 2508, "perfab_shipinxiang_01", 0.40, 0.47, 50),
+];
+
 /// Harvestable island resource node category.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
 pub enum ResourceNodeKind {
-    PineTree = 0,
-    PalmTree = 1,
-    OreBoulder = 2,
-    SupplyCrate = 3,
+    PineTree,
+    PalmTree,
+    OreBoulder,
+    /// An index into [`LOOT_BOXES`].
+    LootBox(u8),
 }
 
 impl ResourceNodeKind {
-    pub fn label(self) -> &'static str {
+    pub fn loot_box(self) -> Option<&'static LootBoxSpec> {
         match self {
-            Self::PineTree => "Pine Tree",
-            Self::PalmTree => "Palm Tree",
-            Self::OreBoulder => "Ore Boulder",
-            Self::SupplyCrate => "Supply Crate",
+            Self::LootBox(index) => LOOT_BOXES.get(usize::from(index)),
+            _ => None,
+        }
+    }
+
+    /// A box is named by `cfg.BoxCfg`, in the language of `l10n`.
+    pub fn label(self, l10n: &LocalizationDb) -> String {
+        match self {
+            Self::PineTree => "Pine Tree".to_owned(),
+            Self::PalmTree => "Palm Tree".to_owned(),
+            Self::OreBoulder => "Ore Boulder".to_owned(),
+            Self::LootBox(_) => {
+                let tables = GameTables::shared();
+                let row = self
+                    .loot_box()
+                    .and_then(|spec| tables.boxes.iter().find(|row| row.id == spec.box_id));
+                row.map_or_else(|| "Loot Box".to_owned(), |row| l10n.tr(&row.name).to_owned())
+            }
         }
     }
 
@@ -491,7 +547,7 @@ impl ResourceNodeKind {
             Self::PineTree => "world_prefabs/tree_tongyongshu_02.glb",
             Self::PalmTree => "world_prefabs/tree_yezishu_01.glb",
             Self::OreBoulder => "world_prefabs/stone_shamo_08_lod0.glb",
-            Self::SupplyCrate => "models/building_chaoshinew_muxiangzi.glb",
+            Self::LootBox(_) => self.loot_box().map_or(LOOT_BOXES[0].model, |spec| spec.model),
         }
     }
 
@@ -499,7 +555,7 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree | Self::PalmTree => 0.75,
             Self::OreBoulder => 1.35,
-            Self::SupplyCrate => 0.85,
+            Self::LootBox(_) => self.loot_box().map_or(0.5, |spec| spec.radius),
         }
     }
 
@@ -507,7 +563,7 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree | Self::PalmTree => 4.2,
             Self::OreBoulder => 2.1,
-            Self::SupplyCrate => 1.3,
+            Self::LootBox(_) => self.loot_box().map_or(1.0, |spec| spec.height),
         }
     }
 
@@ -515,7 +571,13 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree | Self::PalmTree => 120,
             Self::OreBoulder => 150,
-            Self::SupplyCrate => 80,
+            Self::LootBox(_) => {
+                let tables = GameTables::shared();
+                let row = self
+                    .loot_box()
+                    .and_then(|spec| tables.boxes.iter().find(|row| row.id == spec.box_id));
+                row.map_or(1, |row| row.hp.clamp(1, i32::from(u16::MAX)) as u16)
+            }
         }
     }
 }
@@ -1689,12 +1751,12 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                     0 | 3 | 6 => ResourceNodeKind::PalmTree,
                     1 | 4 => ResourceNodeKind::PineTree,
                     2 | 5 => ResourceNodeKind::OreBoulder,
-                    _ => ResourceNodeKind::SupplyCrate,
+                    _ => continue,
                 },
                 3 => match (ring + i) % 8 {
                     0 | 3 => ResourceNodeKind::PineTree,
                     1 | 4 => ResourceNodeKind::OreBoulder,
-                    2 | 5 => ResourceNodeKind::SupplyCrate,
+                    2 | 5 => continue,
                     _ => ResourceNodeKind::PalmTree,
                 },
                 5 => {
@@ -1702,14 +1764,14 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                         match (ring + i) % 5 {
                             0..=2 => ResourceNodeKind::PalmTree,
                             3 => ResourceNodeKind::OreBoulder,
-                            _ => ResourceNodeKind::SupplyCrate,
+                            _ => continue,
                         }
                     } else {
                         match (ring + i) % 7 {
                             0 | 3 => ResourceNodeKind::PineTree,
                             1 | 4 => ResourceNodeKind::PalmTree,
                             2 | 5 => ResourceNodeKind::OreBoulder,
-                            _ => ResourceNodeKind::SupplyCrate,
+                            _ => continue,
                         }
                     }
                 }
@@ -1717,7 +1779,7 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                     0 | 3 => ResourceNodeKind::PineTree,
                     1 | 4 => ResourceNodeKind::PalmTree,
                     2 | 5 => ResourceNodeKind::OreBoulder,
-                    _ => ResourceNodeKind::SupplyCrate,
+                    _ => continue,
                 },
             };
             nodes.push(ReplicatedResourceNode {
@@ -1760,7 +1822,7 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                             0 | 3 => ResourceNodeKind::PineTree,
                             1 | 4 => ResourceNodeKind::PalmTree,
                             2 | 5 => ResourceNodeKind::OreBoulder,
-                            _ => ResourceNodeKind::SupplyCrate,
+                            _ => continue,
                         }
                     };
                     let yaw = ((ix * 19 + iz * 53) % 360) as f32 * 0.01745;
@@ -1778,7 +1840,70 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
             }
         }
     }
+    place_loot_boxes(terrain, &mut nodes, next_id);
     nodes
+}
+
+/// [designed] Loot boxes on a map: the first ones round the hub, the rest over the
+/// whole map. The original's places are unknown.
+const BOXES_PER_MAP: usize = 60;
+const BOXES_NEAR_HUB: usize = 16;
+/// [designed] The nearest and farthest a box near the hub stands from it, in metres.
+const BOX_HUB_RING: (f32, f32) = (24.0, 200.0);
+/// [designed] The kinds in the order they are placed, as indices into [`LOOT_BOXES`]:
+/// every kind stands near the hub, and the senior ammo crate is the rarest.
+const BOX_ORDER: [u8; 15] = [0, 2, 5, 1, 3, 4, 7, 0, 2, 5, 3, 1, 7, 4, 6];
+
+/// Adds the loot boxes of a map to `nodes`, the same on the server and on every client.
+fn place_loot_boxes(
+    terrain: &TerrainColliderGrid,
+    nodes: &mut Vec<ReplicatedResourceNode>,
+    mut next_id: u16,
+) {
+    let mut rng = LootRng::new(u64::from(terrain.map_id.unsigned_abs()));
+    let hub = terrain.spawn_xz;
+    let low = terrain.min_xz.max(Vec2::splat(-4800.0));
+    let high = terrain.max_xz.min(Vec2::splat(4800.0));
+    let base = terrain.map_id == BASE_MAP_ID;
+    let near_min = if base { BOX_HUB_RING.0.max(BASE_CLEAR_RADIUS + 1.0) } else { BOX_HUB_RING.0 };
+    let mut placed = 0;
+    for _ in 0..BOXES_PER_MAP * 200 {
+        if placed == BOXES_PER_MAP {
+            break;
+        }
+        let at = if placed < BOXES_NEAR_HUB {
+            let angle = rng.unit() * std::f32::consts::TAU;
+            let radius = near_min + rng.unit() * (BOX_HUB_RING.1 - near_min);
+            hub + Vec2::from_angle(angle) * radius
+        } else {
+            low + Vec2::new(rng.unit(), rng.unit()) * (high - low)
+        };
+        let yaw = rng.unit() * std::f32::consts::TAU;
+        if base && at.distance(BASE_SPOT) < BASE_CLEAR_RADIUS {
+            continue;
+        }
+        let Some((y, normal)) = terrain.sample_height_and_normal(at.x, at.y) else {
+            continue;
+        };
+        if y <= terrain.sea_level_y + 0.6
+            || normal.y < 0.76
+            || nodes.iter().any(|node| node.pos.xz().distance_squared(at) < 3.0 * 3.0)
+        {
+            continue;
+        }
+        let kind = ResourceNodeKind::LootBox(BOX_ORDER[placed % BOX_ORDER.len()]);
+        nodes.push(ReplicatedResourceNode {
+            id: next_id,
+            kind,
+            pos: Vec3::new(at.x, y, at.y),
+            yaw,
+            hp: kind.max_hp(),
+            max_hp: kind.max_hp(),
+            respawn_secs: 0.0,
+        });
+        next_id = next_id.saturating_add(1);
+        placed += 1;
+    }
 }
 
 /// Deterministic Phase 4 patrol monster & Port War-Mech boss spawns around walkable island terrain.
@@ -4116,6 +4241,38 @@ mod tests {
         let nodes = generate_default_resource_nodes(&grid);
         assert!(!nodes.is_empty());
         assert!(nodes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS - 0.01));
+    }
+
+    #[test]
+    fn every_installed_map_has_the_same_loot_boxes_each_time() {
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS.into_iter().filter(|id| is_installed_playable_map(*id)) {
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            let nodes = generate_default_resource_nodes(&grid);
+            assert_eq!(nodes, generate_default_resource_nodes(&grid));
+            let ids: std::collections::BTreeSet<_> = nodes.iter().map(|node| node.id).collect();
+            assert_eq!(ids.len(), nodes.len(), "map {map_id}");
+            let boxes: Vec<_> = nodes.iter().filter(|node| node.kind.loot_box().is_some()).collect();
+            assert_eq!(boxes.len(), BOXES_PER_MAP, "map {map_id}");
+            let near = boxes.iter().filter(|node| node.pos.xz().distance(grid.spawn_xz) <= BOX_HUB_RING.1);
+            assert!(near.count() >= BOXES_NEAR_HUB, "map {map_id}");
+            if map_id == BASE_MAP_ID {
+                assert!(boxes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS));
+            }
+        }
+    }
+
+    #[test]
+    fn each_loot_box_has_the_model_and_the_name_of_its_cfg_row() {
+        let tables = GameTables::shared();
+        for (index, spec) in LOOT_BOXES.iter().enumerate() {
+            let row = tables.boxes.iter().find(|row| row.id == spec.box_id).unwrap();
+            let stem = row.prefab_name.trim_start_matches("model/").trim_end_matches(".ab");
+            assert_eq!(spec.model, format!("world_prefabs/{stem}.glb"));
+            assert!(resolve_assets_root().join(spec.model).is_file(), "{}", spec.model);
+            let kind = ResourceNodeKind::LootBox(index as u8);
+            assert_eq!(i32::from(kind.max_hp()), row.hp);
+            assert_ne!(kind.label(&LocalizationDb::default()), "Loot Box");
+        }
     }
 
     #[test]

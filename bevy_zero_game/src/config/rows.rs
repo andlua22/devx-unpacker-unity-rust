@@ -2804,6 +2804,27 @@ pub struct AirDropBoxCfgEntry {
     pub unlock_time: i32,
 }
 
+/// A breakable box or barrel of `cfg.BoxCfg.json`.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct BoxCfgEntry {
+    #[serde(default)]
+    pub id: i32,
+    /// The original's name, a key of `cfg.MultiLanguageCfg`.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub hp: i32,
+    /// The game names the model of each box itself; a test checks it against this.
+    #[allow(dead_code)]
+    #[serde(default)]
+    pub prefab_name: String,
+    #[serde(default)]
+    pub break_effect_id: i32,
+    #[serde(default)]
+    pub broke_sound_id: i32,
+}
+
 /// Crafting recipe metadata from `cfg.CraftRecipeCfg.json`.
 #[allow(dead_code)]
 #[derive(Debug, Clone, Deserialize, Default)]

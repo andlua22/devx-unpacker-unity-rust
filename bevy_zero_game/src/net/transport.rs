@@ -21,6 +21,7 @@ use crate::sim::ids::{
     MonsterRef, hp_from_u32, part_from_id, part_id, rot_steps,
     yaw_deg,
 };
+use crate::sim::loot::{LootRng, box_respawn_setting};
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
@@ -224,6 +225,10 @@ pub struct ServerWorld {
     pub nodes: Vec<ReplicatedResourceNode>,
     pub enemies: Vec<ReplicatedEnemy>,
     pub loot_drops: Vec<ReplicatedLootDrop>,
+    /// The rolls of the drop tables.
+    pub(crate) loot_rng: LootRng,
+    /// The shortest and longest time before a broken box stands again.
+    pub(crate) box_respawn_secs: [f32; 2],
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
     pub(crate) turret_cooldowns: HashMap<u32, f32>,
     pub(crate) vehicle_fire_ticks: HashMap<(u16, u8), u32>,
@@ -322,6 +327,8 @@ impl ServerWorld {
             nodes,
             enemies,
             loot_drops,
+            loot_rng: LootRng::from_clock(),
+            box_respawn_secs: box_respawn_setting(),
             vehicles,
             turret_cooldowns: HashMap::new(),
             vehicle_fire_ticks: HashMap::new(),
@@ -2718,6 +2725,17 @@ mod tests {
         // The starter bag, which panics on a refused row.
         let starter = initial_inventory(catalog);
         let mut produced: Vec<i32> = starter.counts().keys().copied().collect();
+        // Every item a box table may give.
+        let tables = GameTables::shared();
+        for table_id in crate::world_physics::LOOT_BOXES.map(|spec| spec.drop_id) {
+            let table = tables.drop_items.iter().find(|table| table.id == table_id).unwrap();
+            produced.extend(table.fix_drops.iter().map(|fix| fix.id));
+            for entry in &table.detail_ids {
+                let detail = tables.drop_details.iter().find(|detail| detail.id == entry.drop_detail_id);
+                produced.extend(detail.unwrap().sub_items.iter().map(|sub| sub.value));
+            }
+        }
+        produced.retain(|id| !crate::sim::loot::NEVER_DROPPED_IDS.contains(id));
         // Gathering, generated sacks, kills, wrecks and electricity.
         produced.extend([
             WOOD_ITEM_ID,
@@ -4143,25 +4161,19 @@ mod tests {
         let node = |id, kind: ResourceNodeKind| ReplicatedResourceNode {
             id, kind, pos: Vec3::ZERO, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
         };
-        world.nodes = vec![
-            node(1, ResourceNodeKind::OreBoulder),
-            node(2, ResourceNodeKind::SupplyCrate),
-            node(3, ResourceNodeKind::PineTree),
-        ];
-        let items = [STONE_ITEM_ID, IRON_ITEM_ID, RIFLE_AMMO_ITEM_ID, BANDAGE_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID];
+        world.nodes = vec![node(1, ResourceNodeKind::OreBoulder), node(3, ResourceNodeKind::PineTree)];
+        let items = [STONE_ITEM_ID, IRON_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID];
         let gained = |world: &mut ServerWorld, node_id: u32, tool: u8| {
             let before = items.map(|id| held(world, pid, id));
             world.apply_world_op(&address, OP_HARVEST_NODE, node_id, tool, 0, [0.0; 3]);
-            std::array::from_fn::<i32, 6, _>(|i| held(world, pid, items[i]) - before[i])
+            std::array::from_fn::<i32, 4, _>(|i| held(world, pid, items[i]) - before[i])
         };
         for multiplier in [1, 3] {
             world.battle_rules.gather_multiplier = multiplier;
             let m = i32::from(multiplier);
-            // [stone, iron, ammo, bandage, wood, cloth]: every hit pays, not only the last one.
-            assert_eq!(gained(&mut world, 1, 0), [14 * m, 6 * m, 0, 0, 0, 0]);
-            // The bandage of a crate is not multiplied.
-            assert_eq!(gained(&mut world, 2, 0), [0, 0, 12 * m, 1, 8 * m, 0]);
-            assert_eq!(gained(&mut world, 3, 0), [0, 0, 0, 0, 16 * m, 6 * m]);
+            // [stone, iron, wood, cloth]: every hit pays, not only the last one.
+            assert_eq!(gained(&mut world, 1, 0), [14 * m, 6 * m, 0, 0]);
+            assert_eq!(gained(&mut world, 3, 0), [0, 0, 16 * m, 6 * m]);
         }
         // Two hits of 22 each so far; the hatchet (1) takes 42 and the knife (2) takes 30.
         assert_eq!(world.nodes[0].hp, 150 - 2 * 22);
@@ -4169,22 +4181,60 @@ mod tests {
         assert_eq!(world.nodes[0].hp, 150 - 2 * 22 - 42);
         gained(&mut world, 1, 2);
         assert_eq!(world.nodes[0].hp, 150 - 2 * 22 - 42 - 30);
-        assert!(world.loot_drops.is_empty());
         gained(&mut world, 1, 1);
-        gained(&mut world, 2, 1);
         assert_eq!((world.nodes[0].hp, world.nodes[0].respawn_secs), (0, 30.0));
-        assert_eq!((world.nodes[1].hp, world.nodes[1].respawn_secs), (0, 30.0));
-        // Only the crate leaves a sack behind.
-        assert_eq!(world.loot_drops.len(), 1);
-        assert_eq!((world.loot_drops[0].kind, world.loot_drops[0].item), (LootDropKind::DropSack, None));
-        assert_eq!(gained(&mut world, 1, 0), [0; 6]);
+        assert!(world.loot_drops.is_empty());
+        assert_eq!(gained(&mut world, 1, 0), [0; 4]);
 
         for _ in 0..29 {
             world.step_and_build_snapshots(1.0);
         }
-        assert_eq!((world.nodes[0].hp, world.nodes[1].hp), (0, 0));
+        assert_eq!(world.nodes[0].hp, 0);
         world.step_and_build_snapshots(1.0);
-        assert_eq!((world.nodes[0].hp, world.nodes[1].hp), (150, 80));
+        assert_eq!(world.nodes[0].hp, 150);
+    }
+
+    #[test]
+    fn a_box_pays_its_table_and_exp_only_when_it_breaks_and_stands_again() {
+        use crate::net::protocol::OP_HARVEST_NODE;
+        use crate::sim::RIFLE_AMMO_ITEM_ID;
+        let (mut world, address, pid) = world_with_player();
+        (world.enemies, world.vehicles, world.loot_drops) = Default::default();
+        world.battle_rules.gather_multiplier = 1;
+        world.box_respawn_secs = [5.0, 5.0];
+        // A toolbox has 1 HP, a red barrel 96 [observed cfg.BoxCfg], and a hit takes 22.
+        let node = |id, kind: ResourceNodeKind| ReplicatedResourceNode {
+            id, kind, pos: Vec3::ZERO, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
+        };
+        world.nodes = vec![node(1, ResourceNodeKind::LootBox(2)), node(2, ResourceNodeKind::LootBox(5))];
+        assert_eq!([world.nodes[0].hp, world.nodes[1].hp], [1, 96]);
+        let hit = |world: &mut ServerWorld, id| world.apply_world_op(&address, OP_HARVEST_NODE, id, 0, 0, [0.0; 3]);
+        let exp = world.players[&pid].battle_exp;
+        let parts = held(&world, pid, 50030);
+        let rounds = held(&world, pid, RIFLE_AMMO_ITEM_ID);
+        hit(&mut world, 1);
+        assert!(held(&world, pid, 50030) >= parts + 5);
+        assert!(held(&world, pid, RIFLE_AMMO_ITEM_ID) >= rounds + 12);
+        assert_eq!(world.players[&pid].battle_exp, exp + 50);
+        assert_eq!(world.nodes[0].respawn_secs, 5.0);
+        assert!(world.pending_effects.iter().any(|effect| effect.effect_id == 289));
+        assert!(world.pending_sounds.iter().any(|sound| sound.sound_id == 612));
+        assert!(world.loot_drops.is_empty());
+        // A broken box gives nothing.
+        let bag = world.players[&pid].inventory.clone();
+        hit(&mut world, 1);
+        assert_eq!(world.players[&pid].inventory, bag);
+        for _ in 0..4 {
+            hit(&mut world, 2);
+        }
+        assert_eq!(world.players[&pid].inventory, bag);
+        let fuel = held(&world, pid, 50038);
+        hit(&mut world, 2);
+        assert!(held(&world, pid, 50038) > fuel, "a red barrel gives fuel");
+        for _ in 0..5 {
+            world.step_and_build_snapshots(1.0);
+        }
+        assert_eq!([world.nodes[0].hp, world.nodes[1].hp], [1, 96]);
     }
 
     #[test]

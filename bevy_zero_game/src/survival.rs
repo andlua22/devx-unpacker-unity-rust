@@ -106,7 +106,7 @@ pub struct SurvivalSessionState {
     /// The structure a tap of the interact key acts on now. A vehicle or a drop
     /// in reach, or the car being driven, takes the tap first.
     pub tap_structure_id: Option<u32>,
-    pub aimed_health: Option<(&'static str, u32, u32)>,
+    pub aimed_health: Option<(String, u32, u32)>,
     pub active_chunk: String,
     pub attack_cooldown: f32,
     pub hit_marker_secs: f32,

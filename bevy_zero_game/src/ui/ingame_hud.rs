@@ -2224,7 +2224,7 @@ fn update_ingame_survival_widgets(
 ) {
     if let Ok(mut text) = prompt_q.single_mut() {
         let prompt = &hud.survival.hovered_prompt;
-        **text = if let Some((name, hp, max_hp)) = hud.survival.aimed_health {
+        **text = if let Some((name, hp, max_hp)) = &hud.survival.aimed_health {
             let line = format!("{name}   {hp}/{max_hp} HP");
             if prompt.is_empty() { line } else { format!("{line}\n{prompt}") }
         } else { prompt.clone() };

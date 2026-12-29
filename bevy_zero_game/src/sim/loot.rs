@@ -1,14 +1,150 @@
-//! Ground loot: generated sacks, discarded stacks, pickup and expiry.
+//! Ground loot: rolls of the drop tables, generated sacks, discarded stacks, pickup and
+//! expiry.
 
 use bevy::prelude::*;
 
-use crate::crafting::ItemAmount;
+use crate::crafting::{CraftCatalog, ItemAmount};
+use crate::net::protocol::{MAX_SYNC_EFFECTS, MAX_SYNC_SOUNDS, NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::ServerWorld;
+use crate::sim::tables::GameTables;
 use crate::sim::{
     BANDAGE_ITEM_ID, IRON_ITEM_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
     STONE_ITEM_ID, WOOD_ITEM_ID,
 };
-use crate::world_physics::{LootDropKind, ReplicatedLootDrop};
+use crate::world_physics::{LootBoxSpec, LootDropKind, ReplicatedLootDrop};
+
+/// cfg.DropType 3, an item: every row of the box tables has it [observed].
+const DROP_TYPE_ITEM: i32 = 3;
+/// [designed] What no roll gives here: the event medals 9995..9998, and the motorcycle
+/// item 86300, as the port turns no bag item into a vehicle.
+pub(crate) const NEVER_DROPPED_IDS: [i32; 5] = [9995, 9996, 9997, 9998, 86300];
+/// [designed] The 5.56 rounds a broken box gives beside its table, until each gun
+/// takes only its own ammunition.
+const BOX_RIFLE_ROUNDS: i32 = 12;
+/// [designed] A broken box stands again after 15 to 30 minutes.
+pub(crate) const BOX_RESPAWN_SECS: [f32; 2] = [15.0 * 60.0, 30.0 * 60.0];
+
+/// The respawn time of a box: the server setting `BEVY_BOX_RESPAWN_SECS`, one number of
+/// seconds, else [`BOX_RESPAWN_SECS`].
+pub(crate) fn box_respawn_setting() -> [f32; 2] {
+    std::env::var("BEVY_BOX_RESPAWN_SECS")
+        .ok()
+        .and_then(|value| value.trim().parse::<f32>().ok())
+        .filter(|secs| secs.is_finite() && *secs > 0.0)
+        .map_or(BOX_RESPAWN_SECS, |secs| [secs, secs])
+}
+
+/// SplitMix64, for rolls that a seed repeats. [designed]
+#[derive(Debug, Clone)]
+pub(crate) struct LootRng(u64);
+
+impl LootRng {
+    pub(crate) fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    /// A seed of this run of the program.
+    pub(crate) fn from_clock() -> Self {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        Self(since.map_or(0, |time| time.as_nanos() as u64))
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        z ^ (z >> 31)
+    }
+
+    /// 0 up to but not `bound`; 0 when `bound` is 0.
+    pub(crate) fn below(&mut self, bound: u64) -> u64 {
+        self.next_u64().checked_rem(bound).unwrap_or(0)
+    }
+
+    /// 0.0 up to but not 1.0.
+    pub(crate) fn unit(&mut self) -> f32 {
+        (self.next_u64() >> 40) as f32 / (1_u32 << 24) as f32
+    }
+}
+
+/// One entry of `entries`, each as likely as its weight. None when no weight is positive.
+fn pick_weighted<'a, T>(
+    entries: &'a [T],
+    weight: impl Fn(&T) -> i32,
+    rng: &mut LootRng,
+) -> Option<&'a T> {
+    let weight = |entry: &T| u64::try_from(weight(entry)).unwrap_or(0);
+    let total: u64 = entries.iter().map(&weight).sum();
+    let mut left = rng.below(total);
+    entries.iter().find(|entry| {
+        let hit = left < weight(entry);
+        left = left.saturating_sub(weight(entry));
+        hit
+    })
+}
+
+/// The stacks one roll of a `cfg.DropItemCfg` table gives, as (item id, count).
+///
+/// The roll is [inferred] from the shape of the rows: every fixed drop; then, without
+/// `relation`, each detail at `probability` in 10000 gives one of its items by weight;
+/// with `relation`, `dropNum` details are picked by weight. An id of
+/// [`NEVER_DROPPED_IDS`], an unknown item and an account item are left out without a
+/// new roll [designed].
+pub(crate) fn roll_drop_table(
+    tables: &GameTables,
+    catalog: &CraftCatalog,
+    table_id: i32,
+    rng: &mut LootRng,
+) -> Vec<(i32, i32)> {
+    let Some(table) = tables.drop_items.iter().find(|row| row.id == table_id) else {
+        return Vec::new();
+    };
+    let mut rolled: Vec<(i32, i32)> = table
+        .fix_drops
+        .iter()
+        .filter(|fix| fix.drop_type == DROP_TYPE_ITEM)
+        .map(|fix| (fix.id, fix.value))
+        .collect();
+    let details: Vec<i32> = if table.relation {
+        (0..table.drop_num)
+            .filter_map(|_| pick_weighted(&table.detail_ids, |entry| entry.probability, rng))
+            .map(|entry| entry.drop_detail_id)
+            .collect()
+    } else {
+        table
+            .detail_ids
+            .iter()
+            .filter(|entry| rng.below(10_000) < u64::try_from(entry.probability).unwrap_or(0))
+            .map(|entry| entry.drop_detail_id)
+            .collect()
+    };
+    for detail_id in details {
+        let item = tables
+            .drop_details
+            .iter()
+            .find(|detail| detail.id == detail_id)
+            .and_then(|detail| pick_weighted(&detail.sub_items, |sub| sub.probability, rng));
+        if let Some(item) = item.filter(|item| item.drop_type == DROP_TYPE_ITEM) {
+            rolled.push((item.value, item.num));
+        }
+    }
+    let mut stacks: Vec<(i32, i32)> = Vec::new();
+    for (id, num) in rolled {
+        if num <= 0
+            || NEVER_DROPPED_IDS.contains(&id)
+            || catalog.item(id).is_none()
+            || catalog.is_account_item(id)
+        {
+            continue;
+        }
+        match stacks.iter_mut().find(|stack| stack.0 == id) {
+            Some(stack) => stack.1 = stack.1.saturating_add(num),
+            None => stacks.push((id, num)),
+        }
+    }
+    stacks
+}
 
 impl ServerWorld {
     pub(crate) fn step_loot_drops(&mut self, dt: f32) {
@@ -19,6 +155,40 @@ impl ServerWorld {
         });
         if self.loot_drops.len() != prev_drops {
             self.world_rev = self.world_rev.wrapping_add(1);
+        }
+    }
+
+    /// Gives the breaker of a box what its table rolls, and the battle exp of it.
+    pub(crate) fn break_loot_box(&mut self, pid: u16, spec: &LootBoxSpec, pos: Vec3) {
+        let stacks =
+            roll_drop_table(&self.tables, &self.craft_catalog, spec.drop_id, &mut self.loot_rng);
+        let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
+        if let Some(breaker) = self.players.get_mut(&pid) {
+            for stack in stacks {
+                breaker.grant(&self.craft_catalog, &[stack]);
+            }
+            breaker.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, BOX_RIFLE_ROUNDS * gather)]);
+        }
+        self.grant_battle_exp(pid, spec.exp);
+        let Some(row) = self.tables.boxes.iter().find(|row| row.id == spec.box_id) else {
+            return;
+        };
+        let at = (pos + Vec3::Y * spec.height * 0.5).to_array();
+        if self.pending_effects.len() < MAX_SYNC_EFFECTS {
+            self.pending_effects.push(NetEffectBroadcast {
+                effect_id: row.break_effect_id,
+                pos: at,
+                yaw: 0.0,
+                target_player_id: 0,
+            });
+        }
+        if self.pending_sounds.len() < MAX_SYNC_SOUNDS {
+            self.pending_sounds.push(NetSoundBroadcast {
+                sound_id: row.broke_sound_id,
+                pos: at,
+                target_player_id: 0,
+                stop: false,
+            });
         }
     }
 
@@ -130,5 +300,85 @@ impl ServerWorld {
             self.loot_drops.remove(oldest);
         }
         self.loot_drops.push(drop);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world_physics::LOOT_BOXES;
+
+    fn catalog() -> CraftCatalog {
+        CraftCatalog::load_default().unwrap()
+    }
+
+    #[test]
+    fn every_box_table_rolls_only_known_items() {
+        let (tables, catalog) = (GameTables::shared(), catalog());
+        let mut rng = LootRng::new(1);
+        for spec in &LOOT_BOXES {
+            let table = tables.drop_items.iter().find(|table| table.id == spec.drop_id).unwrap();
+            let mut listed: Vec<(i32, i32)> =
+                table.fix_drops.iter().map(|fix| (fix.drop_type, fix.id)).collect();
+            for entry in &table.detail_ids {
+                let detail = tables.drop_details.iter().find(|detail| detail.id == entry.drop_detail_id);
+                listed.extend(detail.unwrap().sub_items.iter().map(|sub| (sub.drop_type, sub.value)));
+            }
+            for (drop_type, id) in listed {
+                assert_eq!(drop_type, DROP_TYPE_ITEM, "table {} item {id}", spec.drop_id);
+                assert!(catalog.item(id).is_some(), "table {} item {id}", spec.drop_id);
+                assert!(!catalog.is_account_item(id), "table {} item {id}", spec.drop_id);
+            }
+            for _ in 0..200 {
+                let stacks = roll_drop_table(&tables, &catalog, spec.drop_id, &mut rng);
+                let amounts: Vec<_> =
+                    stacks.iter().map(|&(item_id, num)| ItemAmount { item_id, num }).collect();
+                let mut bag = crate::crafting::ItemInventory::default();
+                assert_eq!(bag.add_atomic(&catalog, &amounts), Ok(()), "{stacks:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn toolbox_gives_five_parts() {
+        let (tables, catalog) = (GameTables::shared(), catalog());
+        let mut rng = LootRng::new(2);
+        let mut others = 0;
+        for _ in 0..100 {
+            let stacks = roll_drop_table(&tables, &catalog, 2503, &mut rng);
+            assert!(stacks.contains(&(50030, 5)), "{stacks:?}");
+            others += stacks.len() - 1;
+        }
+        assert!(others > 0, "the details roll too");
+    }
+
+    #[test]
+    fn medals_and_the_motorcycle_never_drop() {
+        let (tables, catalog) = (GameTables::shared(), catalog());
+        // The senior ammo crate lists a medal as a fixed drop.
+        let senior = tables.drop_items.iter().find(|table| table.id == 2507).unwrap();
+        assert!(senior.fix_drops.iter().any(|fix| fix.id == 9995));
+        let mut rng = LootRng::new(3);
+        for spec in &LOOT_BOXES {
+            for _ in 0..2000 {
+                let stacks = roll_drop_table(&tables, &catalog, spec.drop_id, &mut rng);
+                assert!(
+                    stacks.iter().all(|(id, _)| !NEVER_DROPPED_IDS.contains(id)),
+                    "table {}: {stacks:?}",
+                    spec.drop_id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_roll_follows_its_seed() {
+        let (tables, catalog) = (GameTables::shared(), catalog());
+        let rolls = |seed| {
+            let mut rng = LootRng::new(seed);
+            (0..50).map(|_| roll_drop_table(&tables, &catalog, 2504, &mut rng)).collect::<Vec<_>>()
+        };
+        assert_eq!(rolls(7), rolls(7));
+        assert_ne!(rolls(7), rolls(8));
     }
 }

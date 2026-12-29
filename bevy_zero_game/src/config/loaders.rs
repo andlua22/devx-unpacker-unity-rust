@@ -676,10 +676,6 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         read_json_or_warn(cfg_dir, "cfg.BombEffectSkinCfg.json", &mut warnings);
     let change_icon_cfgs: DecodedOcFile<ChangeIconCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.ChangeIconCfg.json", &mut warnings);
-    let drop_item_cfgs: DecodedOcFile<DropItemCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.DropItemCfg.json", &mut warnings);
-    let drop_item_detail_cfgs: DecodedOcFile<DropItemDetailCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.DropItemDetailCfg.json", &mut warnings);
     let chat_bubble_cfgs: DecodedOcFile<ChatBubbleCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.ChatBubbleCfg.json", &mut warnings);
     let penqi_skin_cfgs: DecodedOcFile<PenQiSkinCfgEntry> =
@@ -855,8 +851,8 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         bomb_effect_skin_cfgs: bomb_effect_skin_cfgs.records,
         penqi_skin_cfgs: penqi_skin_cfgs.records,
         change_icon_cfgs: change_icon_cfgs.records,
-        drop_item_cfgs: drop_item_cfgs.records,
-        drop_item_detail_cfgs: drop_item_detail_cfgs.records,
+        drop_item_cfgs: tables.drop_items.clone(),
+        drop_item_detail_cfgs: tables.drop_details.clone(),
         chat_bubble_cfgs: chat_bubble_cfgs.records,
         base_sign_skin_cfgs: base_sign_skin_cfgs.records,
         swim_skin_cfgs: swim_skin_cfgs.records,

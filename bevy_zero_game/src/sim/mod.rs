@@ -6,7 +6,7 @@ mod combat;
 mod electricity;
 mod gathering;
 pub(crate) mod ids;
-mod loot;
+pub(crate) mod loot;
 pub(crate) mod monsters;
 pub(crate) mod step;
 mod survival;

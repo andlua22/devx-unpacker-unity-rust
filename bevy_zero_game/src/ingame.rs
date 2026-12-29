@@ -105,6 +105,33 @@ pub(crate) type ArenaFollowCamera = crate::third_person_camera::VThirdPersonCame
 struct SpawnedResourceVisual {
     id: u16,
     depleted: bool,
+    /// The model of a loot box still shows the meshes that are not its body.
+    untrimmed: bool,
+}
+
+/// The model of a loot box has a blob shadow, a shine copy of its body and a low detail
+/// copy, all opaque as exported. They are hidden once the model has spawned.
+fn hide_loot_box_helpers_system(
+    mut commands: Commands,
+    mut boxes_q: Query<(Entity, &mut SpawnedResourceVisual)>,
+    children_q: Query<&Children>,
+    names_q: Query<&Name>,
+) {
+    for (root, mut visual) in &mut boxes_q {
+        if !visual.untrimmed {
+            continue;
+        }
+        for entity in children_q.iter_descendants(root) {
+            let Ok(name) = names_q.get(entity) else {
+                continue;
+            };
+            let name = name.as_str().to_ascii_lowercase();
+            if name.starts_with("shadow") || name.starts_with("liuguang") || name.contains("_lod") {
+                commands.entity(entity).insert(Visibility::Hidden);
+                visual.untrimmed = false;
+            }
+        }
+    }
 }
 
 #[derive(Component)]
@@ -177,7 +204,7 @@ pub(crate) struct ArenaSharedAssets {
     pub(crate) blood_mat: Handle<StandardMaterial>,
     pub(crate) electric_mat: Handle<StandardMaterial>,
     pub(crate) base_nodes: Vec<ReplicatedResourceNode>,
-    _pinned_node_scenes: [Handle<WorldAsset>; 4],
+    _pinned_node_scenes: Vec<Handle<WorldAsset>>,
 }
 
 #[derive(Component)]
@@ -299,6 +326,7 @@ impl Plugin for InGamePlugin {
             ))
             .add_systems(Update, (
                 sync_resource_nodes_system,
+                hide_loot_box_helpers_system,
                 sync_replicated_structures_system,
                 sync_replicated_enemies_system,
                 bind_and_drive_enemy_anims_system,
@@ -329,6 +357,7 @@ impl Plugin for InGamePlugin {
                     handle_ingame_hotkeys_and_actions,
                     crate::weapons::sync_active_equipment.in_set(crate::weapons::ResolveEquipment),
                     sync_resource_nodes_system,
+                    hide_loot_box_helpers_system,
                     sync_replicated_structures_system,
                     sync_replicated_enemies_system,
                     bind_and_drive_enemy_anims_system,
@@ -592,11 +621,12 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
                 "{}#Scene0",
                 crate::world_physics::ResourceNodeKind::OreBoulder.glb_asset_path()
             )),
-            ctx.asset_server.load(format!(
-                "{}#Scene0",
-                crate::world_physics::ResourceNodeKind::SupplyCrate.glb_asset_path()
-            )),
-        ],
+        ]
+        .into_iter()
+        .chain(crate::world_physics::LOOT_BOXES.iter().map(|spec| {
+            ctx.asset_server.load(format!("{}#Scene0", spec.model))
+        }))
+        .collect(),
     });
     spawn_map_landmarks(&mut commands, &ctx.asset_server, &terrain);
     commands.insert_resource(terrain);
@@ -1575,10 +1605,10 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.gather_target = nodes.iter().find(|node| node.id == id && node.hp > 0).map(|node| node.kind);
         }
         ctx.survival.aimed_health = match hit.target {
-            WorldHitTarget::ResourceNode(id) => nodes.iter().find(|node| node.id == id).map(|node| (node.kind.label(), u32::from(node.hp), u32::from(node.max_hp))),
-            WorldHitTarget::Structure(id) => ctx.client.structures.get(&id).map(|part| (part.kind.label(), u32::from(part.hp), u32::from(part.max_hp))),
-            WorldHitTarget::Vehicle(id) => ctx.client.vehicles.get(&id).map(|vehicle| (vehicle.kind.label(), vehicle.hp, vehicle.max_hp)),
-            WorldHitTarget::Enemy(id) => ctx.client.enemies.get(&id).map(|enemy| (enemy.kind.label(), enemy.hp, enemy.max_hp)),
+            WorldHitTarget::ResourceNode(id) => nodes.iter().find(|node| node.id == id).map(|node| (node.kind.label(&ctx.l10n), u32::from(node.hp), u32::from(node.max_hp))),
+            WorldHitTarget::Structure(id) => ctx.client.structures.get(&id).map(|part| (part.kind.label().to_owned(), u32::from(part.hp), u32::from(part.max_hp))),
+            WorldHitTarget::Vehicle(id) => ctx.client.vehicles.get(&id).map(|vehicle| (vehicle.kind.label().to_owned(), vehicle.hp, vehicle.max_hp)),
+            WorldHitTarget::Enemy(id) => ctx.client.enemies.get(&id).map(|enemy| (enemy.kind.label().to_owned(), enemy.hp, enemy.max_hp)),
             _ => None,
         }.filter(|(_, hp, _)| *hp > 0);
     }
@@ -1924,8 +1954,8 @@ fn handle_ingame_hotkeys_and_actions(
                         let kind_label = nodes
                             .iter()
                             .find(|n| n.id == nid)
-                            .map(|n| n.kind.label())
-                            .unwrap_or("Node");
+                            .map(|n| n.kind.label(&ctx.l10n))
+                            .unwrap_or_else(|| "Node".to_owned());
                         format!("[{}] Harvest {kind_label}", key(21))
                     }
                     Some((d, WorldHitTarget::Structure(sid))) if d <= 12.0 => {
@@ -2013,6 +2043,7 @@ fn sync_resource_nodes_system(
             SpawnedResourceVisual {
                 id: node.id,
                 depleted,
+                untrimmed: node.kind.loot_box().is_some(),
             },
             Name::new(format!("ResourceNode_{}", node.id)),
             WorldAssetRoot(h),

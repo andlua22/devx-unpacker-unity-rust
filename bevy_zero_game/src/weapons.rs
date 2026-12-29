@@ -1183,7 +1183,7 @@ fn handle_weapon_and_gun_input_system(
         use crate::world_physics::ResourceNodeKind;
         let auto_harvest = ctx.survival.auto_gather && ctx.survival.gather_target.is_some_and(|kind| {
             let key = match kind { ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => "Gather_scp_resource_0",
-                ResourceNodeKind::OreBoulder => "Gather_scp_resource_1", ResourceNodeKind::SupplyCrate => "Gather_scp_collect_0" };
+                ResourceNodeKind::OreBoulder => "Gather_scp_resource_1", ResourceNodeKind::LootBox(_) => "Gather_scp_collect_0" };
             crate::settings::setting_value(&ctx.profile, key) > 0.5
         });
         if (ctx.actions.down(21) || auto_harvest)
