@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use serde::Deserialize;
 
 use crate::config::{
-    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry,
+    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry, WorkbenchLevelUpCfgEntry,
     DecodedOcFile, DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
     MineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
@@ -35,6 +35,7 @@ pub(crate) struct GameTables {
     pub mines: Vec<MineCfgEntry>,
     pub cut_plants: Vec<CutPlantCfgEntry>,
     pub mode_blocks: Vec<ModeBlockDropCfgEntry>,
+    pub workbench_levels: Vec<WorkbenchLevelUpCfgEntry>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -85,6 +86,7 @@ impl GameTables {
             mines: rows(dir, "cfg.MineCfg.json", &mut warnings),
             cut_plants: rows(dir, "cfg.CutPlantCfg.json", &mut warnings),
             mode_blocks: rows(dir, "cfg.ModeBlockDropCfg.json", &mut warnings),
+            workbench_levels: rows(dir, "cfg.WorkbenchLevelUpCfg.json", &mut warnings),
             warnings,
         }
     }

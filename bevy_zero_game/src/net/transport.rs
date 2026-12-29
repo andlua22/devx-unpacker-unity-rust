@@ -4986,7 +4986,7 @@ mod tests {
     }
 
     #[test]
-    fn a_workbench_takes_stone_and_iron_by_tier_and_a_wall_takes_its_next_cfg_row() {
+    fn a_wall_takes_its_next_cfg_row() {
         use crate::net::protocol::OP_UPGRADE_BUILD;
         let (mut world, address, pid) = world_with_player();
         let materials = |world: &ServerWorld| (held(world, pid, STONE_ITEM_ID), held(world, pid, IRON_ITEM_ID));
@@ -4995,35 +4995,6 @@ mod tests {
         };
         // Somebody else's piece, far away: neither is checked.
         let far = Vec3::splat(900.0);
-        // The Workbench keeps the temporary stone and iron cost and stops at cfg's third level.
-        world.structures = vec![structure(1, 999, BuildPieceKind::Workbench, 1, far)];
-        set_items(&mut world, pid, STONE_ITEM_ID, 19);
-        set_items(&mut world, pid, IRON_ITEM_ID, 100);
-        upgrade(&mut world);
-        assert_eq!((world.structures[0].tier, materials(&world)), (1, (19, 100)));
-
-        set_items(&mut world, pid, STONE_ITEM_ID, 200);
-        world.structures[0].hp = 1;
-        upgrade(&mut world);
-        let piece = &world.structures[0];
-        assert_eq!((piece.tier, piece.hp, piece.max_hp), (2, 4000, 4000));
-        assert_eq!(materials(&world), (180, 100));
-        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 487);
-
-        set_items(&mut world, pid, IRON_ITEM_ID, 14);
-        upgrade(&mut world);
-        assert_eq!((world.structures[0].tier, materials(&world)), (2, (180, 14)));
-
-        set_items(&mut world, pid, IRON_ITEM_ID, 100);
-        upgrade(&mut world);
-        let piece = &world.structures[0];
-        assert_eq!((piece.tier, piece.hp, piece.max_hp), (3, 5000, 5000));
-        assert_eq!(materials(&world), (140, 85));
-        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 488);
-
-        upgrade(&mut world);
-        assert_eq!((world.structures[0].tier, materials(&world)), (3, (140, 85)));
-
         // A wall climbs all five cfg levels; lv5 has less HP than lv4.
         world.structures = vec![structure(1, 999, BuildPieceKind::Wall, 1, far)];
         world.structures[0].hp = 1;
@@ -5108,7 +5079,8 @@ mod tests {
                 set_items(&mut world, pid, row.material_info.unwrap().item_id, 10_000);
             }
         }
-        for item_id in [WOOD_ITEM_ID, STONE_ITEM_ID, IRON_ITEM_ID] {
+        // 50030 parts: what the workbench levels take.
+        for item_id in [WOOD_ITEM_ID, STONE_ITEM_ID, IRON_ITEM_ID, 50030] {
             set_items(&mut world, pid, item_id, 10_000);
         }
         (world, address, pid)
@@ -5155,7 +5127,8 @@ mod tests {
                 });
                 let piece = &world.structures[0];
                 assert_eq!((piece.tier, i32::from(piece.hp), i32::from(piece.max_hp)), (tier, info.hp, info.hp), "{kind:?}");
-                // The temporary costs, pinned by `temporary_costs_only_for_the_six`, are not cfg's.
+                // The temporary costs, pinned by `temporary_costs_only_for_the_six`, are not cfg's,
+                // and the workbench levels are paid by `workbench_upgrade_takes_parts`.
                 let temporary = if tier == 1 {
                     matches!(
                         kind,
@@ -5180,6 +5153,32 @@ mod tests {
             assert!(change.is_empty(), "{kind:?} past its chain: {change:?}");
             assert_eq!(usize::from(world.structures[0].tier), chain.len(), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn workbench_upgrade_takes_parts() {
+        use crate::net::protocol::OP_UPGRADE_BUILD;
+        let (mut world, address, pid) = world_with_player();
+        let at = world.players[&pid].pos + Vec3::X * 2.0;
+        world.structures = vec![structure(1, pid, BuildPieceKind::Workbench, 1, at)];
+        let upgrade = |world: &mut ServerWorld| world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
+        set_items(&mut world, pid, 50030, 299);
+        upgrade(&mut world);
+        assert_eq!((world.structures[0].tier, held(&world, pid, 50030)), (1, 299));
+        set_items(&mut world, pid, 50030, 1400);
+        world.structures[0].hp = 1;
+        upgrade(&mut world);
+        let piece = &world.structures[0];
+        assert_eq!((piece.tier, piece.hp, piece.max_hp), (2, 4000, 4000));
+        assert_eq!(held(&world, pid, 50030), 1100);
+        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 487);
+        upgrade(&mut world);
+        let piece = &world.structures[0];
+        assert_eq!((piece.tier, piece.hp, piece.max_hp), (3, 5000, 5000));
+        assert_eq!(held(&world, pid, 50030), 100);
+        assert_eq!(world.pending_sounds.last().unwrap().sound_id, 488);
+        upgrade(&mut world);
+        assert_eq!((world.structures[0].tier, held(&world, pid, 50030)), (3, 100));
     }
 
     #[test]
@@ -5215,8 +5214,8 @@ mod tests {
                     world.apply_world_op(&address, OP_UPGRADE_BUILD, id, 0, 0, [0.0; 3]);
                 });
                 let expected = match (kind, tier) {
-                    (BuildPieceKind::Workbench, 1) => [(50006, -20)].into(),
-                    (BuildPieceKind::Workbench, _) => [(50006, -40), (50008, -15)].into(),
+                    (BuildPieceKind::Workbench, 1) => [(50030, -300)].into(),
+                    (BuildPieceKind::Workbench, _) => [(50030, -1000)].into(),
                     _ => std::collections::BTreeMap::from([(cost(tier).0, -cost(tier).1)]),
                 };
                 assert_eq!(change, expected, "upgrade {kind:?} from lv{tier}");

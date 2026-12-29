@@ -8,12 +8,12 @@ use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
-use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
+use crate::sim::WOOD_ITEM_ID;
 use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH};
 
 // [designed] temporary until step 9: no source for the cfg materials. These six shapes keep the
-// wood they cost to place, and the Workbench keeps its stone and iron upgrade cost. Their HP and
-// level chains come from cfg like those of every other shape.
+// wood they cost to place. Their HP and level chains come from cfg like those of every other
+// shape.
 fn temporary_place_wood(kind: BuildPieceKind) -> Option<i32> {
     match kind {
         BuildPieceKind::Workbench => Some(30),
@@ -24,13 +24,6 @@ fn temporary_place_wood(kind: BuildPieceKind) -> Option<i32> {
         BuildPieceKind::Furnace => Some(25),
         _ => None,
     }
-}
-
-fn temporary_workbench_upgrade_cost(tier: u8) -> Vec<(i32, i32)> {
-    vec![
-        (STONE_ITEM_ID, i32::from(tier) * 20),
-        (IRON_ITEM_ID, (i32::from(tier) - 1) * 15),
-    ]
 }
 
 /// The cfg.BuildPart row of a shape at a tier.
@@ -61,8 +54,9 @@ pub(crate) fn next_tier(kind: BuildPieceKind, tier: u8) -> Option<u8> {
 }
 
 /// What the upgrade from `tier` takes: `materialInfo` of the next row. The Workbench follows
-/// `nextId` too although its rows say `canUpgrade` is false [designed]; the real rule, with
-/// cfg.WorkbenchLevelUpCfg, is not ported.
+/// `nextId` too, although its rows say `canUpgrade` is false, and takes the materials of
+/// `cfg.WorkbenchLevelUpCfg` for the level it reaches [observed rows]. The row's 30 and 60 s
+/// are not ported: the upgrade is instant [designed].
 pub(crate) fn upgrade_cost(
     tables: &GameTables,
     kind: BuildPieceKind,
@@ -70,7 +64,8 @@ pub(crate) fn upgrade_cost(
 ) -> Option<Vec<(i32, i32)>> {
     let next = next_tier(kind, tier)?;
     if kind == BuildPieceKind::Workbench {
-        return Some(temporary_workbench_upgrade_cost(tier));
+        let row = tables.workbench_levels.iter().find(|row| row.workbench_level == i32::from(next))?;
+        return Some(row.material.iter().map(|need| (need.item_id, need.num)).collect());
     }
     let info = part_row(tables, kind, next)?.material_info.as_ref()?;
     Some(vec![(info.item_id, info.need_num)])

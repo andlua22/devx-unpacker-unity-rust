@@ -2816,6 +2816,16 @@ pub struct MineCfgEntry {
     pub hp: i32,
 }
 
+/// What the workbench takes to reach a level, a row of `cfg.WorkbenchLevelUpCfg.json`.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct WorkbenchLevelUpCfgEntry {
+    #[serde(default)]
+    pub workbench_level: i32,
+    #[serde(default)]
+    pub material: Vec<DrawingMaterialEntry>,
+}
+
 /// The modes that bar an item or a node, a row of `cfg.ModeBlockDropCfg.json`.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
