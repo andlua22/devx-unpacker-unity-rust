@@ -59,7 +59,10 @@ pub(crate) const FUEL_ITEM_ID: i32 = 50038;
 pub(crate) const COPPER_PICK_ID: i32 = 55006;
 pub(crate) const RIFLE_AMMO_ITEM_ID: i32 = 53202;
 pub(crate) const BANDAGE_ITEM_ID: i32 = 55101;
+/// How many sacks of kills and of field supplies lie at once.
 pub(crate) const MAX_GENERATED_DROPS: usize = 32;
+/// [designed] How many piles of broken boxes lie at once: more than the 60 boxes of a map.
+pub(crate) const MAX_BOX_PILES: usize = 64;
 pub(crate) const MAX_DISCARDED_STACKS: usize = 32;
 pub(crate) const STARTER_RED_DOT_BLUEPRINT_ID: i32 = 57008;
 pub(crate) const STARTER_HELMET_BLUEPRINT_ID: i32 = 57048;

@@ -941,6 +941,8 @@ pub struct ReplicatedLootDrop {
     pub unlock_secs: f32,
     /// A player threw it away: these have their own room among the drops.
     pub discarded: bool,
+    /// A broken box left it: these have their own room too.
+    pub box_pile: bool,
     pub ttl_secs: f32,
 }
 

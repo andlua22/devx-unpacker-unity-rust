@@ -2287,6 +2287,7 @@ impl NetClientState {
                                 table_id: 0,
                                 unlock_secs: 0.0,
                                 discarded: false,
+                                box_pile: false,
                                 ttl_secs: 0.0,
                             },
                         );
@@ -2771,6 +2772,7 @@ mod tests {
             table_id: 0,
             unlock_secs: 0.0,
             discarded: true,
+            box_pile: false,
             ttl_secs: 240.0,
         }];
         world.take_from_container(&address, ContainerKind::Drop, 100, 0, 0);
@@ -3054,6 +3056,7 @@ mod tests {
     #[test]
     fn discards_and_generated_loot_never_evict_a_players_stack() {
         let (mut world, address, pid) = world_with_player();
+        world.loot_drops.clear();
         let player = world.players.get_mut(&pid).unwrap();
         player.grant(&world.craft_catalog, &[(WOOD_ITEM_ID, MAX_DISCARDED_STACKS as i32 + 1)]);
         for _ in 0..MAX_DISCARDED_STACKS {

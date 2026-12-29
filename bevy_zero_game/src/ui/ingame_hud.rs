@@ -3316,6 +3316,7 @@ mod prompt_tests {
             table_id: 0,
             unlock_secs: 0.0,
             discarded: false,
+            box_pile: false,
             ttl_secs: 60.0,
         });
     }

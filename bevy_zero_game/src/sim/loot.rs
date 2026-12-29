@@ -11,8 +11,8 @@ use crate::net::protocol::{
 use crate::net::transport::ServerWorld;
 use crate::sim::tables::GameTables;
 use crate::sim::{
-    BANDAGE_ITEM_ID, COPPER_PICK_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
-    STONE_ITEM_ID, WOOD_ITEM_ID,
+    BANDAGE_ITEM_ID, COPPER_PICK_ID, MAX_BOX_PILES, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS,
+    RIFLE_AMMO_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID,
 };
 use crate::world_physics::{
     BASE_MAP_ID, EnemyKind, LootBoxSpec, LootDropKind, ReplicatedLootDrop, airdrop_spots,
@@ -77,6 +77,7 @@ fn empty_drop(kind: LootDropKind, pos: Vec3) -> ReplicatedLootDrop {
         table_id: 0,
         unlock_secs: 0.0,
         discarded: false,
+        box_pile: false,
         ttl_secs: DROP_TTL_SECS,
     }
 }
@@ -302,6 +303,7 @@ impl ServerWorld {
         }
         self.push_loot_drop(ReplicatedLootDrop {
             stacks: piles(&self.craft_catalog, &stacks),
+            box_pile: true,
             ..empty_drop(LootDropKind::DropSack, pos)
         });
         self.world_rev = self.world_rev.wrapping_add(1);
@@ -379,15 +381,18 @@ impl ServerWorld {
         drop.id = self.next_drop_id.max(100);
         self.next_drop_id = self.next_drop_id.wrapping_add(1).max(100);
         drop.pos.y = self.terrain.ground_y(drop.pos.x, drop.pos.z);
-        // Generated loot and discarded stacks have separate room, so neither pushes the
-        // other out. A crate is never pushed out.
-        let generated = |d: &ReplicatedLootDrop| !d.discarded;
-        if generated(&drop)
-            && self.loot_drops.iter().filter(|d| generated(d)).count() >= MAX_GENERATED_DROPS
-            && let Some(oldest) =
-                self.loot_drops.iter().position(|d| generated(d) && d.table_id == 0)
-        {
-            self.loot_drops.remove(oldest);
+        // Sacks and box piles each push out only their own oldest. A crate is never pushed
+        // out, and `bag_discard` keeps the room of discarded stacks.
+        let room = |d: &ReplicatedLootDrop| {
+            (!d.discarded && d.kind == LootDropKind::DropSack).then_some(d.box_pile)
+        };
+        if let Some(pile) = room(&drop) {
+            let cap = if pile { MAX_BOX_PILES } else { MAX_GENERATED_DROPS };
+            if self.loot_drops.iter().filter(|d| room(d) == Some(pile)).count() >= cap
+                && let Some(oldest) = self.loot_drops.iter().position(|d| room(d) == Some(pile))
+            {
+                self.loot_drops.remove(oldest);
+            }
         }
         self.loot_drops.push(drop);
     }
@@ -469,6 +474,36 @@ mod tests {
         for (&(item_id, num), had) in expected.iter().zip(before) {
             assert_eq!(held(&world, pid, item_id), had + num, "item {item_id}");
         }
+    }
+
+    #[test]
+    fn later_sacks_push_out_neither_crates_nor_box_piles() {
+        let (mut world, address, pid) = world_with_player();
+        let pos = world.players[&pid].pos;
+        world.spawn_airdrop(SUPER_AIRDROP_BOX, pos);
+        world.step_loot_drops(601.0);
+        let id = u32::from(world.loot_drops[0].id);
+        assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_some());
+        world.spawn_loot_drop(LootDropKind::SeniorCrate, pos);
+        let boss = u32::from(world.loot_drops[1].id);
+        assert!(world.open_container(&address, Some(ContainerKind::Drop), boss).is_some());
+        world.break_loot_box(pid, &LOOT_BOXES[0], pos);
+        let kept: Vec<u16> = world.loot_drops.iter().map(|drop| drop.id).collect();
+        assert_eq!(kept.len(), 3);
+
+        for _ in 0..MAX_GENERATED_DROPS * 2 {
+            world.spawn_loot_drop(LootDropKind::DropSack, pos + Vec3::X * 30.0);
+        }
+        let left: Vec<u16> =
+            world.loot_drops.iter().map(|drop| drop.id).filter(|id| kept.contains(id)).collect();
+        assert_eq!(left, kept);
+        assert_eq!(world.loot_drops.len(), kept.len() + MAX_GENERATED_DROPS);
+
+        // Box piles have room for every box of a map, and no more.
+        for _ in 0..70 {
+            world.break_loot_box(pid, &LOOT_BOXES[0], pos);
+        }
+        assert_eq!(world.loot_drops.len(), 2 + 64 + MAX_GENERATED_DROPS);
     }
 
     #[test]
