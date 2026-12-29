@@ -1,8 +1,66 @@
 //! Resource nodes: harvesting and respawn.
 
+use bevy::prelude::*;
+
 use crate::net::transport::ServerWorld;
-use crate::sim::{CLOTH_ITEM_ID, IRON_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
+use crate::sim::loot::roll_drop_table;
+use crate::sim::{IRON_ITEM_ID, STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, WOOD_ITEM_ID};
 use crate::world_physics::ResourceNodeKind;
+
+/// [observed Consts.GUIDE_ISLAND_*_ATTACK; only the tutorial's MockServer reads them] The
+/// percent of a node's HP that one hit takes, which pays the same share of the node's total.
+const HAND_PERCENT: u32 = 10;
+const CLOSE_WEAPON_PERCENT: u32 = 15;
+const LIGHT_GUN_PERCENT: u32 = 20;
+const ROCKET_PERCENT: u32 = 100;
+/// [designed] The same for an axe.
+const AXE_PERCENT: u32 = 25;
+/// [observed Consts.GUIDE_ISLAND_TREE_TOTAL_OUTPUT and GUIDE_ISLAND_ROCK_TOTAL_OUTPUT] What
+/// a whole tree or ore node gives.
+const NODE_TOTAL_OUTPUT: i32 = 400;
+/// [designed] How far from a node's box the point of a bullet or blast on it may lie.
+pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
+
+/// What hits a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NodeHit {
+    Hand,
+    Hammer,
+    Knife,
+    /// A gathering tool in hand, by its item id.
+    Tool(i32),
+    /// Any gun that does not explode.
+    Gun,
+    Rocket,
+}
+
+impl NodeHit {
+    fn percent(self) -> u32 {
+        match self {
+            Self::Hand => HAND_PERCENT,
+            Self::Hammer | Self::Knife => CLOSE_WEAPON_PERCENT,
+            Self::Tool(_) => AXE_PERCENT,
+            Self::Gun => LIGHT_GUN_PERCENT,
+            Self::Rocket => ROCKET_PERCENT,
+        }
+    }
+
+    /// [designed] The HP of `cfg.BoxCfg` that a box or barrel loses to it.
+    fn box_damage(self) -> u16 {
+        match self {
+            Self::Hand | Self::Gun => 22,
+            Self::Hammer | Self::Tool(_) => 42,
+            Self::Knife => 30,
+            Self::Rocket => u16::MAX,
+        }
+    }
+}
+
+/// What a node with `hp` of `max_hp` left has already given of `total`.
+fn given(hp: u16, max_hp: u16, total: i32) -> i32 {
+    let taken = i64::from(max_hp.saturating_sub(hp));
+    (i64::from(total) * taken / i64::from(max_hp.max(1))) as i32
+}
 
 impl ServerWorld {
     pub(crate) fn step_nodes(&mut self, dt: f32) {
@@ -17,48 +75,82 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_harvest_node(&mut self, pid: u16, target_id: u32, param_a: u8) {
-        let Some(p) = self.players.get_mut(&pid) else {
+    /// A bullet on a node, as the client reports it: it gathers only as a queued shot of
+    /// the player that reaches `pos`. A swing gathers in `resolve_melee`.
+    pub(crate) fn op_harvest_node(&mut self, pid: u16, target_id: u32, pos: [f32; 3]) {
+        let point = Vec3::from_array(pos);
+        let Ok(node_id) = u16::try_from(target_id) else {
             return;
         };
-        let node_id = target_id as u16;
-        if let Some(node) = self.nodes.iter_mut().find(|n| n.id == node_id && n.hp > 0) {
-            let tool = param_a;
-            let dmg: u16 = match tool {
-                1 => 42, // stone hatchet bonus
-                2 => 30, // knife
-                _ => 22, // firearm/unarmed
-            };
-            node.hp = node.hp.saturating_sub(dmg);
-            if node.hp == 0 {
-                node.respawn_secs = if node.kind.loot_box().is_some() {
-                    let [low, high] = self.box_respawn_secs;
-                    low + self.loot_rng.unit() * (high - low)
-                } else {
-                    30.0
-                };
-            }
-            let broken = node.hp == 0;
-            let node_kind = node.kind;
-            let node_pos = node.pos;
-            let gather_mult = i32::from(self.battle_rules.gather_multiplier.max(1));
-            match node_kind {
-                ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => {
-                    p.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 16 * gather_mult)]);
-                    p.grant(&self.craft_catalog, &[(CLOTH_ITEM_ID, 6 * gather_mult)]);
-                }
-                ResourceNodeKind::OreBoulder => {
-                    p.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 14 * gather_mult)]);
-                    p.grant(&self.craft_catalog, &[(IRON_ITEM_ID, 6 * gather_mult)]);
-                }
-                // A box gives only when it breaks.
-                ResourceNodeKind::LootBox(_) => {
-                    if broken && let Some(spec) = node_kind.loot_box() {
-                        self.break_loot_box(pid, spec, node_pos);
-                    }
-                }
-            }
-            self.world_rev = self.world_rev.wrapping_add(1);
+        let on_node = self.nodes.iter().any(|node| {
+            node.id == node_id
+                && node.hp > 0
+                && node.closest_point(point).distance(point) <= NODE_HIT_SLACK_M
+        });
+        if on_node && self.take_gathering_shot(pid, point) {
+            self.hit_node(pid, node_id, NodeHit::Gun);
         }
+    }
+
+    /// One hit of `hit` on a standing node: the player is paid for the share it takes.
+    pub(crate) fn hit_node(&mut self, pid: u16, node_id: u16, hit: NodeHit) {
+        if !self.players.contains_key(&pid) {
+            return;
+        }
+        let Some(node) = self.nodes.iter_mut().find(|n| n.id == node_id && n.hp > 0) else {
+            return;
+        };
+        let (kind, pos, before, max_hp) = (node.kind, node.pos, node.hp, node.max_hp);
+        let damage = if kind.loot_box().is_some() {
+            hit.box_damage()
+        } else if kind.plant_id().is_some() {
+            max_hp
+        } else {
+            (u32::from(max_hp) * hit.percent()).div_ceil(100).min(u32::from(u16::MAX)) as u16
+        };
+        node.hp = node.hp.saturating_sub(damage);
+        let after = node.hp;
+        if after == 0 {
+            let [low, high] = self.node_respawn_secs;
+            node.respawn_secs = low + self.loot_rng.unit() * (high - low);
+        }
+        let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
+        let share = (given(after, max_hp, NODE_TOTAL_OUTPUT) - given(before, max_hp, NODE_TOTAL_OUTPUT)) * gather;
+        let gained = match kind {
+            ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => vec![(WOOD_ITEM_ID, share)],
+            ResourceNodeKind::StoneOre => vec![(STONE_ITEM_ID, share)],
+            // Ingots until the furnace can smelt iron ore.
+            ResourceNodeKind::IronOre => vec![(IRON_ITEM_ID, share)],
+            ResourceNodeKind::SulfurOre => vec![(SULFUR_ORE_ITEM_ID, share)],
+            ResourceNodeKind::Nettle | ResourceNodeKind::Berry | ResourceNodeKind::Mushroom => {
+                self.plant_yield(kind)
+            }
+            // A box gives only when it breaks.
+            ResourceNodeKind::LootBox(_) => {
+                if after == 0 && let Some(spec) = kind.loot_box() {
+                    self.break_loot_box(pid, spec, pos);
+                }
+                Vec::new()
+            }
+        };
+        if let Some(player) = self.players.get_mut(&pid) {
+            for stack in gained.into_iter().filter(|(_, num)| *num > 0) {
+                player.grant(&self.craft_catalog, &[stack]);
+            }
+        }
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// What a picked plant gives: a roll of the table of its `cfg.CutPlantCfg` row.
+    fn plant_yield(&mut self, kind: ResourceNodeKind) -> Vec<(i32, i32)> {
+        let Some(row) = self.tables.cut_plants.iter().find(|row| Some(row.id) == kind.plant_id()) else {
+            return Vec::new();
+        };
+        let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
+        let mut stacks = roll_drop_table(&self.tables, &self.craft_catalog, row.drop_id, &mut self.loot_rng);
+        for stack in &mut stacks {
+            stack.1 = stack.1.saturating_mul(gather);
+        }
+        stacks
     }
 }

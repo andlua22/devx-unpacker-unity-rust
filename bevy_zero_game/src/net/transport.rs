@@ -21,7 +21,7 @@ use crate::sim::ids::{
     MonsterRef, hp_from_u32, part_from_id, part_id, rot_steps,
     yaw_deg,
 };
-use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, box_respawn_setting};
+use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
@@ -141,6 +141,8 @@ pub struct ServerShot {
     pub hits: u16,
     /// Explosive: it ends in one detonation, not in direct hits.
     pub blast: bool,
+    /// It has already gathered from a node.
+    pub gathered: bool,
 }
 
 impl ServerPlayer {
@@ -233,7 +235,7 @@ pub struct ServerWorld {
     /// Notices to send with the next snapshots, as (player, code, argument).
     pub(crate) pending_notices: Vec<(u16, u8, i32)>,
     /// The shortest and longest time before a broken box stands again.
-    pub(crate) box_respawn_secs: [f32; 2],
+    pub(crate) node_respawn_secs: [f32; 2],
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
     pub(crate) turret_cooldowns: HashMap<u32, f32>,
     pub(crate) vehicle_fire_ticks: HashMap<(u16, u8), u32>,
@@ -335,7 +337,7 @@ impl ServerWorld {
             loot_rng: LootRng::from_clock(),
             airdrop_in: AIRDROP_INTERVAL_SECS,
             pending_notices: Vec::new(),
-            box_respawn_secs: box_respawn_setting(),
+            node_respawn_secs: node_respawn_setting(),
             vehicles,
             turret_cooldowns: HashMap::new(),
             vehicle_fire_ticks: HashMap::new(),
@@ -4197,64 +4199,182 @@ mod tests {
         assert!(pos.distance(expected) < 0.01, "respawn at {pos:?}, expected {expected:?}");
     }
 
-    #[test]
-    fn harvest_pays_on_every_hit_times_the_gather_multiplier_and_nodes_respawn_after_30_seconds() {
-        use crate::net::protocol::OP_HARVEST_NODE;
-        let (mut world, address, pid) = world_with_player();
-        world.enemies.clear();
-        world.vehicles.clear();
-        world.loot_drops.clear();
-        let node = |id, kind: ResourceNodeKind| ReplicatedResourceNode {
-            id, kind, pos: Vec3::ZERO, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
-        };
-        world.nodes = vec![node(1, ResourceNodeKind::OreBoulder), node(3, ResourceNodeKind::PineTree)];
-        let items = [STONE_ITEM_ID, IRON_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID];
-        let gained = |world: &mut ServerWorld, node_id: u32, tool: u8| {
-            let before = items.map(|id| held(world, pid, id));
-            world.apply_world_op(&address, OP_HARVEST_NODE, node_id, tool, 0, [0.0; 3]);
-            std::array::from_fn::<i32, 4, _>(|i| held(world, pid, items[i]) - before[i])
-        };
-        for multiplier in [1, 3] {
-            world.battle_rules.gather_multiplier = multiplier;
-            let m = i32::from(multiplier);
-            // [stone, iron, wood, cloth]: every hit pays, not only the last one.
-            assert_eq!(gained(&mut world, 1, 0), [14 * m, 6 * m, 0, 0]);
-            assert_eq!(gained(&mut world, 3, 0), [0, 0, 16 * m, 6 * m]);
-        }
-        // Two hits of 22 each so far; the hatchet (1) takes 42 and the knife (2) takes 30.
-        assert_eq!(world.nodes[0].hp, 150 - 2 * 22);
-        gained(&mut world, 1, 1);
-        assert_eq!(world.nodes[0].hp, 150 - 2 * 22 - 42);
-        gained(&mut world, 1, 2);
-        assert_eq!(world.nodes[0].hp, 150 - 2 * 22 - 42 - 30);
-        gained(&mut world, 1, 1);
-        assert_eq!((world.nodes[0].hp, world.nodes[0].respawn_secs), (0, 30.0));
-        assert!(world.loot_drops.is_empty());
-        assert_eq!(gained(&mut world, 1, 0), [0; 4]);
+    /// Dry ground above the sea level of an empty grid.
+    const GROUND: Vec3 = Vec3::new(0.0, 20.0, 0.0);
 
-        for _ in 0..29 {
-            world.step_and_build_snapshots(1.0);
+    /// A player on flat ground with nothing else on the map.
+    fn gatherer() -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        (world.nodes, world.enemies, world.vehicles, world.loot_drops) = Default::default();
+        world.structures.clear();
+        world.terrain = TerrainColliderGrid::flat_for_tests(GROUND.y);
+        world.players.get_mut(&pid).unwrap().pos = GROUND;
+        world.battle_rules.gather_multiplier = 1;
+        (world, address, pid)
+    }
+
+    /// A whole node of `kind`, `metres` ahead of the player of `gatherer`.
+    fn node_ahead(id: u16, kind: ResourceNodeKind, metres: f32) -> ReplicatedResourceNode {
+        let pos = GROUND + Vec3::Z * metres;
+        ReplicatedResourceNode { id, kind, pos, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0 }
+    }
+
+    /// One swing with `tool` at the middle of the first node.
+    fn swing(world: &mut ServerWorld, address: &SocketAddr, pid: u16, tool: u8) {
+        let player = world.players.get_mut(&pid).unwrap();
+        player.last_swing_tick = None;
+        let hand = crate::world_physics::hand_origin(player.pos, false, false);
+        let node = &world.nodes[0];
+        let middle = node.pos + Vec3::Y * node.kind.collider_height() * 0.5;
+        let direction = (middle - hand).normalize();
+        world.apply_world_op(address, crate::net::protocol::OP_MELEE_SWING, 0, tool, 0, direction.to_array());
+    }
+
+    /// What the player gained of `items` since `before`.
+    fn gained<const N: usize>(world: &ServerWorld, pid: u16, items: [i32; N], before: [i32; N]) -> [i32; N] {
+        std::array::from_fn(|i| held(world, pid, items[i]) - before[i])
+    }
+
+    #[test]
+    fn ten_hand_hits_empty_a_node_for_400() {
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)];
+        assert_eq!(world.nodes[0].hp, 300);
+        let before = held(&world, pid, STONE_ITEM_ID);
+        for hit in 1..=10 {
+            swing(&mut world, &address, pid, 0);
+            assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - before), (300 - 30 * hit, 40 * i32::from(hit)));
         }
+        let respawn = world.nodes[0].respawn_secs;
+        assert!((900.0..=1800.0).contains(&respawn), "{respawn}");
+        swing(&mut world, &address, pid, 0);
+        assert_eq!(held(&world, pid, STONE_ITEM_ID) - before, 400);
+
+        world.step_and_build_snapshots(respawn - 1.0);
         assert_eq!(world.nodes[0].hp, 0);
         world.step_and_build_snapshots(1.0);
-        assert_eq!(world.nodes[0].hp, 150);
+        assert_eq!(world.nodes[0].hp, 300);
+    }
+
+    #[test]
+    fn a_node_gives_400_in_all_whatever_hits_it_and_times_the_gather_multiplier() {
+        let (mut world, address, pid) = gatherer();
+        world.battle_rules.gather_multiplier = 3;
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)];
+        let before = held(&world, pid, STONE_ITEM_ID);
+        // The knife takes 45 of 300, so the seventh hit finds only 30 left.
+        for _ in 0..7 {
+            swing(&mut world, &address, pid, 2);
+        }
+        assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - before), (0, 1200));
+    }
+
+    #[test]
+    fn sulfur_node_gives_sulfur_ore() {
+        use crate::sim::SULFUR_ORE_ITEM_ID;
+        // [stone, iron ingot, sulfur ore, wood, cloth, berry, mushroom]
+        let items = [STONE_ITEM_ID, IRON_ITEM_ID, SULFUR_ORE_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID, 50024, 50025];
+        for (kind, expected) in [
+            (ResourceNodeKind::StoneOre, [40, 0, 0, 0, 0, 0, 0]),
+            (ResourceNodeKind::IronOre, [0, 40, 0, 0, 0, 0, 0]),
+            (ResourceNodeKind::SulfurOre, [0, 0, 40, 0, 0, 0, 0]),
+            (ResourceNodeKind::PineTree, [0, 0, 0, 40, 0, 0, 0]),
+            (ResourceNodeKind::PalmTree, [0, 0, 0, 40, 0, 0, 0]),
+            // One hit picks a plant: cfg.DropItemCfg 3003, 3005 and 3001.
+            (ResourceNodeKind::Nettle, [0, 0, 0, 0, 10, 0, 0]),
+            (ResourceNodeKind::Berry, [0, 0, 0, 0, 0, 3, 0]),
+            (ResourceNodeKind::Mushroom, [0, 0, 0, 0, 0, 0, 3]),
+        ] {
+            let (mut world, address, pid) = gatherer();
+            world.nodes = vec![node_ahead(1, kind, 1.4)];
+            let before = items.map(|id| held(&world, pid, id));
+            swing(&mut world, &address, pid, 0);
+            assert_eq!(gained(&world, pid, items, before), expected, "{kind:?}");
+            assert_eq!(world.nodes[0].hp == 0, kind.plant_id().is_some(), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_held_stone_axe_takes_a_quarter_of_a_node() {
+        use crate::net::protocol::MELEE_HELD_TOOL;
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 2.6)];
+        // Without the axe there is no swing, whatever the client claims.
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55001);
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!(world.nodes[0].hp, 300);
+
+        // cfg.DrawingCfg 57089 needs no bench and no learning.
+        world.gm_grant_local_item(WOOD_ITEM_ID, 50);
+        world.gm_grant_local_item(STONE_ITEM_ID, 25);
+        assert!(accepted(world.apply_craft_request(&address, 1, 57089, 1, -1)));
+        world.step_and_build_snapshots(8.1);
+        assert_eq!(held(&world, pid, 55001), 1);
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55001);
+        world.players.get_mut(&pid).unwrap().pos = GROUND;
+        let stone_left = held(&world, pid, STONE_ITEM_ID);
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - stone_left), (225, 100));
+    }
+
+    #[test]
+    fn a_far_harvest_is_ignored() {
+        use crate::net::protocol::OP_HARVEST_NODE;
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 10.0)];
+        let bag = world.players[&pid].inventory.clone();
+        // Out of a hand's reach, and a report without a shot does nothing.
+        swing(&mut world, &address, pid, 0);
+        let on_node = world.nodes[0].pos + Vec3::Y;
+        world.apply_world_op(&address, OP_HARVEST_NODE, 1, 1, 0, on_node.to_array());
+        assert_eq!((world.nodes[0].hp, &world.players[&pid].inventory), (300, &bag));
+    }
+
+    #[test]
+    fn a_gun_harvest_takes_a_queued_shot() {
+        use crate::net::protocol::OP_HARVEST_NODE;
+        let (mut world, address, pid) = gunner_world(AKM);
+        world.battle_rules.gather_multiplier = 1;
+        let at = world.players[&pid].pos + Vec3::Z * 10.0;
+        let mut node = node_ahead(1, ResourceNodeKind::StoneOre, 0.0);
+        node.pos = at;
+        world.nodes = vec![node];
+        world.structures.clear();
+        let stone = held(&world, pid, STONE_ITEM_ID);
+        let report = |world: &mut ServerWorld, point: Vec3| {
+            world.apply_world_op(&address, OP_HARVEST_NODE, 1, 0, 0, point.to_array());
+        };
+        fire(&mut world, &address, AKM);
+        // A point nowhere near the node leaves it and the shot.
+        report(&mut world, at + Vec3::X * 5.0);
+        assert_eq!((world.nodes[0].hp, world.players[&pid].shots.len()), (300, 1));
+        report(&mut world, at + Vec3::Y);
+        report(&mut world, at + Vec3::Y);
+        assert_eq!((world.nodes[0].hp, world.players[&pid].shots.len()), (240, 0));
+        assert_eq!(held(&world, pid, STONE_ITEM_ID) - stone, 80);
+        // The pellets of one shot gather once.
+        fire(&mut world, &address, AKM);
+        world.players.get_mut(&pid).unwrap().shots[0].hits = 8;
+        report(&mut world, at + Vec3::Y);
+        report(&mut world, at + Vec3::Y);
+        assert_eq!(world.nodes[0].hp, 180);
     }
 
     #[test]
     fn a_box_pays_its_table_and_exp_only_when_it_breaks_and_stands_again() {
-        use crate::net::protocol::OP_HARVEST_NODE;
         use crate::sim::RIFLE_AMMO_ITEM_ID;
-        let (mut world, address, pid) = world_with_player();
-        (world.enemies, world.vehicles, world.loot_drops) = Default::default();
-        world.battle_rules.gather_multiplier = 1;
-        world.box_respawn_secs = [5.0, 5.0];
-        // A toolbox has 1 HP, a red barrel 96 [observed cfg.BoxCfg], and a hit takes 22.
-        let node = |id, kind: ResourceNodeKind| ReplicatedResourceNode {
-            id, kind, pos: world.players[&pid].pos, yaw: 0.0, hp: kind.max_hp(), max_hp: kind.max_hp(), respawn_secs: 0.0,
-        };
-        world.nodes = vec![node(1, ResourceNodeKind::LootBox(2)), node(2, ResourceNodeKind::LootBox(5))];
+        let (mut world, address, pid) = gatherer();
+        world.node_respawn_secs = [5.0, 5.0];
+        // A toolbox has 1 HP, a red barrel 96 [observed cfg.BoxCfg], and a hand takes 22.
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::LootBox(2), 1.2), node_ahead(2, ResourceNodeKind::LootBox(5), 1.2)];
         assert_eq!([world.nodes[0].hp, world.nodes[1].hp], [1, 96]);
-        let hit = |world: &mut ServerWorld, id| world.apply_world_op(&address, OP_HARVEST_NODE, id, 0, 0, [0.0; 3]);
+        // A swing reaches the first box that stands.
+        let hit = |world: &mut ServerWorld, id: u16| {
+            let index = world.nodes.iter().position(|node| node.id == id).unwrap();
+            world.nodes.swap(0, index);
+            swing(world, &address, pid, 0);
+            world.nodes.swap(0, index);
+        };
         let exp = world.players[&pid].battle_exp;
         let parts = held(&world, pid, 50030);
         let rounds = held(&world, pid, RIFLE_AMMO_ITEM_ID);

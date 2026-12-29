@@ -2804,6 +2804,32 @@ pub struct AirDropBoxCfgEntry {
     pub unlock_time: i32,
 }
 
+/// An ore node of `cfg.MineCfg.json`.
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct MineCfgEntry {
+    #[serde(default)]
+    pub id: i32,
+    /// The original's name, a key of `cfg.MultiLanguageCfg`.
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub hp: i32,
+}
+
+/// A wild plant of `cfg.CutPlantCfg.json`.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CutPlantCfgEntry {
+    #[serde(default)]
+    pub id: i32,
+    /// The original's name, a key of `cfg.MultiLanguageCfg`.
+    #[serde(default)]
+    pub name: String,
+    /// The `cfg.DropItemCfg` table it gives.
+    #[serde(default)]
+    pub drop_id: i32,
+}
+
 /// A breakable box or barrel of `cfg.BoxCfg.json`.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

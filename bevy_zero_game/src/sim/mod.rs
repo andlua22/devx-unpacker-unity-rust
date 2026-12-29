@@ -48,6 +48,7 @@ pub(crate) const WOOD_ITEM_ID: i32 = 50001;
 pub(crate) const CLOTH_ITEM_ID: i32 = 50003;
 pub(crate) const STONE_ITEM_ID: i32 = 50006;
 pub(crate) const IRON_ITEM_ID: i32 = 50008;
+pub(crate) const SULFUR_ORE_ITEM_ID: i32 = 50014;
 pub(crate) const RIFLE_AMMO_ITEM_ID: i32 = 53202;
 pub(crate) const BANDAGE_ITEM_ID: i32 = 55101;
 pub(crate) const MAX_GENERATED_DROPS: usize = 32;

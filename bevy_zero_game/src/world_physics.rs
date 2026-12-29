@@ -515,10 +515,32 @@ pub const LOOT_BOXES: [LootBoxSpec; 8] = [
 pub enum ResourceNodeKind {
     PineTree,
     PalmTree,
-    OreBoulder,
+    StoneOre,
+    IronOre,
+    SulfurOre,
+    Nettle,
+    Berry,
+    Mushroom,
     /// An index into [`LOOT_BOXES`].
     LootBox(u8),
 }
+
+/// [observed cfg.TreeCfg] The HP of every tree row.
+const TREE_HP: u16 = 300;
+/// [designed] One hit picks a plant: `cfg.CutPlantCfg` has no HP.
+const PLANT_HP: u16 = 1;
+
+/// Every kind of node but the boxes of [`LOOT_BOXES`].
+pub const RESOURCE_KINDS: [ResourceNodeKind; 8] = [
+    ResourceNodeKind::PineTree,
+    ResourceNodeKind::PalmTree,
+    ResourceNodeKind::StoneOre,
+    ResourceNodeKind::IronOre,
+    ResourceNodeKind::SulfurOre,
+    ResourceNodeKind::Nettle,
+    ResourceNodeKind::Berry,
+    ResourceNodeKind::Mushroom,
+];
 
 impl ResourceNodeKind {
     pub fn loot_box(self) -> Option<&'static LootBoxSpec> {
@@ -528,12 +550,51 @@ impl ResourceNodeKind {
         }
     }
 
-    /// A box is named by `cfg.BoxCfg`, in the language of `l10n`.
+    /// The `cfg.MineCfg` row of an ore node [observed names].
+    pub fn mine_id(self) -> Option<i32> {
+        match self {
+            Self::StoneOre => Some(10001),
+            Self::IronOre => Some(10005),
+            Self::SulfurOre => Some(10003),
+            _ => None,
+        }
+    }
+
+    /// The `cfg.CutPlantCfg` row of a wild plant [observed].
+    pub fn plant_id(self) -> Option<i32> {
+        match self {
+            Self::Mushroom => Some(1),
+            Self::Nettle => Some(3),
+            Self::Berry => Some(5),
+            _ => None,
+        }
+    }
+
+    /// A player walks through a plant.
+    pub fn blocks_movement(self) -> bool {
+        self.plant_id().is_none()
+    }
+
+    /// Whether the model comes with meshes that are not its body, such as a blob shadow.
+    pub fn has_helper_meshes(self) -> bool {
+        self.mine_id().is_some() || self.loot_box().is_some()
+    }
+
+    /// Ores, plants and boxes are named by their cfg rows, in the language of `l10n`.
     pub fn label(self, l10n: &LocalizationDb) -> String {
         match self {
             Self::PineTree => "Pine Tree".to_owned(),
             Self::PalmTree => "Palm Tree".to_owned(),
-            Self::OreBoulder => "Ore Boulder".to_owned(),
+            Self::StoneOre | Self::IronOre | Self::SulfurOre => {
+                let tables = GameTables::shared();
+                let row = tables.mines.iter().find(|row| Some(row.id) == self.mine_id());
+                row.map_or_else(|| "Ore".to_owned(), |row| l10n.tr(&row.name).to_owned())
+            }
+            Self::Nettle | Self::Berry | Self::Mushroom => {
+                let tables = GameTables::shared();
+                let row = tables.cut_plants.iter().find(|row| Some(row.id) == self.plant_id());
+                row.map_or_else(|| "Plant".to_owned(), |row| l10n.tr(&row.name).to_owned())
+            }
             Self::LootBox(_) => {
                 let tables = GameTables::shared();
                 let row = self
@@ -548,7 +609,12 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree => "world_prefabs/tree_tongyongshu_02.glb",
             Self::PalmTree => "world_prefabs/tree_yezishu_01.glb",
-            Self::OreBoulder => "world_prefabs/stone_shamo_08_lod0.glb",
+            Self::StoneOre => "world_prefabs/ore_yanshikuang_01.glb",
+            Self::IronOre => "world_prefabs/ore_tiekuang_01.glb",
+            Self::SulfurOre => "world_prefabs/ore_liuhuangkuang_01.glb",
+            Self::Nettle => "world_prefabs/plant_mianhua_01.glb",
+            Self::Berry => "world_prefabs/plant_yeguo_01.glb",
+            Self::Mushroom => "world_prefabs/plant_mogu_01.glb",
             Self::LootBox(_) => self.loot_box().map_or(LOOT_BOXES[0].model, |spec| spec.model),
         }
     }
@@ -556,7 +622,10 @@ impl ResourceNodeKind {
     pub fn collider_radius(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 0.75,
-            Self::OreBoulder => 1.35,
+            // From the bounds of the models.
+            Self::StoneOre | Self::IronOre | Self::SulfurOre => 0.9,
+            Self::Nettle | Self::Berry => 0.5,
+            Self::Mushroom => 0.3,
             Self::LootBox(_) => self.loot_box().map_or(0.5, |spec| spec.radius),
         }
     }
@@ -564,15 +633,22 @@ impl ResourceNodeKind {
     pub fn collider_height(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 4.2,
-            Self::OreBoulder => 2.1,
+            Self::StoneOre | Self::IronOre | Self::SulfurOre => 1.6,
+            Self::Nettle | Self::Berry => 0.9,
+            Self::Mushroom => 0.35,
             Self::LootBox(_) => self.loot_box().map_or(1.0, |spec| spec.height),
         }
     }
 
     pub fn max_hp(self) -> u16 {
         match self {
-            Self::PineTree | Self::PalmTree => 120,
-            Self::OreBoulder => 150,
+            Self::PineTree | Self::PalmTree => TREE_HP,
+            Self::Nettle | Self::Berry | Self::Mushroom => PLANT_HP,
+            Self::StoneOre | Self::IronOre | Self::SulfurOre => {
+                let tables = GameTables::shared();
+                let row = tables.mines.iter().find(|row| Some(row.id) == self.mine_id());
+                row.map_or(1, |row| row.hp.clamp(1, i32::from(u16::MAX)) as u16)
+            }
             Self::LootBox(_) => {
                 let tables = GameTables::shared();
                 let row = self
@@ -813,6 +889,15 @@ pub struct ReplicatedResourceNode {
     pub hp: u16,
     pub max_hp: u16,
     pub respawn_secs: f32,
+}
+
+impl ReplicatedResourceNode {
+    /// The point of the node's box nearest to `point`.
+    pub fn closest_point(&self, point: Vec3) -> Vec3 {
+        let r = self.kind.collider_radius();
+        let h = self.kind.collider_height();
+        point.clamp(self.pos + Vec3::new(-r, 0.0, -r), self.pos + Vec3::new(r, h, r))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1414,7 +1499,7 @@ pub fn step_player_kinematics(
     }
 
     for node in nodes {
-        if node.hp == 0 || pos.y + 1.68 <= node.pos.y || pos.y >= node.pos.y + node.kind.collider_height() {
+        if node.hp == 0 || !node.kind.blocks_movement() || pos.y + 1.68 <= node.pos.y || pos.y >= node.pos.y + node.kind.collider_height() {
             continue;
         }
         let r_sum = radius + node.kind.collider_radius();
@@ -1730,6 +1815,8 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
     let mut next_id = 1_u16;
     let hub = terrain.spawn_xz;
     let sea_y = terrain.sea_level_y;
+    // Which ore stands on an ore spot, the same on the server and on every client.
+    let mut ore_rng = LootRng::new(ORE_SEED ^ u64::from(terrain.map_id.unsigned_abs()));
     // Place deterministic rings around the active map's spawn hub + clear central meadow for base building.
     for ring in 1..=9 {
         let count = 6 + ring * 3;
@@ -1753,12 +1840,12 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                 6 => match (ring + i) % 8 {
                     0 | 3 | 6 => ResourceNodeKind::PalmTree,
                     1 | 4 => ResourceNodeKind::PineTree,
-                    2 | 5 => ResourceNodeKind::OreBoulder,
+                    2 | 5 => ResourceNodeKind::StoneOre,
                     _ => continue,
                 },
                 3 => match (ring + i) % 8 {
                     0 | 3 => ResourceNodeKind::PineTree,
-                    1 | 4 => ResourceNodeKind::OreBoulder,
+                    1 | 4 => ResourceNodeKind::StoneOre,
                     2 | 5 => continue,
                     _ => ResourceNodeKind::PalmTree,
                 },
@@ -1766,14 +1853,14 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                     if y < sea_y + 6.0 {
                         match (ring + i) % 5 {
                             0..=2 => ResourceNodeKind::PalmTree,
-                            3 => ResourceNodeKind::OreBoulder,
+                            3 => ResourceNodeKind::StoneOre,
                             _ => continue,
                         }
                     } else {
                         match (ring + i) % 7 {
                             0 | 3 => ResourceNodeKind::PineTree,
                             1 | 4 => ResourceNodeKind::PalmTree,
-                            2 | 5 => ResourceNodeKind::OreBoulder,
+                            2 | 5 => ResourceNodeKind::StoneOre,
                             _ => continue,
                         }
                     }
@@ -1781,10 +1868,11 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                 _ => match (ring + i) % 7 {
                     0 | 3 => ResourceNodeKind::PineTree,
                     1 | 4 => ResourceNodeKind::PalmTree,
-                    2 | 5 => ResourceNodeKind::OreBoulder,
+                    2 | 5 => ResourceNodeKind::StoneOre,
                     _ => continue,
                 },
             };
+            let kind = if kind == ResourceNodeKind::StoneOre { ore_kind(&mut ore_rng) } else { kind };
             nodes.push(ReplicatedResourceNode {
                 id: next_id,
                 kind,
@@ -1824,10 +1912,11 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                         match (ix + iz) % 7 {
                             0 | 3 => ResourceNodeKind::PineTree,
                             1 | 4 => ResourceNodeKind::PalmTree,
-                            2 | 5 => ResourceNodeKind::OreBoulder,
+                            2 | 5 => ResourceNodeKind::StoneOre,
                             _ => continue,
                         }
                     };
+                    let kind = if kind == ResourceNodeKind::StoneOre { ore_kind(&mut ore_rng) } else { kind };
                     let yaw = ((ix * 19 + iz * 53) % 360) as f32 * 0.01745;
                     nodes.push(ReplicatedResourceNode {
                         id: next_id,
@@ -1843,40 +1932,89 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
             }
         }
     }
-    place_loot_boxes(terrain, &mut nodes, next_id);
+    next_id = place_loot_boxes(terrain, &mut nodes, next_id);
+    place_plants(terrain, &mut nodes, next_id);
     nodes
+}
+
+/// Seeds of the rolls that lay out a map. [designed]
+const ORE_SEED: u64 = 0x1_0000_0000;
+const PLANT_SEED: u64 = 0x2_0000_0000;
+
+/// [designed] What stands on an ore spot, in percent: stone 50, iron 30, sulfur the rest.
+fn ore_kind(rng: &mut LootRng) -> ResourceNodeKind {
+    match rng.below(100) {
+        0..50 => ResourceNodeKind::StoneOre,
+        50..80 => ResourceNodeKind::IronOre,
+        _ => ResourceNodeKind::SulfurOre,
+    }
 }
 
 /// [designed] Loot boxes on a map: the first ones round the hub, the rest over the
 /// whole map. The original's places are unknown.
 const BOXES_PER_MAP: usize = 60;
 const BOXES_NEAR_HUB: usize = 16;
-/// [designed] The nearest and farthest a box near the hub stands from it, in metres.
-const BOX_HUB_RING: (f32, f32) = (24.0, 200.0);
+/// [designed] The nearest and farthest a box or plant near the hub stands from it, in metres.
+const HUB_RING: (f32, f32) = (24.0, 200.0);
 /// [designed] The kinds in the order they are placed, as indices into [`LOOT_BOXES`]:
 /// every kind stands near the hub, and the senior ammo crate is the rarest.
 const BOX_ORDER: [u8; 15] = [0, 2, 5, 1, 3, 4, 7, 0, 2, 5, 3, 1, 7, 4, 6];
+/// [designed] Wild plants on a map, the three kinds in equal parts, placed as the boxes are.
+/// The original's plants come from its server, so their places are unknown.
+const PLANTS_PER_MAP: usize = 60;
+const PLANTS_NEAR_HUB: usize = 18;
+const PLANT_KINDS: [ResourceNodeKind; 3] =
+    [ResourceNodeKind::Nettle, ResourceNodeKind::Berry, ResourceNodeKind::Mushroom];
 
-/// Adds the loot boxes of a map to `nodes`, the same on the server and on every client.
+/// Adds the loot boxes of a map to `nodes` and returns the next free id.
 fn place_loot_boxes(
     terrain: &TerrainColliderGrid,
     nodes: &mut Vec<ReplicatedResourceNode>,
+    next_id: u16,
+) -> u16 {
+    let seed = u64::from(terrain.map_id.unsigned_abs());
+    scatter(terrain, nodes, next_id, seed, (BOXES_PER_MAP, BOXES_NEAR_HUB), |index| {
+        ResourceNodeKind::LootBox(BOX_ORDER[index % BOX_ORDER.len()])
+    })
+}
+
+/// Adds the wild plants of a map to `nodes` and returns the next free id.
+fn place_plants(
+    terrain: &TerrainColliderGrid,
+    nodes: &mut Vec<ReplicatedResourceNode>,
+    next_id: u16,
+) -> u16 {
+    let seed = PLANT_SEED ^ u64::from(terrain.map_id.unsigned_abs());
+    scatter(terrain, nodes, next_id, seed, (PLANTS_PER_MAP, PLANTS_NEAR_HUB), |index| {
+        PLANT_KINDS[index % PLANT_KINDS.len()]
+    })
+}
+
+/// Puts up to `count` nodes on dry, level ground clear of the other nodes, the first
+/// `near` of them round the hub and outside the base's clearing; `kind_of` names each
+/// by its index. The same on the server and on every client.
+fn scatter(
+    terrain: &TerrainColliderGrid,
+    nodes: &mut Vec<ReplicatedResourceNode>,
     mut next_id: u16,
-) {
-    let mut rng = LootRng::new(u64::from(terrain.map_id.unsigned_abs()));
+    seed: u64,
+    (count, near): (usize, usize),
+    kind_of: impl Fn(usize) -> ResourceNodeKind,
+) -> u16 {
+    let mut rng = LootRng::new(seed);
     let hub = terrain.spawn_xz;
     let low = terrain.min_xz.max(Vec2::splat(-4800.0));
     let high = terrain.max_xz.min(Vec2::splat(4800.0));
     let base = terrain.map_id == BASE_MAP_ID;
-    let near_min = if base { BOX_HUB_RING.0.max(BASE_CLEAR_RADIUS + 1.0) } else { BOX_HUB_RING.0 };
+    let near_min = if base { HUB_RING.0.max(BASE_CLEAR_RADIUS + 1.0) } else { HUB_RING.0 };
     let mut placed = 0;
-    for _ in 0..BOXES_PER_MAP * 200 {
-        if placed == BOXES_PER_MAP {
+    for _ in 0..count * 200 {
+        if placed == count {
             break;
         }
-        let at = if placed < BOXES_NEAR_HUB {
+        let at = if placed < near {
             let angle = rng.unit() * std::f32::consts::TAU;
-            let radius = near_min + rng.unit() * (BOX_HUB_RING.1 - near_min);
+            let radius = near_min + rng.unit() * (HUB_RING.1 - near_min);
             hub + Vec2::from_angle(angle) * radius
         } else {
             low + Vec2::new(rng.unit(), rng.unit()) * (high - low)
@@ -1894,7 +2032,7 @@ fn place_loot_boxes(
         {
             continue;
         }
-        let kind = ResourceNodeKind::LootBox(BOX_ORDER[placed % BOX_ORDER.len()]);
+        let kind = kind_of(placed);
         nodes.push(ReplicatedResourceNode {
             id: next_id,
             kind,
@@ -1907,6 +2045,7 @@ fn place_loot_boxes(
         next_id = next_id.saturating_add(1);
         placed += 1;
     }
+    next_id
 }
 
 /// Deterministic Phase 4 patrol monster & Port War-Mech boss spawns around walkable island terrain.
@@ -4229,11 +4368,25 @@ mod tests {
             assert_eq!(ids.len(), nodes.len(), "map {map_id}");
             let boxes: Vec<_> = nodes.iter().filter(|node| node.kind.loot_box().is_some()).collect();
             assert_eq!(boxes.len(), BOXES_PER_MAP, "map {map_id}");
-            let near = boxes.iter().filter(|node| node.pos.xz().distance(grid.spawn_xz) <= BOX_HUB_RING.1);
+            let near = boxes.iter().filter(|node| node.pos.xz().distance(grid.spawn_xz) <= HUB_RING.1);
             assert!(near.count() >= BOXES_NEAR_HUB, "map {map_id}");
             if map_id == BASE_MAP_ID {
                 assert!(boxes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS));
             }
+            for kind in RESOURCE_KINDS {
+                // The beginner island has trees, ore and plants too.
+                assert!(nodes.iter().any(|node| node.kind == kind), "map {map_id} {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_resource_kind_has_its_model_and_hp() {
+        for kind in RESOURCE_KINDS {
+            assert!(resolve_assets_root().join(kind.glb_asset_path()).is_file(), "{}", kind.glb_asset_path());
+            // cfg.TreeCfg and cfg.MineCfg give 300; one hit picks a plant.
+            assert_eq!(kind.max_hp(), if kind.plant_id().is_some() { 1 } else { 300 }, "{kind:?}");
+            assert!(!["Ore", "Plant"].contains(&kind.label(&LocalizationDb::default()).as_str()), "{kind:?}");
         }
     }
 

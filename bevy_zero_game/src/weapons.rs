@@ -443,7 +443,11 @@ impl GunCatalog {
             .iter()
             .filter_map(|preset| Some((u16::try_from(preset.id).ok()?, preset.prop_idx?)))
             .collect();
-        for (id, stem) in [(51011, None), (51015, None), (HotbarItem::BUILD_TOOL, Some("wq_jianzaochui"))] {
+        let tools = crate::survival::GATHER_TOOL_IDS.into_iter().filter_map(|id| u16::try_from(id).ok());
+        for (id, stem) in [(51011, None), (51015, None), (HotbarItem::BUILD_TOOL, Some("wq_jianzaochui"))]
+            .into_iter()
+            .chain(tools.map(|id| (id, None)))
+        {
             let name = stem.map(str::to_owned).or_else(|| {
                 configs
                     .item_cfgs
@@ -985,7 +989,12 @@ fn handle_weapon_and_gun_input_system(
     }
 
     let active_item = ctx.survival.active_item();
-    let tool_code = match active_item { HotbarItem::Hammer => 1, HotbarItem::Knife => 2, _ => 0 };
+    let tool_code = match active_item {
+        HotbarItem::Hammer => 1,
+        HotbarItem::Knife => 2,
+        HotbarItem::Tool(_) => crate::net::protocol::MELEE_HELD_TOOL,
+        _ => 0,
+    };
     if ctx.survival.in_water || ctx.hand.active_tool_code != tool_code || matches!(active_item, HotbarItem::Firearm(_) | HotbarItem::Build(_) | HotbarItem::QuickItem(_)) {
         ctx.hand.pending_hit_secs = 0.0;
     }
@@ -1179,11 +1188,22 @@ fn handle_weapon_and_gun_input_system(
                 preset.stats.recoil_horiz_deg * sign,
             );
         }
-    } else if !ctx.survival.in_water && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Empty) {
+    } else if !ctx.survival.in_water
+        && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) | HotbarItem::Empty)
+    {
         use crate::world_physics::ResourceNodeKind;
         let auto_harvest = ctx.survival.auto_gather && ctx.survival.gather_target.is_some_and(|kind| {
-            let key = match kind { ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => "Gather_scp_resource_0",
-                ResourceNodeKind::OreBoulder => "Gather_scp_resource_1", ResourceNodeKind::LootBox(_) => "Gather_scp_collect_0" };
+            // [designed] The boxes of the settings page: wood, stone, sulfur, iron ore,
+            // cloth, then supplies and food.
+            let key = match kind {
+                ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => "Gather_scp_resource_0",
+                ResourceNodeKind::StoneOre => "Gather_scp_resource_1",
+                ResourceNodeKind::SulfurOre => "Gather_scp_resource_2",
+                ResourceNodeKind::IronOre => "Gather_scp_resource_3",
+                ResourceNodeKind::Nettle => "Gather_scp_resource_5",
+                ResourceNodeKind::Berry | ResourceNodeKind::Mushroom => "Gather_scp_collect_3",
+                ResourceNodeKind::LootBox(_) => "Gather_scp_collect_0",
+            };
             crate::settings::setting_value(&ctx.profile, key) > 0.5
         });
         if (ctx.actions.down(21) || auto_harvest)
@@ -1404,9 +1424,8 @@ fn step_bullets_system(
                                     crate::world_physics::ResourceNodeKind::PineTree
                                     | crate::world_physics::ResourceNodeKind::PalmTree,
                                 ) => shared.decal_wood_mat.clone(),
-                                Some(crate::world_physics::ResourceNodeKind::OreBoulder) => {
-                                    shared.decal_scorch_mat.clone()
-                                }
+                                Some(kind) if kind.mine_id().is_some() => shared.decal_scorch_mat.clone(),
+                                Some(kind) if kind.plant_id().is_some() => shared.decal_wood_mat.clone(),
                                 _ => shared.decal_metal_mat.clone(),
                             };
                             Some((mat, 0.21))
@@ -1480,9 +1499,8 @@ fn step_bullets_system(
                                     crate::world_physics::ResourceNodeKind::PineTree
                                     | crate::world_physics::ResourceNodeKind::PalmTree,
                                 ) => (14, "wood"),
-                                Some(crate::world_physics::ResourceNodeKind::OreBoulder) => {
-                                    (15, "stone")
-                                }
+                                Some(kind) if kind.mine_id().is_some() => (15, "stone"),
+                                Some(kind) if kind.plant_id().is_some() => (14, "wood"),
                                 _ => (6, "metal"),
                             };
                             ctx.fx

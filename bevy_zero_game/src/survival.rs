@@ -7,12 +7,17 @@ use crate::crafting::{CraftContext, CraftMode};
 
 use crate::world_physics::BuildPieceKind;
 
+/// The gathering tools that can be held and swung: the stone, iron and refined axe.
+pub const GATHER_TOOL_IDS: [i32; 3] = [55001, 55002, 55003];
+
 /// Action/item bound to each `[1..7]` quick-slot or dedicated build mode in `BattlePanel`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HotbarItem {
     Firearm(i32),
     Hammer,
     Knife,
+    /// One of [`GATHER_TOOL_IDS`].
+    Tool(i32),
     Build(BuildPieceKind),
     QuickItem(i32),
     Empty,
@@ -23,7 +28,7 @@ impl HotbarItem {
 
     pub fn held_id(self) -> u16 {
         match self {
-            Self::Firearm(id) => u16::try_from(id).unwrap_or_default(),
+            Self::Firearm(id) | Self::Tool(id) => u16::try_from(id).unwrap_or_default(),
             Self::Hammer => 51011,
             Self::Knife => 51015,
             Self::Build(_) => Self::BUILD_TOOL,
@@ -60,6 +65,7 @@ impl HotbarItem {
             Self::Firearm(_) => "Firearm",
             Self::Hammer => "Hammer",
             Self::Knife => "Knife",
+            Self::Tool(_) => "Tool",
             Self::Build(kind) => kind.label(),
             Self::QuickItem(_) => "Quick Supply",
             Self::Empty => "Empty",
@@ -295,6 +301,7 @@ impl SurvivalSessionState {
                 }
                 Some(51011) => HotbarItem::Hammer,
                 Some(51015) => HotbarItem::Knife,
+                Some(id) if GATHER_TOOL_IDS.contains(&id) => HotbarItem::Tool(id),
                 Some(id) => HotbarItem::QuickItem(id),
                 None => HotbarItem::Empty,
             }

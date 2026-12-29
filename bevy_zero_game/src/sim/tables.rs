@@ -7,9 +7,9 @@ use std::sync::{Arc, OnceLock};
 use serde::Deserialize;
 
 use crate::config::{
-    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, DecodedOcFile,
-    DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
-    MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
+    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry,
+    DecodedOcFile, DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
+    MineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
 };
 
@@ -32,6 +32,8 @@ pub(crate) struct GameTables {
     pub air_drop_boxes: Vec<AirDropBoxCfgEntry>,
     pub drop_items: Vec<DropItemCfgEntry>,
     pub drop_details: Vec<DropItemDetailCfgEntry>,
+    pub mines: Vec<MineCfgEntry>,
+    pub cut_plants: Vec<CutPlantCfgEntry>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -79,6 +81,8 @@ impl GameTables {
             air_drop_boxes: rows(dir, "cfg.AirDropBoxCfg.json", &mut warnings),
             drop_items: rows(dir, "cfg.DropItemCfg.json", &mut warnings),
             drop_details: rows(dir, "cfg.DropItemDetailCfg.json", &mut warnings),
+            mines: rows(dir, "cfg.MineCfg.json", &mut warnings),
+            cut_plants: rows(dir, "cfg.CutPlantCfg.json", &mut warnings),
             warnings,
         }
     }

@@ -341,6 +341,9 @@ impl BagAction {
     }
 }
 pub const OP_MELEE_SWING: u8 = 26;
+/// The `param_a` of `OP_MELEE_SWING` for the gathering tool in the player's hand; 0 is the
+/// empty hand, 1 the hammer, 2 the knife.
+pub const MELEE_HELD_TOOL: u8 = 3;
 pub const OP_HIT_VEHICLE: u8 = 27;
 pub const OP_RESET_VEHICLE: u8 = 28;
 /// An explosive shot went off at `pos`.

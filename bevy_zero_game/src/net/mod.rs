@@ -64,6 +64,14 @@ mod tests {
     use super::transport::{ClientLinkPhase, NetClientState, NetServerHandle};
     use super::*;
 
+    /// Stands node 1 as a tree within a swing of `pid` along +Z.
+    fn tree_ahead(world: &mut transport::ServerWorld, pid: u16) {
+        let kind = crate::world_physics::ResourceNodeKind::PineTree;
+        let pos = world.players[&pid].pos + Vec3::Z * 1.5;
+        let node = world.nodes.iter_mut().find(|node| node.id == 1).unwrap();
+        (node.kind, node.pos, node.hp, node.max_hp) = (kind, pos, kind.max_hp(), kind.max_hp());
+    }
+
     #[test]
     fn enforces_100_player_server_capacity_and_loopback_handshake() {
         let server = NetServerHandle::bind("127.0.0.1:0", "LoopbackTest100")
@@ -256,11 +264,13 @@ mod tests {
 
         // A lv2 foundation takes 300 stone (cfg.BuildPart 24001); the starter inventory has 60.
         app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(50006, 300);
+        let pid = app.world().resource::<NetClientState>().local_player_id.unwrap();
+        tree_ahead(&mut app.world_mut().resource_mut::<NetServerHandle>().world, pid);
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_world_op(protocol::OP_UPGRADE_BUILD, found_id, 0, 0, Vec3::ZERO);
             client.send_world_op(protocol::OP_TOGGLE_DOOR, door_id, 0, 0, Vec3::ZERO);
-            client.send_world_op(protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO);
+            client.send_world_op(protocol::OP_MELEE_SWING, 0, 0, 0, Vec3::Z);
         }
         for _ in 0..10 {
             app.update();
@@ -524,7 +534,7 @@ mod tests {
             );
         }
 
-        // Phase 1 & 2: Building + rotate + upgrade + repair + harvest + Bosses/Vehicles over UDP.
+        // Phase 1 & 2: Building + rotate + upgrade + repair + Bosses/Vehicles over UDP.
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_place_build(
@@ -532,7 +542,6 @@ mod tests {
                 0,
                 Vec3::new(0.0, 18.0, -4.0),
             );
-            client.send_world_op(protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO);
             // Phase 3: Crouch + Aim + Gun flags + Reload + SpendAmmo + HitEnemy.
             client.send_input(
                 [0.0, 0.5],
@@ -795,7 +804,6 @@ mod tests {
             client_bs.poll_receive(&ticket.account_name, "3.14.0.0", 0);
             victim_sock.poll_receive("Victim", "3.14.0.0", 0);
         }
-        client_bs.send_world_op(protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO);
         // Deliver real BsSessionLogin(ticket) over UDP socket from client_bs -> pve_bs!
         client_bs.send_kind(protocol::PacketKind::BsSessionLogin(ticket));
         let victim_id = victim_sock.local_player_id.unwrap();
@@ -830,12 +838,13 @@ mod tests {
             .accept_or_reject_client(f2, "Target".into())
             .unwrap();
         let wood_before = frenzy_bs.world.players[&f1_id].wood();
+        tree_ahead(&mut frenzy_bs.world, f1_id);
         frenzy_bs
             .world
-            .apply_world_op(&f1, protocol::OP_HARVEST_NODE, 1, 1, 0, Vec3::ZERO.into());
+            .apply_world_op(&f1, protocol::OP_MELEE_SWING, 0, 0, 0, Vec3::Z.into());
         let wood_after = frenzy_bs.world.players[&f1_id].wood();
         let frenzy_gain = wood_after - wood_before;
-        assert_eq!(frenzy_gain, 16 * 3, "Frenzy mode must yield 3x wood per swing");
+        assert_eq!(frenzy_gain, 40 * 3, "Frenzy mode must yield 3x wood per swing");
 
         let victim_pos = frenzy_bs.world.players[&f2_id].pos;
         {

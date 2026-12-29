@@ -5,16 +5,20 @@ use bevy::prelude::*;
 use crate::combat_consts::{HitZone, melee_zone_factor};
 use crate::gun_stats::{GunStats, scaled_damage};
 use crate::net::protocol::{
-    NetEffectBroadcast, NetSoundBroadcast, OP_HIT_ENEMY, PLAYER_ANIM_RELOAD, PLAYER_ANIM_SWIM_IDLE,
-    PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, TICK_HZ,
+    MELEE_HELD_TOOL, NetEffectBroadcast, NetSoundBroadcast, OP_HIT_ENEMY, PLAYER_ANIM_RELOAD,
+    PLAYER_ANIM_SWIM_IDLE, PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, TICK_HZ,
 };
 use crate::net::transport::{ServerPlayer, ServerShot, ServerWorld};
+use crate::sim::gathering::{NODE_HIT_SLACK_M, NodeHit};
+use crate::survival::GATHER_TOOL_IDS;
 use crate::sim::{
     BLAST_EDGE_LOSS, DamageKind, DamageSource, HIT_RADIUS_M, IRON_ITEM_ID, MAX_PENDING_SHOTS,
     RIFLE_AMMO_ITEM_ID, SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, VEHICLE_HIT_FACTOR, WOOD_ITEM_ID,
 };
 use crate::world_physics::{LootDropKind, PlayerHitbox, WATER_SWIM_DEPTH};
 
+/// [designed] The reach of a swing with the hammer or an axe, in metres.
+const HAMMER_REACH_M: f32 = 2.35;
 /// [designed] How far above the shooter's hand a second path of a shot is tried.
 const MUZZLE_LIFT_M: f32 = 0.15;
 
@@ -83,6 +87,7 @@ impl ServerWorld {
             origin: crate::world_physics::hand_origin(player.pos, player.prone, player.crouch),
             hits: if stats.is_explosive { 1 } else { u16::from(stats.pellets.max(1)) },
             blast: stats.is_explosive,
+            gathered: false,
         });
         true
     }
@@ -98,17 +103,40 @@ impl ServerWorld {
     /// The oldest shot of `pid` that a hit at `point` may use: live, of the asked
     /// kind, in range and with a clear path.
     fn shot_for_hit(&self, pid: u16, point: Vec3, blast: bool) -> Option<(usize, ServerShot)> {
+        self.shot_reaching(pid, point, |shot| shot.blast == blast)
+    }
+
+    /// The oldest live shot of `pid` that `wanted` accepts and that reaches `point`.
+    fn shot_reaching(
+        &self,
+        pid: u16,
+        point: Vec3,
+        wanted: impl Fn(&ServerShot) -> bool,
+    ) -> Option<(usize, ServerShot)> {
         if !point.is_finite() {
             return None;
         }
         self.players.get(&pid)?.shots.iter().copied().enumerate().find(|(_, shot)| {
-            shot.blast == blast
+            wanted(shot)
                 && self.tick.wrapping_sub(shot.tick) <= SHOT_HIT_WINDOW_TICKS
                 && self.gun_stats.get(shot.gun_id).is_some_and(|stats| {
                     shot.origin.distance(point) <= stats.range_m.max(1.0) * 1.15 + 4.0
                         && !self.shot_is_blocked(shot.origin, point, stats)
                 })
         })
+    }
+
+    /// Uses one hit of a queued shot of `pid` that reaches `point` to gather.
+    /// [designed] The pellets of one shot gather once.
+    pub(crate) fn take_gathering_shot(&mut self, pid: u16, point: Vec3) -> bool {
+        let Some((index, _)) = self.shot_reaching(pid, point, |shot| !shot.blast && !shot.gathered) else {
+            return false;
+        };
+        if let Some(shot) = self.players.get_mut(&pid).and_then(|player| player.shots.get_mut(index)) {
+            shot.gathered = true;
+        }
+        self.spend_hit(pid, index);
+        true
     }
 
     fn spend_hit(&mut self, pid: u16, index: usize) {
@@ -214,10 +242,22 @@ impl ServerWorld {
         if player.hp == 0 || self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH
             || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
             || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
-        let (reach, damage) = match tool {
-            0 => (1.65, 12),
-            1 if player.inventory.amount(51011) > 0 => (2.35, self.hand_tools.axe_damage),
-            2 if player.inventory.amount(51015) > 0 => (1.95, self.hand_tools.knife_damage),
+        let held = i32::from(player.held_item_id);
+        let (reach, damage, weapon, node_hit) = match tool {
+            0 => (1.65, 12, 0, NodeHit::Hand),
+            1 if player.inventory.amount(51011) > 0 => {
+                (HAMMER_REACH_M, self.hand_tools.axe_damage, 51011, NodeHit::Hammer)
+            }
+            2 if player.inventory.amount(51015) > 0 => (1.95, self.hand_tools.knife_damage, 51015, NodeHit::Knife),
+            // The tool is the one the server knows to be in the player's hand.
+            MELEE_HELD_TOOL if GATHER_TOOL_IDS.contains(&held) && player.inventory.amount(held) > 0 => {
+                let Some(row) = self.tables.close_weapons.iter().find(|row| row.id == held) else {
+                    return;
+                };
+                let damage = u16::try_from(row.base_damage).unwrap_or(0);
+                // [designed] An axe reaches as far as the hammer.
+                (HAMMER_REACH_M, damage, held, NodeHit::Tool(held))
+            }
             _ => return,
         };
         player.last_swing_tick = Some(self.tick);
@@ -246,10 +286,9 @@ impl ServerWorld {
             return;
         };
         use crate::world_physics::WorldHitTarget;
-        let weapon = match tool { 1 => 51011, 2 => 51015, _ => 0 };
         let source = DamageSource { weapon, ..DamageSource::new(DamageKind::Melee, pid) };
         match hit.target {
-            WorldHitTarget::ResourceNode(id) => self.op_harvest_node(pid, u32::from(id), tool),
+            WorldHitTarget::ResourceNode(id) => self.hit_node(pid, id, node_hit),
             WorldHitTarget::Enemy(id) => self.hit_enemy(source, id, damage),
             WorldHitTarget::Vehicle(id) => self.damage_vehicle(source, id, damage),
             WorldHitTarget::Player(id) if self.battle_rules.pvp_enabled => {
@@ -469,6 +508,17 @@ impl ServerWorld {
         }
         for (id, share) in enemies {
             self.hit_enemy(source, id, scaled_damage(damage, 1.0, share));
+        }
+        // [designed] A rocket gathers the node it goes off on.
+        let struck = self
+            .nodes
+            .iter()
+            .filter(|node| node.hp > 0)
+            .map(|node| (node.closest_point(point).distance(point), node.id))
+            .filter(|(distance, _)| *distance <= NODE_HIT_SLACK_M)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, id)) = struck {
+            self.hit_node(pid, id, NodeHit::Rocket);
         }
     }
 

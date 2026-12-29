@@ -105,13 +105,14 @@ pub(crate) type ArenaFollowCamera = crate::third_person_camera::VThirdPersonCame
 struct SpawnedResourceVisual {
     id: u16,
     depleted: bool,
-    /// The model of a loot box still shows the meshes that are not its body.
+    /// The model of a loot box or ore still shows the meshes that are not its body.
     untrimmed: bool,
 }
 
 /// The model of a loot box has a blob shadow, a shine copy of its body and a low detail
-/// copy, all opaque as exported. They are hidden once the model has spawned.
-fn hide_loot_box_helpers_system(
+/// copy, and an ore has a blob shadow, all opaque as exported. They are hidden once the
+/// model has spawned.
+fn hide_node_helpers_system(
     mut commands: Commands,
     mut boxes_q: Query<(Entity, &mut SpawnedResourceVisual)>,
     children_q: Query<&Children>,
@@ -326,7 +327,7 @@ impl Plugin for InGamePlugin {
             ))
             .add_systems(Update, (
                 sync_resource_nodes_system,
-                hide_loot_box_helpers_system,
+                hide_node_helpers_system,
                 sync_replicated_structures_system,
                 sync_replicated_enemies_system,
                 bind_and_drive_enemy_anims_system,
@@ -357,7 +358,7 @@ impl Plugin for InGamePlugin {
                     handle_ingame_hotkeys_and_actions,
                     crate::weapons::sync_active_equipment.in_set(crate::weapons::ResolveEquipment),
                     sync_resource_nodes_system,
-                    hide_loot_box_helpers_system,
+                    hide_node_helpers_system,
                     sync_replicated_structures_system,
                     sync_replicated_enemies_system,
                     bind_and_drive_enemy_anims_system,
@@ -608,25 +609,12 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             ..default()
         }),
         base_nodes,
-        _pinned_node_scenes: [
-            ctx.asset_server.load(format!(
-                "{}#Scene0",
-                crate::world_physics::ResourceNodeKind::PineTree.glb_asset_path()
-            )),
-            ctx.asset_server.load(format!(
-                "{}#Scene0",
-                crate::world_physics::ResourceNodeKind::PalmTree.glb_asset_path()
-            )),
-            ctx.asset_server.load(format!(
-                "{}#Scene0",
-                crate::world_physics::ResourceNodeKind::OreBoulder.glb_asset_path()
-            )),
-        ]
-        .into_iter()
-        .chain(crate::world_physics::LOOT_BOXES.iter().map(|spec| {
-            ctx.asset_server.load(format!("{}#Scene0", spec.model))
-        }))
-        .collect(),
+        _pinned_node_scenes: crate::world_physics::RESOURCE_KINDS
+            .iter()
+            .map(|kind| kind.glb_asset_path())
+            .chain(crate::world_physics::LOOT_BOXES.iter().map(|spec| spec.model))
+            .map(|path| ctx.asset_server.load(format!("{path}#Scene0")))
+            .collect(),
     });
     spawn_map_landmarks(&mut commands, &ctx.asset_server, &terrain);
     commands.insert_resource(terrain);
@@ -1334,7 +1322,7 @@ fn handle_ingame_hotkeys_and_actions(
     }
     let active_item = ctx.survival.active_item();
     let has_gun = matches!(active_item, HotbarItem::Firearm(_));
-    let is_melee = !ctx.survival.in_water && driving_v.is_none() && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Empty);
+    let is_melee = !ctx.survival.in_water && driving_v.is_none() && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) | HotbarItem::Empty);
     let mut buttons = 0_u16;
     if (has_gun || is_melee) && ctx.actions.held(21) && !modal_open && !any_ui_hovered {
         buttons |= BTN_ATTACK;
@@ -1911,6 +1899,7 @@ fn handle_ingame_hotkeys_and_actions(
         HotbarItem::Firearm(_)
         | HotbarItem::Hammer
         | HotbarItem::Knife
+        | HotbarItem::Tool(_)
         | HotbarItem::QuickItem(_)
         | HotbarItem::Empty => {
             ctx.survival.ghost_valid = false;
@@ -2049,7 +2038,7 @@ fn sync_resource_nodes_system(
             SpawnedResourceVisual {
                 id: node.id,
                 depleted,
-                untrimmed: node.kind.loot_box().is_some(),
+                untrimmed: node.kind.has_helper_meshes(),
             },
             Name::new(format!("ResourceNode_{}", node.id)),
             WorldAssetRoot(h),

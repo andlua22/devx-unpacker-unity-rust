@@ -70,7 +70,7 @@ impl ServerWorld {
         }
         match op {
             protocol::OP_MELEE_SWING => self.resolve_melee(pid, param_a, Vec3::from_array(pos)),
-            protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, param_a),
+            protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, pos),
             protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, pos),
             protocol::OP_HIT_VEHICLE => self.op_hit_vehicle(pid, target_id, pos, vehicle_damage),
             protocol::OP_RESET_VEHICLE => self.op_reset_vehicle(pid, target_id),

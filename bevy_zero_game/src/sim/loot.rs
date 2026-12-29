@@ -26,17 +26,18 @@ pub(crate) const NEVER_DROPPED_IDS: [i32; 5] = [9995, 9996, 9997, 9998, 86300];
 /// [designed] The 5.56 rounds a broken box gives beside its table, until each gun
 /// takes only its own ammunition.
 const BOX_RIFLE_ROUNDS: i32 = 12;
-/// [designed] A broken box stands again after 15 to 30 minutes.
-pub(crate) const BOX_RESPAWN_SECS: [f32; 2] = [15.0 * 60.0, 30.0 * 60.0];
+/// [designed] A broken box, mined ore, felled tree or picked plant stands again after 15 to
+/// 30 minutes; tip 104 of the original says so of its base mode [observed text].
+pub(crate) const NODE_RESPAWN_SECS: [f32; 2] = [15.0 * 60.0, 30.0 * 60.0];
 
-/// The respawn time of a box: the server setting `BEVY_BOX_RESPAWN_SECS`, one number of
-/// seconds, else [`BOX_RESPAWN_SECS`].
-pub(crate) fn box_respawn_setting() -> [f32; 2] {
+/// The respawn time of a node: the server setting `BEVY_BOX_RESPAWN_SECS`, one number of
+/// seconds for boxes and resource nodes alike, else [`NODE_RESPAWN_SECS`].
+pub(crate) fn node_respawn_setting() -> [f32; 2] {
     std::env::var("BEVY_BOX_RESPAWN_SECS")
         .ok()
         .and_then(|value| value.trim().parse::<f32>().ok())
         .filter(|secs| secs.is_finite() && *secs > 0.0)
-        .map_or(BOX_RESPAWN_SECS, |secs| [secs, secs])
+        .map_or(NODE_RESPAWN_SECS, |secs| [secs, secs])
 }
 
 /// cfg.AirDropBoxCfg 2, 超级空投: the plane's crate and the senior landmark crates

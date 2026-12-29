@@ -1256,7 +1256,7 @@ fn update_local_player_controller_system(
             HotbarItem::Firearm(_) => active_gun_cfg
                 .map(WeaponStance::from_gun_cfg)
                 .unwrap_or(WeaponStance::Rifle),
-            HotbarItem::Hammer | HotbarItem::Knife => WeaponStance::Melee,
+            HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) => WeaponStance::Melee,
             HotbarItem::Build(_) | HotbarItem::QuickItem(_) | HotbarItem::Empty => {
                 WeaponStance::Unarmed
             }
@@ -1281,6 +1281,7 @@ fn update_local_player_controller_system(
         let close_cfg = match active_item {
             HotbarItem::Hammer => ctx.configs.close_weapons.iter().find(|c| c.id == 51011),
             HotbarItem::Knife => ctx.configs.close_weapons.iter().find(|c| c.id == 51015),
+            HotbarItem::Tool(id) => ctx.configs.close_weapons.iter().find(|c| c.id == id),
             _ => None,
         };
         let (anim_state, pref_clip, loop_clip) =
@@ -1292,7 +1293,7 @@ fn update_local_player_controller_system(
         driver.has_weapon = !driving
             && matches!(
                 active_item,
-                HotbarItem::Firearm(_) | HotbarItem::Hammer | HotbarItem::Knife
+                HotbarItem::Firearm(_) | HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_)
             );
         driver.speed_norm = if base.move_xz.length_squared() > 0.01 {
             if base.sprinting { 1.35 } else { 0.85 }
