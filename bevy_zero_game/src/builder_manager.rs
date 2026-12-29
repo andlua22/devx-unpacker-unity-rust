@@ -1121,7 +1121,7 @@ mod tests {
         let (configs, l10n) = (GameConfigs::default(), LocalizationDb::default());
         for (kind, need, have) in [
             (BuildPieceKind::Wall, 50, 30),
-            (BuildPieceKind::Workbench, 30, 30),
+            (BuildPieceKind::Workbench, 1, 9),
             (BuildPieceKind::TerritoryCabinet, 1, 1),
         ] {
             let stock = PlacementStock::of(kind, &configs, &l10n, &inventory);

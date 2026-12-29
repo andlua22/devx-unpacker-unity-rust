@@ -8,23 +8,7 @@ use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
-use crate::sim::WOOD_ITEM_ID;
 use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH};
-
-// [designed] temporary until step 9: no source for the cfg materials. These six shapes keep the
-// wood they cost to place. Their HP and level chains come from cfg like those of every other
-// shape.
-fn temporary_place_wood(kind: BuildPieceKind) -> Option<i32> {
-    match kind {
-        BuildPieceKind::Workbench => Some(30),
-        BuildPieceKind::Turret => Some(45),
-        BuildPieceKind::Generator => Some(35),
-        BuildPieceKind::Battery => Some(25),
-        BuildPieceKind::ElectricTurret => Some(55),
-        BuildPieceKind::Furnace => Some(25),
-        _ => None,
-    }
-}
 
 /// The cfg.BuildPart row of a shape at a tier.
 fn part_row(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<&BuildPartEntry> {
@@ -39,11 +23,9 @@ pub(crate) fn part_hp(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Op
 }
 
 /// The item and number that placing a shape takes. Demolish and pickup give back from the same.
-/// The cfg cost is `materialInfo` of the lv1 row, as [ARM64 MockServer.OnCBuildJiaju] charges it.
+/// The cfg cost is `materialInfo` of the lv1 row, as [ARM64 MockServer.OnCBuildJiaju] charges it,
+/// for shapes placed before this rule too [designed].
 pub(crate) fn place_cost(tables: &GameTables, kind: BuildPieceKind) -> Option<(i32, i32)> {
-    if let Some(wood) = temporary_place_wood(kind) {
-        return Some((WOOD_ITEM_ID, wood));
-    }
     let info = part_row(tables, kind, 1)?.material_info.as_ref()?;
     Some((info.item_id, info.need_num))
 }

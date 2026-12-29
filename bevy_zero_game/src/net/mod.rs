@@ -289,7 +289,8 @@ mod tests {
             "Phase 4 loot drops must replicate in WorldStateSync"
         );
 
-        // Place Auto Turret!
+        // Place Auto Turret! It takes its item (cfg.BuildPart 504101).
+        app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(26038, 1);
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_place_build(
@@ -354,6 +355,10 @@ mod tests {
                 .expect("default island jeep must replicate in WorldStateSync");
             jeep.pos
         };
+        // Each takes its item (cfg.BuildPart 26040 and 27650).
+        for item_id in [26040, 27650] {
+            app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(item_id, 1);
+        }
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_place_build(

@@ -5038,22 +5038,24 @@ mod tests {
     }
 
     #[test]
-    fn demolish_refunds_half_the_placement_wood_and_pickup_all_of_it_at_any_tier() {
+    fn demolish_refunds_half_the_placement_cost_and_pickup_all_of_it_at_any_tier() {
         let (mut world, address, pid) = world_with_player();
         let near = world.players[&pid].pos + Vec3::X * 3.0;
-        for (kind, half, full) in [(BuildPieceKind::Workbench, 15, 30), (BuildPieceKind::Wall, 25, 50)] {
+        // A workbench costs its one item: half of it is nothing, so demolishing gives nothing
+        // and leaves no piece.
+        for (kind, item_id, half, full) in [(BuildPieceKind::Workbench, 26024, 0, 1), (BuildPieceKind::Wall, WOOD_ITEM_ID, 25, 50)] {
             // Demolish also takes another player's piece while raiding is on; pickup never does.
-            for (op, owner_id, refund) in [
-                (crate::net::protocol::OP_DEMOLISH_BUILD, pid, half),
-                (crate::net::protocol::OP_DEMOLISH_BUILD, 999, half),
-                (OP_PICKUP_BUILDING, pid, full),
-                (OP_PICKUP_BUILDING, 999, 0),
+            for (op, owner_id, refund, gone) in [
+                (crate::net::protocol::OP_DEMOLISH_BUILD, pid, half, true),
+                (crate::net::protocol::OP_DEMOLISH_BUILD, 999, half, true),
+                (OP_PICKUP_BUILDING, pid, full, true),
+                (OP_PICKUP_BUILDING, 999, 0, false),
             ] {
                 world.structures = vec![structure(1, owner_id, kind, 3, near)];
-                let wood = held(&world, pid, WOOD_ITEM_ID);
+                let before = held(&world, pid, item_id);
                 world.apply_world_op(&address, op, 1, 0, 0, [0.0; 3]);
-                assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + refund, "{kind:?} op {op} owner {owner_id}");
-                assert_eq!(world.structures.len(), usize::from(refund == 0));
+                assert_eq!(held(&world, pid, item_id), before + refund, "{kind:?} op {op} owner {owner_id}");
+                assert_eq!(world.structures.len(), usize::from(!gone));
             }
         }
     }
@@ -5127,22 +5129,8 @@ mod tests {
                 });
                 let piece = &world.structures[0];
                 assert_eq!((piece.tier, i32::from(piece.hp), i32::from(piece.max_hp)), (tier, info.hp, info.hp), "{kind:?}");
-                // The temporary costs, pinned by `temporary_costs_only_for_the_six`, are not cfg's,
-                // and the workbench levels are paid by `workbench_upgrade_takes_parts`.
-                let temporary = if tier == 1 {
-                    matches!(
-                        kind,
-                        BuildPieceKind::Workbench
-                            | BuildPieceKind::Turret
-                            | BuildPieceKind::Generator
-                            | BuildPieceKind::Battery
-                            | BuildPieceKind::ElectricTurret
-                            | BuildPieceKind::Furnace
-                    )
-                } else {
-                    kind == BuildPieceKind::Workbench
-                };
-                if !temporary {
+                // The workbench levels are paid by `workbench_upgrade_takes_parts`.
+                if tier == 1 || kind != BuildPieceKind::Workbench {
                     assert_eq!(change, [(info.item_id, -info.need_num)].into(), "{kind:?} lv{tier}");
                 }
             }
@@ -5182,16 +5170,16 @@ mod tests {
     }
 
     #[test]
-    fn temporary_costs_only_for_the_six() {
+    fn all_22_shapes_take_the_cfg_cost() {
         use crate::net::protocol::{OP_DEMOLISH_BUILD, OP_UPGRADE_BUILD};
-        // Literals on purpose: the table in sim/building.rs is what is being checked.
-        let six = [
-            (BuildPieceKind::Workbench, 30),
-            (BuildPieceKind::Turret, 45),
-            (BuildPieceKind::Generator, 35),
-            (BuildPieceKind::Battery, 25),
-            (BuildPieceKind::ElectricTurret, 55),
-            (BuildPieceKind::Furnace, 25),
+        // Literals on purpose, for the shapes that once cost wood. [observed cfg.BuildPart]
+        let once_wood = [
+            (BuildPieceKind::Workbench, 26024),
+            (BuildPieceKind::Turret, 26038),
+            (BuildPieceKind::Generator, 26040),
+            (BuildPieceKind::Battery, 26052),
+            (BuildPieceKind::ElectricTurret, 27650),
+            (BuildPieceKind::Furnace, 26508),
         ];
         let (mut world, address, pid) = world_with_materials();
         for kind in BuildPieceKind::ALL {
@@ -5200,10 +5188,10 @@ mod tests {
                 let info = chain[tier].material_info.as_ref().unwrap();
                 (info.item_id, info.need_num)
             };
-            let (item_id, num) = six
-                .iter()
-                .find(|&&(temporary, _)| temporary == kind)
-                .map_or_else(|| cost(0), |&(_, wood)| (50001, wood));
+            let (item_id, num) = cost(0);
+            if let Some(&(_, item)) = once_wood.iter().find(|&&(shape, _)| shape == kind) {
+                assert_eq!((item_id, num), (item, 1), "{kind:?}");
+            }
 
             let change = inventory_change(&mut world, pid, |world| place_at_the_player(world, &address, pid, kind));
             assert_eq!(change, [(item_id, -num)].into(), "place {kind:?}");
