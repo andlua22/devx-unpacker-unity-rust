@@ -920,7 +920,7 @@ fn spawn_ingame_hud(
                             frame,
                             &asset_server,
                             &font_source,
-                            metrics.scale,
+                            metrics,
                             &configs,
                             &l10n,
                             &client.inventory,
@@ -1276,31 +1276,48 @@ fn build_piece_icon_and_short(kind: BuildPieceKind) -> (&'static str, &'static s
     }
 }
 
+/// The left edge and the widest span of the build sub bar on screen. It stays by the middle of the
+/// window, as the bottom of the panel does, and ends before the Snap button, which starts 358
+/// canvas units right of the middle. Tiles that do not fit shrink [designed].
+fn build_sub_bar_span(metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics) -> (f32, f32) {
+    (metrics.frame_size.x * 0.5 - 212.0 * metrics.scale, 564.0 * metrics.scale)
+}
+
+/// The line under a tile's icon. A price of one item is the structure's own, so its name is left
+/// out: "Refiner (1 Deep Refining Device)" overflows the tile.
+fn build_tile_label(short_lbl: &str, price: &PlacementStock) -> String {
+    if price.need == 1 {
+        format!("{short_lbl} x1")
+    } else {
+        format!("{short_lbl} ({} {})", price.need, price.item_name)
+    }
+}
+
 fn spawn_build_sub_bar(
     frame: &mut ChildSpawnerCommands,
     asset_server: &AssetServer,
     font: &FontSource,
-    scale: f32,
+    metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics,
     configs: &GameConfigs,
     l10n: &LocalizationDb,
     inventory: &BTreeMap<i32, i32>,
 ) {
-    let s = scale.clamp(0.7, 1.3);
+    let s = metrics.scale.clamp(0.7, 1.3);
+    let (left, max_width) = build_sub_bar_span(metrics);
     frame
         .spawn((
             BuildSubBarRoot,
             Pickable::IGNORE,
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(748.0 * s),
+                left: Val::Px(left),
+                max_width: Val::Px(max_width),
                 bottom: Val::Px(218.0 * s),
                 display: Display::None,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 flex_direction: FlexDirection::Row,
-                flex_wrap: FlexWrap::Wrap,
                 column_gap: Val::Px(6.0 * s),
-                row_gap: Val::Px(4.0 * s),
                 padding: UiRect::axes(Val::Px(8.0 * s), Val::Px(6.0 * s)),
                 border_radius: BorderRadius::all(Val::Px(8.0 * s)),
                 ..default()
@@ -1342,6 +1359,7 @@ fn spawn_build_sub_bar(
                     InGameHudAction::SelectBuildPiece(kind),
                     Node {
                         width: Val::Px(74.0 * s),
+                        min_width: Val::Px(0.0),
                         height: Val::Px(78.0 * s),
                         flex_direction: FlexDirection::Column,
                         justify_content: JustifyContent::SpaceBetween,
@@ -1367,7 +1385,7 @@ fn spawn_build_sub_bar(
                     ));
                     tile.spawn((
                         Pickable::IGNORE,
-                        Text::new(format!("{short_lbl} ({} {})", price.need, price.item_name)),
+                        Text::new(build_tile_label(short_lbl, &price)),
                         TextFont {
                             font: font.clone(),
                             font_size: FontSize::Px((10.0 * s).clamp(9.0, 12.0)),
@@ -3170,6 +3188,33 @@ mod crafting_tests {
                 assert!(assets.join(p).exists(), "missing BattlePanel texture {p}");
             }
         }
+    }
+
+    #[test]
+    fn the_build_sub_bar_ends_before_the_snap_button() {
+        use crate::ui::panel_loader::{find_panel_node_dto, reflow_panel_doc};
+
+        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+        prepare_battle_panel_doc(&mut doc);
+        for window in [Vec2::new(1920.0, 1080.0), Vec2::new(1920.0, 1005.0), Vec2::new(1280.0, 1024.0), Vec2::new(2560.0, 1080.0)] {
+            let metrics = compute_panel_canvas_metrics(&doc, window, true);
+            let shown = reflow_panel_doc(&doc, metrics.canvas_size);
+            let [x, ..] = find_panel_node_dto(&shown.root, "btn_freeBuildModel").unwrap().canvas_rect;
+            let (left, max_width) = build_sub_bar_span(metrics);
+            let (right, snap) = (left + max_width, x * metrics.scale);
+            assert!(right <= snap, "{window}: the bar ends at {right}, Snap starts at {snap}");
+            assert!(right >= snap - 12.0 * metrics.scale, "{window}: the bar stops short of its room");
+        }
+        // Where the bar stood before on a 16:9 window.
+        let full_hd = compute_panel_canvas_metrics(&doc, Vec2::new(1920.0, 1080.0), true);
+        assert!((build_sub_bar_span(full_hd).0 - 748.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn a_one_item_price_shows_only_its_number() {
+        let price = |need, name: &str| PlacementStock { item_name: name.to_owned(), need, have: 0 };
+        assert_eq!(build_tile_label("Refiner", &price(1, "Deep Refining Device")), "Refiner x1");
+        assert_eq!(build_tile_label("Wall", &price(50, "Wood")), "Wall (50 Wood)");
     }
 
     #[test]
