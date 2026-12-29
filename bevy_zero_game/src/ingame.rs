@@ -29,7 +29,7 @@ use crate::actor_rig::{
 };
 use crate::battle::BattleLoadingSet;
 use crate::builder_manager::{
-    BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement,
+    BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement, upgrade_offer,
 };
 use crate::config::{
     AssetManifest, GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave,
@@ -1874,8 +1874,8 @@ fn handle_ingame_hotkeys_and_actions(
             };
             if let Some(st) = ctx.survival.aimed_structure_id.and_then(|sid| ctx.client.structures.get(&sid)) {
                 prompt.push('\n');
-                if let Some(level) = next_tier(st.kind, st.tier) {
-                    prompt.push_str(&format!("[{}] Upgrade to Lv.{level} | ", key(716)));
+                if let Some(offer) = upgrade_offer(st.kind, st.tier, &ctx.configs, &ctx.l10n) {
+                    prompt.push_str(&format!("[{}] {offer} | ", key(716)));
                 }
                 prompt.push_str(&format!("[{}] Repair | [{}] Demolish", key(718), key(720)));
             }
@@ -1959,8 +1959,8 @@ fn handle_ingame_hotkeys_and_actions(
                         let st = ctx.client.structures.get(&sid);
                         // Upgrading takes build mode.
                         let upgrade = st
-                            .and_then(|s| next_tier(s.kind, s.tier))
-                            .map(|level| format!("[{}] Build Mode to Upgrade to Lv.{level}", key(700)));
+                            .and_then(|s| upgrade_offer(s.kind, s.tier, &ctx.configs, &ctx.l10n))
+                            .map(|offer| format!("[{}] Build Mode to {offer}", key(700)));
                         if st.is_some_and(|s| {
                             matches!(s.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
                         }) {

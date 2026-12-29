@@ -15,7 +15,7 @@ use crate::net::protocol::{
     OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::NetClientState;
-use crate::sim::building::{next_tier, place_cost};
+use crate::sim::building::{next_tier, place_cost, upgrade_cost};
 use crate::sim::ids::part_id;
 use crate::sim::tables::GameTables;
 use crate::states::AppState;
@@ -706,20 +706,39 @@ impl PlacementStock {
         inventory: &BTreeMap<i32, i32>,
     ) -> Self {
         let (item_id, need) = place_cost(&GameTables::shared(), kind).unwrap_or((0, i32::MAX));
-        let item_name = configs
-            .item_cfgs
-            .iter()
-            .find(|item| item.id == item_id)
-            .map_or_else(
-                || format!("Item #{item_id}"),
-                |item| strip_rich_text_tags(l10n.tr(&item.name)),
-            );
         Self {
-            item_name,
+            item_name: item_name(item_id, configs, l10n),
             need,
             have: inventory.get(&item_id).copied().unwrap_or(0),
         }
     }
+}
+
+fn item_name(item_id: i32, configs: &GameConfigs, l10n: &LocalizationDb) -> String {
+    configs
+        .item_cfgs
+        .iter()
+        .find(|item| item.id == item_id)
+        .map_or_else(
+            || format!("Item #{item_id}"),
+            |item| strip_rich_text_tags(l10n.tr(&item.name)),
+        )
+}
+
+/// The upgrade from `tier` as a prompt names it, with what the server charges for it: it refuses
+/// a short bag without a word. `None` at the last level.
+pub fn upgrade_offer(
+    kind: BuildPieceKind,
+    tier: u8,
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+) -> Option<String> {
+    let level = next_tier(kind, tier)?;
+    let price: Vec<_> = upgrade_cost(&GameTables::shared(), kind, tier)?
+        .into_iter()
+        .map(|(item_id, num)| format!("-{num} {}", item_name(item_id, configs, l10n)))
+        .collect();
+    Some(format!("Upgrade to Lv.{level} ({})", price.join(", ")))
 }
 
 /// Result of evaluating a candidate building placement against sockets, collisions, terrain, and material stock.
@@ -1127,6 +1146,23 @@ mod tests {
             let stock = PlacementStock::of(kind, &configs, &l10n, &inventory);
             assert_eq!((stock.need, stock.have), (need, have), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn an_upgrade_offer_names_the_price_of_the_next_level() {
+        let configs = crate::config::load_item_configs_for_tests();
+        let l10n = LocalizationDb::default();
+        let name = |id| item_name(id, &configs, &l10n);
+        for (kind, tier, level, num, item_id) in [
+            (BuildPieceKind::Workbench, 1, 2, 300, 50030),
+            (BuildPieceKind::Workbench, 2, 3, 1000, 50030),
+            (BuildPieceKind::Wall, 1, 2, 300, 50006),
+        ] {
+            let expected = format!("Upgrade to Lv.{level} (-{num} {})", name(item_id));
+            assert_eq!(upgrade_offer(kind, tier, &configs, &l10n), Some(expected), "{kind:?} lv{tier}");
+        }
+        assert!(!name(50030).starts_with("Item #"), "{}", name(50030));
+        assert_eq!(upgrade_offer(BuildPieceKind::Workbench, 3, &configs, &l10n), None);
     }
 
     #[test]
