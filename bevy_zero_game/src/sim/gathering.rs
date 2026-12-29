@@ -36,7 +36,7 @@ const COLLECTOR_ID: i32 = 55107;
 /// [designed] What a whole energy node and a whole copper node give; unknown in the original.
 const ENERGY_NODE_YIELD: i32 = 40;
 const COPPER_NODE_YIELD: i32 = 100;
-/// [designed] The fuel that emptying an energy node takes.
+/// [designed] The fuel that an energy node takes, at its first hit.
 const ENERGY_NODE_FUEL: i32 = 1;
 /// [designed] How far from a node's box the point of a bullet or blast on it may lie.
 pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
@@ -139,7 +139,9 @@ impl ServerWorld {
             }
             return;
         }
-        if kind == ResourceNodeKind::EnergyOre && fuel < ENERGY_NODE_FUEL {
+        // The hit that starts a whole node pays for all of it, as a damaged node never heals.
+        let starts_energy_node = kind == ResourceNodeKind::EnergyOre && before == max_hp;
+        if starts_energy_node && fuel < ENERGY_NODE_FUEL {
             self.pending_notices.push((pid, NOTICE_NO_FUEL, 0));
             return;
         }
@@ -175,7 +177,7 @@ impl ServerWorld {
             ResourceNodeKind::TitaniumOre => vec![(TITANIUM_ORE_ITEM_ID, share)],
             ResourceNodeKind::SulfurOre => vec![(SULFUR_ORE_ITEM_ID, share)],
             ResourceNodeKind::EnergyOre => {
-                if after == 0 && let Some(player) = self.players.get_mut(&pid) {
+                if starts_energy_node && let Some(player) = self.players.get_mut(&pid) {
                     player.spend(&[(FUEL_ITEM_ID, ENERGY_NODE_FUEL)]);
                 }
                 vec![(ENERGY_ORE_ITEM_ID, share)]

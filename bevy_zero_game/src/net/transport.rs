@@ -4546,14 +4546,21 @@ mod tests {
         assert_eq!(world.pending_notices, [(pid, NOTICE_NO_FUEL, 0)]);
         assert_eq!((world.nodes[0].hp, held(&world, pid, ENERGY_ORE_ITEM_ID)), (300, ore));
 
-        set_items(&mut world, pid, FUEL_ITEM_ID, 3);
+        set_items(&mut world, pid, FUEL_ITEM_ID, 1);
         for hit in 1..=4 {
             swing(&mut world, &address, pid, MELEE_HELD_TOOL);
             assert_eq!(held(&world, pid, ENERGY_ORE_ITEM_ID) - ore, 10 * hit);
-            // The fuel goes with the last hit.
-            assert_eq!(held(&world, pid, FUEL_ITEM_ID), if hit < 4 { 3 } else { 2 });
+            // The fuel goes with the first hit and pays for the whole node.
+            assert_eq!(held(&world, pid, FUEL_ITEM_ID), 0);
         }
         assert_eq!(world.nodes[0].hp, 0);
+
+        // The next whole node asks for its own.
+        world.nodes = vec![node_ahead(2, ResourceNodeKind::EnergyOre, 1.8)];
+        world.pending_notices.clear();
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_NO_FUEL, 0)]);
+        assert_eq!((world.nodes[0].hp, held(&world, pid, ENERGY_ORE_ITEM_ID) - ore), (300, 40));
     }
 
     #[test]
