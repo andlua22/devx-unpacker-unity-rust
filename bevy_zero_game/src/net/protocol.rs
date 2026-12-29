@@ -451,6 +451,10 @@ pub struct NetWornItem {
 
 /// [designed] `Notice` code: the crate is still locked; `arg` is the seconds left.
 pub const NOTICE_CRATE_LOCKED: u8 = 1;
+/// [designed] `Notice` code: energy ore was hit without its collector.
+pub const NOTICE_NO_COLLECTOR: u8 = 2;
+/// [designed] `Notice` code: the collector has no fuel.
+pub const NOTICE_NO_FUEL: u8 = 3;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

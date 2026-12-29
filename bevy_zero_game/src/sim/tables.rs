@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use serde::Deserialize;
 
 use crate::config::{
-    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry,
+    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry,
     DecodedOcFile, DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
     MineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
@@ -34,6 +34,7 @@ pub(crate) struct GameTables {
     pub drop_details: Vec<DropItemDetailCfgEntry>,
     pub mines: Vec<MineCfgEntry>,
     pub cut_plants: Vec<CutPlantCfgEntry>,
+    pub mode_blocks: Vec<ModeBlockDropCfgEntry>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -83,6 +84,7 @@ impl GameTables {
             drop_details: rows(dir, "cfg.DropItemDetailCfg.json", &mut warnings),
             mines: rows(dir, "cfg.MineCfg.json", &mut warnings),
             cut_plants: rows(dir, "cfg.CutPlantCfg.json", &mut warnings),
+            mode_blocks: rows(dir, "cfg.ModeBlockDropCfg.json", &mut warnings),
             warnings,
         }
     }

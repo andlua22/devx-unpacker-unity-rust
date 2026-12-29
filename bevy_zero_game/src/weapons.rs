@@ -989,13 +989,17 @@ fn handle_weapon_and_gun_input_system(
     }
 
     let active_item = ctx.survival.active_item();
+    // [designed] In the water only the bare hand works, and only on coral.
+    let coral_dive = ctx.survival.in_water
+        && ctx.survival.gather_target == Some(crate::world_physics::ResourceNodeKind::Coral);
     let tool_code = match active_item {
+        _ if ctx.survival.in_water => 0,
         HotbarItem::Hammer => 1,
         HotbarItem::Knife => 2,
         HotbarItem::Tool(_) => crate::net::protocol::MELEE_HELD_TOOL,
         _ => 0,
     };
-    if ctx.survival.in_water || ctx.hand.active_tool_code != tool_code || matches!(active_item, HotbarItem::Firearm(_) | HotbarItem::Build(_) | HotbarItem::QuickItem(_)) {
+    if ctx.survival.in_water && !coral_dive || ctx.hand.active_tool_code != tool_code || matches!(active_item, HotbarItem::Firearm(_) | HotbarItem::Build(_) | HotbarItem::QuickItem(_)) {
         ctx.hand.pending_hit_secs = 0.0;
     }
     if matches!(active_item, HotbarItem::Firearm(_)) {
@@ -1188,7 +1192,7 @@ fn handle_weapon_and_gun_input_system(
                 preset.stats.recoil_horiz_deg * sign,
             );
         }
-    } else if !ctx.survival.in_water
+    } else if (!ctx.survival.in_water || coral_dive)
         && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) | HotbarItem::Empty)
     {
         use crate::world_physics::ResourceNodeKind;
@@ -1204,6 +1208,9 @@ fn handle_weapon_and_gun_input_system(
                 ResourceNodeKind::Nettle => "Gather_scp_resource_5",
                 ResourceNodeKind::Berry | ResourceNodeKind::Mushroom => "Gather_scp_collect_3",
                 ResourceNodeKind::LootBox(_) => "Gather_scp_collect_0",
+                ResourceNodeKind::Coral => "Gather_scp_collect_4",
+                // These need their own tool, and the page has no box for them.
+                ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre => return false,
             };
             crate::settings::setting_value(&ctx.profile, key) > 0.5
         });

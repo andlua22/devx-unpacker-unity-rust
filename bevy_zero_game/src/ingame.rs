@@ -51,7 +51,7 @@ use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
     BASE_MAP_ID, BuildPieceKind, EnemyKind, ReplicatedEnemy, ReplicatedResourceNode,
     TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
-    generate_default_resource_nodes, raycast_vehicles, raycast_world, water_depth_at,
+    generate_default_resource_nodes, raycast_vehicles, raycast_world, remove_barred_nodes, water_depth_at,
 };
 
 const NODE_RENDER_RADIUS: f32 = 12_000.0;
@@ -457,7 +457,9 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
         }
     }
     let terrain = TerrainColliderGrid::load_for_map(map_spec.map_id);
-    let base_nodes = generate_default_resource_nodes(&terrain);
+    let mut base_nodes = generate_default_resource_nodes(&terrain);
+    let mode_id = ctx.war_choice.selected_battle.as_ref().map_or(1, |battle| i32::from(battle.game_mode));
+    remove_barred_nodes(&mut base_nodes, mode_id);
     let spawn_xz = terrain.spawn_xz;
     let sea_y = terrain.sea_level_y;
     let spawn_ground = terrain.ground_y(spawn_xz.x, spawn_xz.y);
@@ -1075,12 +1077,21 @@ fn handle_ingame_hotkeys_and_actions(
     {
         ctx.survival.learned_drawings = progress.learned_drawings.iter().map(|&id| i32::from(id)).collect();
     }
-    if let Some((crate::net::protocol::NOTICE_CRATE_LOCKED, secs)) = ctx.client.notice.take() {
-        // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
-        ctx.survival.status_banner = ctx.l10n.tr("解锁倒计时 {0}分{1}秒")
-            .replace("{0}", &(secs / 60).to_string())
-            .replace("{1}", &(secs % 60).to_string());
-        ctx.survival.status_banner_secs = 3.5;
+    if let Some((code, arg)) = ctx.client.notice.take() {
+        use crate::net::protocol::{NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
+        let line = match code {
+            // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
+            NOTICE_CRATE_LOCKED => Some(ctx.l10n.tr("解锁倒计时 {0}分{1}秒")
+                .replace("{0}", &(arg / 60).to_string())
+                .replace("{1}", &(arg % 60).to_string())),
+            NOTICE_NO_COLLECTOR => Some(ctx.configs.get_string(&ctx.l10n, 1534, &[])),
+            NOTICE_NO_FUEL => Some(ctx.configs.get_string(&ctx.l10n, 1535, &[])),
+            _ => None,
+        };
+        if let Some(line) = line {
+            ctx.survival.status_banner = line;
+            ctx.survival.status_banner_secs = 3.5;
+        }
     }
     ctx.survival.supply_cooldown = (ctx.survival.supply_cooldown - dt).max(0.);
     let any_ui_hovered = ui_hovered_q.iter().any(|h| h.get());

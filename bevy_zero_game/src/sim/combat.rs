@@ -11,6 +11,7 @@ use crate::net::protocol::{
 use crate::net::transport::{ServerPlayer, ServerShot, ServerWorld};
 use crate::sim::gathering::{NODE_HIT_SLACK_M, NodeHit};
 use crate::survival::GATHER_TOOL_IDS;
+use crate::world_physics::ResourceNodeKind;
 use crate::sim::{
     BLAST_EDGE_LOSS, DamageKind, DamageSource, HIT_RADIUS_M, IRON_ITEM_ID, MAX_PENDING_SHOTS,
     RIFLE_AMMO_ITEM_ID, SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, VEHICLE_HIT_FACTOR, WOOD_ITEM_ID,
@@ -239,7 +240,9 @@ impl ServerWorld {
     pub(crate) fn resolve_melee(&mut self, pid: u16, tool: u8, direction: Vec3) {
         let Some(player) = self.players.get_mut(&pid) else { return; };
         let Some(aim) = Dir3::new(direction).ok() else { return; };
-        if player.hp == 0 || self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH
+        // [designed] In deep water only the bare hand works, and only on coral.
+        let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH;
+        if player.hp == 0 || swimming && tool != 0
             || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
             || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
         let held = i32::from(player.held_item_id);
@@ -286,6 +289,11 @@ impl ServerWorld {
             return;
         };
         use crate::world_physics::WorldHitTarget;
+        if swimming && !matches!(hit.target, WorldHitTarget::ResourceNode(id)
+            if self.nodes.iter().any(|node| node.id == id && node.kind == ResourceNodeKind::Coral))
+        {
+            return;
+        }
         let source = DamageSource { weapon, ..DamageSource::new(DamageKind::Melee, pid) };
         match hit.target {
             WorldHitTarget::ResourceNode(id) => self.hit_node(pid, id, node_hit),

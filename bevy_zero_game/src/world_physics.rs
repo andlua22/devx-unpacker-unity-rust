@@ -519,9 +519,12 @@ pub enum ResourceNodeKind {
     IronOre,
     SulfurOre,
     TitaniumOre,
+    EnergyOre,
+    CopperOre,
     Nettle,
     Berry,
     Mushroom,
+    Coral,
     /// An index into [`LOOT_BOXES`].
     LootBox(u8),
 }
@@ -532,16 +535,19 @@ const TREE_HP: u16 = 300;
 const PLANT_HP: u16 = 1;
 
 /// Every kind of node but the boxes of [`LOOT_BOXES`].
-pub const RESOURCE_KINDS: [ResourceNodeKind; 9] = [
+pub const RESOURCE_KINDS: [ResourceNodeKind; 12] = [
     ResourceNodeKind::PineTree,
     ResourceNodeKind::PalmTree,
     ResourceNodeKind::StoneOre,
     ResourceNodeKind::IronOre,
     ResourceNodeKind::SulfurOre,
     ResourceNodeKind::TitaniumOre,
+    ResourceNodeKind::EnergyOre,
+    ResourceNodeKind::CopperOre,
     ResourceNodeKind::Nettle,
     ResourceNodeKind::Berry,
     ResourceNodeKind::Mushroom,
+    ResourceNodeKind::Coral,
 ];
 
 impl ResourceNodeKind {
@@ -559,6 +565,8 @@ impl ResourceNodeKind {
             Self::IronOre => Some(10005),
             Self::SulfurOre => Some(10003),
             Self::TitaniumOre => Some(10011),
+            Self::EnergyOre => Some(10010),
+            Self::CopperOre => Some(10006),
             _ => None,
         }
     }
@@ -569,6 +577,7 @@ impl ResourceNodeKind {
             Self::Mushroom => Some(1),
             Self::Nettle => Some(3),
             Self::Berry => Some(5),
+            Self::Coral => Some(21),
             _ => None,
         }
     }
@@ -588,12 +597,17 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree => "Pine Tree".to_owned(),
             Self::PalmTree => "Palm Tree".to_owned(),
-            Self::StoneOre | Self::IronOre | Self::SulfurOre | Self::TitaniumOre => {
+            Self::StoneOre
+            | Self::IronOre
+            | Self::SulfurOre
+            | Self::TitaniumOre
+            | Self::EnergyOre
+            | Self::CopperOre => {
                 let tables = GameTables::shared();
                 let row = tables.mines.iter().find(|row| Some(row.id) == self.mine_id());
                 row.map_or_else(|| "Ore".to_owned(), |row| l10n.tr(&row.name).to_owned())
             }
-            Self::Nettle | Self::Berry | Self::Mushroom => {
+            Self::Nettle | Self::Berry | Self::Mushroom | Self::Coral => {
                 let tables = GameTables::shared();
                 let row = tables.cut_plants.iter().find(|row| Some(row.id) == self.plant_id());
                 row.map_or_else(|| "Plant".to_owned(), |row| l10n.tr(&row.name).to_owned())
@@ -616,9 +630,12 @@ impl ResourceNodeKind {
             Self::IronOre => "world_prefabs/ore_tiekuang_01.glb",
             Self::SulfurOre => "world_prefabs/ore_liuhuangkuang_01.glb",
             Self::TitaniumOre => "world_prefabs/ore_taikuang_01.glb",
+            Self::EnergyOre => "world_prefabs/ore_nengliangkuang_01.glb",
+            Self::CopperOre => "world_prefabs/ore_tongkuang_01.glb",
             Self::Nettle => "world_prefabs/plant_mianhua_01.glb",
             Self::Berry => "world_prefabs/plant_yeguo_01.glb",
             Self::Mushroom => "world_prefabs/plant_mogu_01.glb",
+            Self::Coral => "world_prefabs/project_shanhucong01.glb",
             Self::LootBox(_) => self.loot_box().map_or(LOOT_BOXES[0].model, |spec| spec.model),
         }
     }
@@ -627,9 +644,15 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree | Self::PalmTree => 0.75,
             // From the bounds of the models.
-            Self::StoneOre | Self::IronOre | Self::SulfurOre | Self::TitaniumOre => 0.9,
+            Self::StoneOre
+            | Self::IronOre
+            | Self::SulfurOre
+            | Self::TitaniumOre
+            | Self::EnergyOre
+            | Self::CopperOre => 0.9,
             Self::Nettle | Self::Berry => 0.5,
             Self::Mushroom => 0.3,
+            Self::Coral => 1.4,
             Self::LootBox(_) => self.loot_box().map_or(0.5, |spec| spec.radius),
         }
     }
@@ -637,9 +660,15 @@ impl ResourceNodeKind {
     pub fn collider_height(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 4.2,
-            Self::StoneOre | Self::IronOre | Self::SulfurOre | Self::TitaniumOre => 1.6,
+            Self::StoneOre
+            | Self::IronOre
+            | Self::SulfurOre
+            | Self::TitaniumOre
+            | Self::EnergyOre
+            | Self::CopperOre => 1.6,
             Self::Nettle | Self::Berry => 0.9,
             Self::Mushroom => 0.35,
+            Self::Coral => 1.5,
             Self::LootBox(_) => self.loot_box().map_or(1.0, |spec| spec.height),
         }
     }
@@ -647,8 +676,13 @@ impl ResourceNodeKind {
     pub fn max_hp(self) -> u16 {
         match self {
             Self::PineTree | Self::PalmTree => TREE_HP,
-            Self::Nettle | Self::Berry | Self::Mushroom => PLANT_HP,
-            Self::StoneOre | Self::IronOre | Self::SulfurOre | Self::TitaniumOre => {
+            Self::Nettle | Self::Berry | Self::Mushroom | Self::Coral => PLANT_HP,
+            Self::StoneOre
+            | Self::IronOre
+            | Self::SulfurOre
+            | Self::TitaniumOre
+            | Self::EnergyOre
+            | Self::CopperOre => {
                 let tables = GameTables::shared();
                 let row = tables.mines.iter().find(|row| Some(row.id) == self.mine_id());
                 row.map_or(1, |row| row.hp.clamp(1, i32::from(u16::MAX)) as u16)
@@ -1822,6 +1856,7 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
     // Which ore stands on an ore spot, the same on the server and on every client.
     let mut ore_rng = LootRng::new(ORE_SEED ^ u64::from(terrain.map_id.unsigned_abs()));
     let titanium_map = TITANIUM_MAPS.contains(&terrain.map_id);
+    let mut boulders = 0;
     // Place deterministic rings around the active map's spawn hub + clear central meadow for base building.
     for ring in 1..=9 {
         let count = 6 + ring * 3;
@@ -1921,7 +1956,12 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                             _ => continue,
                         }
                     };
-                    let kind = if kind == ResourceNodeKind::StoneOre { ore_kind(&mut ore_rng, titanium_map) } else { kind };
+                    let kind = if kind == ResourceNodeKind::StoneOre {
+                        boulders += 1;
+                        rare_ore(boulders, ore_kind(&mut ore_rng, titanium_map))
+                    } else {
+                        kind
+                    };
                     let yaw = ((ix * 19 + iz * 53) % 360) as f32 * 0.01745;
                     nodes.push(ReplicatedResourceNode {
                         id: next_id,
@@ -1939,8 +1979,75 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
     }
     next_id = place_loot_boxes(terrain, &mut nodes, next_id);
     next_id = place_plants(terrain, &mut nodes, next_id);
-    place_mine_clusters(terrain, &mut nodes, next_id);
+    next_id = place_mine_clusters(terrain, &mut nodes, next_id);
+    place_corals(terrain, &mut nodes, next_id);
     nodes
+}
+
+/// Leaves out the ore that a mode bars: `cfg.ModeBlockDropCfg` lists the energy ore and
+/// its nodes for mode 18 [observed rows]; that this takes the nodes away is [inferred].
+pub fn remove_barred_nodes(nodes: &mut Vec<ReplicatedResourceNode>, mode_id: i32) {
+    let blocks = &GameTables::shared().mode_blocks;
+    nodes.retain(|node| {
+        !node.kind.mine_id().is_some_and(|mine| {
+            blocks.iter().any(|row| row.id == mine && row.mode_list.contains(&mode_id))
+        })
+    });
+}
+
+/// [designed] One energy and one copper spot among every 50 boulder spots of the grid. A
+/// titanium spot stays.
+fn rare_ore(boulder: u32, ore: ResourceNodeKind) -> ResourceNodeKind {
+    match boulder % 50 {
+        _ if ore == ResourceNodeKind::TitaniumOre => ore,
+        10 => ResourceNodeKind::EnergyOre,
+        35 => ResourceNodeKind::CopperOre,
+        _ => ore,
+    }
+}
+
+/// [designed] The maps with coral, its count on each and the depth of the sea bed it stands on.
+const CORAL_MAPS: [i32; 3] = [1, 2, 5];
+const CORALS_PER_MAP: usize = 60;
+const CORAL_DEPTH_M: std::ops::RangeInclusive<f32> = 2.0..=10.0;
+const CORAL_SEED: u64 = 0x3_0000_0000;
+
+/// Adds the coral of a map to `nodes`, on the sea bed and the same on the server and on
+/// every client.
+fn place_corals(terrain: &TerrainColliderGrid, nodes: &mut Vec<ReplicatedResourceNode>, mut next_id: u16) {
+    if !CORAL_MAPS.contains(&terrain.map_id) {
+        return;
+    }
+    let mut rng = LootRng::new(CORAL_SEED ^ u64::from(terrain.map_id.unsigned_abs()));
+    let low = terrain.min_xz.max(Vec2::splat(-4800.0));
+    let high = terrain.max_xz.min(Vec2::splat(4800.0));
+    let mut placed = 0;
+    for _ in 0..CORALS_PER_MAP * 400 {
+        if placed == CORALS_PER_MAP {
+            break;
+        }
+        let at = low + Vec2::new(rng.unit(), rng.unit()) * (high - low);
+        let yaw = rng.unit() * std::f32::consts::TAU;
+        let Some((y, _)) = terrain.sample_height_and_normal(at.x, at.y) else {
+            continue;
+        };
+        if !CORAL_DEPTH_M.contains(&(terrain.sea_level_y - y))
+            || nodes.iter().any(|node| node.pos.xz().distance_squared(at) < 3.0 * 3.0)
+        {
+            continue;
+        }
+        nodes.push(ReplicatedResourceNode {
+            id: next_id,
+            kind: ResourceNodeKind::Coral,
+            pos: Vec3::new(at.x, y, at.y),
+            yaw,
+            hp: PLANT_HP,
+            max_hp: PLANT_HP,
+            respawn_secs: 0.0,
+        });
+        next_id = next_id.saturating_add(1);
+        placed += 1;
+    }
 }
 
 /// Seeds of the rolls that lay out a map. [designed]
@@ -1997,7 +2104,7 @@ fn place_mine_clusters(
     terrain: &TerrainColliderGrid,
     nodes: &mut Vec<ReplicatedResourceNode>,
     mut next_id: u16,
-) {
+) -> u16 {
     for (_, mine, kind) in named_mines().into_iter().filter(|mine| mine.0 == terrain.map_id) {
         let mut placed = 0;
         // [designed] Outwards by the golden angle, to about 80 m.
@@ -2029,6 +2136,7 @@ fn place_mine_clusters(
             placed += 1;
         }
     }
+    next_id
 }
 
 /// [designed] Loot boxes on a map: the first ones round the hub, the rest over the
@@ -4454,9 +4562,32 @@ mod tests {
             if map_id == BASE_MAP_ID {
                 assert!(boxes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS));
             }
-            for kind in RESOURCE_KINDS.into_iter().filter(|kind| *kind != ResourceNodeKind::TitaniumOre) {
+            for kind in RESOURCE_KINDS.into_iter().filter(|kind| {
+                // The rare kinds stand on some maps only.
+                !matches!(kind, ResourceNodeKind::TitaniumOre | ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre | ResourceNodeKind::Coral)
+            }) {
                 // The beginner island has trees, ore and plants too.
                 assert!(nodes.iter().any(|node| node.kind == kind), "map {map_id} {kind:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn coral_stands_on_the_sea_bed_and_rare_ore_among_the_boulders() {
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS.into_iter().filter(|id| is_installed_playable_map(*id)) {
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            let nodes = generate_default_resource_nodes(&grid);
+            let of = |kind| nodes.iter().filter(move |node| node.kind == kind);
+            let corals = of(ResourceNodeKind::Coral).count();
+            assert_eq!(corals, if CORAL_MAPS.contains(&map_id) { CORALS_PER_MAP } else { 0 }, "map {map_id}");
+            for node in of(ResourceNodeKind::Coral) {
+                let depth = grid.water_depth(node.pos);
+                assert!((1.99..=10.01).contains(&depth), "map {map_id}: {depth}");
+            }
+            if CORAL_MAPS.contains(&map_id) {
+                for kind in [ResourceNodeKind::EnergyOre, ResourceNodeKind::CopperOre] {
+                    assert!(of(kind).count() > 0, "map {map_id} {kind:?}");
+                }
             }
         }
     }

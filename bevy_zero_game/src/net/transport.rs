@@ -28,7 +28,7 @@ use crate::world_physics::{
     BASE_MAP_ID, BuildPieceKind, LootDropKind, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
-    generate_default_resource_nodes, is_installed_playable_map, map_world_spec,
+    generate_default_resource_nodes, is_installed_playable_map, map_world_spec, remove_barred_nodes,
 };
 #[cfg(test)]
 use crate::world_physics::{EnemyKind, ResourceNodeKind};
@@ -712,6 +712,7 @@ impl ServerWorld {
             }
             self.world_rev = self.world_rev.wrapping_add(1);
         }
+        remove_barred_nodes(&mut self.nodes, rules.mode_id);
     }
 
     /// Applies Lobby -> Battle handoff character, talent, and equipment state for `addr`.
@@ -4379,6 +4380,122 @@ mod tests {
             world.configure_battle_session(map_id, BattleModeRules::default());
             let client = crate::world_physics::generate_default_resource_nodes(&TerrainColliderGrid::load_for_map(map_id));
             assert_eq!(world.nodes, client, "map {map_id}");
+        }
+    }
+
+    #[test]
+    fn energy_ore_needs_the_collector_and_fuel() {
+        use crate::net::protocol::{MELEE_HELD_TOOL, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
+        use crate::sim::{ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID};
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::EnergyOre, 1.8)];
+        assert_eq!(world.nodes[0].hp, 300);
+        set_items(&mut world, pid, FUEL_ITEM_ID, 0);
+        set_items(&mut world, pid, 55003, 1);
+        set_items(&mut world, pid, 55107, 1);
+        let ore = held(&world, pid, ENERGY_ORE_ITEM_ID);
+
+        swing(&mut world, &address, pid, 0);
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55003);
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!(world.pending_notices, vec![(pid, NOTICE_NO_COLLECTOR, 0); 2]);
+        world.pending_notices.clear();
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55107);
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_NO_FUEL, 0)]);
+        assert_eq!((world.nodes[0].hp, held(&world, pid, ENERGY_ORE_ITEM_ID)), (300, ore));
+
+        set_items(&mut world, pid, FUEL_ITEM_ID, 3);
+        for hit in 1..=4 {
+            swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+            assert_eq!(held(&world, pid, ENERGY_ORE_ITEM_ID) - ore, 10 * hit);
+            // The fuel goes with the last hit.
+            assert_eq!(held(&world, pid, FUEL_ITEM_ID), if hit < 4 { 3 } else { 2 });
+        }
+        assert_eq!(world.nodes[0].hp, 0);
+    }
+
+    #[test]
+    fn copper_needs_the_copper_pick() {
+        use crate::net::protocol::MELEE_HELD_TOOL;
+        use crate::sim::{COPPER_ORE_ITEM_ID, COPPER_PICK_ID, ENERGY_ORE_ITEM_ID};
+        let (mut world, address, pid) = gatherer();
+        for id in [COPPER_PICK_ID, 55107, COPPER_ORE_ITEM_ID, ENERGY_ORE_ITEM_ID, 51008, 50015] {
+            assert!(!world.craft_catalog.is_account_item(id), "battle item {id}");
+        }
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::CopperOre, 1.8)];
+        assert_eq!(world.nodes[0].hp, 300);
+        set_items(&mut world, pid, 55003, 1);
+        set_items(&mut world, pid, COPPER_PICK_ID, 1);
+        let ore = held(&world, pid, COPPER_ORE_ITEM_ID);
+        swing(&mut world, &address, pid, 0);
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55003);
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!((world.nodes[0].hp, held(&world, pid, COPPER_ORE_ITEM_ID)), (300, ore));
+        world.apply_input(&address, [0.0; 2], 0.0, 0, COPPER_PICK_ID as u16);
+        for hit in 1..=4 {
+            swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+            assert_eq!(held(&world, pid, COPPER_ORE_ITEM_ID) - ore, 25 * hit);
+        }
+        assert_eq!(world.nodes[0].hp, 0);
+
+        // Only a toolbox rolls the pick, about once in fifty.
+        let mut found = [0, 0];
+        for (tally, spec) in found.iter_mut().zip([2, 1]) {
+            for _ in 0..2000 {
+                world.loot_drops.clear();
+                world.break_loot_box(pid, &crate::world_physics::LOOT_BOXES[spec], GROUND);
+                *tally += world.loot_drops.iter().flat_map(|drop| &drop.stacks).filter(|stack| stack.0 == COPPER_PICK_ID).count();
+            }
+        }
+        assert!((15..80).contains(&found[0]) && found[1] == 0, "{found:?}");
+    }
+
+    #[test]
+    fn coral_gives_parts() {
+        use crate::net::protocol::MELEE_HELD_TOOL;
+        const PARTS: i32 = 50030;
+        let (mut world, address, pid) = gatherer();
+        // The sea bed, some metres down.
+        let bed = Vec3::new(0.0, 4.0, 0.0);
+        world.terrain = TerrainColliderGrid::flat_for_tests(bed.y);
+        world.players.get_mut(&pid).unwrap().pos = bed;
+        assert!(world.terrain.water_depth(bed) > 2.0);
+        let under = |kind| ReplicatedResourceNode { pos: bed + Vec3::Z * 1.8, ..node_ahead(1, kind, 0.0) };
+        let parts = held(&world, pid, PARTS);
+
+        // Nothing but coral yields down there, and only to the bare hand.
+        world.nodes = vec![under(ResourceNodeKind::StoneOre)];
+        swing(&mut world, &address, pid, 0);
+        assert_eq!(world.nodes[0].hp, 300);
+        world.nodes = vec![under(ResourceNodeKind::Coral)];
+        set_items(&mut world, pid, 55003, 1);
+        world.players.get_mut(&pid).unwrap().held_item_id = 55003;
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!((world.nodes[0].hp, held(&world, pid, PARTS)), (1, parts));
+
+        swing(&mut world, &address, pid, 0);
+        assert_eq!(world.nodes[0].hp, 0);
+        assert!(held(&world, pid, PARTS) - parts >= 2);
+    }
+
+    #[test]
+    fn mode_18_has_no_energy_ore() {
+        for map_id in [1, 2, 5] {
+            let nodes_in = |mode_id| {
+                let (mut world, _, _) = world_with_player();
+                world.configure_battle_session(map_id, BattleModeRules::from_mode(mode_id, None));
+                world.nodes
+            };
+            let (standard, nostalgia) = (nodes_in(1), nodes_in(18));
+            let energy = |node: &&ReplicatedResourceNode| node.kind == ResourceNodeKind::EnergyOre;
+            assert!(standard.iter().filter(energy).count() > 0, "map {map_id}");
+            assert_eq!(nostalgia.iter().filter(energy).count(), 0, "map {map_id}");
+            assert_eq!(nostalgia.len(), standard.len() - standard.iter().filter(energy).count(), "map {map_id}");
+            // The client leaves out the same ones.
+            let mut client = crate::world_physics::generate_default_resource_nodes(&TerrainColliderGrid::load_for_map(map_id));
+            crate::world_physics::remove_barred_nodes(&mut client, 18);
+            assert_eq!(client, nostalgia, "map {map_id}");
         }
     }
 

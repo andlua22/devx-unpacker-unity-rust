@@ -11,7 +11,7 @@ use crate::net::protocol::{
 use crate::net::transport::ServerWorld;
 use crate::sim::tables::GameTables;
 use crate::sim::{
-    BANDAGE_ITEM_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
+    BANDAGE_ITEM_ID, COPPER_PICK_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
     STONE_ITEM_ID, WOOD_ITEM_ID,
 };
 use crate::world_physics::{
@@ -26,6 +26,11 @@ pub(crate) const NEVER_DROPPED_IDS: [i32; 5] = [9995, 9996, 9997, 9998, 86300];
 /// [designed] The 5.56 rounds a broken box gives beside its table, until each gun
 /// takes only its own ammunition.
 const BOX_RIFLE_ROUNDS: i32 = 12;
+/// The toolbox of `cfg.BoxCfg`.
+const TOOLBOX_ID: i32 = 20003;
+/// [designed] No drop table of this port, recipe or get-way row gives the copper pick, so
+/// a toolbox rolls it.
+const COPPER_PICK_PERCENT: u64 = 2;
 /// [designed] A broken box, mined ore, felled tree or picked plant stands again after 15 to
 /// 30 minutes; tip 104 of the original says so of its base mode [observed text].
 pub(crate) const NODE_RESPAWN_SECS: [f32; 2] = [15.0 * 60.0, 30.0 * 60.0];
@@ -281,6 +286,9 @@ impl ServerWorld {
             roll_drop_table(&self.tables, &self.craft_catalog, spec.drop_id, &mut self.loot_rng);
         let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
         stacks.push((RIFLE_AMMO_ITEM_ID, BOX_RIFLE_ROUNDS * gather));
+        if spec.box_id == TOOLBOX_ID && self.loot_rng.below(100) < COPPER_PICK_PERCENT {
+            stacks.push((COPPER_PICK_ID, 1));
+        }
         self.push_loot_drop(ReplicatedLootDrop {
             stacks: piles(&self.craft_catalog, &stacks),
             ..empty_drop(LootDropKind::DropSack, pos)

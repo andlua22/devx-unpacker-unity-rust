@@ -2,10 +2,12 @@
 
 use bevy::prelude::*;
 
+use crate::net::protocol::{NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::roll_drop_table;
 use crate::sim::{
-    IRON_ITEM_ID, REFINED_ORE_ITEM_ID, STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, TITANIUM_ORE_ITEM_ID, WOOD_ITEM_ID,
+    COPPER_ORE_ITEM_ID, COPPER_PICK_ID, ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID, IRON_ITEM_ID, REFINED_ORE_ITEM_ID,
+    STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, TITANIUM_ORE_ITEM_ID, WOOD_ITEM_ID,
 };
 use crate::world_physics::ResourceNodeKind;
 
@@ -29,6 +31,13 @@ const REFINED_ORE_PERCENT: i32 = 10;
 /// 10018 list it and two tools that are not ported [observed]; that nothing else works is
 /// [designed], as what -1 and 0 in the list mean is unknown.
 const REFINED_AXE_ID: i32 = 55003;
+/// The energy ore collector, the tool `cfg.MineCfg` names for energy ore [observed].
+const COLLECTOR_ID: i32 = 55107;
+/// [designed] What a whole energy node and a whole copper node give; unknown in the original.
+const ENERGY_NODE_YIELD: i32 = 40;
+const COPPER_NODE_YIELD: i32 = 100;
+/// [designed] The fuel that emptying an energy node takes.
+const ENERGY_NODE_FUEL: i32 = 1;
 /// [designed] How far from a node's box the point of a bullet or blast on it may lie.
 pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
 
@@ -105,14 +114,28 @@ impl ServerWorld {
 
     /// One hit of `hit` on a standing node: the player is paid for the share it takes.
     pub(crate) fn hit_node(&mut self, pid: u16, node_id: u16, hit: NodeHit) {
-        if !self.players.contains_key(&pid) {
+        let Some(fuel) = self.players.get(&pid).map(|player| player.inventory.amount(FUEL_ITEM_ID)) else {
             return;
-        }
+        };
         let Some(node) = self.nodes.iter_mut().find(|n| n.id == node_id && n.hp > 0) else {
             return;
         };
         let (kind, pos, before, max_hp) = (node.kind, node.pos, node.hp, node.max_hp);
-        if kind == ResourceNodeKind::TitaniumOre && hit != NodeHit::Tool(REFINED_AXE_ID) {
+        let tool = match kind {
+            ResourceNodeKind::TitaniumOre => Some(REFINED_AXE_ID),
+            ResourceNodeKind::EnergyOre => Some(COLLECTOR_ID),
+            ResourceNodeKind::CopperOre => Some(COPPER_PICK_ID),
+            _ => None,
+        };
+        if tool.is_some_and(|id| hit != NodeHit::Tool(id)) {
+            // A swing says why; a bullet or a blast does nothing.
+            if kind == ResourceNodeKind::EnergyOre && !matches!(hit, NodeHit::Gun | NodeHit::Rocket) {
+                self.pending_notices.push((pid, NOTICE_NO_COLLECTOR, 0));
+            }
+            return;
+        }
+        if kind == ResourceNodeKind::EnergyOre && fuel < ENERGY_NODE_FUEL {
+            self.pending_notices.push((pid, NOTICE_NO_FUEL, 0));
             return;
         }
         let damage = if kind.loot_box().is_some() {
@@ -130,7 +153,12 @@ impl ServerWorld {
         }
         let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
         let paid = |total| (given(after, max_hp, total) - given(before, max_hp, total)) * gather;
-        let total = if kind == ResourceNodeKind::TitaniumOre { TITANIUM_NODE_YIELD } else { NODE_TOTAL_OUTPUT };
+        let total = match kind {
+            ResourceNodeKind::TitaniumOre => TITANIUM_NODE_YIELD,
+            ResourceNodeKind::EnergyOre => ENERGY_NODE_YIELD,
+            ResourceNodeKind::CopperOre => COPPER_NODE_YIELD,
+            _ => NODE_TOTAL_OUTPUT,
+        };
         let share = paid(total);
         let gained = match kind {
             ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => vec![(WOOD_ITEM_ID, share)],
@@ -142,9 +170,17 @@ impl ServerWorld {
             }
             ResourceNodeKind::TitaniumOre => vec![(TITANIUM_ORE_ITEM_ID, share)],
             ResourceNodeKind::SulfurOre => vec![(SULFUR_ORE_ITEM_ID, share)],
-            ResourceNodeKind::Nettle | ResourceNodeKind::Berry | ResourceNodeKind::Mushroom => {
-                self.plant_yield(kind)
+            ResourceNodeKind::EnergyOre => {
+                if after == 0 && let Some(player) = self.players.get_mut(&pid) {
+                    player.spend(&[(FUEL_ITEM_ID, ENERGY_NODE_FUEL)]);
+                }
+                vec![(ENERGY_ORE_ITEM_ID, share)]
             }
+            ResourceNodeKind::CopperOre => vec![(COPPER_ORE_ITEM_ID, share)],
+            ResourceNodeKind::Nettle
+            | ResourceNodeKind::Berry
+            | ResourceNodeKind::Mushroom
+            | ResourceNodeKind::Coral => self.plant_yield(kind),
             // A box gives only when it breaks.
             ResourceNodeKind::LootBox(_) => {
                 if after == 0 && let Some(spec) = kind.loot_box() {

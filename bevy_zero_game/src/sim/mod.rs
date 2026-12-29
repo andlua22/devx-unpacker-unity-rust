@@ -51,6 +51,11 @@ pub(crate) const IRON_ITEM_ID: i32 = 50008;
 pub(crate) const SULFUR_ORE_ITEM_ID: i32 = 50014;
 pub(crate) const REFINED_ORE_ITEM_ID: i32 = 50015;
 pub(crate) const TITANIUM_ORE_ITEM_ID: i32 = 51008;
+pub(crate) const ENERGY_ORE_ITEM_ID: i32 = 51007;
+pub(crate) const COPPER_ORE_ITEM_ID: i32 = 70074;
+pub(crate) const FUEL_ITEM_ID: i32 = 50038;
+/// The tool `cfg.MineCfg` names for copper [observed].
+pub(crate) const COPPER_PICK_ID: i32 = 55006;
 pub(crate) const RIFLE_AMMO_ITEM_ID: i32 = 53202;
 pub(crate) const BANDAGE_ITEM_ID: i32 = 55101;
 pub(crate) const MAX_GENERATED_DROPS: usize = 32;

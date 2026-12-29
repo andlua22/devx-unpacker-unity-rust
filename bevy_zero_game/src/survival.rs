@@ -7,8 +7,9 @@ use crate::crafting::{CraftContext, CraftMode};
 
 use crate::world_physics::BuildPieceKind;
 
-/// The gathering tools that can be held and swung: the stone, iron and refined axe.
-pub const GATHER_TOOL_IDS: [i32; 3] = [55001, 55002, 55003];
+/// The gathering tools that can be held and swung: the stone, iron and refined axe, the
+/// copper pick and the energy ore collector.
+pub const GATHER_TOOL_IDS: [i32; 5] = [55001, 55002, 55003, 55006, 55107];
 
 /// Action/item bound to each `[1..7]` quick-slot or dedicated build mode in `BattlePanel`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -2816,6 +2816,16 @@ pub struct MineCfgEntry {
     pub hp: i32,
 }
 
+/// The modes that bar an item or a node, a row of `cfg.ModeBlockDropCfg.json`.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ModeBlockDropCfgEntry {
+    #[serde(default)]
+    pub id: i32,
+    #[serde(default)]
+    pub mode_list: Vec<i32>,
+}
+
 /// A wild plant of `cfg.CutPlantCfg.json`.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
