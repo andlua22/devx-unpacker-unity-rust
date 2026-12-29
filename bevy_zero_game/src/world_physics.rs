@@ -420,15 +420,21 @@ impl ReplicatedStructure {
         f32::from(self.rot_steps & 3) * std::f32::consts::FRAC_PI_2
     }
 
-    /// What the structure is to the production queue of a player at `from`: a workbench,
-    /// a furnace or a refining device within 4.5 m, the `BuildManager.AimDis` of the original.
+    /// The kind the production queue knows the structure by, if it is a workbench, a furnace
+    /// or a refining device.
+    pub fn facility_kind(&self) -> Option<i32> {
+        match self.kind {
+            BuildPieceKind::Workbench => Some(WORKBENCH_FACILITY_KIND),
+            BuildPieceKind::Furnace => Some(FURNACE_FACILITY_KIND),
+            BuildPieceKind::RefiningDevice => Some(REFINER_FACILITY_KIND),
+            _ => None,
+        }
+    }
+
+    /// What the structure is to the production queue of a player at `from`: a facility within
+    /// 4.5 m, the `BuildManager.AimDis` of the original.
     pub fn craft_access(&self, from: Vec3) -> Option<WorkbenchAccess> {
-        let kind = match self.kind {
-            BuildPieceKind::Workbench => WORKBENCH_FACILITY_KIND,
-            BuildPieceKind::Furnace => FURNACE_FACILITY_KIND,
-            BuildPieceKind::RefiningDevice => REFINER_FACILITY_KIND,
-            _ => return None,
-        };
+        let kind = self.facility_kind()?;
         (self.hp > 0 && self.pos.distance_squared(from) <= 4.5 * 4.5).then(|| WorkbenchAccess {
             facility_id: i64::from(self.id),
             kind,

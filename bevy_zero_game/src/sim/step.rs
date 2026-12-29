@@ -11,6 +11,7 @@ use crate::net::protocol::{
     PLAYER_ANIM_WALK,
 };
 use crate::net::transport::ServerWorld;
+use crate::sim::building::rebind_smelting;
 use crate::sim::{
     DamageKind, DamageSource, FALL_SAFE_WATER_DEPTH, PLAYER_AIM_SPEED_FACTOR, PLAYER_CROUCH_SPEED,
     PLAYER_CROUCH_SPRINT_SPEED, PLAYER_MOVE_SPEED, PLAYER_PRONE_SPEED, PLAYER_SPRINT_SPEED,
@@ -118,6 +119,13 @@ impl ServerWorld {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
+            rebind_smelting(
+                &self.craft_catalog,
+                &self.structures,
+                player.player_id,
+                player.pos,
+                &mut player.craft_queue,
+            );
             match player.craft_queue.advance(
                 &self.craft_catalog,
                 &mut player.inventory,

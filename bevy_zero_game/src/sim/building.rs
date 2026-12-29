@@ -3,7 +3,10 @@
 use bevy::prelude::*;
 
 use crate::config::BuildPartEntry;
-use crate::crafting::{CraftQueue, FURNACE_FACILITY_KIND, ItemInventory, REFINER_FACILITY_KIND};
+use crate::crafting::{
+    CraftCatalog, CraftQueue, CraftQueueEntry, FURNACE_FACILITY_KIND, ItemInventory,
+    REFINER_FACILITY_KIND,
+};
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
@@ -75,6 +78,44 @@ fn repair_cost(
             })
             .collect(),
     )
+}
+
+/// The device kind a queued job smelts in; `None` for a job that is not smelting.
+fn smelting_kind(catalog: &CraftCatalog, entry: &CraftQueueEntry) -> Option<i32> {
+    catalog
+        .drawing(entry.drawing_id)
+        .map(|drawing| drawing.need_workbench)
+        .filter(|kind| [FURNACE_FACILITY_KIND, REFINER_FACILITY_KIND].contains(kind))
+}
+
+fn device_stands(structures: &[ReplicatedStructure], kind: i32, id: i64) -> bool {
+    structures.iter().any(|st| i64::from(st.id) == id && st.facility_kind() == Some(kind))
+}
+
+/// [designed] A smelting job belongs to a device of its kind. Where the one it was queued at is
+/// gone, or a reload gave the buildings new ids, it goes on at the player's nearest one.
+pub(crate) fn rebind_smelting(
+    catalog: &CraftCatalog,
+    structures: &[ReplicatedStructure],
+    player_id: u16,
+    pos: Vec3,
+    queue: &mut CraftQueue,
+) {
+    for entry in &mut queue.entries {
+        let Some(kind) = smelting_kind(catalog, entry) else {
+            continue;
+        };
+        if device_stands(structures, kind, entry.facility_id) {
+            continue;
+        }
+        let nearest = structures
+            .iter()
+            .filter(|st| st.owner_id == player_id && st.facility_kind() == Some(kind))
+            .min_by(|a, b| a.pos.distance_squared(pos).total_cmp(&b.pos.distance_squared(pos)));
+        if let Some(st) = nearest {
+            entry.facility_id = i64::from(st.id);
+        }
+    }
 }
 
 impl ServerWorld {
@@ -161,12 +202,9 @@ impl ServerWorld {
         self.players.values().any(|player| {
             player.craft_queue.entries.front().is_some_and(|entry| {
                 entry.facility_id == i64::from(structure_id)
-                    && self
-                        .craft_catalog
-                        .drawing(entry.drawing_id)
-                        .is_some_and(|drawing| {
-                            [FURNACE_FACILITY_KIND, REFINER_FACILITY_KIND].contains(&drawing.need_workbench)
-                        })
+                    && smelting_kind(&self.craft_catalog, entry).is_some_and(|kind| {
+                        device_stands(&self.structures, kind, entry.facility_id)
+                    })
             })
         })
     }

@@ -3490,6 +3490,25 @@ mod tests {
         assert!(!world.is_smelting(41));
     }
 
+    #[test]
+    fn a_smelting_job_follows_its_device_through_a_save_and_a_reload() {
+        let (mut world, address, pid) = smelter(1.0);
+        assert!(accepted(world.apply_craft_request(&address, 1, 65001, 2, -1)));
+        let saved = world.export_saved_base(pid);
+
+        let mut restored = ServerWorld::new("Smelting reload");
+        restored.import_saved_base(&saved).unwrap();
+        restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        let id = restored.structures[0].id;
+        assert_ne!(id, 41, "the case needs a new id");
+        restored.step_and_build_snapshots(0.1);
+        assert!(restored.is_smelting(id));
+        assert!(!restored.is_smelting(41));
+        // Another kind of structure under the job's id is no furnace.
+        restored.structures[0].kind = BuildPieceKind::Wall;
+        assert!(!restored.is_smelting(id));
+    }
+
     const TITANIUM_ALLOY_ITEM_ID: i32 = 51009;
     const FUEL_ITEM_ID: i32 = crate::sim::FUEL_ITEM_ID;
 
