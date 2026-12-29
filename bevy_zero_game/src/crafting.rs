@@ -21,9 +21,15 @@ pub const WORKBENCH_FACILITY_KIND: i32 = 1;
 /// original smelts in the furnace's own panel, which is not ported.
 pub const FURNACE_FACILITY_KIND: i32 = 26508;
 
+/// The facility kind of the refining device, its item and `cfg.BuildPart` id. [designed]
+pub const REFINER_FACILITY_KIND: i32 = 26570;
+
 /// [observed cfg.GNSSFuelCfg 26508] The furnace burns wood, 5 s a piece, so an item of
 /// 10 s takes 2 [inferred].
 const FURNACE_FUEL: ItemAmount = ItemAmount { item_id: 50001, num: 2 };
+/// [observed cfg.GNSSFuelCfg 26570] The refining device burns low-grade fuel, 5 s a unit,
+/// so 2 an item [inferred].
+const REFINER_FUEL: ItemAmount = ItemAmount { item_id: 50038, num: 2 };
 
 /// What the furnace makes, one item from one: the rows of `cfg.GNSSMaterialCfg` 26508
 /// and their `cfg.DropItemCfg` tables 4000..4003 [observed]. The recipe ids from
@@ -35,22 +41,21 @@ const SMELTING: [(i32, i32, i32, &str); 4] = [
     (65004, 50001, 50016, "配方：木炭"),
 ];
 
-/// Smelting as recipes of the production queue, added to those of `cfg.DrawingCfg`. All
+/// Titanium alloy, the row of `cfg.GNSSMaterialCfg` 26570 with table 4006, which only the
+/// refining device has [observed]. Its other rows are those of the furnace and stay with
+/// the furnace [designed].
+const REFINING: (i32, i32, i32, &str) = (65005, 51008, 51009, "配方：钛合金");
+
+/// Smelting and refining as recipes of the production queue, added to those of `cfg.DrawingCfg`. All
 /// are known from the start and listed beside the gunpowder. [designed]
 pub fn smelting_drawings() -> Vec<DrawingCfgEntry> {
-    SMELTING
-        .iter()
-        .map(|&(id, input, output, name)| {
-            facility_drawing(id, name, input, output, FURNACE_FACILITY_KIND, FURNACE_FUEL)
-        })
-        .collect()
+    let furnace = SMELTING.iter().map(|&row| facility_drawing(row, FURNACE_FACILITY_KIND, FURNACE_FUEL));
+    let refiner = facility_drawing(REFINING, REFINER_FACILITY_KIND, REFINER_FUEL);
+    furnace.chain([refiner]).collect()
 }
 
 fn facility_drawing(
-    id: i32,
-    name: &str,
-    input: i32,
-    output: i32,
+    (id, input, output, name): (i32, i32, i32, &str),
     facility: i32,
     fuel: ItemAmount,
 ) -> DrawingCfgEntry {
@@ -782,8 +787,8 @@ mod tests {
     #[test]
     fn complete_native_drawing_rows_roundtrip_and_join_item_catalog() {
         let catalog = catalog();
-        // The 315 rows of cfg and the smelting recipes.
-        assert_eq!(catalog.drawings.len(), 319);
+        // The 315 rows of cfg, the smelting recipes and the alloy.
+        assert_eq!(catalog.drawings.len(), 320);
         assert!(catalog.items.len() > 16_000);
         let raw: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(resolve_assets_root().join("config/cfg.DrawingCfg.json"))
@@ -807,12 +812,12 @@ mod tests {
                 .values()
                 .filter(|row| row.is_default)
                 .count(),
-            46
+            47
         );
     }
 
     #[test]
-    fn smelting_recipes_follow_the_furnace_rows() {
+    fn smelting_recipes_follow_the_machine_rows() {
         #[derive(Default, Deserialize)]
         #[serde(default, rename_all = "camelCase")]
         struct Input {
@@ -829,16 +834,22 @@ mod tests {
         let directory = resolve_assets_root().join("config");
         let machines: Vec<Machine> = read_rows(&directory, "cfg.GNSSMaterialCfg.json").unwrap();
         let tables = crate::sim::tables::GameTables::shared();
-        let furnace = machines.iter().find(|row| row.id == FURNACE_FACILITY_KIND).unwrap();
-        let cfg: Vec<(i32, i32, i32)> = furnace
-            .material_infos
-            .iter()
-            .map(|input| {
-                let table = tables.drop_items.iter().find(|row| row.id == input.drop_id).unwrap();
-                assert_eq!((table.fix_drops.len(), table.fix_drops[0].value), (1, 1));
-                (input.item_id, table.fix_drops[0].id, input.need_time)
-            })
-            .collect();
+        let rows = |machine: i32| -> Vec<(i32, i32, i32)> {
+            let machine = machines.iter().find(|row| row.id == machine).unwrap();
+            machine
+                .material_infos
+                .iter()
+                .map(|input| {
+                    let table = tables.drop_items.iter().find(|row| row.id == input.drop_id).unwrap();
+                    assert_eq!((table.fix_drops.len(), table.fix_drops[0].value), (1, 1));
+                    (input.item_id, table.fix_drops[0].id, input.need_time)
+                })
+                .collect()
+        };
+        let mut cfg = rows(FURNACE_FACILITY_KIND);
+        // Of the refining device only what the furnace does not make.
+        let refined: Vec<_> = rows(REFINER_FACILITY_KIND).into_iter().filter(|row| !cfg.contains(row)).collect();
+        cfg.extend(refined);
         let ported: Vec<(i32, i32, i32)> = smelting_drawings()
             .iter()
             .map(|drawing| {
@@ -847,7 +858,7 @@ mod tests {
             .collect();
         assert_eq!(ported, cfg);
         // The client takes them with its config.
-        assert_eq!(crate::config::load_small_configs_for_tests().drawing_cfgs.len(), 319);
+        assert_eq!(crate::config::load_small_configs_for_tests().drawing_cfgs.len(), 320);
     }
 
     #[test]

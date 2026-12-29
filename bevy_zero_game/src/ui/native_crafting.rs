@@ -1454,7 +1454,7 @@ mod tests {
         let panel = panels.single(app.world()).unwrap();
         assert_eq!(panel.queue.len(), 4);
         assert_eq!(panel.fixed_materials.len(), 4);
-        assert_eq!(panel.recipes.len(), 319);
+        assert_eq!(panel.recipes.len(), 320);
         let input = app.world().get::<UiTextInput>(panel.page[25]).unwrap();
         assert_eq!(input.max_len, 3);
         assert!(input.count_utf16_units);
@@ -1485,7 +1485,7 @@ mod tests {
         let prepared = prepare_panel(doc, &catalog).unwrap();
         assert_eq!(prepared.recipe_step, [145.0, 145.0]);
         assert_eq!(prepared.material_step, [156.0, 146.0]);
-        assert_eq!(prepared.recipes.len(), 319);
+        assert_eq!(prepared.recipes.len(), 320);
         let content = node_by_ref(&prepared.doc.root, prepared.recipe_content).unwrap();
         assert_eq!(content.children[0].canvas_rect, template.canvas_rect);
         assert_eq!(

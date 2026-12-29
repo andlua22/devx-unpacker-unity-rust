@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::config::BuildPartEntry;
-use crate::crafting::{CraftQueue, FURNACE_FACILITY_KIND, ItemInventory};
+use crate::crafting::{CraftQueue, FURNACE_FACILITY_KIND, ItemInventory, REFINER_FACILITY_KIND};
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
@@ -176,8 +176,8 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
-    /// [designed] A furnace burns while the queue of a connected player smelts in front
-    /// with it.
+    /// [designed] A furnace or refining device burns while the queue of a connected player
+    /// smelts in front with it.
     // The warmth of step 9 item 13 reads this.
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn is_smelting(&self, structure_id: u32) -> bool {
@@ -187,7 +187,9 @@ impl ServerWorld {
                     && self
                         .craft_catalog
                         .drawing(entry.drawing_id)
-                        .is_some_and(|drawing| drawing.need_workbench == FURNACE_FACILITY_KIND)
+                        .is_some_and(|drawing| {
+                            [FURNACE_FACILITY_KIND, REFINER_FACILITY_KIND].contains(&drawing.need_workbench)
+                        })
             })
         })
     }

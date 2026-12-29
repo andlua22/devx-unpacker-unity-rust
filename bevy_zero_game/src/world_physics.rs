@@ -13,7 +13,9 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::config::{AssetManifest, LocalizationDb, resolve_assets_root};
-use crate::crafting::{FURNACE_FACILITY_KIND, WORKBENCH_FACILITY_KIND, WorkbenchAccess};
+use crate::crafting::{
+    FURNACE_FACILITY_KIND, REFINER_FACILITY_KIND, WORKBENCH_FACILITY_KIND, WorkbenchAccess,
+};
 use crate::monster_controller::{MonsterSpec, monster_hp};
 use crate::scene_objects::MapSceneObjectsDb;
 use crate::sim::MAX_RESPAWN_RADIUS;
@@ -290,10 +292,11 @@ pub enum BuildPieceKind {
     Fence = 18,
     TerritoryCabinet = 19,
     Furnace = 20,
+    RefiningDevice = 21,
 }
 
 impl BuildPieceKind {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Foundation,
         Self::Wall,
         Self::Roof,
@@ -315,6 +318,7 @@ impl BuildPieceKind {
         Self::Fence,
         Self::TerritoryCabinet,
         Self::Furnace,
+        Self::RefiningDevice,
     ];
 
     pub fn label(self) -> &'static str {
@@ -340,6 +344,7 @@ impl BuildPieceKind {
             Self::Fence => "Fence",
             Self::TerritoryCabinet => "Tool Cupboard",
             Self::Furnace => "Furnace",
+            Self::RefiningDevice => "Refining Device",
         }
     }
 
@@ -366,6 +371,8 @@ impl BuildPieceKind {
             Self::Fence => "weilan_lv1",
             Self::TerritoryCabinet => "gongjugui01",
             Self::Furnace => "xiaoronglu_1",
+            // [observed cfg.BuildPart 26570 model]
+            Self::RefiningDevice => "jinlianzhuangzhi_01",
         }
     }
 
@@ -388,6 +395,8 @@ impl BuildPieceKind {
             Self::ElectricTurret => Vec3::new(0.95, 1.15, 0.95),
             Self::TerritoryCabinet => Vec3::new(0.75, 1.05, 0.55),
             Self::Furnace => Vec3::new(0.85, 0.95, 0.85),
+            // From the bounds of the model.
+            Self::RefiningDevice => Vec3::new(0.9, 0.87, 0.72),
         }
     }
 }
@@ -411,12 +420,13 @@ impl ReplicatedStructure {
         f32::from(self.rot_steps & 3) * std::f32::consts::FRAC_PI_2
     }
 
-    /// What the structure is to the production queue of a player at `from`: a workbench
-    /// or a furnace within 4.5 m, the `BuildManager.AimDis` of the original.
+    /// What the structure is to the production queue of a player at `from`: a workbench,
+    /// a furnace or a refining device within 4.5 m, the `BuildManager.AimDis` of the original.
     pub fn craft_access(&self, from: Vec3) -> Option<WorkbenchAccess> {
         let kind = match self.kind {
             BuildPieceKind::Workbench => WORKBENCH_FACILITY_KIND,
             BuildPieceKind::Furnace => FURNACE_FACILITY_KIND,
+            BuildPieceKind::RefiningDevice => REFINER_FACILITY_KIND,
             _ => return None,
         };
         (self.hp > 0 && self.pos.distance_squared(from) <= 4.5 * 4.5).then(|| WorkbenchAccess {
@@ -479,7 +489,8 @@ impl ReplicatedStructure {
             | BuildPieceKind::Battery
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace => self.pos + Vec3::new(0.0, half.y * 0.75, 0.0),
+            | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice => self.pos + Vec3::new(0.0, half.y * 0.75, 0.0),
         };
         (center - rotated_half, center + rotated_half)
     }
@@ -1539,7 +1550,8 @@ pub fn step_player_kinematics(
             | BuildPieceKind::Turret
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace => true,
+            | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice => true,
             _ => false,
         };
         if !blocks {
@@ -1739,7 +1751,8 @@ pub fn compute_build_snap(
         | BuildPieceKind::Battery
         | BuildPieceKind::ElectricTurret
         | BuildPieceKind::TerritoryCabinet
-        | BuildPieceKind::Furnace => Vec3::new(hit_point.x, gy, hit_point.z),
+        | BuildPieceKind::Furnace
+        | BuildPieceKind::RefiningDevice => Vec3::new(hit_point.x, gy, hit_point.z),
         _ => Vec3::new(gx, gy, gz),
     };
     (pos, rot_steps & 3)
@@ -1849,7 +1862,8 @@ fn snap_relative_to_structure(
         | BuildPieceKind::Battery
         | BuildPieceKind::ElectricTurret
         | BuildPieceKind::TerritoryCabinet
-        | BuildPieceKind::Furnace => {
+        | BuildPieceKind::Furnace
+        | BuildPieceKind::RefiningDevice => {
             let floor_y = parent
                 .top_walkable_y(hit_point.x, hit_point.z)
                 .unwrap_or(hit_point.y);

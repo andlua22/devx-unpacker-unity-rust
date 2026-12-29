@@ -3450,6 +3450,56 @@ mod tests {
         assert!(!world.is_smelting(41));
     }
 
+    const TITANIUM_ALLOY_ITEM_ID: i32 = 51009;
+    const FUEL_ITEM_ID: i32 = crate::sim::FUEL_ITEM_ID;
+
+    /// A player with 2 titanium ore, 10 fuel and 30 wood beside a structure of `kind`.
+    fn refiner(kind: BuildPieceKind) -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, crate::sim::TITANIUM_ORE_ITEM_ID, 2);
+        set_items(&mut world, pid, FUEL_ITEM_ID, 10);
+        set_items(&mut world, pid, WOOD_ITEM_ID, 30);
+        let at = world.players[&pid].pos + Vec3::X * 2.0;
+        world.structures = vec![structure(41, pid, kind, 1, at)];
+        (world, address, pid)
+    }
+
+    #[test]
+    fn a_refining_device_makes_titanium_alloy() {
+        let (mut world, address, pid) = refiner(BuildPieceKind::RefiningDevice);
+        let items = [crate::sim::TITANIUM_ORE_ITEM_ID, TITANIUM_ALLOY_ITEM_ID];
+        let before = items.map(|id| held(&world, pid, id));
+        assert!(accepted(world.apply_craft_request(&address, 1, 65005, 2, -1)));
+        assert_eq!(world.players[&pid].craft_queue.entries[0].facility_id, 41);
+        world.step_and_build_snapshots(0.1);
+        assert!(world.is_smelting(41));
+        world.step_and_build_snapshots(10.0);
+        assert_eq!(gained(&world, pid, items, before), [-2, 1]);
+        world.step_and_build_snapshots(10.0);
+        assert_eq!(gained(&world, pid, items, before), [-2, 2]);
+    }
+
+    #[test]
+    fn a_furnace_does_not_take_titanium_ore() {
+        let (mut world, address, pid) = refiner(BuildPieceKind::Furnace);
+        let before = world.players[&pid].inventory.clone();
+        assert!(!accepted(world.apply_craft_request(&address, 1, 65005, 1, -1)));
+        assert_eq!(world.players[&pid].inventory, before);
+        // Nor does the refining device smelt what the furnace does.
+        let (mut world, address, pid) = refiner(BuildPieceKind::RefiningDevice);
+        set_items(&mut world, pid, crate::sim::IRON_ORE_ITEM_ID, 2);
+        assert!(!accepted(world.apply_craft_request(&address, 1, 65001, 1, -1)));
+    }
+
+    #[test]
+    fn the_alloy_recipe_burns_fuel_not_wood() {
+        let (mut world, address, pid) = refiner(BuildPieceKind::RefiningDevice);
+        let items = [FUEL_ITEM_ID, WOOD_ITEM_ID];
+        let before = items.map(|id| held(&world, pid, id));
+        assert!(accepted(world.apply_craft_request(&address, 1, 65005, 2, -1)));
+        assert_eq!(gained(&world, pid, items, before), [-4, 0]);
+    }
+
     #[test]
     fn workbench_must_be_live_and_within_native_four_point_five_radius() {
         let (mut world, address, player_id) = world_with_player();

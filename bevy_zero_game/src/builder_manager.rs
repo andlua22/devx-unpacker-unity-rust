@@ -191,6 +191,7 @@ impl BuildManager {
                         BuildPieceKind::Workbench,
                         BuildPieceKind::TerritoryCabinet,
                         BuildPieceKind::Furnace,
+                        BuildPieceKind::RefiningDevice,
                         BuildPieceKind::Generator,
                         BuildPieceKind::Battery,
                         BuildPieceKind::Turret,
@@ -318,6 +319,7 @@ impl BuildManager {
                         BuildPieceKind::Workbench,
                         BuildPieceKind::TerritoryCabinet,
                         BuildPieceKind::Furnace,
+                        BuildPieceKind::RefiningDevice,
                         BuildPieceKind::Generator,
                         BuildPieceKind::Battery,
                         BuildPieceKind::Turret,
@@ -440,6 +442,7 @@ impl BuildManager {
                     | BuildPieceKind::ElectricTurret
                     | BuildPieceKind::TerritoryCabinet
                     | BuildPieceKind::Furnace
+                    | BuildPieceKind::RefiningDevice
             );
             if grounded {
                 stabilities[i] = 1.0;
@@ -746,6 +749,7 @@ fn find_best_socket_snap(
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
             | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice
     ) {
         return None;
     }
@@ -839,7 +843,8 @@ pub fn evaluate_build_placement(
             | BuildPieceKind::Battery
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace => 100,
+            | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice => 100,
             BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => 70,
             _ => 85,
         };
@@ -929,7 +934,8 @@ pub fn evaluate_build_placement(
             | BuildPieceKind::Battery
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace => true,
+            | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice => true,
             BuildPieceKind::Wall
             | BuildPieceKind::HalfWall
             | BuildPieceKind::WindowWall

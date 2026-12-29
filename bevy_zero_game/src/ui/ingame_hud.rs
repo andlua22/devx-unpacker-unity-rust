@@ -1241,6 +1241,7 @@ fn build_category_of(kind: BuildPieceKind) -> u8 {
         BuildPieceKind::Workbench
         | BuildPieceKind::TerritoryCabinet
         | BuildPieceKind::Furnace
+        | BuildPieceKind::RefiningDevice
         | BuildPieceKind::Turret
         | BuildPieceKind::ElectricTurret
         | BuildPieceKind::Generator
@@ -1267,6 +1268,7 @@ fn build_piece_icon_and_short(kind: BuildPieceKind) -> (&'static str, &'static s
         BuildPieceKind::Workbench => ("ui/buildpart/tb_dianchizhizuotai.png", "Bench"),
         BuildPieceKind::TerritoryCabinet => ("ui/buildpart/zw_gjg.png", "TC"),
         BuildPieceKind::Furnace => ("ui/buildpart/zw_xrl.png", "Furnace"),
+        BuildPieceKind::RefiningDevice => ("ui/buildpart/tb_jinlianzhuangzhi.png", "Refiner"),
         BuildPieceKind::Turret => ("ui/buildpart/zw_zd_1.png", "Turret"),
         BuildPieceKind::ElectricTurret => ("ui/buildpart/zw_dcp.png", "Tesla"),
         BuildPieceKind::Generator => ("ui/buildpart/dq_fdj.png", "Gen"),
@@ -1324,6 +1326,7 @@ fn spawn_build_sub_bar(
                 BuildPieceKind::Workbench,
                 BuildPieceKind::TerritoryCabinet,
                 BuildPieceKind::Furnace,
+                BuildPieceKind::RefiningDevice,
                 BuildPieceKind::Turret,
                 BuildPieceKind::ElectricTurret,
                 BuildPieceKind::Generator,

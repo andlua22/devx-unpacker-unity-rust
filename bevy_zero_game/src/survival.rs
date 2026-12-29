@@ -44,7 +44,7 @@ impl HotbarItem {
         &[BuildPieceKind::Ramp, BuildPieceKind::LStairs],
         &[BuildPieceKind::Roof, BuildPieceKind::TriangleRoof, BuildPieceKind::SlopedRoof],
         &[BuildPieceKind::Fence, BuildPieceKind::Turret, BuildPieceKind::ElectricTurret],
-        &[BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::Generator, BuildPieceKind::Battery],
+        &[BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::RefiningDevice, BuildPieceKind::Generator, BuildPieceKind::Battery],
     ];
 
     #[allow(dead_code)]
@@ -328,6 +328,7 @@ const PREFAB_ROOT_NAMES: &[&str] = &[
     "gongzuotai_lv1",
     "gongjugui01",
     "xiaoronglu_1",
+    "jinlianzhuangzhi_01",
     "fadianji",
     "xudianchizhu_01",
     "diancipao_01",
