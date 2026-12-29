@@ -13,6 +13,7 @@ use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::config::{AssetManifest, LocalizationDb, resolve_assets_root};
+use crate::crafting::{FURNACE_FACILITY_KIND, WORKBENCH_FACILITY_KIND, WorkbenchAccess};
 use crate::monster_controller::{MonsterSpec, monster_hp};
 use crate::scene_objects::MapSceneObjectsDb;
 use crate::sim::MAX_RESPAWN_RADIUS;
@@ -408,6 +409,21 @@ pub struct ReplicatedStructure {
 impl ReplicatedStructure {
     pub fn yaw_radians(&self) -> f32 {
         f32::from(self.rot_steps & 3) * std::f32::consts::FRAC_PI_2
+    }
+
+    /// What the structure is to the production queue of a player at `from`: a workbench
+    /// or a furnace within 4.5 m, the `BuildManager.AimDis` of the original.
+    pub fn craft_access(&self, from: Vec3) -> Option<WorkbenchAccess> {
+        let kind = match self.kind {
+            BuildPieceKind::Workbench => WORKBENCH_FACILITY_KIND,
+            BuildPieceKind::Furnace => FURNACE_FACILITY_KIND,
+            _ => return None,
+        };
+        (self.hp > 0 && self.pos.distance_squared(from) <= 4.5 * 4.5).then(|| WorkbenchAccess {
+            facility_id: i64::from(self.id),
+            kind,
+            level: i32::from(self.tier),
+        })
     }
 
     pub fn top_walkable_y(&self, x: f32, z: f32) -> Option<f32> {

@@ -13,7 +13,7 @@ use crate::sim::gathering::{NODE_HIT_SLACK_M, NodeHit};
 use crate::survival::GATHER_TOOL_IDS;
 use crate::world_physics::ResourceNodeKind;
 use crate::sim::{
-    BLAST_EDGE_LOSS, DamageKind, DamageSource, HIT_RADIUS_M, IRON_ITEM_ID, MAX_PENDING_SHOTS,
+    BLAST_EDGE_LOSS, DamageKind, DamageSource, HIT_RADIUS_M, MAX_PENDING_SHOTS,
     RIFLE_AMMO_ITEM_ID, SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, VEHICLE_HIT_FACTOR, WOOD_ITEM_ID,
 };
 use crate::world_physics::{LootDropKind, PlayerHitbox, WATER_SWIM_DEPTH};
@@ -537,7 +537,6 @@ impl ServerWorld {
             if let Some(attacker) = self.players.get_mut(&pid) {
                 let mult = if killed_kind.is_world_boss() { 4 } else { 1 };
                 attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 15 * mult)]);
-                attacker.grant(&self.craft_catalog, &[(IRON_ITEM_ID, 8 * mult)]);
             }
             let exp_gain = if killed_kind.is_world_boss() { 500 } else { 150 };
             self.grant_battle_exp(pid, exp_gain);

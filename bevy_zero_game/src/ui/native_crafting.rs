@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use bevy::ecs::query::QueryFilter;
 use super::*;
-use crate::crafting::CraftMode;
+use crate::crafting::{CraftMode, WORKBENCH_FACILITY_KIND};
 use crate::gun_stats::GunStats;
 use crate::survival::BagBuildTab;
 use crate::ui::panel_loader::{UiAssetRefDto, UiPanelDoc, UiPanelGraphicDto};
@@ -1214,7 +1214,13 @@ pub(super) fn update_crafting_panel(
                     .iter()
                     .any(|wb| wb.kind == kind && wb.level >= level);
                 let tag = if has_bench { "OK" } else { "Need" };
-                cond_parts.push(format!("{} Lv.{level} [{tag}]", l10n.tr("工作台")));
+                cond_parts.push(if kind == WORKBENCH_FACILITY_KIND {
+                    format!("{} Lv.{level} [{tag}]", l10n.tr("工作台"))
+                } else {
+                    // A furnace or another machine, named by its item.
+                    let name = catalog.item(kind).map(|item| strip_rich_text_tags(l10n.tr(&item.name)));
+                    format!("{} [{tag}]", name.unwrap_or_else(|| kind.to_string()))
+                });
             }
             if drawing.need_tool_box_level > 0 {
                 cond_parts.push(format!("Toolbox Lv.{}", drawing.need_tool_box_level));
@@ -1448,7 +1454,7 @@ mod tests {
         let panel = panels.single(app.world()).unwrap();
         assert_eq!(panel.queue.len(), 4);
         assert_eq!(panel.fixed_materials.len(), 4);
-        assert_eq!(panel.recipes.len(), 315);
+        assert_eq!(panel.recipes.len(), 319);
         let input = app.world().get::<UiTextInput>(panel.page[25]).unwrap();
         assert_eq!(input.max_len, 3);
         assert!(input.count_utf16_units);
@@ -1479,7 +1485,7 @@ mod tests {
         let prepared = prepare_panel(doc, &catalog).unwrap();
         assert_eq!(prepared.recipe_step, [145.0, 145.0]);
         assert_eq!(prepared.material_step, [156.0, 146.0]);
-        assert_eq!(prepared.recipes.len(), 315);
+        assert_eq!(prepared.recipes.len(), 319);
         let content = node_by_ref(&prepared.doc.root, prepared.recipe_content).unwrap();
         assert_eq!(content.children[0].canvas_rect, template.canvas_rect);
         assert_eq!(

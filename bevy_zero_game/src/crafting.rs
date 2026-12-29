@@ -11,8 +11,92 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{
-    DecodedOcFile, DrawingCfgEntry, GameConfigs, ItemCfgEntry, resolve_assets_root,
+    DecodedOcFile, DrawingCfgEntry, DrawingMaterialEntry, GameConfigs, ItemCfgEntry,
+    resolve_assets_root,
 };
+
+/// The facility kind of the workbench in `cfg.DrawingCfg.needWorkbench` [observed value].
+pub const WORKBENCH_FACILITY_KIND: i32 = 1;
+/// The facility kind of the furnace, its item and `cfg.BuildPart` id. [designed]: the
+/// original smelts in the furnace's own panel, which is not ported.
+pub const FURNACE_FACILITY_KIND: i32 = 26508;
+
+/// [observed cfg.GNSSFuelCfg 26508] The furnace burns wood, 5 s a piece, so an item of
+/// 10 s takes 2 [inferred].
+const FURNACE_FUEL: ItemAmount = ItemAmount { item_id: 50001, num: 2 };
+
+/// What the furnace makes, one item from one: the rows of `cfg.GNSSMaterialCfg` 26508
+/// and their `cfg.DropItemCfg` tables 4000..4003 [observed]. The recipe ids from
+/// 65001 and the recipes' names are ours [designed].
+const SMELTING: [(i32, i32, i32, &str); 4] = [
+    (65001, 50012, 50008, "配方：铁锭"),
+    (65002, 50014, 50028, "配方：硫磺粉末"),
+    (65003, 50015, 50010, "配方：精铁锭"),
+    (65004, 50001, 50016, "配方：木炭"),
+];
+
+/// Smelting as recipes of the production queue, added to those of `cfg.DrawingCfg`. All
+/// are known from the start and listed beside the gunpowder. [designed]
+pub fn smelting_drawings() -> Vec<DrawingCfgEntry> {
+    SMELTING
+        .iter()
+        .map(|&(id, input, output, name)| {
+            facility_drawing(id, name, input, output, FURNACE_FACILITY_KIND, FURNACE_FUEL)
+        })
+        .collect()
+}
+
+fn facility_drawing(
+    id: i32,
+    name: &str,
+    input: i32,
+    output: i32,
+    facility: i32,
+    fuel: ItemAmount,
+) -> DrawingCfgEntry {
+    // One row for each item: the client's maximum and the server's charge read the same.
+    let mut material = vec![DrawingMaterialEntry { item_id: input, num: 1 }];
+    if input == fuel.item_id {
+        material[0].num += fuel.num;
+    } else {
+        material.push(DrawingMaterialEntry { item_id: fuel.item_id, num: fuel.num });
+    }
+    DrawingCfgEntry {
+        id,
+        name: name.to_owned(),
+        // The tab of the gunpowder, cfg.DrawingCfg 57117.
+        big_type: 12,
+        small_type: 3,
+        is_normal: true,
+        is_show_locked: true,
+        is_default: true,
+        is_civi_normal: true,
+        is_civi_show_locked: true,
+        is_civi_default: true,
+        is_nostalgia: true,
+        is_nostalgia_show_locked: true,
+        is_nostalgia_default: true,
+        is_fire_power_normal: true,
+        is_fire_power_show_locked: true,
+        is_fire_power_default: true,
+        level_limit: 1,
+        need_workbench: facility,
+        need_workbench_level: 1,
+        need_civilized_workbench: facility,
+        need_civilized_workbench_level: 1,
+        // [observed cfg.GNSSMaterialCfg needTime]
+        need_time: 10,
+        material,
+        target_item_id: output,
+        once_max_create: 999,
+        order: 10 + (id - 65000),
+        base_number: 1,
+        product_num: 1,
+        battle_type_limit: 8,
+        costom_need_show: true,
+        ..Default::default()
+    }
+}
 
 /// ItemCfg types of lobby goods, such as avatars, head frames, skins, coupons, gift
 /// boxes, mecha parts and trial cards. [designed]
@@ -264,7 +348,7 @@ impl CraftCatalog {
             items.insert(item.id, item);
         }
         let mut drawings = BTreeMap::new();
-        for drawing in configs.drawing_cfgs {
+        for drawing in configs.drawing_cfgs.into_iter().chain(smelting_drawings()) {
             if drawing.id <= 0 || drawings.contains_key(&drawing.id) {
                 return Err(CraftError::Config(
                     "Invalid or duplicate DrawingCfg ID".into(),
@@ -698,7 +782,8 @@ mod tests {
     #[test]
     fn complete_native_drawing_rows_roundtrip_and_join_item_catalog() {
         let catalog = catalog();
-        assert_eq!(catalog.drawings.len(), 315);
+        // The 315 rows of cfg and the smelting recipes.
+        assert_eq!(catalog.drawings.len(), 319);
         assert!(catalog.items.len() > 16_000);
         let raw: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(resolve_assets_root().join("config/cfg.DrawingCfg.json"))
@@ -722,8 +807,47 @@ mod tests {
                 .values()
                 .filter(|row| row.is_default)
                 .count(),
-            42
+            46
         );
+    }
+
+    #[test]
+    fn smelting_recipes_follow_the_furnace_rows() {
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Input {
+            drop_id: i32,
+            item_id: i32,
+            need_time: i32,
+        }
+        #[derive(Default, Deserialize)]
+        #[serde(default, rename_all = "camelCase")]
+        struct Machine {
+            id: i32,
+            material_infos: Vec<Input>,
+        }
+        let directory = resolve_assets_root().join("config");
+        let machines: Vec<Machine> = read_rows(&directory, "cfg.GNSSMaterialCfg.json").unwrap();
+        let tables = crate::sim::tables::GameTables::shared();
+        let furnace = machines.iter().find(|row| row.id == FURNACE_FACILITY_KIND).unwrap();
+        let cfg: Vec<(i32, i32, i32)> = furnace
+            .material_infos
+            .iter()
+            .map(|input| {
+                let table = tables.drop_items.iter().find(|row| row.id == input.drop_id).unwrap();
+                assert_eq!((table.fix_drops.len(), table.fix_drops[0].value), (1, 1));
+                (input.item_id, table.fix_drops[0].id, input.need_time)
+            })
+            .collect();
+        let ported: Vec<(i32, i32, i32)> = smelting_drawings()
+            .iter()
+            .map(|drawing| {
+                (drawing.material[0].item_id, drawing.target_item_id, drawing.need_time)
+            })
+            .collect();
+        assert_eq!(ported, cfg);
+        // The client takes them with its config.
+        assert_eq!(crate::config::load_small_configs_for_tests().drawing_cfgs.len(), 319);
     }
 
     #[test]

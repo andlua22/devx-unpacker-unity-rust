@@ -6,7 +6,7 @@ use crate::net::protocol::{NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::roll_drop_table;
 use crate::sim::{
-    COPPER_ORE_ITEM_ID, COPPER_PICK_ID, ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID, IRON_ITEM_ID, REFINED_ORE_ITEM_ID,
+    COPPER_ORE_ITEM_ID, COPPER_PICK_ID, ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID, IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID,
     STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, TITANIUM_ORE_ITEM_ID, WOOD_ITEM_ID,
 };
 use crate::world_physics::ResourceNodeKind;
@@ -163,10 +163,9 @@ impl ServerWorld {
         let gained = match kind {
             ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => vec![(WOOD_ITEM_ID, share)],
             ResourceNodeKind::StoneOre => vec![(STONE_ITEM_ID, share)],
-            // Ingots until the furnace can smelt iron ore.
             ResourceNodeKind::IronOre => {
                 let refined = paid(NODE_TOTAL_OUTPUT * REFINED_ORE_PERCENT / 100);
-                vec![(IRON_ITEM_ID, share - refined), (REFINED_ORE_ITEM_ID, refined)]
+                vec![(IRON_ORE_ITEM_ID, share - refined), (REFINED_ORE_ITEM_ID, refined)]
             }
             ResourceNodeKind::TitaniumOre => vec![(TITANIUM_ORE_ITEM_ID, share)],
             ResourceNodeKind::SulfurOre => vec![(SULFUR_ORE_ITEM_ID, share)],

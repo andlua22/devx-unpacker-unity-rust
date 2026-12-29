@@ -1479,16 +1479,7 @@ fn handle_ingame_hotkeys_and_actions(
             .client
             .structures
             .values()
-            .filter(|s| {
-                s.kind == BuildPieceKind::Workbench
-                    && s.hp > 0
-                    && s.pos.distance_squared(av_pos) <= 4.5 * 4.5
-            })
-            .map(|s| crate::crafting::WorkbenchAccess {
-                facility_id: i64::from(s.id),
-                kind: 1,
-                level: i32::from(s.tier),
-            })
+            .filter_map(|s| s.craft_access(av_pos))
             .collect();
         av_pos
     } else {

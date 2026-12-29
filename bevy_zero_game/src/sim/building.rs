@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::config::BuildPartEntry;
-use crate::crafting::{CraftQueue, ItemInventory};
+use crate::crafting::{CraftQueue, FURNACE_FACILITY_KIND, ItemInventory};
 use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
@@ -174,6 +174,22 @@ impl ServerWorld {
         self.init_generator_fuel(gen_id, 100.0, true);
         self.base_power_pct = 100;
         self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// [designed] A furnace burns while the queue of a connected player smelts in front
+    /// with it.
+    // The warmth of step 9 item 13 reads this.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn is_smelting(&self, structure_id: u32) -> bool {
+        self.players.values().any(|player| {
+            player.craft_queue.entries.front().is_some_and(|entry| {
+                entry.facility_id == i64::from(structure_id)
+                    && self
+                        .craft_catalog
+                        .drawing(entry.drawing_id)
+                        .is_some_and(|drawing| drawing.need_workbench == FURNACE_FACILITY_KIND)
+            })
+        })
     }
 
     /// `part` is the lv1 id of the shape to build, `yaw` its heading in degrees.

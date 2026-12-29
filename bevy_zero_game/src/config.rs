@@ -801,6 +801,7 @@ pub(crate) fn apply_small_config_bundle(
     configs.pc_key_codes = bundle.pc_key_codes;
     configs.system_item_count = bundle.system_item_count;
     configs.drawing_cfgs = bundle.drawing_cfgs;
+    configs.drawing_cfgs.extend(crate::crafting::smelting_drawings());
     configs.shop_cfgs = bundle.shop_cfgs;
     configs.newbee_shop_cfgs = bundle.newbee_shop_cfgs;
     configs.special_shop_cfgs = bundle.special_shop_cfgs;

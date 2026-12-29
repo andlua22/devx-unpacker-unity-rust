@@ -48,6 +48,7 @@ pub(crate) const WOOD_ITEM_ID: i32 = 50001;
 pub(crate) const CLOTH_ITEM_ID: i32 = 50003;
 pub(crate) const STONE_ITEM_ID: i32 = 50006;
 pub(crate) const IRON_ITEM_ID: i32 = 50008;
+pub(crate) const IRON_ORE_ITEM_ID: i32 = 50012;
 pub(crate) const SULFUR_ORE_ITEM_ID: i32 = 50014;
 pub(crate) const REFINED_ORE_ITEM_ID: i32 = 50015;
 pub(crate) const TITANIUM_ORE_ITEM_ID: i32 = 51008;

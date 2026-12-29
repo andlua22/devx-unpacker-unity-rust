@@ -25,13 +25,13 @@ use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
-    BASE_MAP_ID, BuildPieceKind, LootDropKind, ReplicatedEnemy,
+    BASE_MAP_ID, LootDropKind, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
     generate_default_resource_nodes, is_installed_playable_map, map_world_spec, remove_barred_nodes,
 };
 #[cfg(test)]
-use crate::world_physics::{EnemyKind, ResourceNodeKind};
+use crate::world_physics::{BuildPieceKind, EnemyKind, ResourceNodeKind};
 
 use crate::sim::{
     BANDAGE_ITEM_ID, CLOTH_ITEM_ID, IRON_ITEM_ID, RIFLE_AMMO_ITEM_ID, STONE_ITEM_ID,
@@ -840,20 +840,10 @@ impl ServerWorld {
             .craft_requests
             .retain(|id, _| newest.wrapping_sub(*id) < 128);
         let mut context = player.craft_context.clone();
-        // BuildManager.AimDis is initialized to 4.5 in the native controller.
         context.workbenches = self
             .structures
             .iter()
-            .filter(|structure| {
-                structure.kind == BuildPieceKind::Workbench
-                    && structure.hp > 0
-                    && structure.pos.distance_squared(player.pos) <= 4.5 * 4.5
-            })
-            .map(|structure| crate::crafting::WorkbenchAccess {
-                facility_id: i64::from(structure.id),
-                kind: 1,
-                level: i32::from(structure.tier),
-            })
+            .filter_map(|structure| structure.craft_access(player.pos))
             .collect();
         // Only facilities established by the authoritative world can satisfy a requirement.
         if near_building_instance_id != -1 {
@@ -2789,6 +2779,7 @@ mod tests {
             CLOTH_ITEM_ID,
             STONE_ITEM_ID,
             IRON_ITEM_ID,
+            crate::sim::IRON_ORE_ITEM_ID,
             RIFLE_AMMO_ITEM_ID,
             BANDAGE_ITEM_ID,
         ]);
@@ -3143,7 +3134,7 @@ mod tests {
         swing(&mut world, 2, Vec3::Z);
         assert_eq!(world.enemies[0].hp, 0);
         assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + 15);
-        assert_eq!(held(&world, pid, IRON_ITEM_ID), iron + 8);
+        assert_eq!(held(&world, pid, IRON_ITEM_ID), iron);
     }
 
     #[test]
@@ -3399,6 +3390,64 @@ mod tests {
             world.players[&player_id].inventory.amount(BANDAGE_ITEM_ID),
             7
         );
+    }
+
+    /// A player with 3 iron ore and 30 wood, and a furnace `metres` away.
+    fn smelter(metres: f32) -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, crate::sim::IRON_ORE_ITEM_ID, 3);
+        set_items(&mut world, pid, WOOD_ITEM_ID, 30);
+        let at = world.players[&pid].pos + Vec3::X * metres;
+        world.structures = vec![structure(41, pid, BuildPieceKind::Furnace, 1, at)];
+        (world, address, pid)
+    }
+
+    #[test]
+    fn a_furnace_smelts_iron_ore() {
+        let (mut world, address, pid) = smelter(4.4);
+        let items = [crate::sim::IRON_ORE_ITEM_ID, WOOD_ITEM_ID, IRON_ITEM_ID];
+        let before = items.map(|id| held(&world, pid, id));
+        assert!(accepted(world.apply_craft_request(&address, 1, 65001, 2, -1)));
+        // The ore and two wood a piece are charged at once.
+        assert_eq!(gained(&world, pid, items, before), [-2, -4, 0]);
+        assert_eq!(world.players[&pid].craft_queue.entries[0].facility_id, 41);
+        world.step_and_build_snapshots(10.1);
+        assert_eq!(gained(&world, pid, items, before), [-2, -4, 1]);
+        world.step_and_build_snapshots(10.0);
+        assert_eq!(gained(&world, pid, items, before), [-2, -4, 2]);
+    }
+
+    #[test]
+    fn no_furnace_no_smelting() {
+        for (metres, kind) in [(4.6, BuildPieceKind::Furnace), (1.0, BuildPieceKind::Workbench)] {
+            let (mut world, address, pid) = smelter(metres);
+            world.structures[0].kind = kind;
+            let before = world.players[&pid].inventory.clone();
+            assert!(!accepted(world.apply_craft_request(&address, 1, 65001, 1, -1)), "{kind:?}");
+            assert_eq!(world.players[&pid].inventory, before);
+            assert!(world.players[&pid].craft_queue.entries.is_empty());
+        }
+        // A furnace is no workbench: gunpowder still needs one.
+        let (mut world, address, pid) = smelter(1.0);
+        set_items(&mut world, pid, 50016, 30);
+        set_items(&mut world, pid, 50028, 20);
+        assert!(!accepted(world.apply_craft_request(&address, 1, 57117, 1, -1)));
+    }
+
+    #[test]
+    fn a_furnace_runs_only_while_it_smelts() {
+        let (mut world, address, pid) = smelter(1.0);
+        assert!(!world.is_smelting(41));
+        // A bandage in front of the ore: the furnace waits.
+        set_items(&mut world, pid, CLOTH_ITEM_ID, 5);
+        assert!(accepted(world.apply_craft_request(&address, 1, 57100, 1, -1)));
+        assert!(accepted(world.apply_craft_request(&address, 2, 65001, 1, -1)));
+        assert!(!world.is_smelting(41));
+        world.step_and_build_snapshots(1.1);
+        assert!(world.is_smelting(41));
+        assert!(!world.is_smelting(42));
+        world.step_and_build_snapshots(10.0);
+        assert!(!world.is_smelting(41));
     }
 
     #[test]
@@ -4272,9 +4321,9 @@ mod tests {
 
     #[test]
     fn sulfur_node_gives_sulfur_ore() {
-        use crate::sim::SULFUR_ORE_ITEM_ID;
-        // [stone, iron ingot, sulfur ore, wood, cloth, berry, mushroom]
-        let items = [STONE_ITEM_ID, IRON_ITEM_ID, SULFUR_ORE_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID, 50024, 50025];
+        use crate::sim::{IRON_ORE_ITEM_ID, SULFUR_ORE_ITEM_ID};
+        // [stone, iron ore, sulfur ore, wood, cloth, berry, mushroom]
+        let items = [STONE_ITEM_ID, IRON_ORE_ITEM_ID, SULFUR_ORE_ITEM_ID, WOOD_ITEM_ID, CLOTH_ITEM_ID, 50024, 50025];
         for (kind, expected) in [
             (ResourceNodeKind::StoneOre, [40, 0, 0, 0, 0, 0, 0]),
             (ResourceNodeKind::IronOre, [0, 36, 0, 0, 0, 0, 0]),
@@ -4319,18 +4368,20 @@ mod tests {
     }
 
     #[test]
-    fn an_iron_node_gives_a_tenth_as_refined_ore() {
-        use crate::sim::REFINED_ORE_ITEM_ID;
+    fn iron_node_gives_ore_not_ingots() {
+        use crate::sim::{IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID};
         let (mut world, address, pid) = gatherer();
         world.nodes = vec![node_ahead(1, ResourceNodeKind::IronOre, 1.8)];
-        let items = [IRON_ITEM_ID, REFINED_ORE_ITEM_ID];
+        let items = [IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID];
         let before = items.map(|id| held(&world, pid, id));
+        let ingots = held(&world, pid, IRON_ITEM_ID);
         swing(&mut world, &address, pid, 0);
         assert_eq!(gained(&world, pid, items, before), [36, 4]);
         for _ in 0..9 {
             swing(&mut world, &address, pid, 0);
         }
         assert_eq!((world.nodes[0].hp, gained(&world, pid, items, before)), (0, [360, 40]));
+        assert_eq!(held(&world, pid, IRON_ITEM_ID), ingots);
     }
 
     #[test]
@@ -5251,7 +5302,9 @@ mod tests {
     }
 
     #[test]
-    fn a_hit_enemy_kill_pays_wood_and_iron_four_times_as_much_for_a_boss() {
+    fn no_ingots_from_kills_or_sacks() {
+        let sack = crate::sim::loot::field_sack(Vec3::ZERO);
+        assert!(sack.stacks.iter().all(|&(id, _)| id != IRON_ITEM_ID));
         for (kind, mult, exp, drop, effect, respawn) in [
             (EnemyKind::Infected, 1, 150, LootDropKind::DropSack, 4, 35.0),
             (EnemyKind::PortBossMech, 4, 500, LootDropKind::SeniorCrate, 39, 90.0),
@@ -5274,7 +5327,8 @@ mod tests {
             hit_enemy(&mut world, &address, id, torso);
             assert_eq!((world.enemies[0].hp, world.enemies[0].respawn_secs), (0, respawn));
             assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 15 * mult);
-            assert_eq!(held(&world, pid, IRON_ITEM_ID), before[1] + 8 * mult);
+            assert_eq!(held(&world, pid, IRON_ITEM_ID), before[1]);
+            assert!(world.loot_drops.iter().flat_map(|drop| &drop.stacks).all(|&(id, _)| id != IRON_ITEM_ID));
             assert_eq!(world.players[&pid].battle_exp, battle_exp + exp);
             assert_eq!(world.loot_drops.iter().map(|d| d.kind).collect::<Vec<_>>(), [drop]);
             assert_eq!(world.pending_effects.last().unwrap().effect_id, effect);
