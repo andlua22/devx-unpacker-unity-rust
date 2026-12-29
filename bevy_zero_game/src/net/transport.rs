@@ -21,7 +21,7 @@ use crate::sim::ids::{
     MonsterRef, hp_from_u32, part_from_id, part_id, rot_steps,
     yaw_deg,
 };
-use crate::sim::loot::{LootRng, box_respawn_setting};
+use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, box_respawn_setting};
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
@@ -227,6 +227,10 @@ pub struct ServerWorld {
     pub loot_drops: Vec<ReplicatedLootDrop>,
     /// The rolls of the drop tables.
     pub(crate) loot_rng: LootRng,
+    /// Seconds until a plane drops the next airdrop crate.
+    pub(crate) airdrop_in: f32,
+    /// Notices to send with the next snapshots, as (player, code, argument).
+    pub(crate) pending_notices: Vec<(u16, u8, i32)>,
     /// The shortest and longest time before a broken box stands again.
     pub(crate) box_respawn_secs: [f32; 2],
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
@@ -328,6 +332,8 @@ impl ServerWorld {
             enemies,
             loot_drops,
             loot_rng: LootRng::from_clock(),
+            airdrop_in: AIRDROP_INTERVAL_SECS,
+            pending_notices: Vec::new(),
             box_respawn_secs: box_respawn_setting(),
             vehicles,
             turret_cooldowns: HashMap::new(),
@@ -687,6 +693,7 @@ impl ServerWorld {
             self.nodes = generate_default_resource_nodes(&self.terrain);
             self.enemies = generate_default_enemies(&self.terrain);
             self.loot_drops = generate_default_loot_drops(&self.terrain);
+            self.airdrop_in = AIRDROP_INTERVAL_SECS;
             self.vehicles = crate::world_physics::generate_default_vehicles(&self.terrain);
             self.structures.clear();
             self.detached_building_owners.clear();
@@ -1066,6 +1073,11 @@ impl ServerWorld {
             self.last_broadcast_rev = self.world_rev;
         }
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
+        for (pid, code, arg) in std::mem::take(&mut self.pending_notices) {
+            if let Some((&addr, _)) = self.addr_to_id.iter().find(|(_, id)| **id == pid) {
+                out.push((addr, PacketKind::Notice { code, arg }));
+            }
+        }
 
         let shared_effects: Vec<NetEffectBroadcast> = if send_events {
             self.pending_effects
@@ -1322,6 +1334,8 @@ impl ServerWorld {
                         .filter_map(|&id| u16::try_from(id).ok())
                         .collect(),
                     max_hp: viewer.max_hp,
+                    next_airdrop_secs: self.next_airdrop_secs(),
+                    next_heli_secs: self.next_heli_secs(),
                     ..NetProgress::default()
                 };
                 if self.tick.is_multiple_of(60) || self.sent_progress.get(&viewer_id) != Some(&progress) {
@@ -1629,6 +1643,8 @@ pub struct NetClientState {
     /// The server's word on the local player's lasting state, and whether it is yet to be read.
     pub progress: Option<Box<NetProgress>>,
     pub progress_unread: bool,
+    /// The latest notice the server sent, as (code, argument), until it is shown.
+    pub notice: Option<(u8, i32)>,
     progress_seq: Option<u32>,
     pub base_power_pct: u8,
     pub chat_messages: Vec<(u8, u16, String, String)>,
@@ -1689,6 +1705,7 @@ impl Default for NetClientState {
             enemy_sync_seq: None,
             progress: None,
             progress_unread: false,
+            notice: None,
             progress_seq: None,
             base_power_pct: 0,
             chat_messages: Vec::new(),
@@ -1741,6 +1758,7 @@ impl NetClientState {
         self.enemy_sync_seq = None;
         self.progress = None;
         self.progress_unread = false;
+        self.notice = None;
         self.progress_seq = None;
         self.base_power_pct = 0;
         self.peer_sex_male.clear();
@@ -1800,6 +1818,7 @@ impl NetClientState {
         self.enemy_sync_seq = None;
         self.progress = None;
         self.progress_unread = false;
+        self.notice = None;
         self.progress_seq = None;
         self.peer_sex_male.clear();
         self.structure_skins.clear();
@@ -2224,6 +2243,8 @@ impl NetClientState {
                                 iron_bonus: 0,
                                 bandage_bonus: 0,
                                 item: None,
+                                table_id: 0,
+                                unlock_secs: 0.0,
                                 ttl_secs: 0.0,
                             },
                         );
@@ -2283,6 +2304,7 @@ impl NetClientState {
                         );
                     }
                 }
+                PacketKind::Notice { code, arg } => self.notice = Some((code, arg)),
                 PacketKind::ProgressSync(progress) => {
                     if self.progress_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
                         continue;
@@ -2697,6 +2719,8 @@ mod tests {
             iron_bonus: 0,
             bandage_bonus: 0,
             item: Some((31101, 1)),
+            table_id: 0,
+            unlock_secs: 0.0,
             ttl_secs: 240.0,
         }];
         world.apply_world_op(&address, OP_LOOT_DROP, 100, 0, 0, [0.0; 3]);

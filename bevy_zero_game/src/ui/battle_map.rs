@@ -344,6 +344,8 @@ struct BattleMapOverlayRoot {
     slide_rest: Option<[f32; 4]>,
     player_pin: Option<Entity>,
     pin_pool: Vec<MapPinWidgets>,
+    /// The bar of countdowns at the top of the map, and its text.
+    timers: Option<(Entity, Entity)>,
 }
 
 #[derive(Component)]
@@ -635,7 +637,9 @@ fn spawn_battle_map_overlay(
                         .first("txt_mark_type")
                         .and_then(|e| bound.node_text_child.get(&e).copied());
 
+                    let mut timers = None;
                     if let Some(vp) = map_viewport_entity {
+                        timers = Some(spawn_timer_bar(&mut frame.commands(), vp, fit_scale));
                         if map_state.artwork.is_none() {
                             frame.commands().spawn((ChildOf(vp), missing_art_notice(&l10n, fit_scale)));
                         }
@@ -781,6 +785,7 @@ fn spawn_battle_map_overlay(
                         slide_rest: None,
                         player_pin,
                         pin_pool,
+                        timers,
                     });
                 })
                 .id();
@@ -1042,11 +1047,54 @@ fn handle_battle_map_drag_and_zoom(
     }
 }
 
+/// A bar over the top of the map for the countdowns, hidden until there is one.
+/// Returns the bar and its text.
+fn spawn_timer_bar(commands: &mut Commands, viewport: Entity, scale: f32) -> (Entity, Entity) {
+    let bar = commands
+        .spawn((
+            ChildOf(viewport),
+            Pickable::IGNORE,
+            ZIndex(5),
+            Node {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                width: percent(100),
+                top: percent(2),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+        ))
+        .id();
+    let text = commands
+        .spawn((
+            ChildOf(bar),
+            Pickable::IGNORE,
+            Text::default(),
+            TextFont { font_size: FontSize::Px((22.0 * scale).max(11.0)), ..default() },
+            TextColor(Color::WHITE),
+            BackgroundColor(Color::srgba(0.05, 0.05, 0.05, 0.8)),
+            Node { padding: UiRect::axes(px(12), px(4)), ..default() },
+        ))
+        .id();
+    (bar, text)
+}
+
+/// The countdowns over the map as the original words them; `u16::MAX` = the map has none.
+fn timer_line(l10n: &LocalizationDb, heli_secs: u16, airdrop_secs: u16) -> Option<String> {
+    let parts: Vec<String> = [("武直倒计时 {0}", heli_secs), ("空投倒计时 {0}", airdrop_secs)]
+        .into_iter()
+        .filter(|&(_, secs)| secs != u16::MAX)
+        .map(|(key, secs)| l10n.tr(key).replace("{0}", &format!("{:02}:{:02}", secs / 60, secs % 60)))
+        .collect();
+    (!parts.is_empty()).then(|| parts.join("   "))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync_battle_map_overlay(
     asset_server: Res<AssetServer>,
     windows: Query<&Window>,
     client: Res<NetClientState>,
+    l10n: Res<LocalizationDb>,
     map_state: Res<BattleMapState>,
     freighter_opt: Option<Res<crate::boss_vehicles::CoastalFreighterState>>,
     mut root_q: Query<(&mut BattleMapOverlayRoot, &mut Visibility, &mut Node)>,
@@ -1135,6 +1183,19 @@ fn sync_battle_map_overlay(
             if let Ok(mut node) = nodes_q.get_mut(handle) {
                 node.top = Val::Percent(at);
             }
+        }
+    }
+
+    if let Some((bar, text)) = overlay.timers {
+        let line = client
+            .progress
+            .as_ref()
+            .and_then(|progress| timer_line(&l10n, progress.next_heli_secs, progress.next_airdrop_secs));
+        if let Ok(mut node) = nodes_q.get_mut(bar) {
+            node.display = if line.is_some() { Display::Flex } else { Display::None };
+        }
+        if let Ok(mut shown) = texts_q.get_mut(text) {
+            shown.0 = line.unwrap_or_default();
         }
     }
 
@@ -1375,6 +1436,14 @@ mod tests {
         assert_eq!(slider_places(rest, MAX_ZOOM), rest);
         // Empty, at the lower end of the track.
         assert_eq!(slider_places(rest, MIN_ZOOM), [15.0, 0.0, 90.0, 92.0]);
+    }
+
+    #[test]
+    fn a_map_without_a_plane_or_helicopter_shows_no_countdown() {
+        let l10n = LocalizationDb::default();
+        assert_eq!(timer_line(&l10n, u16::MAX, u16::MAX), None);
+        assert_eq!(timer_line(&l10n, u16::MAX, 306).as_deref(), Some("空投倒计时 05:06"));
+        assert_eq!(timer_line(&l10n, 0, 306).as_deref(), Some("武直倒计时 00:00   空投倒计时 05:06"));
     }
 
     #[test]

@@ -740,8 +740,6 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         read_json_or_warn(cfg_dir, "cfg.CommunityServerCfg.json", &mut warnings);
     let matchmaking_cfgs: DecodedOcFile<MatchmakingCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.MatchmakingCfg.json", &mut warnings);
-    let air_drop_box_cfgs: DecodedOcFile<AirDropBoxCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.AirDropBoxCfg.json", &mut warnings);
     let craft_recipe_cfgs: DecodedOcFile<CraftRecipeCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.CraftRecipeCfg.json", &mut warnings);
     let friend_relationship_cfgs: DecodedOcFile<FriendRelationshipCfgEntry> =
@@ -884,7 +882,7 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         image_and_text_reminder_cfgs: image_and_text_reminder_cfgs.records,
         community_server_cfgs: community_server_cfgs.records,
         matchmaking_cfgs: matchmaking_cfgs.records,
-        air_drop_box_cfgs: air_drop_box_cfgs.records,
+        air_drop_box_cfgs: tables.air_drop_boxes.clone(),
         craft_recipe_cfgs: craft_recipe_cfgs.records,
         friend_relationship_cfgs: friend_relationship_cfgs.records,
         forbid_tips_cfgs: forbid_tips_cfgs.records,

@@ -1087,6 +1087,13 @@ fn handle_ingame_hotkeys_and_actions(
     {
         ctx.survival.learned_drawings = progress.learned_drawings.iter().map(|&id| i32::from(id)).collect();
     }
+    if let Some((crate::net::protocol::NOTICE_CRATE_LOCKED, secs)) = ctx.client.notice.take() {
+        // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
+        ctx.survival.status_banner = ctx.l10n.tr("解锁倒计时 {0}分{1}秒")
+            .replace("{0}", &(secs / 60).to_string())
+            .replace("{1}", &(secs % 60).to_string());
+        ctx.survival.status_banner_secs = 3.5;
+    }
     ctx.survival.supply_cooldown = (ctx.survival.supply_cooldown - dt).max(0.);
     let any_ui_hovered = ui_hovered_q.iter().any(|h| h.get());
 

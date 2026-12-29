@@ -16,7 +16,9 @@ use crate::config::{AssetManifest, LocalizationDb, resolve_assets_root};
 use crate::monster_controller::{MonsterSpec, monster_hp};
 use crate::scene_objects::MapSceneObjectsDb;
 use crate::sim::MAX_RESPAWN_RADIUS;
-use crate::sim::loot::LootRng;
+use crate::sim::loot::{
+    FLARE_LOW_SUPPLY_BOX, LootRng, SUPER_AIRDROP_BOX, airdrop_crate, field_sack,
+};
 use crate::sim::ids::{MonsterRef, enemy_from_ref, monster_ref, vehicle_chassis};
 use crate::sim::monsters::patrol_circle;
 use crate::sim::tables::GameTables;
@@ -797,6 +799,11 @@ pub struct ReplicatedLootDrop {
     pub bandage_bonus: u8,
     /// Stack a player discarded, as (item id, count). Only the server holds it.
     pub item: Option<(i32, i32)>,
+    /// The `cfg.DropItemCfg` table a crate rolls when it is opened; 0 = none. Only the
+    /// server holds it and `unlock_secs`.
+    pub table_id: i32,
+    /// How long the crate stays locked.
+    pub unlock_secs: f32,
     pub ttl_secs: f32,
 }
 
@@ -2972,12 +2979,29 @@ pub fn resolve_world_or_vehicle_hit(
 struct LootDropPreset {
     x: f32,
     z: f32,
-    kind: LootDropKind,
-    ammo: u16,
-    wood: u16,
-    stone: u16,
-    iron: u16,
-    bandages: u8,
+    /// The `cfg.AirDropBoxCfg` row of a crate, 0 for the sack of field supplies.
+    box_id: i32,
+}
+
+/// [designed] The sack of field supplies and the three landmark crates, as offsets
+/// from the hub.
+const LANDMARK_SPOTS: [LootDropPreset; 4] = [
+    LootDropPreset { x: -18.0, z: -14.0, box_id: 0 },
+    LootDropPreset { x: 20.0, z: 18.0, box_id: FLARE_LOW_SUPPLY_BOX },
+    LootDropPreset { x: -42.0, z: 30.0, box_id: SUPER_AIRDROP_BOX },
+    LootDropPreset { x: 46.0, z: -32.0, box_id: SUPER_AIRDROP_BOX },
+];
+
+/// Where a plane may drop its crate: the landmark spots on dry land.
+pub fn airdrop_spots(terrain: &TerrainColliderGrid) -> Vec<Vec3> {
+    LANDMARK_SPOTS
+        .iter()
+        .filter_map(|spot| {
+            let at = terrain.spawn_xz + Vec2::new(spot.x, spot.z);
+            let y = terrain.ground_y(at.x, at.y);
+            (y >= terrain.sea_level_y + 0.2).then_some(Vec3::new(at.x, y, at.y))
+        })
+        .collect()
 }
 
 /// Deterministic Phase 4 initial field supply / airdrop boxes placed on landmarks.
@@ -2986,70 +3010,26 @@ pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<Replica
     if terrain.map_id == BASE_MAP_ID {
         return Vec::new();
     }
-    let spots: &[LootDropPreset] = &[
-        LootDropPreset {
-            x: -18.0,
-            z: -14.0,
-            kind: LootDropKind::DropSack,
-            ammo: 15,
-            wood: 25,
-            stone: 10,
-            iron: 5,
-            bandages: 1,
-        },
-        LootDropPreset {
-            x: 20.0,
-            z: 18.0,
-            kind: LootDropKind::NormalCrate,
-            ammo: 30,
-            wood: 40,
-            stone: 20,
-            iron: 12,
-            bandages: 2,
-        },
-        LootDropPreset {
-            x: -42.0,
-            z: 30.0,
-            kind: LootDropKind::SeniorCrate,
-            ammo: 60,
-            wood: 80,
-            stone: 40,
-            iron: 30,
-            bandages: 3,
-        },
-        LootDropPreset {
-            x: 46.0,
-            z: -32.0,
-            kind: LootDropKind::SeniorCrate,
-            ammo: 75,
-            wood: 100,
-            stone: 50,
-            iron: 40,
-            bandages: 4,
-        },
-    ];
-    let hub = terrain.spawn_xz;
-    let sea_y = terrain.sea_level_y;
+    let tables = GameTables::shared();
     let mut drops = Vec::new();
-    for (idx, preset) in spots.iter().enumerate() {
-        let px = hub.x + preset.x;
-        let pz = hub.y + preset.z;
+    for (idx, spot) in LANDMARK_SPOTS.iter().enumerate() {
+        let px = terrain.spawn_xz.x + spot.x;
+        let pz = terrain.spawn_xz.y + spot.z;
         let y = terrain.ground_y(px, pz);
-        if y < sea_y + 0.2 {
+        if y < terrain.sea_level_y + 0.2 {
             continue;
         }
-        drops.push(ReplicatedLootDrop {
-            id: (idx + 1) as u16,
-            kind: preset.kind,
-            pos: Vec3::new(px, y, pz),
-            ammo_bonus: preset.ammo,
-            wood_bonus: preset.wood,
-            stone_bonus: preset.stone,
-            iron_bonus: preset.iron,
-            bandage_bonus: preset.bandages,
-            item: None,
-            ttl_secs: 600.0,
-        });
+        let pos = Vec3::new(px, y, pz);
+        let mut drop = if spot.box_id == 0 {
+            field_sack(pos)
+        } else {
+            let Some(row) = tables.air_drop_boxes.iter().find(|row| row.id == spot.box_id) else {
+                continue;
+            };
+            airdrop_crate(row, pos)
+        };
+        drop.id = (idx + 1) as u16;
+        drops.push(drop);
     }
     drops
 }

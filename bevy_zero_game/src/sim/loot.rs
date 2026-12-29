@@ -3,15 +3,20 @@
 
 use bevy::prelude::*;
 
+use crate::config::AirDropBoxCfgEntry;
 use crate::crafting::{CraftCatalog, ItemAmount};
-use crate::net::protocol::{MAX_SYNC_EFFECTS, MAX_SYNC_SOUNDS, NetEffectBroadcast, NetSoundBroadcast};
+use crate::net::protocol::{
+    MAX_SYNC_EFFECTS, MAX_SYNC_SOUNDS, NOTICE_CRATE_LOCKED, NetEffectBroadcast, NetSoundBroadcast,
+};
 use crate::net::transport::ServerWorld;
 use crate::sim::tables::GameTables;
 use crate::sim::{
     BANDAGE_ITEM_ID, IRON_ITEM_ID, MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, RIFLE_AMMO_ITEM_ID,
     STONE_ITEM_ID, WOOD_ITEM_ID,
 };
-use crate::world_physics::{LootBoxSpec, LootDropKind, ReplicatedLootDrop};
+use crate::world_physics::{
+    BASE_MAP_ID, EnemyKind, LootBoxSpec, LootDropKind, ReplicatedLootDrop, airdrop_spots,
+};
 
 /// cfg.DropType 3, an item: every row of the box tables has it [observed].
 const DROP_TYPE_ITEM: i32 = 3;
@@ -32,6 +37,67 @@ pub(crate) fn box_respawn_setting() -> [f32; 2] {
         .and_then(|value| value.trim().parse::<f32>().ok())
         .filter(|secs| secs.is_finite() && *secs > 0.0)
         .map_or(BOX_RESPAWN_SECS, |secs| [secs, secs])
+}
+
+/// cfg.AirDropBoxCfg 2, 超级空投: the plane's crate and the senior landmark crates
+/// [designed choice].
+pub(crate) const SUPER_AIRDROP_BOX: i32 = 2;
+/// cfg.AirDropBoxCfg 20, 信号枪_低级物资空投: the ordinary landmark crate, a lower
+/// tier [designed choice]. Box 1, the ordinary airdrop, has an empty table.
+pub(crate) const FLARE_LOW_SUPPLY_BOX: i32 = 20;
+/// [designed] The table of a world boss's crate: the monster rows have no drop field.
+const BOSS_CRATE_TABLE: i32 = 2507;
+/// [designed] How often a plane drops a super airdrop crate.
+pub(crate) const AIRDROP_INTERVAL_SECS: f32 = 20.0 * 60.0;
+/// [designed] How long an airdrop crate stays after its lock opens.
+const CRATE_STAYS_SECS: f32 = 10.0 * 60.0;
+/// [designed] How long a sack, a discarded stack or a boss crate lies.
+const DROP_TTL_SECS: f32 = 240.0;
+
+/// A drop with nothing in it yet; the server numbers it.
+fn empty_drop(kind: LootDropKind, pos: Vec3) -> ReplicatedLootDrop {
+    ReplicatedLootDrop {
+        id: 0,
+        kind,
+        pos,
+        ammo_bonus: 0,
+        wood_bonus: 0,
+        stone_bonus: 0,
+        iron_bonus: 0,
+        bandage_bonus: 0,
+        item: None,
+        table_id: 0,
+        unlock_secs: 0.0,
+        ttl_secs: DROP_TTL_SECS,
+    }
+}
+
+/// [designed] What a kill leaves, and the sack of field supplies: no smelted goods.
+pub(crate) fn field_sack(pos: Vec3) -> ReplicatedLootDrop {
+    ReplicatedLootDrop {
+        ammo_bonus: 15,
+        wood_bonus: 25,
+        stone_bonus: 12,
+        bandage_bonus: 1,
+        ..empty_drop(LootDropKind::DropSack, pos)
+    }
+}
+
+/// The crate of a `cfg.AirDropBoxCfg` row: it rolls the row's table and opens
+/// `unlockTime` seconds after it appears [observed field; meaning inferred].
+pub(crate) fn airdrop_crate(row: &AirDropBoxCfgEntry, pos: Vec3) -> ReplicatedLootDrop {
+    let kind = if row.id == SUPER_AIRDROP_BOX {
+        LootDropKind::SeniorCrate
+    } else {
+        LootDropKind::NormalCrate
+    };
+    let unlock_secs = row.unlock_time.max(0) as f32;
+    ReplicatedLootDrop {
+        table_id: row.drop_id,
+        unlock_secs,
+        ttl_secs: unlock_secs + CRATE_STAYS_SECS,
+        ..empty_drop(kind, pos)
+    }
 }
 
 /// SplitMix64, for rolls that a seed repeats. [designed]
@@ -151,9 +217,47 @@ impl ServerWorld {
         let prev_drops = self.loot_drops.len();
         self.loot_drops.retain_mut(|d| {
             d.ttl_secs -= dt;
+            d.unlock_secs = (d.unlock_secs - dt).max(0.0);
             d.ttl_secs > 0.0
         });
         if self.loot_drops.len() != prev_drops {
+            self.world_rev = self.world_rev.wrapping_add(1);
+        }
+        self.step_airdrop(dt);
+    }
+
+    /// Seconds until the next airdrop crate, `u16::MAX` on a map without a plane.
+    pub(crate) fn next_airdrop_secs(&self) -> u16 {
+        if self.terrain.map_id == BASE_MAP_ID {
+            return u16::MAX;
+        }
+        self.airdrop_in.ceil() as u16
+    }
+
+    /// Seconds until the helicopter is back, 0 while it flies, `u16::MAX` on a map
+    /// without one.
+    pub(crate) fn next_heli_secs(&self) -> u16 {
+        self.enemies
+            .iter()
+            .find(|enemy| enemy.kind == EnemyKind::BossHelicopter)
+            .map_or(u16::MAX, |heli| if heli.hp == 0 { heli.respawn_secs.ceil() as u16 } else { 0 })
+    }
+
+    /// [designed] Every [`AIRDROP_INTERVAL_SECS`] a super airdrop crate lands at a
+    /// random landmark spot; the base has no plane.
+    fn step_airdrop(&mut self, dt: f32) {
+        if self.terrain.map_id == BASE_MAP_ID {
+            return;
+        }
+        self.airdrop_in -= dt;
+        if self.airdrop_in > 0.0 {
+            return;
+        }
+        self.airdrop_in += AIRDROP_INTERVAL_SECS;
+        let spots = airdrop_spots(&self.terrain);
+        let spot = spots.get(self.loot_rng.below(spots.len() as u64) as usize).copied();
+        if let Some(spot) = spot {
+            self.spawn_airdrop(SUPER_AIRDROP_BOX, spot);
             self.world_rev = self.world_rev.wrapping_add(1);
         }
     }
@@ -198,35 +302,52 @@ impl ServerWorld {
         };
         let drop_id = target_id as u16;
         let p_pos = p.pos;
-        if let Some(idx) = self.loot_drops.iter().position(|d| d.id == drop_id)
-            && self.loot_drops[idx].pos.distance(p_pos) <= 5.5
-            && let Some(picker) = self.players.get_mut(&pid)
-            // A discarded stack stays on the ground unless the picker receives it.
-            && self.loot_drops[idx].item.is_none_or(|(item_id, num)| {
-                picker
-                    .inventory
-                    .add_atomic(&self.craft_catalog, &[ItemAmount { item_id, num }])
-                    .is_ok()
-            })
-        {
+        let Some(idx) = self
+            .loot_drops
+            .iter()
+            .position(|d| d.id == drop_id && d.pos.distance(p_pos) <= 5.5)
+        else {
+            return;
+        };
+        let (table_id, locked) = (self.loot_drops[idx].table_id, self.loot_drops[idx].unlock_secs);
+        if locked > 0.0 {
+            self.pending_notices.push((pid, NOTICE_CRATE_LOCKED, locked.ceil() as i32));
+            return;
+        }
+        if table_id != 0 {
+            let stacks =
+                roll_drop_table(&self.tables, &self.craft_catalog, table_id, &mut self.loot_rng);
+            for stack in stacks {
+                p.grant(&self.craft_catalog, &[stack]);
+            }
+            self.loot_drops.remove(idx);
+            self.world_rev = self.world_rev.wrapping_add(1);
+            return;
+        }
+        // A discarded stack stays on the ground unless the picker receives it.
+        if self.loot_drops[idx].item.is_none_or(|(item_id, num)| {
+            p.inventory
+                .add_atomic(&self.craft_catalog, &[ItemAmount { item_id, num }])
+                .is_ok()
+        }) {
             let drop = self.loot_drops.remove(idx);
-            picker.grant(
+            p.grant(
                 &self.craft_catalog,
                 &[(RIFLE_AMMO_ITEM_ID, (drop.ammo_bonus) as i32)],
             );
-            picker.grant(
+            p.grant(
                 &self.craft_catalog,
                 &[(WOOD_ITEM_ID, (u32::from(drop.wood_bonus)) as i32)],
             );
-            picker.grant(
+            p.grant(
                 &self.craft_catalog,
                 &[(STONE_ITEM_ID, (u32::from(drop.stone_bonus)) as i32)],
             );
-            picker.grant(
+            p.grant(
                 &self.craft_catalog,
                 &[(IRON_ITEM_ID, (u32::from(drop.iron_bonus)) as i32)],
             );
-            picker.grant(
+            p.grant(
                 &self.craft_catalog,
                 &[(BANDAGE_ITEM_ID, i32::from(drop.bandage_bonus))],
             );
@@ -249,41 +370,34 @@ impl ServerWorld {
         }
     }
 
+    /// What a kill leaves: a world boss a crate, anything else a sack.
     pub(crate) fn spawn_loot_drop(&mut self, kind: LootDropKind, pos: Vec3) {
-        let (ammo, wood, stone, iron, bandages) = match kind {
+        let drop = match kind {
+            LootDropKind::SeniorCrate => {
+                ReplicatedLootDrop { table_id: BOSS_CRATE_TABLE, ..empty_drop(kind, pos) }
+            }
             // A death box holds what its owner carried, nothing more.
-            LootDropKind::DeathBox => (0, 0, 0, 0, 0),
-            LootDropKind::DropSack => (15, 25, 12, 8, 1),
-            LootDropKind::NormalCrate => (30, 40, 20, 14, 2),
-            LootDropKind::SeniorCrate => (60, 80, 50, 40, 3),
+            LootDropKind::DeathBox => empty_drop(kind, pos),
+            LootDropKind::DropSack | LootDropKind::NormalCrate => {
+                ReplicatedLootDrop { kind, ..field_sack(pos) }
+            }
         };
-        self.push_loot_drop(ReplicatedLootDrop {
-            id: 0,
-            kind,
-            pos,
-            ammo_bonus: ammo,
-            wood_bonus: wood,
-            stone_bonus: stone,
-            iron_bonus: iron,
-            bandage_bonus: bandages,
-            item: None,
-            ttl_secs: 240.0,
-        });
+        self.push_loot_drop(drop);
+    }
+
+    /// A locked crate of a `cfg.AirDropBoxCfg` row.
+    pub(crate) fn spawn_airdrop(&mut self, box_id: i32, pos: Vec3) {
+        if let Some(row) = self.tables.air_drop_boxes.iter().find(|row| row.id == box_id) {
+            let drop = airdrop_crate(row, pos);
+            self.push_loot_drop(drop);
+        }
     }
 
     /// A sack holding exactly the stack a player threw away.
     fn spawn_discarded_stack(&mut self, pos: Vec3, item_id: i32, num: i32) {
         self.push_loot_drop(ReplicatedLootDrop {
-            id: 0,
-            kind: LootDropKind::DropSack,
-            pos,
-            ammo_bonus: 0,
-            wood_bonus: 0,
-            stone_bonus: 0,
-            iron_bonus: 0,
-            bandage_bonus: 0,
             item: Some((item_id, num)),
-            ttl_secs: 240.0,
+            ..empty_drop(LootDropKind::DropSack, pos)
         });
     }
 
@@ -291,11 +405,13 @@ impl ServerWorld {
         drop.id = self.next_drop_id.max(100);
         self.next_drop_id = self.next_drop_id.wrapping_add(1).max(100);
         drop.pos.y = self.terrain.ground_y(drop.pos.x, drop.pos.z);
-        // Generated loot and discarded stacks have separate room, so neither pushes the other out.
+        // Generated loot and discarded stacks have separate room, so neither pushes the
+        // other out. A crate is never pushed out.
         let generated = |d: &ReplicatedLootDrop| d.item.is_none();
         if generated(&drop)
             && self.loot_drops.iter().filter(|d| generated(d)).count() >= MAX_GENERATED_DROPS
-            && let Some(oldest) = self.loot_drops.iter().position(generated)
+            && let Some(oldest) =
+                self.loot_drops.iter().position(|d| generated(d) && d.table_id == 0)
         {
             self.loot_drops.remove(oldest);
         }
@@ -305,19 +421,120 @@ impl ServerWorld {
 
 #[cfg(test)]
 mod tests {
+    use std::net::SocketAddr;
+
     use super::*;
+    use crate::net::protocol::{OP_LOOT_DROP, PacketKind};
+    use crate::net::gs::BattleModeRules;
     use crate::world_physics::LOOT_BOXES;
 
     fn catalog() -> CraftCatalog {
         CraftCatalog::load_default().unwrap()
     }
 
+    /// The tables of the boxes and of the airdrop crates.
+    fn crate_tables() -> Vec<i32> {
+        let tables = GameTables::shared();
+        let table_of = |box_id| {
+            tables.air_drop_boxes.iter().find(|row| row.id == box_id).unwrap().drop_id
+        };
+        let airdrops = [table_of(SUPER_AIRDROP_BOX), table_of(FLARE_LOW_SUPPLY_BOX)];
+        assert_eq!(airdrops, [2510, 120002]);
+        LOOT_BOXES.iter().map(|spec| spec.drop_id).chain(airdrops).collect()
+    }
+
+    /// A world with one player at the spawn and nothing on the ground.
+    fn world_with_player() -> (ServerWorld, SocketAddr, u16) {
+        let mut world = ServerWorld::new("Loot test");
+        let address = "127.0.0.1:31043".parse().unwrap();
+        let pid = world.accept_or_reject_client(address, "Looter".to_owned()).unwrap();
+        world.loot_drops.clear();
+        (world, address, pid)
+    }
+
+    fn held(world: &ServerWorld, pid: u16, item_id: i32) -> i32 {
+        world.players[&pid].inventory.counts().get(&item_id).copied().unwrap_or(0)
+    }
+
+    fn take(world: &mut ServerWorld, address: &SocketAddr) {
+        let id = u32::from(world.loot_drops[0].id);
+        world.apply_world_op(address, OP_LOOT_DROP, id, 0, 0, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_locked_airdrop_opens_after_its_unlock_time() {
+        let (mut world, address, pid) = world_with_player();
+        world.spawn_airdrop(SUPER_AIRDROP_BOX, world.players[&pid].pos);
+        let parts = held(&world, pid, 50030);
+        take(&mut world, &address);
+        assert_eq!((world.loot_drops.len(), held(&world, pid, 50030)), (1, parts));
+        let sent = world.step_and_build_snapshots(0.0);
+        assert!(sent.iter().any(|(to, kind)| *to == address
+            && matches!(kind, PacketKind::Notice { code: NOTICE_CRATE_LOCKED, arg: 600 })));
+        world.step_loot_drops(599.0);
+        take(&mut world, &address);
+        assert_eq!(world.loot_drops.len(), 1);
+        world.step_loot_drops(2.0);
+        take(&mut world, &address);
+        assert!(world.loot_drops.is_empty());
+        assert!(held(&world, pid, 50030) >= parts + 100);
+    }
+
+    #[test]
+    fn a_boss_crate_rolls_a_table() {
+        let (mut world, address, pid) = world_with_player();
+        world.loot_rng = LootRng::new(11);
+        let expected =
+            roll_drop_table(&world.tables, &world.craft_catalog, 2507, &mut LootRng::new(11));
+        assert!(!expected.is_empty());
+        let before: Vec<i32> = expected.iter().map(|&(id, _)| held(&world, pid, id)).collect();
+        world.spawn_loot_drop(LootDropKind::SeniorCrate, world.players[&pid].pos);
+        take(&mut world, &address);
+        for (&(item_id, num), had) in expected.iter().zip(before) {
+            assert_eq!(held(&world, pid, item_id), had + num, "item {item_id}");
+        }
+    }
+
+    #[test]
+    fn a_kill_sack_holds_no_ingots() {
+        let (mut world, address, pid) = world_with_player();
+        let ingots = held(&world, pid, IRON_ITEM_ID);
+        world.spawn_loot_drop(LootDropKind::DropSack, world.players[&pid].pos);
+        take(&mut world, &address);
+        assert!(world.loot_drops.is_empty());
+        assert_eq!(held(&world, pid, IRON_ITEM_ID), ingots);
+    }
+
+    #[test]
+    fn the_airdrop_timer_counts_down_and_drops_a_crate() {
+        let (mut world, address, _) = world_with_player();
+        let sent = world.step_and_build_snapshots(0.0);
+        assert!(sent.iter().any(|(to, kind)| *to == address
+            && matches!(kind, PacketKind::ProgressSync(progress)
+                if progress.next_airdrop_secs == 1200 && progress.next_heli_secs == 0)));
+        world.step_loot_drops(1199.0);
+        assert_eq!(world.next_airdrop_secs(), 1);
+        assert!(world.loot_drops.is_empty());
+        world.step_loot_drops(2.0);
+        assert_eq!(world.loot_drops.len(), 1);
+        let crate_ = &world.loot_drops[0];
+        assert_eq!((crate_.table_id, crate_.unlock_secs), (2510, 600.0));
+        assert_eq!(world.next_airdrop_secs(), 1199);
+        let heli = world.enemies.iter_mut().find(|e| e.kind == EnemyKind::BossHelicopter).unwrap();
+        (heli.hp, heli.respawn_secs) = (0, 42.5);
+        assert_eq!(world.next_heli_secs(), 43);
+        world.configure_battle_session(BASE_MAP_ID, BattleModeRules::default());
+        assert_eq!((world.next_airdrop_secs(), world.next_heli_secs()), (u16::MAX, u16::MAX));
+        world.step_loot_drops(5000.0);
+        assert!(world.loot_drops.is_empty());
+    }
+
     #[test]
     fn every_box_table_rolls_only_known_items() {
         let (tables, catalog) = (GameTables::shared(), catalog());
         let mut rng = LootRng::new(1);
-        for spec in &LOOT_BOXES {
-            let table = tables.drop_items.iter().find(|table| table.id == spec.drop_id).unwrap();
+        for table_id in crate_tables() {
+            let table = tables.drop_items.iter().find(|table| table.id == table_id).unwrap();
             let mut listed: Vec<(i32, i32)> =
                 table.fix_drops.iter().map(|fix| (fix.drop_type, fix.id)).collect();
             for entry in &table.detail_ids {
@@ -325,12 +542,12 @@ mod tests {
                 listed.extend(detail.unwrap().sub_items.iter().map(|sub| (sub.drop_type, sub.value)));
             }
             for (drop_type, id) in listed {
-                assert_eq!(drop_type, DROP_TYPE_ITEM, "table {} item {id}", spec.drop_id);
-                assert!(catalog.item(id).is_some(), "table {} item {id}", spec.drop_id);
-                assert!(!catalog.is_account_item(id), "table {} item {id}", spec.drop_id);
+                assert_eq!(drop_type, DROP_TYPE_ITEM, "table {table_id} item {id}");
+                assert!(catalog.item(id).is_some(), "table {table_id} item {id}");
+                assert!(!catalog.is_account_item(id), "table {table_id} item {id}");
             }
             for _ in 0..200 {
-                let stacks = roll_drop_table(&tables, &catalog, spec.drop_id, &mut rng);
+                let stacks = roll_drop_table(&tables, &catalog, table_id, &mut rng);
                 let amounts: Vec<_> =
                     stacks.iter().map(|&(item_id, num)| ItemAmount { item_id, num }).collect();
                 let mut bag = crate::crafting::ItemInventory::default();
@@ -359,13 +576,12 @@ mod tests {
         let senior = tables.drop_items.iter().find(|table| table.id == 2507).unwrap();
         assert!(senior.fix_drops.iter().any(|fix| fix.id == 9995));
         let mut rng = LootRng::new(3);
-        for spec in &LOOT_BOXES {
+        for table_id in crate_tables() {
             for _ in 0..2000 {
-                let stacks = roll_drop_table(&tables, &catalog, spec.drop_id, &mut rng);
+                let stacks = roll_drop_table(&tables, &catalog, table_id, &mut rng);
                 assert!(
                     stacks.iter().all(|(id, _)| !NEVER_DROPPED_IDS.contains(id)),
-                    "table {}: {stacks:?}",
-                    spec.drop_id
+                    "table {table_id}: {stacks:?}"
                 );
             }
         }

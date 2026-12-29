@@ -7,7 +7,7 @@ use std::sync::{Arc, OnceLock};
 use serde::Deserialize;
 
 use crate::config::{
-    BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, DecodedOcFile,
+    AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, DecodedOcFile,
     DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
     MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
@@ -29,6 +29,7 @@ pub(crate) struct GameTables {
     pub bullets: Vec<BulletCfgEntry>,
     pub throws: Vec<ThrowCfgEntry>,
     pub boxes: Vec<BoxCfgEntry>,
+    pub air_drop_boxes: Vec<AirDropBoxCfgEntry>,
     pub drop_items: Vec<DropItemCfgEntry>,
     pub drop_details: Vec<DropItemDetailCfgEntry>,
     /// One line, starting with the file name, for each table that could not be read.
@@ -75,6 +76,7 @@ impl GameTables {
             bullets: rows(dir, "cfg.BulletCfg.json", &mut warnings),
             throws: rows(dir, "cfg.ThrowCfg.json", &mut warnings),
             boxes: rows(dir, "cfg.BoxCfg.json", &mut warnings),
+            air_drop_boxes: rows(dir, "cfg.AirDropBoxCfg.json", &mut warnings),
             drop_items: rows(dir, "cfg.DropItemCfg.json", &mut warnings),
             drop_details: rows(dir, "cfg.DropItemDetailCfg.json", &mut warnings),
             warnings,

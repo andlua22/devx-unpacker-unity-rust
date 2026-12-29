@@ -447,6 +447,9 @@ pub struct NetWornItem {
     pub left: u16,
 }
 
+/// [designed] `Notice` code: the crate is still locked; `arg` is the seconds left.
+pub const NOTICE_CRATE_LOCKED: u8 = 1;
+
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetProgress {
@@ -812,7 +815,7 @@ pub enum PacketKind {
     /// Sent on change and every 2 s.
     ProgressSync(Box<NetProgress>),
     DeathInfo(NetDeathInfo),
-    /// A refusal or a warning, by its code.
+    /// A refusal or a warning, by its code (`NOTICE_*`).
     Notice {
         code: u8,
         arg: i32,

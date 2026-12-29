@@ -3306,6 +3306,8 @@ mod prompt_tests {
 
     fn drop_a_sack(app: &mut App) {
         app.world_mut().resource_mut::<NetClientState>().loot_drops.insert(1, ReplicatedLootDrop {
+            table_id: 0,
+            unlock_secs: 0.0,
             id: 1,
             kind: LootDropKind::DropSack,
             pos: Vec3::new(1.0, 200.0, 0.0),
