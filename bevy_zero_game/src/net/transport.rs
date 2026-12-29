@@ -5057,10 +5057,10 @@ mod tests {
         let upgrade = |world: &mut ServerWorld| {
             world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
         };
-        // Somebody else's piece, far away: neither is checked.
-        let far = Vec3::splat(900.0);
+        // Somebody else's piece: the owner is not checked.
+        let near = world.players[&pid].pos + Vec3::X * 3.0;
         // A wall climbs all five cfg levels; lv5 has less HP than lv4.
-        world.structures = vec![structure(1, 999, BuildPieceKind::Wall, 1, far)];
+        world.structures = vec![structure(1, 999, BuildPieceKind::Wall, 1, near)];
         world.structures[0].hp = 1;
         for (tier, hp, item_id, num, sound) in [
             (2, 4000, STONE_ITEM_ID, 300, 487),
@@ -5095,9 +5095,27 @@ mod tests {
             BuildPieceKind::TerritoryCabinet,
             BuildPieceKind::Furnace,
         ] {
-            world.structures = vec![structure(1, pid, kind, 1, Vec3::splat(900.0))];
+            world.structures = vec![structure(1, pid, kind, 1, near)];
             upgrade(&mut world);
             assert_eq!((world.structures[0].tier, materials(&world)), (1, (200, 100)), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_far_or_dead_player_cannot_upgrade() {
+        use crate::net::protocol::OP_UPGRADE_BUILD;
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, 50030, 300);
+        let at = world.players[&pid].pos;
+        for (metres, hp, tier) in [(14.1, 100, 1), (3000.0, 100, 1), (2.0, 0, 1), (13.9, 1, 2)] {
+            world.players.get_mut(&pid).unwrap().hp = hp;
+            world.structures = vec![structure(1, 999, BuildPieceKind::Workbench, 1, at + Vec3::X * metres)];
+            world.structures[0].hp = 1;
+            world.apply_world_op(&address, OP_UPGRADE_BUILD, 1, 0, 0, [0.0; 3]);
+            let piece = &world.structures[0];
+            assert_eq!(piece.tier, tier, "{metres} m, {hp} HP");
+            assert_eq!(held(&world, pid, 50030), if tier == 1 { 300 } else { 0 });
+            assert_eq!(piece.hp == 1, tier == 1);
         }
     }
 

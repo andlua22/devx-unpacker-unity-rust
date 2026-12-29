@@ -242,7 +242,15 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        let Some(st) = self.structures.iter_mut().find(|s| s.id == target_id) else {
+        // The living, within the reach of the other structure ops [designed]. An upgrade also
+        // restores full HP.
+        let p_pos = p.pos;
+        let Some(st) = self
+            .structures
+            .iter_mut()
+            .find(|s| s.id == target_id && s.pos.distance(p_pos) <= 14.0)
+            .filter(|_| p.hp > 0)
+        else {
             return;
         };
         let (Some(tier), Some(cost)) = (
