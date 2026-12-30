@@ -712,7 +712,13 @@ pub struct PlacementStock {
     pub item_name: String,
     pub need: i32,
     pub have: i32,
+    /// The original's "Not enough {0}" with the item's name. [cfg.Strings 10] That the original
+    /// says this one of its shortage lines on a placement is not known. [designed]
+    pub short: String,
 }
+
+/// `cfg.Strings` "{0}不足".
+const NOT_ENOUGH_STRING: i32 = 10;
 
 impl PlacementStock {
     /// Reads the cost the server charges. A shape without one cannot be paid for.
@@ -723,8 +729,10 @@ impl PlacementStock {
         inventory: &BTreeMap<i32, i32>,
     ) -> Self {
         let (item_id, need) = place_cost(&GameTables::shared(), kind).unwrap_or((0, i32::MAX));
+        let item_name = item_name(item_id, configs, l10n);
         Self {
-            item_name: item_name(item_id, configs, l10n),
+            short: configs.get_string(l10n, NOT_ENOUGH_STRING, &[&item_name]),
+            item_name,
             need,
             have: inventory.get(&item_id).copied().unwrap_or(0),
         }
@@ -894,13 +902,12 @@ pub fn evaluate_build_placement(
             rot_steps: snapped_rot,
             snapped_to_socket,
             stability_pct,
-            reason: format!(
-                "Need {} {} for {} (Have {})",
-                stock.need,
-                stock.item_name,
-                kind.label(),
-                stock.have
-            ),
+            // A structure is its own price, so only a price in materials names the counts.
+            reason: if stock.need == 1 {
+                stock.short.clone()
+            } else {
+                format!("{} ({}/{})", stock.short, stock.have, stock.need)
+            },
         };
     }
 
@@ -1127,7 +1134,7 @@ mod tests {
     use crate::world_physics::{SEA_LEVEL_Y, WorldHitTarget};
 
     fn stock(have: i32) -> PlacementStock {
-        PlacementStock { item_name: "Wood".to_owned(), need: 50, have }
+        PlacementStock { item_name: "Wood".to_owned(), need: 50, have, short: "Not enough Wood".to_owned() }
     }
 
     #[test]
@@ -1164,6 +1171,23 @@ mod tests {
         ] {
             let stock = PlacementStock::of(kind, &configs, &l10n, &inventory);
             assert_eq!((stock.need, stock.have), (need, have), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_short_bag_is_told_in_the_original_s_words() {
+        let configs = crate::config::load_item_configs_for_tests();
+        let l10n = LocalizationDb::default();
+        let terrain = TerrainColliderGrid::default();
+        let ground = WorldRayHit { dist: 4.0, point: Vec3::ZERO, normal: Vec3::Y, target: WorldHitTarget::Terrain };
+        for (kind, item_id, have, counts) in [
+            (BuildPieceKind::Furnace, 26508, 0, ""),
+            (BuildPieceKind::Wall, 50001, 30, " (30/50)"),
+        ] {
+            let stock = PlacementStock::of(kind, &configs, &l10n, &BTreeMap::from([(item_id, have)]));
+            let eval = evaluate_build_placement(&terrain, &[], Vec3::ZERO, &ground, kind, 0, true, &stock);
+            // cfg.Strings 10, "{0}不足", in the untranslated words of the tables.
+            assert_eq!(eval.reason, format!("{}不足{counts}", item_name(item_id, &configs, &l10n)), "{kind:?}");
         }
     }
 

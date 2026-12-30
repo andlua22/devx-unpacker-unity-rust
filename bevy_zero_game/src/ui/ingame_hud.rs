@@ -3258,7 +3258,7 @@ mod crafting_tests {
 
     #[test]
     fn a_one_item_price_shows_only_its_number() {
-        let price = |need, name: &str| PlacementStock { item_name: name.to_owned(), need, have: 0 };
+        let price = |need, name: &str| PlacementStock { item_name: name.to_owned(), need, have: 0, short: String::new() };
         assert_eq!(build_tile_label("Refiner", &price(1, "Deep Refining Device")), "Refiner x1");
         assert_eq!(build_tile_label("Wall", &price(50, "Wood")), "Wall (50 Wood)");
     }
