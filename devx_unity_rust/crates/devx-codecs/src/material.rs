@@ -160,6 +160,14 @@ impl DecodedMaterial {
         ])
     }
 
+    /// The glow of a shader that multiplies its emission by the alpha of the colour, as the
+    /// one with a packed emission map does; `None` when that leaves no light.
+    pub fn emissive_color_by_alpha(&self) -> Option<[f32; 3]> {
+        let alpha = self.find_color(&["_EmissionColor"])?[3].clamp(0.0, 1.0);
+        let lit = self.emissive_color()?.map(|channel| channel * alpha);
+        lit.iter().any(|&channel| channel > 0.001).then_some(lit)
+    }
+
     pub fn metallic_factor(&self) -> f32 {
         self.find_float(&["_Metallic"]).unwrap_or(0.0).clamp(0.0, 1.0)
     }
@@ -563,6 +571,14 @@ mod tests {
         };
         assert!(lit.has_active_emission());
         assert_eq!(lit.emissive_color(), Some([0.4, 0.8, 1.0]));
+        assert_eq!(lit.emissive_color_by_alpha(), Some([0.4, 0.8, 1.0]));
+        // The collector's colour has alpha 0, so a shader that multiplies by it is dark.
+        let dark = DecodedMaterial {
+            colors: vec![("_EmissionColor".into(), [0.0, 0.64, 0.99, 0.0])],
+            ..lit.clone()
+        };
+        assert!(dark.has_active_emission());
+        assert_eq!(dark.emissive_color_by_alpha(), None);
     }
 
     #[test]

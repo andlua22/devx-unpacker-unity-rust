@@ -43,6 +43,7 @@ pub enum TexturePacking {
     MetallicGloss,
     OcclusionAlpha,
     SmoothnessAlpha(u8),
+    EmissionBlue,
 }
 
 impl TexturePacking {
@@ -54,6 +55,7 @@ impl TexturePacking {
                 Self::Original => unreachable!(),
                 Self::MetallicGloss => [0, 255 - alpha, pixel[0], 255],
                 Self::OcclusionAlpha => [alpha, alpha, alpha, 255],
+                Self::EmissionBlue => [pixel[2], pixel[2], pixel[2], 255],
                 Self::SmoothnessAlpha(scale) => [255, 255 - ((u16::from(alpha) * u16::from(scale) + 127) / 255) as u8, 0, 255],
             };
             pixel.copy_from_slice(&packed);
@@ -2052,11 +2054,14 @@ impl<'a> GltfBuildCtx<'a> {
                     })
             })
         } else { None };
-        let emission_active = !simple && !diffuse && decoded.has_active_emission();
+        let in_blue = shader.as_ref().and_then(|shader| shader.facts.as_ref()).is_some_and(|facts| facts.emission_in_blue);
+        let glow = if in_blue { decoded.emissive_color_by_alpha() } else { decoded.emissive_color() };
+        let emission_active = !simple && !diffuse && decoded.has_active_emission() && (!in_blue || glow.is_some());
+        let emission_packing = if in_blue { TexturePacking::EmissionBlue } else { TexturePacking::Original };
         let emissive_texture = if self.opts.include_textures && emission_active {
             decoded.emission_slot().and_then(|slot| {
                 self.resolve_material_tex_pptr(mat_ref.0, slot.texture_file_id, slot.texture_path_id)
-                    .and_then(|tref| self.get_or_create_texture(tref, TexturePacking::Original))
+                    .and_then(|tref| self.get_or_create_texture(tref, emission_packing))
                     .map(|idx| self.texture_info(idx, slot))
             })
         } else {
@@ -2073,7 +2078,7 @@ impl<'a> GltfBuildCtx<'a> {
         };
 
         let emissive_factor = json::material::EmissiveFactor(if emission_active {
-            decoded.emissive_color().unwrap_or([1.0, 1.0, 1.0])
+            glow.unwrap_or([1.0, 1.0, 1.0])
         } else {
             [0.0, 0.0, 0.0]
         });
@@ -3361,6 +3366,14 @@ fn compact_gltf_keyframes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_packed_emission_map_keeps_only_its_blue_channel() {
+        // Metallic in green, emission in blue, noise in alpha: the green must not glow.
+        let mut texels = [0, 153, 0, 255, 0, 153, 200, 10];
+        TexturePacking::EmissionBlue.convert(&mut texels);
+        assert_eq!(texels, [0, 0, 0, 255, 200, 200, 200, 255]);
+    }
 
     #[test]
     fn auto_rotation_rh_conversion_handles_axis_priority_and_mirroring() {

@@ -82,6 +82,9 @@ pub(crate) struct ShaderFacts {
     pass: Option<String>,
     /// The defaults of the properties, for state that names one the material does not store.
     defaults: HashMap<String, f64>,
+    /// `_EmissionMap` packs other data, and only its blue channel glows, as the property's own
+    /// description says ("Metallic(G) Emission(B) Noise(A)").
+    pub emission_in_blue: bool,
 }
 
 /// A field of a pass's render state.
@@ -194,11 +197,17 @@ impl ShaderFacts {
             let Some(property) = property.as_object() else {
                 continue;
             };
-            if let Some(name) = property.get("m_Name").and_then(UnityValue::as_str)
-                && let Some(default) = property.get("m_DefValue[0]").and_then(number)
-            {
+            let Some(name) = property.get("m_Name").and_then(UnityValue::as_str) else {
+                continue;
+            };
+            if let Some(default) = property.get("m_DefValue[0]").and_then(number) {
                 facts.defaults.insert(name.to_owned(), default);
             }
+            facts.emission_in_blue |= name == "_EmissionMap"
+                && property
+                    .get("m_Description")
+                    .and_then(UnityValue::as_str)
+                    .is_some_and(|text| text.contains("Emission(B)"));
         }
         // The first subshader is the one for the most capable hardware.
         let Some(subshader) = form
