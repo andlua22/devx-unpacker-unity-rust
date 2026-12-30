@@ -718,11 +718,13 @@ impl GlobalServerHandle {
                         );
                         continue;
                     };
-                    let account_name = self
-                        .sessions
-                        .get(&src)
-                        .map(|(_, acc)| acc.clone())
-                        .unwrap_or_else(|| "Survivor".to_owned());
+                    // A ticket names the account: ask an unknown sender to sign in,
+                    // as after a restart of this server.
+                    let Some((_, account_name)) = self.sessions.get(&src).cloned() else {
+                        let reason = UNKNOWN_SESSION.to_owned();
+                        self.send_to(src, PacketKind::Reject { reason });
+                        continue;
+                    };
                     let ticket_id = self.next_ticket_id;
                     self.next_ticket_id = self.next_ticket_id.wrapping_add(1);
                     let dto = GsToBsHandoffDto {
@@ -861,8 +863,21 @@ const WALLET_RETRY: Duration = Duration::from_secs(1);
 const WALLET_PATIENCE: Duration = Duration::from_secs(5);
 /// How often a client that is not signed in says Hello. [designed]
 const HELLO_EVERY: Duration = Duration::from_secs(5);
-/// The server does not know the sender, so it cannot tell whose money is meant.
+/// How long an unanswered ask to join waits before it is sent again. [designed]
+const HANDOFF_RETRY: Duration = Duration::from_secs(1);
+/// How long it is asked for before the player is told. [designed]
+const HANDOFF_PATIENCE: Duration = Duration::from_secs(10);
+/// The server does not know the sender, so it cannot tell whose money or join is meant.
 const UNKNOWN_SESSION: &str = "unknown_session";
+
+/// A join the player asked for and has no ticket for yet.
+struct PendingHandoff {
+    bs_id: u32,
+    request: PacketKind,
+    /// `None` while there is no sign-in to send it under.
+    sent: Option<Instant>,
+    asked: Instant,
+}
 
 /// A wallet request the server has not answered. It keeps its number, so that
 /// sending it again cannot do it twice.
@@ -901,6 +916,9 @@ pub struct Client2Gs {
     pub bs_filter_search: String,
     pub pending_handoff: Option<GsToBsHandoffDto>,
     pub last_handoff: Option<GsToBsHandoffDto>,
+    asked_handoff: Option<PendingHandoff>,
+    /// A join went unanswered; the war panel tells the player and clears it.
+    pub handoff_unanswered: bool,
     pub recent_chat: Vec<(u8, u16, String, String)>,
     pub last_lobby_sync_msg: String,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
@@ -945,6 +963,8 @@ impl Default for Client2Gs {
             bs_filter_search: String::new(),
             pending_handoff: None,
             last_handoff: None,
+            asked_handoff: None,
+            handoff_unanswered: false,
             recent_chat: Vec::new(),
             last_lobby_sync_msg: String::new(),
             last_lobby_response: None,
@@ -1102,6 +1122,8 @@ impl Client2Gs {
         self.gs_addr = None;
         self.connected = false;
         self.player_id = 0;
+        // `handoff_unanswered` stays: a new connection is made before the panel reads it.
+        self.asked_handoff = None;
         self.pending_handoff = None;
         self.forget_wallet();
         self.wallet_unanswered = false;
@@ -1176,8 +1198,8 @@ impl Client2Gs {
         } else {
             profile.role_name.clone()
         };
-        self.pending_handoff = None;
-        self.send_kind(PacketKind::RequestBsHandoff {
+        self.cancel_bs_handoff();
+        let request = PacketKind::RequestBsHandoff {
             bs_id,
             role_name,
             sex_male: profile.sex_male,
@@ -1186,7 +1208,42 @@ impl Client2Gs {
             talent_mental_lv: profile.lobby_meta.talent_mental_lv.min(255) as u8,
             unlocked_talent_count: profile.lobby_meta.unlocked_talent_ids.len().min(255) as u8,
             blueprint_count: profile.lobby_meta.saved_blueprints.len().min(255) as u8,
+        };
+        // Sent again until the ticket comes, and first once signed in: one datagram
+        // may be lost, and a join asked before the Welcome would name no account.
+        let sent = self.connected.then(|| {
+            self.send_kind(request.clone());
+            Instant::now()
         });
+        self.asked_handoff = Some(PendingHandoff { bs_id, request, sent, asked: Instant::now() });
+    }
+
+    /// Gives up a join that was asked for; a ticket that still comes is not taken.
+    pub fn cancel_bs_handoff(&mut self) {
+        self.asked_handoff = None;
+        self.pending_handoff = None;
+        self.handoff_unanswered = false;
+    }
+
+    fn keep_asking_to_join(&mut self, signed_in: bool) {
+        let Some(ask) = &self.asked_handoff else {
+            return;
+        };
+        if ask.asked.elapsed() >= HANDOFF_PATIENCE {
+            warn!("GlobalServer gave no ticket for BattleServer #{}", ask.bs_id);
+            // The server may be gone, as when another game of this machine that held
+            // its port was closed: the lobby connects again and may start its own.
+            self.disconnect();
+            self.handoff_unanswered = true;
+        } else if self.connected
+            && (signed_in || ask.sent.is_none_or(|sent| sent.elapsed() >= HANDOFF_RETRY))
+        {
+            let request = ask.request.clone();
+            self.send_kind(request);
+            if let Some(ask) = &mut self.asked_handoff {
+                ask.sent = Some(Instant::now());
+            }
+        }
     }
 
     pub fn take_pending_bs_handoff(&mut self) -> Option<GsToBsHandoffDto> {
@@ -1316,6 +1373,10 @@ impl Client2Gs {
             pending.asked = back(pending.asked);
         }
         self.hello_sent = self.hello_sent.map(back);
+        if let Some(ask) = &mut self.asked_handoff {
+            ask.sent = ask.sent.map(back);
+            ask.asked = back(ask.asked);
+        }
     }
 
     /// Takes the server's answer to a wallet request, if one asked for it.
@@ -1420,7 +1481,12 @@ impl Client2Gs {
                     self.bs_directory_page = servers;
                     self.bs_directory_rev = self.bs_directory_rev.wrapping_add(1).max(1);
                 }
-                PacketKind::BsHandoffTicket(dto) => {
+                // One ticket for one ask: a second answer to a repeated ask, or one
+                // given up, would start a battle the player did not ask for.
+                PacketKind::BsHandoffTicket(dto)
+                    if self.asked_handoff.as_ref().is_some_and(|ask| ask.bs_id == dto.bs_id) =>
+                {
+                    self.asked_handoff = None;
                     self.status_text = format!("BS Handoff #{} -> BS {}", dto.ticket_id, dto.bs_id);
                     self.pending_handoff = Some(dto);
                 }
@@ -1473,6 +1539,7 @@ impl Client2Gs {
 
     /// Sends again what waits, and notices a server that stopped answering.
     fn keep_session(&mut self, signed_in: bool) {
+        self.keep_asking_to_join(signed_in);
         if !self.connected {
             if self.hello_sent.is_some_and(|sent| sent.elapsed() >= HELLO_EVERY) {
                 self.send_hello();
@@ -1889,6 +1956,60 @@ mod tests {
         assert!(client.connected && !client.wallet_unanswered);
         assert_eq!(client.wallet_replies.len(), 1);
         assert_eq!(client.wallet_replies[0].balance.gold, 1_000_000 - price);
+    }
+
+    #[test]
+    fn a_join_is_asked_again_until_one_ticket_comes() {
+        let (mut server, mut client, profile, _) = wallet_pair();
+        client.request_bs_handoff(101, &profile);
+        server.poll_and_step();
+        client.drop_incoming();
+        exchange(&mut server, &mut client);
+        assert!(client.take_pending_bs_handoff().is_none());
+
+        client.age_pending(HANDOFF_RETRY);
+        client.poll_receive();
+        // The server answers both this ask and one more.
+        client.age_pending(HANDOFF_RETRY);
+        client.poll_receive();
+        exchange(&mut server, &mut client);
+        assert_eq!(client.take_pending_bs_handoff().expect("ticket").bs_id, 101);
+        exchange(&mut server, &mut client);
+        assert!(client.take_pending_bs_handoff().is_none());
+    }
+
+    #[test]
+    fn a_join_asked_of_a_restarted_server_still_names_the_account() {
+        let (server, mut client, profile, _) = wallet_pair();
+        let addr = server.local_addr;
+        drop(server);
+        let mut server = restart(addr);
+        client.request_bs_handoff(101, &profile);
+        exchange(&mut server, &mut client);
+        let ticket = client.take_pending_bs_handoff().expect("ticket");
+        assert_eq!(ticket.account_name, profile.account_name);
+    }
+
+    #[test]
+    fn a_join_no_one_answers_is_given_up() {
+        let (server, mut client, profile, _) = wallet_pair();
+        let addr = server.local_addr;
+        drop(server);
+        client.request_bs_handoff(101, &profile);
+        client.age_pending(HANDOFF_PATIENCE);
+        client.poll_receive();
+        // It signs in anew, which may start a server of its own.
+        assert!(client.handoff_unanswered && !client.connected && client.socket.is_none());
+
+        // A server that is back gets no ask of the one given up.
+        let mut server = restart(addr);
+        client
+            .connect_direct_addr(addr, 1, "GS".to_owned(), "3.14.0.0", &profile.account_name, 0)
+            .unwrap();
+        exchange(&mut server, &mut client);
+        // The panel has still to read that the join went unanswered.
+        assert!(client.connected && client.handoff_unanswered);
+        assert!(client.take_pending_bs_handoff().is_none());
     }
 
     #[test]

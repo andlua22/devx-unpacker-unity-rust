@@ -333,6 +333,7 @@ impl Plugin for WarChoicePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WarChoiceState>()
             .add_systems(OnEnter(AppState::WarChoice), enter_war_choice)
+            .add_systems(OnExit(AppState::WarChoice), leave_war_choice)
             .add_systems(
                 Update,
                 (
@@ -342,6 +343,11 @@ impl Plugin for WarChoicePlugin {
                     .run_if(in_state(AppState::WarChoice)),
             );
     }
+}
+
+/// A join asked for on this panel does not outlive it.
+fn leave_war_choice(mut client_gs: ResMut<Client2Gs>) {
+    client_gs.cancel_bs_handoff();
 }
 
 fn bridge_warchoice_status_to_alert_box(
@@ -1372,6 +1378,12 @@ fn handle_war_choice(
         rebuild = true;
     }
 
+    if std::mem::take(&mut ctx.client_gs.handoff_unanswered) {
+        state.pending_join_bs_id = None;
+        state.status = "The GlobalServer did not answer. Try to join again.".to_owned();
+        rebuild = true;
+    }
+
     if let Some(ticket) = ctx.client_gs.take_pending_bs_handoff() {
         let version = if ctx.configs.version.str_v.is_empty() {
             "3.14.0.0"
@@ -1678,6 +1690,7 @@ fn handle_war_choice(
                 rebuild = true;
             }
             WarAction::CloseConfirm => {
+                ctx.client_gs.cancel_bs_handoff();
                 state.confirm_bs_id = None;
                 state.password_input.clear();
                 rebuild = true;
@@ -1709,13 +1722,13 @@ fn handle_war_choice(
                 rebuild = true;
             }
             WarAction::ConfirmJoin(bs_id) => {
-                if ctx.client_gs.connected {
-                    state.pending_join_bs_id = Some(bs_id);
-                    state.status = format!("Requesting GS->BS ticket for BS #{bs_id}...");
-                    ctx.client_gs.request_bs_handoff(bs_id, &ctx.profile);
+                state.pending_join_bs_id = Some(bs_id);
+                state.status = if ctx.client_gs.connected {
+                    format!("Requesting GS->BS ticket for BS #{bs_id}...")
                 } else {
-                    state.status = "Connecting to GlobalServer for BS ticket...".to_owned();
-                }
+                    "Connecting to GlobalServer for BS ticket...".to_owned()
+                };
+                ctx.client_gs.request_bs_handoff(bs_id, &ctx.profile);
                 rebuild = true;
             }
         }
