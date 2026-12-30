@@ -1,5 +1,7 @@
 //! Seeds a player plants, their growth and their harvest.
 
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 
 use crate::config::{ItemCfgEntry, SavedPlant};
@@ -21,6 +23,8 @@ const PLANT_AHEAD_M: f32 = 1.2;
 /// [designed] The box of a plant that a swing or a blast meets.
 const PLANT_HALF_M: f32 = 0.45;
 const PLANT_HEIGHT_M: f32 = 1.0;
+/// [designed] How far from a plant's box the point of a bullet on it may lie.
+const PLANT_HIT_SLACK_M: f32 = 0.5;
 /// [designed] The chance that a wild mushroom, nettle or berry also gives a seed of its own.
 const WILD_SEED_PERCENT: u64 = 20;
 
@@ -35,11 +39,23 @@ pub(crate) fn seed_row(item: &ItemCfgEntry) -> Option<i32> {
     (item.item_type == 112).then(|| item.extras.first().map(|&row| row as i32)).flatten()
 }
 
+fn plant_box(pos: Vec3) -> (Vec3, Vec3) {
+    let min = pos - Vec3::new(PLANT_HALF_M, 0.0, PLANT_HALF_M);
+    (min, pos + Vec3::new(PLANT_HALF_M, PLANT_HEIGHT_M, PLANT_HALF_M))
+}
+
 /// How far along `ray`, within `reach`, it meets the box of a plant standing at `pos`.
 pub(crate) fn plant_distance(pos: Vec3, ray: Ray3d, reach: f32) -> Option<f32> {
-    let min = pos - Vec3::new(PLANT_HALF_M, 0.0, PLANT_HALF_M);
-    let max = pos + Vec3::new(PLANT_HALF_M, PLANT_HEIGHT_M, PLANT_HALF_M);
+    let (min, max) = plant_box(pos);
     ray_aabb_intersect(ray.origin, *ray.direction, min, max, reach)
+}
+
+/// The nearest of the client's plants that `ray` meets within `reach`: its id and how far.
+pub(crate) fn nearest_plant(plants: &HashMap<u32, ReplicatedPlant>, ray: Ray3d, reach: f32) -> Option<(u32, f32)> {
+    plants
+        .values()
+        .filter_map(|plant| Some((plant.id, plant_distance(plant.pos, ray, reach)?)))
+        .min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The model of a plant of `cfg.CutPlantCfg` row `row`, sown or grown: the bundle the row
@@ -247,7 +263,26 @@ impl ServerWorld {
         }
     }
 
-    /// [designed] Any damage removes a plant: here, a blast that reaches it.
+    /// A bullet on a plant, as the client reports it: with a queued shot of the player that
+    /// reaches `pos`, the plant is gone, grown or not.
+    pub(crate) fn op_hit_plant(&mut self, pid: u16, id: u32, pos: [f32; 3]) {
+        let point = Vec3::from_array(pos);
+        let Some(index) = self.plants.iter().position(|plant| plant.id == id) else {
+            return;
+        };
+        let (min, max) = plant_box(self.plants[index].pos);
+        if point.clamp(min, max).distance(point) > PLANT_HIT_SLACK_M
+            || !self.may_harm_plant(pid, &self.plants[index])
+            || !self.take_direct_hit(pid, point)
+        {
+            return;
+        }
+        self.plants.remove(index);
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// [designed] Damage removes a plant: a bullet, or here a blast that reaches it. Monsters
+    /// and vehicles leave plants alone.
     pub(crate) fn burn_plants(&mut self, pid: u16, reached: &[u32]) {
         let burnt: Vec<u32> = self
             .plants

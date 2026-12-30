@@ -13,7 +13,7 @@ use crate::effect_mgr::EffectMgr;
 use crate::gun_stats::{GunStats, GunStatsTable};
 use crate::ingame::{ArenaFollowCamera, ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
-    OP_DETONATE, OP_HARVEST_NODE, OP_HIT_ENEMY, OP_HIT_PLAYER, OP_HIT_VEHICLE, OP_RELOAD_WEAPON, OP_SPEND_AMMO,
+    OP_DETONATE, OP_HARVEST_NODE, OP_HIT_ENEMY, OP_HIT_PLANT, OP_HIT_PLAYER, OP_HIT_VEHICLE, OP_RELOAD_WEAPON, OP_SPEND_AMMO,
 };
 use crate::net::transport::NetClientState;
 use crate::player_controller::{BasePlayerController, PlayerController};
@@ -1127,9 +1127,13 @@ fn handle_weapon_and_gun_input_system(
                 let veh_hit = raycast_vehicles(ray, 220.0, &vehicles_r);
                 let best_hit =
                     crate::world_physics::resolve_world_or_vehicle_hit(world_hit, veh_hit, &vehicles_r);
-                best_hit
-                    .filter(|h| (h.point - muzzle).dot(cam_fwd) > 0.30)
-                    .map(|h| h.point)
+                // A plant in front of it is what the player aims at.
+                let reach = best_hit.map_or(220.0, |h| ray_origin.distance(h.point));
+                let plant = crate::sim::planting::nearest_plant(&ctx.client.plants, ray, reach)
+                    .map(|(_, distance)| ray.get_point(distance));
+                plant
+                    .or(best_hit.map(|h| h.point))
+                    .filter(|&point| (point - muzzle).dot(cam_fwd) > 0.30)
                     .unwrap_or(cam_tf.translation + cam_fwd * 180.0)
             } else {
                 cam_tf.translation + cam_fwd * 120.0
@@ -1243,10 +1247,8 @@ fn handle_weapon_and_gun_input_system(
                     .map(|hit| hit.point);
                 // A swing aimed at a plant goes to the plant, not to the ground behind it.
                 let reached = hit.map_or(95.0, |point| ray.origin.distance(point));
-                let plant = ctx.client.plants.values()
-                    .filter_map(|plant| crate::sim::planting::plant_distance(plant.pos, ray, reached))
-                    .min_by(f32::total_cmp)
-                    .map(|distance| ray.get_point(distance));
+                let plant = crate::sim::planting::nearest_plant(&ctx.client.plants, ray, reached)
+                    .map(|(_, distance)| ray.get_point(distance));
                 let aim_point = plant.or(hit).unwrap_or_else(|| ray.get_point(95.0));
                 let origin = crate::world_physics::hand_origin(av_tf.translation, pc.prone_toggled, pc.crouch_toggled);
                 let direction = (aim_point - origin).normalize_or_zero();
@@ -1392,6 +1394,15 @@ fn step_bullets_system(
                 hit_target = Some(best.target);
             }
         }
+        // A plant in front of whatever else the bullet would meet stops it.
+        let mut hit_plant = None;
+        if let Ok(dir) = Dir3::new(seg) {
+            let ray = Ray3d::new(prev_pos, dir);
+            let reach = hit_point.map_or(seg_len, |point: Vec3| prev_pos.distance(point));
+            if let Some((id, distance)) = crate::sim::planting::nearest_plant(&ctx.client.plants, ray, reach) {
+                (hit_point, hit_target, hit_plant) = (Some(ray.get_point(distance)), None, Some(id));
+            }
+        }
 
         if let Some(hp_pt) = hit_point {
             let roll_seed = (hp_pt.x * 13.7 + hp_pt.z * 29.3).sin() * std::f32::consts::PI;
@@ -1477,6 +1488,11 @@ fn step_bullets_system(
                     ));
                     ctx.client
                         .send_world_op(OP_DETONATE, 0, 0, 0, hp_pt);
+                } else if let Some(plant) = hit_plant {
+                    ctx.fx
+                        .play_effect_at_world_pos(14, hp_pt, 0.0, Some(&ctx.configs));
+                    ctx.audio.play_bullet_impact_sfx("wood", hp_pt);
+                    ctx.client.send_world_op(OP_HIT_PLANT, plant, 0, 0, hp_pt);
                 } else if let Some(target) = hit_target {
                     match target {
                         WorldHitTarget::Enemy(eid) => {

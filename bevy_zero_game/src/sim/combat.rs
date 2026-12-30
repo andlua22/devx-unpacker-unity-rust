@@ -140,6 +140,15 @@ impl ServerWorld {
         true
     }
 
+    /// Uses one hit of a queued shot of `pid` that reaches `point`, if there is one.
+    pub(crate) fn take_direct_hit(&mut self, pid: u16, point: Vec3) -> bool {
+        let Some((index, _)) = self.shot_for_hit(pid, point, false) else {
+            return false;
+        };
+        self.spend_hit(pid, index);
+        true
+    }
+
     fn spend_hit(&mut self, pid: u16, index: usize) {
         let Some(player) = self.players.get_mut(&pid) else {
             return;

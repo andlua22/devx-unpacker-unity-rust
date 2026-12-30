@@ -85,6 +85,7 @@ impl ServerWorld {
             protocol::OP_SPEND_AMMO => self.op_spend_ammo(pid, target_id),
             protocol::OP_HIT_ENEMY => self.op_hit_enemy(pid, target_id, pos, vehicle_damage),
             protocol::OP_DETONATE => self.op_detonate(pid, pos),
+            protocol::OP_HIT_PLANT => self.op_hit_plant(pid, target_id, pos),
             protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id, param_a),
             protocol::OP_REFUEL_OR_TOGGLE_POWER => self.op_refuel_or_toggle_power(pid, target_id),
             protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid, target_id),

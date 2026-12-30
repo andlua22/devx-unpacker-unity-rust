@@ -6326,6 +6326,25 @@ mod tests {
     }
 
     #[test]
+    fn a_bullet_removes_a_plant_only_with_a_shot() {
+        use crate::net::protocol::{OP_HIT_PLANT, OP_SPEND_AMMO};
+        let (mut world, address, pid) = sower();
+        sow(&mut world, &address);
+        let (id, on_plant) = (world.plants[0].id, (world.plants[0].pos + Vec3::Y * 0.3).to_array());
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.has_gun, player.held_item_id) = (true, AKM as u16);
+        set_items(&mut world, pid, crate::sim::RIFLE_AMMO_ITEM_ID, 60);
+        // No shot, no harm; and a shot does not reach a point far from the plant.
+        world.apply_world_op(&address, OP_HIT_PLANT, id, 0, 0, on_plant);
+        assert_eq!(world.plants.len(), 1);
+        world.apply_world_op(&address, OP_SPEND_AMMO, AKM as u32, 0, 0, [0.0; 3]);
+        world.apply_world_op(&address, OP_HIT_PLANT, id, 0, 0, (Vec3::from_array(on_plant) + Vec3::X * 3.0).to_array());
+        assert_eq!((world.plants.len(), world.players[&pid].shots.len()), (1, 1));
+        world.apply_world_op(&address, OP_HIT_PLANT, id, 0, 0, on_plant);
+        assert!(world.plants.is_empty() && world.players[&pid].shots.is_empty());
+    }
+
+    #[test]
     fn a_seed_goes_only_into_open_ground() {
         use crate::net::protocol::{NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_PLANT_LIMIT};
         let (mut world, address, pid) = sower();
