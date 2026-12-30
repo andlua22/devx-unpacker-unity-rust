@@ -17,10 +17,7 @@ use crate::crafting::{
 #[cfg(test)]
 use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
-use crate::sim::ids::{
-    MonsterRef, hp_from_u32, part_from_id, part_id, rot_steps,
-    yaw_deg,
-};
+use crate::sim::ids::{MonsterRef, hp_from_u32, part_id, yaw_deg};
 use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
@@ -227,6 +224,7 @@ pub struct ServerWorld {
     /// The `FieldSync` rows each player was last sent, and the number of that batch.
     sent_field: HashMap<u16, Vec<super::protocol::NetStructureDto>>,
     field_batch: u32,
+    sent_structures: super::structure_pages::StructureSender,
     pub(crate) detached_building_owners: HashMap<u32, String>,
     /// How many saved plants of each account stand on other maps; they count toward its limit.
     pub(crate) plants_elsewhere: HashMap<String, usize>,
@@ -342,6 +340,7 @@ impl ServerWorld {
             sent_destroyed_nodes: BTreeMap::new(),
             sent_field: HashMap::new(),
             field_batch: 0,
+            sent_structures: Default::default(),
             detached_building_owners: HashMap::new(),
             plants_elsewhere: HashMap::new(),
             base_owner: None,
@@ -809,6 +808,7 @@ impl ServerWorld {
             );
             self.sent_progress.remove(&id);
             self.sent_field.remove(&id);
+            self.sent_structures.forget(id);
             self.world_rev = self.world_rev.wrapping_add(1);
         }
     }
@@ -1121,6 +1121,7 @@ impl ServerWorld {
             .iter()
             .filter(|n| send_sync && n.hp > 0 && n.kind.base_ore() != n.kind)
             .collect();
+        let structure_pages = if send_sync { self.sent_structures.pages(&self.structures) } else { Default::default() };
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
         for (pid, code, arg) in std::mem::take(&mut self.pending_notices) {
             if let Some((&addr, _)) = self.addr_to_id.iter().find(|(_, id)| **id == pid) {
@@ -1223,29 +1224,6 @@ impl ServerWorld {
             ));
 
             if send_sync {
-                let mut near_structs: Vec<(f32, &ReplicatedStructure)> = self
-                    .structures
-                    .iter()
-                    .map(|s| (s.pos.distance_squared(viewer.pos), s))
-                    .collect();
-                near_structs.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let structures: Vec<super::protocol::NetStructureDto> = near_structs
-                    .into_iter()
-                    .take(super::protocol::MAX_SYNC_STRUCTURES)
-                    .map(|(_, s)| super::protocol::NetStructureDto {
-                        id: s.id,
-                        owner_id: s.owner_id,
-                        part_id: part_id(s.kind, s.tier),
-                        yaw_deg: yaw_deg(s.rot_steps),
-                        // Nothing has a lock yet, so anyone may use anything.
-                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE
-                            | if s.is_open { super::protocol::NetStructureDto::FLAG_OPEN } else { 0 },
-                        pos: [s.pos.x, s.pos.y, s.pos.z],
-                        hp: u32::from(s.hp),
-                        max_hp: u32::from(s.max_hp),
-                        store: 0,
-                    })
-                    .collect();
                 let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = damaged_nodes
                     .iter()
                     .map(|&n| (n.pos.distance_squared(viewer.pos), n))
@@ -1391,10 +1369,12 @@ impl ServerWorld {
                     self.sent_progress.insert(viewer_id, progress.clone());
                     out.push((addr, PacketKind::ProgressSync(Box::new(progress))));
                 }
-                out.push((
-                    addr,
-                    PacketKind::StructureSync { world_rev: self.world_rev, structures },
-                ));
+                out.extend(
+                    self.sent_structures
+                        .packets(viewer_id, viewer.pos, &structure_pages, self.tick)
+                        .into_iter()
+                        .map(|packet| (addr, packet)),
+                );
                 // All super ores of the map, as each stands for a node the client was told is gone.
                 let mut rows: Vec<super::protocol::NetStructureDto> = super_ores
                     .iter()
@@ -1740,8 +1720,9 @@ pub struct NetClientState {
     pub loot_drops: HashMap<u16, ReplicatedLootDrop>,
     pub vehicles: HashMap<u16, crate::world_physics::ReplicatedVehicle>,
     pub world_sync_seq: Option<u32>,
-    /// The sequence of the last applied `StructureSync`.
-    structure_sync_seq: Option<u32>,
+    structure_pages: super::structure_pages::StructurePages,
+    /// Grows when a building comes, goes, moves or changes its shape.
+    pub structures_rev: u32,
     /// The sequence of the last applied `EnemySync`.
     enemy_sync_seq: Option<u32>,
     /// The server's word on the local player's lasting state, and whether it is yet to be read.
@@ -1809,7 +1790,8 @@ impl Default for NetClientState {
             loot_drops: HashMap::new(),
             vehicles: HashMap::new(),
             world_sync_seq: None,
-            structure_sync_seq: None,
+            structure_pages: Default::default(),
+            structures_rev: 0,
             enemy_sync_seq: None,
             progress: None,
             progress_unread: false,
@@ -1866,7 +1848,8 @@ impl NetClientState {
         self.loot_drops.clear();
         self.vehicles.clear();
         self.world_sync_seq = None;
-        self.structure_sync_seq = None;
+        self.structure_pages = Default::default();
+        self.structures_rev = self.structures_rev.wrapping_add(1);
         self.enemy_sync_seq = None;
         self.progress = None;
         self.progress_unread = false;
@@ -1930,7 +1913,8 @@ impl NetClientState {
         self.loot_drops.clear();
         self.vehicles.clear();
         self.world_sync_seq = None;
-        self.structure_sync_seq = None;
+        self.structure_pages = Default::default();
+        self.structures_rev = self.structures_rev.wrapping_add(1);
         self.enemy_sync_seq = None;
         self.progress = None;
         self.progress_unread = false;
@@ -2411,36 +2395,9 @@ impl NetClientState {
                         );
                     }
                 }
-                PacketKind::StructureSync { world_rev, structures } => {
-                    if self.structure_sync_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
-                        continue;
-                    }
-                    // `world_rev` belongs to `WorldStateSync`, which also carries the inventory totals.
-                    if world_rev != self.world_rev
-                        && !super::inventory::revision_is_newer(world_rev, self.world_rev)
-                    {
-                        continue;
-                    }
-                    self.structure_sync_seq = Some(env.seq);
-                    self.structures.clear();
-                    for dto in structures {
-                        let Some((kind, tier)) = part_from_id(dto.part_id) else {
-                            continue;
-                        };
-                        self.structures.insert(
-                            dto.id,
-                            ReplicatedStructure {
-                                id: dto.id,
-                                owner_id: dto.owner_id,
-                                kind,
-                                tier,
-                                pos: Vec3::from_array(dto.pos),
-                                rot_steps: rot_steps(dto.yaw_deg),
-                                hp: hp_from_u32(dto.hp),
-                                max_hp: hp_from_u32(dto.max_hp),
-                                is_open: dto.is_open(),
-                            },
-                        );
+                PacketKind::StructureSync { page, structures } => {
+                    if self.structure_pages.receive(env.seq, page, structures, &mut self.structures) {
+                        self.structures_rev = self.structures_rev.wrapping_add(1);
                     }
                 }
                 PacketKind::NodesDestroyed { page, bits } => {
@@ -6203,9 +6160,9 @@ mod tests {
             server.send_to(&encode_packet(&PacketEnvelope { seq, kind }), from).unwrap();
             client.poll_receive("Account_A", "3.14.0.0", 0);
         };
-        let structures = |world_rev: u32, parts: &[i32]| PacketKind::StructureSync {
-            world_rev,
-            structures: (1..).zip(parts).map(|(id, &part_id)| NetStructureDto {
+        let structures = |page: u16, first: u32, parts: &[i32]| PacketKind::StructureSync {
+            page,
+            structures: (first..).zip(parts).map(|(id, &part_id)| NetStructureDto {
                 id, owner_id: 1, part_id, yaw_deg: 270, flags: 0, pos: [0.0; 3], hp: 200_000, max_hp: 200_000, store: 0,
             }).collect(),
         };
@@ -6213,7 +6170,7 @@ mod tests {
             .map(|s| (s.id, s.kind, s.tier, s.rot_steps, s.hp)).collect::<Vec<_>>();
         let wall = [(1, BuildPieceKind::Wall, 3, 3, u16::MAX)];
 
-        send(&mut client, 10, structures(5, &[24014, 28000]));
+        send(&mut client, 10, structures(0, 1, &[24014, 28000]));
         assert_eq!(pieces(&client), wall);
         assert_eq!(client.world_rev, 0, "only WorldStateSync sets the revision");
 
@@ -6242,12 +6199,15 @@ mod tests {
         assert_eq!(vehicles, [(1, crate::world_physics::VehicleKind::HuracanSportsCar, 700, 900)]);
         assert_eq!(pieces(&client), wall, "WorldStateSync leaves the structures alone");
 
-        // An older world revision, then an older sequence number.
-        send(&mut client, 12, structures(6, &[]));
-        send(&mut client, 9, structures(7, &[]));
+        // An older packet of the page changes nothing; one of another page leaves it alone.
+        send(&mut client, 9, structures(0, 1, &[]));
         assert_eq!(pieces(&client), wall);
-        // The last piece is gone.
-        send(&mut client, 13, structures(7, &[]));
+        send(&mut client, 12, structures(1, 7, &[24014]));
+        assert_eq!(client.structures.len(), 2);
+        // The pieces of a page are replaced, also by nothing.
+        send(&mut client, 13, structures(0, 1, &[]));
+        assert_eq!(client.structures.keys().collect::<Vec<_>>(), [&7]);
+        send(&mut client, 14, structures(1, 7, &[]));
         assert!(client.structures.is_empty());
     }
 

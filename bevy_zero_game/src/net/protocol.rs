@@ -13,8 +13,11 @@ pub const MAX_PLAYERS: usize = 100;
 /// Maximum replicated peers serialized inside a single `WorldSnapshot` datagram (~980 bytes).
 pub const MAX_SNAPSHOT_PEERS: usize = 48;
 
-/// Maximum replicated buildings serialized inside one MTU-bounded `WorldStateSync` packet.
-pub const MAX_SYNC_STRUCTURES: usize = 18;
+/// Buildings of one page of `StructureSync`.
+pub const MAX_SYNC_STRUCTURES: usize = MAX_FIELD_ROWS;
+/// [designed] The most buildings one viewer is told of, nearest first: two full cabinets of
+/// `cfg.ConstsBs` (200 foundations and 800 other parts each).
+pub const MAX_VIEWER_STRUCTURES: usize = 2000;
 
 /// Rows of one page of `FieldSync`, which carries its rows as `StructureSync` does.
 pub const MAX_FIELD_ROWS: usize = 29;
@@ -80,8 +83,8 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// 10 drops the equipped depot item from the battle handoff. 11 adds the containers, progress, death,
 /// notice and combat messages, sends monsters in their own `EnemySync`, and widens hunger, thirst,
 /// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
-/// sends the plants and the super ores in pages of their own.
-pub const PROTOCOL_VERSION: u16 = 13;
+/// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
+pub const PROTOCOL_VERSION: u16 = 14;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -815,9 +818,11 @@ pub enum PacketKind {
         structure_skins: Vec<(u32, i32)>,
         seats: Vec<NetSeatDto>,
     },
-    /// The structures near one viewer, sent with every `WorldStateSync`, also when empty.
+    /// One page of buildings. A piece stays on its page while it stands, so the packet takes the
+    /// place of what that page held before; an empty one says it holds nothing now. A page is
+    /// sent on change and again within 2 s [designed].
     StructureSync {
-        world_rev: u32,
+        page: u16,
         structures: Vec<NetStructureDto>,
     },
     /// Asks for the list of a container; `None` closes it. The server does nothing with it yet.
@@ -1380,11 +1385,11 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             }
         }
         PacketKind::StructureSync {
-            world_rev,
+            page,
             structures,
         } => {
             out.push(24);
-            out.extend_from_slice(&world_rev.to_le_bytes());
+            out.extend_from_slice(&page.to_le_bytes());
             write_list(&mut out, structures, MAX_SYNC_STRUCTURES, write_structure);
         }
         PacketKind::ContainerOpen { kind, id } => {
@@ -2108,7 +2113,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             }
         }
         24 => PacketKind::StructureSync {
-            world_rev: read_u32(&mut cur)?,
+            page: read_u16(&mut cur)?,
             structures: read_list(&mut cur, MAX_SYNC_STRUCTURES, "sync structure", read_structure)?,
         },
         25 => PacketKind::ContainerOpen { kind: read_container(&mut cur)?, id: read_u32(&mut cur)? },
@@ -2997,7 +3002,7 @@ mod tests {
     }
 
     fn structure_sync_at_capacity() -> PacketKind {
-        PacketKind::StructureSync { world_rev: u32::MAX, structures: structure_rows(MAX_SYNC_STRUCTURES) }
+        PacketKind::StructureSync { page: u16::MAX, structures: structure_rows(MAX_SYNC_STRUCTURES) }
     }
 
     fn structure_rows(count: usize) -> Vec<NetStructureDto> {
@@ -3066,7 +3071,7 @@ mod tests {
 
     #[test]
     fn both_sync_packets_at_capacity_stay_under_the_mtu() {
-        for (kind, bytes) in [(world_state_sync_at_capacity(), 681), (structure_sync_at_capacity(), 682), (field_sync_at_capacity(), 1091)] {
+        for (kind, bytes) in [(world_state_sync_at_capacity(), 681), (structure_sync_at_capacity(), 1087), (field_sync_at_capacity(), 1091)] {
             let packet = PacketEnvelope { seq: 12, kind };
             let encoded = encode_packet(&packet);
             assert_eq!(encoded.len(), bytes);
@@ -3076,11 +3081,11 @@ mod tests {
         // The last structure of a base is gone: the message still says so.
         let empty = PacketEnvelope {
             seq: 13,
-            kind: PacketKind::StructureSync { world_rev: 6, structures: Vec::new() },
+            kind: PacketKind::StructureSync { page: 6, structures: Vec::new() },
         };
         assert_eq!(decode_packet(&encode_packet(&empty)).unwrap(), empty);
         let mut oversized = encode_packet(&empty);
-        oversized[15] = MAX_SYNC_STRUCTURES as u8 + 1;
+        oversized[13] = MAX_SYNC_STRUCTURES as u8 + 1;
         assert!(decode_packet(&oversized).unwrap_err().contains("sync structure count"));
         // So does the last plant's.
         let none = PacketKind::FieldSync { batch: 7, page: 0, pages: 1, rows: Vec::new() };
@@ -3104,7 +3109,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v13, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v14, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

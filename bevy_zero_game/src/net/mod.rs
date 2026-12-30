@@ -5,6 +5,7 @@ pub mod wallet;
 pub mod interest;
 mod inventory;
 pub mod protocol;
+mod structure_pages;
 pub mod transport;
 
 use bevy::prelude::*;
@@ -114,6 +115,78 @@ mod tests {
         assert_eq!(known(&app), None);
     }
 
+    /// A base of several hundred pieces reaches the client whole, and the far ones can be
+    /// upgraded and demolished like the near ones.
+    #[test]
+    fn a_far_piece_of_a_big_base_is_known_upgraded_and_demolished() {
+        use crate::world_physics::{BuildPieceKind, ReplicatedStructure};
+        let server = NetServerHandle::bind("127.0.0.1:0", "Big base").expect("loopback server must bind");
+        let addr = server.local_addr();
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(server)
+            .init_resource::<NetClientState>()
+            .init_resource::<PlayerSessionPrefs>()
+            .init_resource::<GameConfigs>()
+            .init_resource::<LocalizationDb>()
+            .add_systems(FixedUpdate, (step_embedded_server_system, poll_client_transport_system).chain());
+        app.world_mut().resource_mut::<NetClientState>()
+            .connect(addr, "3.14.0.0", "Mason", 0)
+            .expect("client must connect");
+        let run = |app: &mut App| {
+            for _ in 0..10 {
+                app.update();
+            }
+        };
+        run(&mut app);
+        let pid = app.world().resource::<NetClientState>().local_player_id.expect("joined");
+        let at = {
+            let world = &mut app.world_mut().resource_mut::<NetServerHandle>().world;
+            let at = world.players[&pid].pos;
+            // 600 pieces in rows of 30, so the last is over 100 m away.
+            world.structures = (0..600)
+                .map(|i| ReplicatedStructure {
+                    id: 1000 + i,
+                    owner_id: pid,
+                    kind: BuildPieceKind::Foundation,
+                    tier: 1,
+                    pos: at + Vec3::new((i % 30) as f32 * 4.2, -2.0, (i / 30) as f32 * 4.2),
+                    rot_steps: 0,
+                    hp: 100,
+                    max_hp: 100,
+                    is_open: false,
+                })
+                .collect();
+            let player = world.players.get_mut(&pid).unwrap();
+            for item in [crate::sim::WOOD_ITEM_ID, crate::sim::STONE_ITEM_ID] {
+                player.inventory.add(&world.craft_catalog, item, 5000).unwrap();
+            }
+            world.world_rev = world.world_rev.wrapping_add(1);
+            at
+        };
+        run(&mut app);
+        let far = 1000 + 599;
+        let client = app.world().resource::<NetClientState>();
+        assert_eq!(client.structures.len(), 600);
+        assert!(client.structures[&far].pos.distance(at) > 100.0);
+        // Its owner walks there and works on it, as on any other piece.
+        let there = client.structures[&far].pos + Vec3::Y * 2.0;
+        let rev = client.structures_rev;
+        for op in [crate::net::protocol::OP_UPGRADE_BUILD, crate::net::protocol::OP_DEMOLISH_BUILD] {
+            app.world_mut().resource_mut::<NetServerHandle>().world.players.get_mut(&pid).unwrap().pos = there;
+            app.world_mut().resource_mut::<NetClientState>().send_world_op(op, far, 0, 0, there);
+            run(&mut app);
+            let client = app.world().resource::<NetClientState>();
+            match op {
+                crate::net::protocol::OP_UPGRADE_BUILD => assert_eq!(client.structures[&far].tier, 2),
+                _ => assert!(!client.structures.contains_key(&far) && client.structures.len() == 599),
+            }
+        }
+        assert!(app.world().resource::<NetClientState>().structures_rev > rev);
+    }
+
     /// Plants travel in pages of their own, so no number of buildings crowds them out.
     #[test]
     fn a_full_garden_and_its_growth_reach_the_client_past_a_full_base() {
@@ -174,7 +247,7 @@ mod tests {
             (client.structures.len(), client.plants.values().map(|p| (p.row, p.owner_id, p.grow_secs)).collect::<Vec<_>>())
         };
         let (pieces, plants) = seen(None);
-        assert_eq!((pieces, plants.len()), (super::protocol::MAX_SYNC_STRUCTURES, 50));
+        assert_eq!((pieces, plants.len()), (40, 50));
         assert!(plants.iter().all(|&(row, owner, grow)| (row, owner) == (102, pid) && (598..=600).contains(&grow)));
         // One of them ripens: more than a page, so all the pages of the change arrive.
         let ripe = seen(Some(0.0)).1;

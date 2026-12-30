@@ -25,6 +25,9 @@ use crate::world_physics::{
     BuildPieceKind, ReplicatedStructure, TerrainColliderGrid, WorldRayHit, compute_build_snap,
 };
 
+/// How far apart two pieces may stand and still hold each other up.
+const SNAP_CELL: f32 = 5.5;
+
 /// Authentic `EasyBuildSystem` socket category (`SocketType`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocketType {
@@ -450,6 +453,23 @@ impl BuildManager {
             }
         }
 
+        // By cell, as a base of many pieces is too much to compare piece by piece.
+        let mut cells: HashMap<IVec3, Vec<usize>> = HashMap::new();
+        for (i, s) in structures.iter().enumerate() {
+            cells.entry((s.pos / SNAP_CELL).floor().as_ivec3()).or_default().push(i);
+        }
+        // The pieces of the cells around a point, in the order of the list.
+        let around = |at: Vec3| -> Vec<usize> {
+            let cell = (at / SNAP_CELL).floor().as_ivec3();
+            let mut near: Vec<usize> = (0..27)
+                .filter_map(|n| cells.get(&(cell + IVec3::new(n % 3 - 1, n / 3 % 3 - 1, n / 9 - 1))))
+                .flatten()
+                .copied()
+                .collect();
+            near.sort_unstable();
+            near
+        };
+
         let mut visited: HashSet<usize> = queue.iter().copied().collect();
         while let Some(curr_idx) = queue.pop_front() {
             let curr = &structures[curr_idx];
@@ -457,13 +477,14 @@ impl BuildManager {
             if next_stab <= 0.05 {
                 continue;
             }
-            for (cand_idx, cand) in structures.iter().enumerate() {
+            for cand_idx in around(curr.pos) {
+                let cand = &structures[cand_idx];
                 if visited.contains(&cand_idx) {
                     continue;
                 }
                 let max_snap = match cand.kind {
                     BuildPieceKind::Door | BuildPieceKind::DoubleDoor => 1.35,
-                    _ => 5.5,
+                    _ => SNAP_CELL,
                 };
                 if curr.pos.distance(cand.pos) <= max_snap {
                     stabilities[cand_idx] = next_stab;
@@ -478,8 +499,9 @@ impl BuildManager {
         for (i, s) in structures.iter().enumerate() {
             let mut sockets = Self::sockets_for_structure(s);
             for sock in &mut sockets {
-                if let Some(occ) = structures
-                    .iter()
+                if let Some(occ) = around(sock.world_pos)
+                    .into_iter()
+                    .map(|j| &structures[j])
                     .find(|o| o.id != s.id && o.pos.distance_squared(sock.world_pos) < 0.8)
                 {
                     sock.occupied_by = Some(occ.id);
@@ -1058,7 +1080,7 @@ fn sync_builder_manager_state(
     mut catalog: ResMut<BuildPartCatalog>,
     mut builder: ResMut<BuilderManagerState>,
     mut mgr_opt: Option<ResMut<BuildManager>>,
-    mut last_rev: Local<u32>,
+    mut last_rev: Local<(u32, usize)>,
 ) {
     if (!builder.catalog_synced || catalog.total_records == 0) && !configs.build_parts.is_empty() {
         *catalog = BuildPartCatalog::from_entries(&configs.build_parts);
@@ -1066,8 +1088,10 @@ fn sync_builder_manager_state(
     }
     if let Some(ref mut mgr) = mgr_opt {
         mgr.sync_from_configs(&configs);
-        if *last_rev != client.world_rev {
-            *last_rev = client.world_rev;
+        // Not `world_rev`: a turret's shot raises that, and this takes tens of ms in a big base.
+        let rev = (client.structures_rev, client.structure_skins.len());
+        if *last_rev != rev {
+            *last_rev = rev;
             let list: Vec<ReplicatedStructure> = client.structures.values().cloned().collect();
             let _ = mgr.recompute_stability(&list, &client.structure_skins);
         }
@@ -1373,6 +1397,34 @@ mod tests {
         assert_eq!(mgr.part_dic[&3].parent_id, Some(1));
         assert!(mgr.part_dic[&3].stability > 0.5);
         assert_eq!(mgr.part_dic[&4].stability, 0.0);
+    }
+
+    /// The search goes by cells of 5.5 m: support passes their borders, also below zero.
+    #[test]
+    fn support_passes_the_borders_of_the_search_cells() {
+        let mut mgr = BuildManager::default();
+        let piece = |id, kind, x: f32, z: f32| ReplicatedStructure {
+            id,
+            owner_id: 1,
+            kind,
+            tier: 1,
+            pos: Vec3::new(x, -0.1, z),
+            rot_steps: 0,
+            hp: 100,
+            max_hp: 100,
+            is_open: false,
+        };
+        let pieces = [
+            piece(1, BuildPieceKind::Foundation, -0.1, 5.4),
+            piece(2, BuildPieceKind::Wall, 5.3, 5.6),
+            piece(3, BuildPieceKind::Wall, 10.7, 11.1),
+            piece(4, BuildPieceKind::Wall, -5.55, 5.4),
+            piece(5, BuildPieceKind::Wall, -11.2, 5.4),
+        ];
+        assert_eq!(mgr.recompute_stability(&pieces, &HashMap::new()), [3, 5]);
+        // 2 and 4 stand on the foundation, 3 is 7.7 m from 2 and 5 is 5.65 m from 4.
+        let parents: Vec<_> = [2, 3, 4, 5].map(|id| mgr.part_dic[&id].parent_id).to_vec();
+        assert_eq!(parents, [Some(1), None, Some(1), None]);
     }
 
     #[test]
