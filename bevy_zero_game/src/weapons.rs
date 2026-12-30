@@ -992,13 +992,7 @@ fn handle_weapon_and_gun_input_system(
     // [designed] In the water only the bare hand works, and only on coral.
     let coral_dive = ctx.survival.in_water
         && ctx.survival.gather_target == Some(crate::world_physics::ResourceNodeKind::Coral);
-    let tool_code = match active_item {
-        _ if ctx.survival.in_water => 0,
-        HotbarItem::Hammer => 1,
-        HotbarItem::Knife => 2,
-        HotbarItem::Tool(_) => crate::net::protocol::MELEE_HELD_TOOL,
-        _ => 0,
-    };
+    let tool_code = swing_tool(active_item, ctx.survival.in_water);
     if ctx.survival.in_water && !coral_dive || ctx.hand.active_tool_code != tool_code || matches!(active_item, HotbarItem::Firearm(_) | HotbarItem::Build(_) | HotbarItem::QuickItem(_)) {
         ctx.hand.pending_hit_secs = 0.0;
     }
@@ -1759,6 +1753,17 @@ fn update_aim_laser_and_muzzle_vfx_system(
         for (_, mut vis) in &mut dot_q {
             *vis = Visibility::Hidden;
         }
+    }
+}
+
+/// The tool code a swing with `held` in hand sends: in the water only the bare hand works.
+pub(crate) fn swing_tool(held: HotbarItem, in_water: bool) -> u8 {
+    match held {
+        _ if in_water => 0,
+        HotbarItem::Hammer => 1,
+        HotbarItem::Knife => 2,
+        HotbarItem::Tool(_) => crate::net::protocol::MELEE_HELD_TOOL,
+        _ => 0,
     }
 }
 

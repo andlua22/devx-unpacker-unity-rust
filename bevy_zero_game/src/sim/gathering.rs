@@ -49,6 +49,16 @@ pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
 /// [designed] How far from a node's box the player may stand to use the detector on it.
 const DETECTOR_REACH_M: f32 = 3.0;
 
+/// The one tool that takes this node's ore, where only one does.
+pub(crate) fn node_tool(kind: ResourceNodeKind) -> Option<i32> {
+    match kind.base_ore() {
+        ResourceNodeKind::TitaniumOre => Some(REFINED_AXE_ID),
+        ResourceNodeKind::EnergyOre => Some(COLLECTOR_ID),
+        ResourceNodeKind::CopperOre => Some(COPPER_PICK_ID),
+        _ => None,
+    }
+}
+
 /// What hits a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NodeHit {
@@ -194,12 +204,7 @@ impl ServerWorld {
         }
         // A super ore takes the tool, the hits and the fuel of the ore it was made from.
         let base = kind.base_ore();
-        let tool = match base {
-            ResourceNodeKind::TitaniumOre => Some(REFINED_AXE_ID),
-            ResourceNodeKind::EnergyOre => Some(COLLECTOR_ID),
-            ResourceNodeKind::CopperOre => Some(COPPER_PICK_ID),
-            _ => None,
-        };
+        let tool = node_tool(kind);
         if tool.is_some_and(|id| hit != NodeHit::Tool(id)) {
             // A swing says why; a bullet or a blast does nothing.
             if base == ResourceNodeKind::EnergyOre && !matches!(hit, NodeHit::Gun | NodeHit::Rocket) {

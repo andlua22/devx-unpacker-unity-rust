@@ -29,7 +29,7 @@ use crate::actor_rig::{
 };
 use crate::battle::BattleLoadingSet;
 use crate::builder_manager::{
-    BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement, upgrade_offer,
+    BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement, item_name, upgrade_offer,
 };
 use crate::config::{
     AssetManifest, GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave,
@@ -44,6 +44,8 @@ use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::ui::alert_box::MessageBoxState;
 use crate::sim::building::next_tier;
+use crate::sim::{node_tool, swing_reach};
+use crate::weapons::swing_tool;
 use crate::sim::ids::part_id;
 use crate::scene_objects::{MapSceneObjectsDb, StreamedSceneObject};
 use crate::states::{AppState, InGameRoot};
@@ -2016,12 +2018,22 @@ fn handle_ingame_hotkeys_and_actions(
                         format!("[{}] Attack {e_lbl} ({d:.0}m)", key(21))
                     }
                     Some((d, WorldHitTarget::ResourceNode(nid))) if d <= 22.0 => {
-                        let kind_label = nodes
-                            .iter()
-                            .find(|n| n.id == nid)
+                        let node = nodes.iter().find(|n| n.id == nid);
+                        let kind_label = node
                             .map(|n| n.kind.label(&ctx.l10n))
                             .unwrap_or_else(|| "Node".to_owned());
-                        format!("[{}] Harvest {kind_label}", key(21))
+                        // The swing as the client sends it: from the hand at what the camera meets.
+                        let origin = crate::world_physics::hand_origin(player_pos, pc_prone, pc_crouch);
+                        let aim = hit.and_then(|hit| Dir3::new(hit.point - origin).ok());
+                        let meets = aim.is_some_and(|aim| {
+                            let reach = swing_reach(swing_tool(active_item, ctx.survival.in_water));
+                            raycast_world(terrain, &structures, &nodes, &enemies, &peers, Ray3d::new(origin, aim), reach, local_id)
+                                .is_some_and(|hit| hit.target == WorldHitTarget::ResourceNode(nid))
+                        });
+                        let missing = node.and_then(|n| node_tool(n.kind))
+                            .filter(|&tool| active_item != HotbarItem::Tool(tool))
+                            .map(|tool| item_name(tool, &ctx.configs, &ctx.l10n));
+                        node_prompt(&kind_label, missing, active_item, meets, &key(21))
                     }
                     Some((d, WorldHitTarget::Structure(sid))) if d <= 12.0 => {
                         let st = ctx.client.structures.get(&sid);
@@ -3575,9 +3587,37 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
     app.world_mut().spawn((ArenaFollowCamera::new(avatar, 0.0, 0.0, 6.0), camera));
 }
 
+/// What the prompt says of the resource node under the crosshair. `missing` is the tool the
+/// node takes and `held` is not; `meets` is whether a swing from here reaches it. A bullet
+/// gathers from afar, so a gun needs no step closer. The two refusals are [designed].
+fn node_prompt(label: &str, missing: Option<String>, held: HotbarItem, meets: bool, fire_key: &str) -> String {
+    match missing {
+        Some(tool) => format!("{label} - needs {tool}"),
+        // A held item that is used, not swung, gathers nothing.
+        None if matches!(held, HotbarItem::QuickItem(_)) => label.to_owned(),
+        None if !meets && !matches!(held, HotbarItem::Firearm(_)) => format!("{label} - walk closer to harvest"),
+        None => format!("[{fire_key}] Harvest {label}"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_node_prompt_offers_a_harvest_only_where_a_hit_gathers() {
+        use HotbarItem::{Empty, Firearm, Hammer};
+        let say = |missing: Option<&str>, held, meets| {
+            node_prompt("Iron Mine", missing.map(str::to_owned), held, meets, "Mouse 1")
+        };
+        assert_eq!(say(None, Hammer, true), "[Mouse 1] Harvest Iron Mine");
+        assert_eq!(say(None, Hammer, false), "Iron Mine - walk closer to harvest");
+        assert_eq!(say(None, Empty, false), "Iron Mine - walk closer to harvest");
+        assert_eq!(say(None, Firearm(52001), false), "[Mouse 1] Harvest Iron Mine");
+        assert_eq!(say(Some("Refined Axe"), Firearm(52001), true), "Iron Mine - needs Refined Axe");
+        assert!(node_tool(crate::world_physics::ResourceNodeKind::TitaniumOre).is_some());
+        assert_eq!(node_tool(crate::world_physics::ResourceNodeKind::IronOre), None);
+    }
 
     #[test]
     fn leaving_the_game_and_closing_the_app_save_the_player() {

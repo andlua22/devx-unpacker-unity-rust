@@ -709,7 +709,7 @@ impl PlacementStock {
     }
 }
 
-fn item_name(item_id: i32, configs: &GameConfigs, l10n: &LocalizationDb) -> String {
+pub(crate) fn item_name(item_id: i32, configs: &GameConfigs, l10n: &LocalizationDb) -> String {
     configs
         .item_cfgs
         .iter()

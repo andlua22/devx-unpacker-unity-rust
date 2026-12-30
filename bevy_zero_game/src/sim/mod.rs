@@ -15,6 +15,9 @@ mod survival;
 pub(crate) mod tables;
 mod vehicles;
 
+pub(crate) use combat::swing_reach;
+pub(crate) use gathering::node_tool;
+
 use bevy::prelude::*;
 
 use crate::combat_consts::HitZone;

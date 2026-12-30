@@ -20,6 +20,16 @@ use crate::world_physics::{LootDropKind, PlayerHitbox, WATER_SWIM_DEPTH};
 
 /// [designed] The reach of a swing with the hammer or an axe, in metres.
 const HAMMER_REACH_M: f32 = 2.35;
+
+/// [designed] How far a swing goes from the hand, by the tool code of `OP_MELEE_SWING`: the bare
+/// hand, the hammer, the knife and a held gathering tool, which reaches as far as the hammer.
+pub(crate) fn swing_reach(tool: u8) -> f32 {
+    match tool {
+        1 | MELEE_HELD_TOOL => HAMMER_REACH_M,
+        2 => 1.95,
+        _ => 1.65,
+    }
+}
 /// [designed] How far above the shooter's hand a second path of a shot is tried.
 const MUZZLE_LIFT_M: f32 = 0.15;
 
@@ -256,19 +266,18 @@ impl ServerWorld {
             || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
         let held = i32::from(player.held_item_id);
         let (reach, damage, weapon, node_hit) = match tool {
-            0 => (1.65, 12, 0, NodeHit::Hand),
+            0 => (swing_reach(tool), 12, 0, NodeHit::Hand),
             1 if player.inventory.amount(51011) > 0 => {
-                (HAMMER_REACH_M, self.hand_tools.axe_damage, 51011, NodeHit::Hammer)
+                (swing_reach(tool), self.hand_tools.axe_damage, 51011, NodeHit::Hammer)
             }
-            2 if player.inventory.amount(51015) > 0 => (1.95, self.hand_tools.knife_damage, 51015, NodeHit::Knife),
+            2 if player.inventory.amount(51015) > 0 => (swing_reach(tool), self.hand_tools.knife_damage, 51015, NodeHit::Knife),
             // The tool is the one the server knows to be in the player's hand.
             MELEE_HELD_TOOL if GATHER_TOOL_IDS.contains(&held) && player.inventory.amount(held) > 0 => {
                 let Some(row) = self.tables.close_weapons.iter().find(|row| row.id == held) else {
                     return;
                 };
                 let damage = u16::try_from(row.base_damage).unwrap_or(0);
-                // [designed] An axe reaches as far as the hammer.
-                (HAMMER_REACH_M, damage, held, NodeHit::Tool(held))
+                (swing_reach(tool), damage, held, NodeHit::Tool(held))
             }
             _ => return,
         };
