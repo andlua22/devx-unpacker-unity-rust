@@ -1516,11 +1516,11 @@ fn step_bullets_system(
                                 .iter()
                                 .find(|n| n.id == nid)
                                 .map(|n| n.kind);
-                            let (eid, surf) = match kind {
-                                Some(kind) if kind.is_tree() => (14, "wood"),
-                                Some(kind) if kind.mine_id().is_some() => (15, "stone"),
-                                Some(kind) if kind.plant_id().is_some() => (14, "wood"),
-                                _ => (6, "metal"),
+                            let eid = kind.map_or(6, |kind| kind.hit_effect());
+                            let surf = match eid {
+                                14 => "wood",
+                                15 => "stone",
+                                _ => "metal",
                             };
                             ctx.fx
                                 .play_effect_at_world_pos(eid, hp_pt, 0.0, Some(&ctx.configs));

@@ -647,6 +647,18 @@ impl ResourceNodeKind {
         }
     }
 
+    /// The `cfg.EffectCfg` row that a hit on the node shows: wood chips (14) off a tree or
+    /// a plant, stone debris (15) off an ore, sparks (6) off a box or barrel. [designed]
+    pub fn hit_effect(self) -> i32 {
+        if self.mine_id().is_some() {
+            15
+        } else if self.is_tree() || self.plant_id().is_some() {
+            14
+        } else {
+            6
+        }
+    }
+
     pub fn is_tree(self) -> bool {
         matches!(self, Self::PineTree | Self::PalmTree | Self::MapTree(..) | Self::MapCactus(..))
     }

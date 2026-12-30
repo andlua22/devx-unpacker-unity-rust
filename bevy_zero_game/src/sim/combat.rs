@@ -299,7 +299,8 @@ impl ServerWorld {
             && hit.as_ref().is_none_or(|hit| distance <= origin.distance(hit.point))
         {
             self.cut_plant(pid, plant);
-            self.pending_effects.push(NetEffectBroadcast { effect_id: 4, pos: point.to_array(), yaw: 0.0, target_player_id: 0 });
+            // Wood chips, as off a wild plant.
+            self.pending_effects.push(NetEffectBroadcast { effect_id: 14, pos: point.to_array(), yaw: 0.0, target_player_id: 0 });
             return;
         }
         let Some(hit) = hit else {
@@ -312,10 +313,18 @@ impl ServerWorld {
             return;
         }
         let source = DamageSource { weapon, ..DamageSource::new(DamageKind::Melee, pid) };
+        // Blood only off a body; anything else shows what it is made of.
+        let mut effect_id = 4;
         match hit.target {
-            WorldHitTarget::ResourceNode(id) => self.hit_node(pid, id, node_hit),
+            WorldHitTarget::ResourceNode(id) => {
+                effect_id = self.nodes.iter().find(|node| node.id == id).map_or(6, |node| node.kind.hit_effect());
+                self.hit_node(pid, id, node_hit);
+            }
             WorldHitTarget::Enemy(id) => self.hit_enemy(source, id, damage),
-            WorldHitTarget::Vehicle(id) => self.damage_vehicle(source, id, damage),
+            WorldHitTarget::Vehicle(id) => {
+                effect_id = 6;
+                self.damage_vehicle(source, id, damage);
+            }
             WorldHitTarget::Player(id) if self.battle_rules.pvp_enabled => {
                 let Some(victim) = peers.iter().find(|peer| peer.id == id) else { return; };
                 let zone = HitZone::from_body_fraction(victim.body_fraction(hit.point));
@@ -324,7 +333,7 @@ impl ServerWorld {
             }
             _ => return,
         }
-        self.pending_effects.push(NetEffectBroadcast { effect_id: 4, pos: hit.point.to_array(), yaw: 0.0, target_player_id: 0 });
+        self.pending_effects.push(NetEffectBroadcast { effect_id, pos: hit.point.to_array(), yaw: 0.0, target_player_id: 0 });
     }
 
     pub(crate) fn step_reload(&mut self, dt: f32) {

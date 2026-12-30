@@ -4561,6 +4561,23 @@ mod tests {
     }
 
     #[test]
+    fn a_swing_on_a_node_shows_its_material_and_not_blood() {
+        let (mut world, address, pid) = gatherer();
+        for (kind, effect) in [
+            (ResourceNodeKind::StoneOre, 15),
+            (ResourceNodeKind::MapTree(4, 40), 14),
+            (ResourceNodeKind::Nettle, 14),
+            (ResourceNodeKind::LootBox(0), 6),
+        ] {
+            world.nodes = vec![node_ahead(1, kind, 1.5)].into();
+            world.pending_effects.clear();
+            swing(&mut world, &address, pid, 0);
+            let shown: Vec<_> = world.pending_effects.iter().map(|shown| shown.effect_id).collect();
+            assert_eq!(shown, [effect], "{kind:?}");
+        }
+    }
+
+    #[test]
     fn ten_hand_hits_empty_a_node_for_400() {
         let (mut world, address, pid) = gatherer();
         world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)].into();
