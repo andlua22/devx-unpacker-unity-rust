@@ -1310,6 +1310,16 @@ fn build_sub_bar_span(metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics) -> 
     (metrics.frame_size.x * 0.5 - 212.0 * metrics.scale, 564.0 * metrics.scale)
 }
 
+/// How high over the screen's foot the build bar stands. [designed] Its top stays under the
+/// column of hammer buttons, which with all six shown ends 284 canvas units over the foot.
+fn build_sub_bar_bottom(metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics) -> f32 {
+    let height = (BUILD_TILE_HEIGHT + 2.0 * BUILD_BAR_PADDING) * metrics.scale.clamp(0.7, 1.3);
+    (190.0 * metrics.scale).min(282.0 * metrics.scale - height)
+}
+
+const BUILD_TILE_HEIGHT: f32 = 78.0;
+const BUILD_BAR_PADDING: f32 = 6.0;
+
 /// The line under a tile's icon. A price of one item is the structure's own, so its name is left
 /// out: "Refiner (1 Deep Refining Device)" overflows the tile.
 fn build_tile_label(short_lbl: &str, price: &PlacementStock) -> String {
@@ -1339,13 +1349,13 @@ fn spawn_build_sub_bar(
                 position_type: PositionType::Absolute,
                 left: Val::Px(left),
                 max_width: Val::Px(max_width),
-                bottom: Val::Px(218.0 * s),
+                bottom: Val::Px(build_sub_bar_bottom(metrics)),
                 display: Display::None,
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 flex_direction: FlexDirection::Row,
                 column_gap: Val::Px(6.0 * s),
-                padding: UiRect::axes(Val::Px(8.0 * s), Val::Px(6.0 * s)),
+                padding: UiRect::axes(Val::Px(8.0 * s), Val::Px(BUILD_BAR_PADDING * s)),
                 border_radius: BorderRadius::all(Val::Px(8.0 * s)),
                 ..default()
             },
@@ -1387,7 +1397,7 @@ fn spawn_build_sub_bar(
                     Node {
                         width: Val::Px(74.0 * s),
                         min_width: Val::Px(0.0),
-                        height: Val::Px(78.0 * s),
+                        height: Val::Px(BUILD_TILE_HEIGHT * s),
                         flex_direction: FlexDirection::Column,
                         justify_content: JustifyContent::SpaceBetween,
                         align_items: AlignItems::Center,
@@ -3512,6 +3522,30 @@ mod prompt_tests {
                 assert!(y + height <= chat_top + 0.5, "{window}: {count} ends at {} below {chat_top}", y + height);
                 assert!(y >= 0.0);
             }
+        }
+    }
+
+    #[test]
+    fn six_hammer_buttons_end_above_the_build_bar() {
+        use crate::ui::panel_loader::{find_panel_node_dto, reflow_panel_doc};
+
+        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+        prepare_battle_panel_doc(&mut doc);
+        for window in [
+            Vec2::new(1920.0, 1080.0), Vec2::new(1920.0, 1005.0), Vec2::new(1280.0, 720.0), Vec2::new(1280.0, 1024.0),
+            Vec2::new(2560.0, 1080.0), Vec2::new(3840.0, 2160.0), Vec2::new(1024.0, 576.0),
+        ] {
+            let metrics = compute_panel_canvas_metrics(&doc, window, true);
+            let shown = reflow_panel_doc(&doc, metrics.canvas_size);
+            let [_, top, _, height] = find_panel_node_dto(&shown.root, "btn_opUp").unwrap().canvas_rect;
+            let buttons_end = (top + 6.0 * height) * metrics.scale;
+            let s = metrics.scale.clamp(0.7, 1.3);
+            let bar_top = window.y - build_sub_bar_bottom(metrics) - (BUILD_TILE_HEIGHT + 2.0 * BUILD_BAR_PADDING) * s;
+            assert!(buttons_end <= bar_top, "{window}: the buttons end at {buttons_end}, the bar starts at {bar_top}");
+            // The bar keeps off the build types under it.
+            let types = find_panel_node_dto(&shown.root, "m_buildPartTypes").unwrap().canvas_rect;
+            let bar_end = window.y - build_sub_bar_bottom(metrics);
+            assert!(bar_end <= types[1] * metrics.scale, "{window}: the bar ends at {bar_end}");
         }
     }
 
