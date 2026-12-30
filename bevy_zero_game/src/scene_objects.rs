@@ -374,6 +374,7 @@ fn spawn_scene_object_instance(
         DespawnOnExit(AppState::InGame),
         StreamedSceneObject { instance_idx: idx },
         WorldAssetRoot(handle),
+        Visibility::default(),
         Transform {
             translation: inst.pos,
             rotation: inst.rotation,

@@ -220,7 +220,7 @@ impl ServerWorld {
                 step_player_kinematics(
                     &self.terrain,
                     &self.structures,
-                    &self.nodes,
+                    self.nodes.near(player.pos.xz(), 2.0),
                     &mut player.pos,
                     player.wish_xz,
                     &mut player.velocity,

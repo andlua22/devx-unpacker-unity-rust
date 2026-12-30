@@ -4,6 +4,7 @@
 //! typical Ethernet MTU (`MAX_SNAPSHOT_PEERS = 48`).
 //! This is the replacement game's local framing, not the APK's original wire format.
 
+use std::collections::BTreeMap;
 use std::io::Cursor;
 
 /// Maximum concurrent player slots enforced by authoritative server state.
@@ -19,7 +20,7 @@ pub const MAX_SYNC_STRUCTURES: usize = 18;
 /// first. Destroyed nodes travel all at once in `NodesDestroyed`.
 pub const MAX_SYNC_NODES: usize = 48;
 
-/// The largest bitmap of destroyed nodes: bit `id % 8` of byte `id / 8`, so ids under 2040.
+/// The largest bitmap of one page of destroyed nodes: bit `id % 8` of byte `id % 2040 / 8`.
 pub const MAX_NODE_BITMAP_BYTES: usize = 255;
 
 /// Maximum replicated AI creatures/bosses inside one MTU-bounded `EnemySync` packet.
@@ -73,8 +74,8 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// entity HP in 32 bits and sends structures in their own `StructureSync` message.
 /// 10 drops the equipped depot item from the battle handoff. 11 adds the containers, progress, death,
 /// notice and combat messages, sends monsters in their own `EnemySync`, and widens hunger, thirst,
-/// structures and vehicles.
-pub const PROTOCOL_VERSION: u16 = 11;
+/// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps.
+pub const PROTOCOL_VERSION: u16 = 12;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -841,33 +842,41 @@ pub enum PacketKind {
         world_rev: u32,
         enemies: Vec<NetEnemyDto>,
     },
-    /// Every destroyed resource node of the map, as [`node_bitmap`] packs them. Sent on change
-    /// and every 2 s [designed].
+    /// The destroyed resource nodes of one page of ids, as [`node_pages`] packs them; the
+    /// pages together are every destroyed node of the map. Sent on change and every 2 s
+    /// [designed].
     NodesDestroyed {
+        page: u8,
         bits: Vec<u8>,
     },
 }
 
-/// The bitmap of `ids`, without trailing empty bytes. An id past the bitmap is left out.
-pub fn node_bitmap(ids: impl Iterator<Item = u16>) -> Vec<u8> {
-    let mut bits = Vec::new();
+/// The ids of one page of destroyed nodes.
+const NODE_PAGE_IDS: u16 = MAX_NODE_BITMAP_BYTES as u16 * 8;
+
+/// The bitmaps of `ids` by page, each without trailing empty bytes; a page with none of
+/// them is left out.
+pub fn node_pages(ids: impl Iterator<Item = u16>) -> BTreeMap<u8, Vec<u8>> {
+    let mut pages: BTreeMap<u8, Vec<u8>> = BTreeMap::new();
     for id in ids {
-        let byte = usize::from(id / 8);
-        if byte >= MAX_NODE_BITMAP_BYTES {
-            continue;
-        }
+        // Every u16 falls into one of 33 pages.
+        let bits = pages.entry((id / NODE_PAGE_IDS) as u8).or_default();
+        let byte = usize::from(id % NODE_PAGE_IDS / 8);
         if byte >= bits.len() {
             bits.resize(byte + 1, 0);
         }
         bits[byte] |= 1 << (id % 8);
     }
-    bits
+    pages
 }
 
-/// The ids a bitmap of [`node_bitmap`] holds, in order.
-pub fn node_ids(bits: &[u8]) -> impl Iterator<Item = u16> + '_ {
-    bits.iter().zip(0_u16..).flat_map(|(&byte, index)| {
-        (0..8).filter(move |bit| byte & (1 << bit) != 0).map(move |bit| index * 8 + bit)
+/// The ids that the bitmap of a page of [`node_pages`] holds, in order.
+pub fn node_ids(page: u8, bits: &[u8]) -> impl Iterator<Item = u16> + '_ {
+    let first = u32::from(page) * u32::from(NODE_PAGE_IDS);
+    bits.iter().zip(0_u32..).flat_map(move |(&byte, index)| {
+        (0..8)
+            .filter(move |bit| byte & (1 << bit) != 0)
+            .filter_map(move |bit| u16::try_from(first + index * 8 + bit).ok())
     })
 }
 
@@ -1487,8 +1496,9 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&e.shield.to_le_bytes());
             });
         }
-        PacketKind::NodesDestroyed { bits } => {
+        PacketKind::NodesDestroyed { page, bits } => {
             out.push(34);
+            out.push(*page);
             write_list(&mut out, bits, MAX_NODE_BITMAP_BYTES, |out, &byte| out.push(byte));
         }
     }
@@ -2210,6 +2220,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             })?,
         },
         34 => PacketKind::NodesDestroyed {
+            page: read_u8(&mut cur)?,
             bits: read_list(&mut cur, MAX_NODE_BITMAP_BYTES, "node bitmap byte", read_u8)?,
         },
         other => return Err(format!("unknown packet tag {other}")),
@@ -2861,7 +2872,7 @@ mod tests {
                     MAX_SYNC_KILLS
                 ],
             },
-            PacketKind::NodesDestroyed { bits: vec![u8::MAX; MAX_NODE_BITMAP_BYTES] },
+            PacketKind::NodesDestroyed { page: u8::MAX, bits: vec![u8::MAX; MAX_NODE_BITMAP_BYTES] },
             PacketKind::EnemySync {
                 world_rev: u32::MAX,
                 enemies: (0..MAX_SYNC_ENEMIES as u16)
@@ -3050,7 +3061,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v11, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v12, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

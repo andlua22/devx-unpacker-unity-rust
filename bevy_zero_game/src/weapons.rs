@@ -20,7 +20,7 @@ use crate::player_controller::{BasePlayerController, PlayerController};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState};
 use crate::world_physics::{
-    ReplicatedEnemy, ReplicatedResourceNode, ReplicatedStructure,
+    ReplicatedEnemy, ReplicatedStructure,
     TerrainColliderGrid, WorldHitTarget, raycast_vehicles, raycast_world,
 };
 
@@ -1117,7 +1117,7 @@ fn handle_weapon_and_gun_input_system(
                 let world_hit = raycast_world(
                     terrain,
                     &structures,
-                    &shared.base_nodes,
+                    &crate::world_physics::with_hps(shared.base_nodes.along(ray, 220.0), &ctx.client.damaged_node_hps),
                     &enemies_r,
                     &peers_r,
                     ray,
@@ -1200,7 +1200,7 @@ fn handle_weapon_and_gun_input_system(
             // [designed] The boxes of the settings page: wood, stone, sulfur, iron ore,
             // cloth, then supplies and food.
             let key = match kind {
-                ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => "Gather_scp_resource_0",
+                ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree | ResourceNodeKind::MapTree(..) => "Gather_scp_resource_0",
                 ResourceNodeKind::StoneOre => "Gather_scp_resource_1",
                 ResourceNodeKind::SulfurOre => "Gather_scp_resource_2",
                 ResourceNodeKind::IronOre => "Gather_scp_resource_3",
@@ -1232,14 +1232,9 @@ fn handle_weapon_and_gun_input_system(
                 let structures: Vec<ReplicatedStructure> =
                     ctx.client.structures.values().cloned().collect();
                 let enemies: Vec<ReplicatedEnemy> = ctx.client.enemies.values().cloned().collect();
-                let mut nodes: Vec<ReplicatedResourceNode> = shared.base_nodes.clone();
-                for n in &mut nodes {
-                    if let Some(&hp) = ctx.client.damaged_node_hps.get(&n.id) {
-                        n.hp = hp;
-                    }
-                }
                 let peers: Vec<_> = ctx.client.visible_peers.values().filter_map(|state| state.hitbox()).collect();
                 let ray = Ray3d::new(cam_tf.translation, cam_tf.forward());
+                let nodes = crate::world_physics::with_hps(shared.base_nodes.along(ray, 95.0), &ctx.client.damaged_node_hps);
                 let aim_point = raycast_world(terrain, &structures, &nodes, &enemies, &peers, ray, 95.0, ctx.client.local_player_id)
                     .map_or_else(|| ray.get_point(95.0), |hit| hit.point);
                 let origin = crate::world_physics::hand_origin(av_tf.translation, pc.prone_toggled, pc.crouch_toggled);
@@ -1331,16 +1326,6 @@ fn step_bullets_system(
     let dt = ctx.time.delta_secs().min(0.05);
     let terrain = ctx.terrain_opt.as_deref();
     let structures: Vec<_> = ctx.client.structures.values().cloned().collect();
-    let mut nodes: Vec<ReplicatedResourceNode> = ctx
-        .shared_opt
-        .as_deref()
-        .map(|s| s.base_nodes.clone())
-        .unwrap_or_default();
-    for n in &mut nodes {
-        if let Some(&hp) = ctx.client.damaged_node_hps.get(&n.id) {
-            n.hp = hp;
-        }
-    }
     let enemies: Vec<_> = ctx.client.enemies.values().cloned().collect();
     let vehicles: Vec<_> = ctx.client.vehicles.values().cloned().collect();
     let peers: Vec<_> = ctx
@@ -1366,12 +1351,17 @@ fn step_bullets_system(
         let mut hit_point = None;
         let mut hit_normal = Vec3::Y;
         let mut hit_target = None;
+        // The nodes on this step of the bullet.
+        let mut nodes = Vec::new();
 
         if seg_len > 0.001
             && let Some(t) = terrain
             && let Ok(dir) = Dir3::new(seg)
         {
             let ray = Ray3d::new(prev_pos, dir);
+            if let Some(shared) = ctx.shared_opt.as_deref() {
+                nodes = crate::world_physics::with_hps(shared.base_nodes.along(ray, seg_len), &ctx.client.damaged_node_hps);
+            }
             let world_hit = raycast_world(
                 t,
                 &structures,
@@ -1428,10 +1418,7 @@ fn step_bullets_system(
                         WorldHitTarget::ResourceNode(nid) => {
                             let kind = nodes.iter().find(|n| n.id == nid).map(|n| n.kind);
                             let mat = match kind {
-                                Some(
-                                    crate::world_physics::ResourceNodeKind::PineTree
-                                    | crate::world_physics::ResourceNodeKind::PalmTree,
-                                ) => shared.decal_wood_mat.clone(),
+                                Some(kind) if kind.is_tree() => shared.decal_wood_mat.clone(),
                                 Some(kind) if kind.mine_id().is_some() => shared.decal_scorch_mat.clone(),
                                 Some(kind) if kind.plant_id().is_some() => shared.decal_wood_mat.clone(),
                                 _ => shared.decal_metal_mat.clone(),
@@ -1503,10 +1490,7 @@ fn step_bullets_system(
                                 .find(|n| n.id == nid)
                                 .map(|n| n.kind);
                             let (eid, surf) = match kind {
-                                Some(
-                                    crate::world_physics::ResourceNodeKind::PineTree
-                                    | crate::world_physics::ResourceNodeKind::PalmTree,
-                                ) => (14, "wood"),
+                                Some(kind) if kind.is_tree() => (14, "wood"),
                                 Some(kind) if kind.mine_id().is_some() => (15, "stone"),
                                 Some(kind) if kind.plant_id().is_some() => (14, "wood"),
                                 _ => (6, "metal"),
@@ -1709,7 +1693,7 @@ fn update_aim_laser_and_muzzle_vfx_system(
                 if let Some(hit) = raycast_world(
                     terrain,
                     &structures,
-                    &shared.base_nodes,
+                    &crate::world_physics::with_hps(shared.base_nodes.along(look_ray, 75.0), &ctx.client.damaged_node_hps),
                     &enemies,
                     &[],
                     look_ray,

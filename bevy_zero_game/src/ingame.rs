@@ -45,13 +45,15 @@ use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::ui::alert_box::MessageBoxState;
 use crate::sim::building::next_tier;
 use crate::sim::ids::part_id;
+use crate::scene_objects::{MapSceneObjectsDb, StreamedSceneObject};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
 use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
-    BASE_MAP_ID, BuildPieceKind, EnemyKind, ReplicatedEnemy, ReplicatedResourceNode,
-    TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
-    generate_default_resource_nodes, raycast_vehicles, raycast_world, remove_barred_nodes, water_depth_at,
+    BASE_MAP_ID, BuildPieceKind, EnemyKind, ReplicatedEnemy,
+    NodeField, TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
+    generate_default_resource_nodes, raycast_vehicles, raycast_world, remove_barred_nodes, scene_node_ids,
+    water_depth_at, with_hps,
 };
 
 const NODE_RENDER_RADIUS: f32 = 12_000.0;
@@ -204,7 +206,9 @@ pub(crate) struct ArenaSharedAssets {
     pub(crate) chip_mat: Handle<StandardMaterial>,
     pub(crate) blood_mat: Handle<StandardMaterial>,
     pub(crate) electric_mat: Handle<StandardMaterial>,
-    pub(crate) base_nodes: Vec<ReplicatedResourceNode>,
+    pub(crate) base_nodes: NodeField,
+    /// The node of each scene object that is one, by its instance.
+    scene_nodes: std::collections::HashMap<u32, u16>,
     _pinned_node_scenes: Vec<Handle<WorldAsset>>,
 }
 
@@ -327,6 +331,7 @@ impl Plugin for InGamePlugin {
             ))
             .add_systems(Update, (
                 sync_resource_nodes_system,
+                hide_felled_scene_nodes,
                 hide_node_helpers_system,
                 sync_replicated_structures_system,
                 sync_replicated_enemies_system,
@@ -358,6 +363,7 @@ impl Plugin for InGamePlugin {
                     handle_ingame_hotkeys_and_actions,
                     crate::weapons::sync_active_equipment.in_set(crate::weapons::ResolveEquipment),
                     sync_resource_nodes_system,
+                    hide_felled_scene_nodes,
                     hide_node_helpers_system,
                     sync_replicated_structures_system,
                     sync_replicated_enemies_system,
@@ -610,7 +616,8 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             unlit: true,
             ..default()
         }),
-        base_nodes,
+        scene_nodes: scene_node_ids(&MapSceneObjectsDb::load_for_map(map_spec.map_id), &base_nodes),
+        base_nodes: base_nodes.into(),
         _pinned_node_scenes: crate::world_physics::RESOURCE_KINDS
             .iter()
             .map(|kind| kind.glb_asset_path())
@@ -1559,17 +1566,9 @@ fn handle_ingame_hotkeys_and_actions(
     };
     let structures: Vec<_> = ctx.client.structures.values().cloned().collect();
     let enemies: Vec<ReplicatedEnemy> = ctx.client.enemies.values().cloned().collect();
-    let nodes: Vec<_> = shared
-        .base_nodes
-        .iter()
-        .map(|n| {
-            let mut copy = n.clone();
-            if let Some(&hp_ovr) = ctx.client.damaged_node_hps.get(&n.id) {
-                copy.hp = hp_ovr;
-            }
-            copy
-        })
-        .collect();
+    let ray_origin = cam_tf.translation + cam_tf.forward() * 0.12;
+    let look_ray = Ray3d::new(ray_origin, cam_tf.forward());
+    let nodes = with_hps(shared.base_nodes.along(look_ray, 95.0), &ctx.client.damaged_node_hps);
     let local_id = ctx.client.local_player_id;
     let peers: Vec<_> = ctx
         .client
@@ -1580,8 +1579,6 @@ fn handle_ingame_hotkeys_and_actions(
         .collect();
     let vehicles_vec: Vec<_> = ctx.client.vehicles.values().cloned().collect();
 
-    let ray_origin = cam_tf.translation + cam_tf.forward() * 0.12;
-    let look_ray = Ray3d::new(ray_origin, cam_tf.forward());
     let hit_world = raycast_world(
         terrain,
         &structures,
@@ -1735,7 +1732,7 @@ fn handle_ingame_hotkeys_and_actions(
                     let world_hit = raycast_world(
                         terrain,
                         &structures,
-                        &nodes,
+                        &with_hps(shared.base_nodes.along(look_ray, fire_range), &ctx.client.damaged_node_hps),
                         &enemies,
                         &peers,
                         look_ray,
@@ -2023,7 +2020,8 @@ fn sync_resource_nodes_system(
         present.insert(vis_state.id, entity);
     }
 
-    for node in &shared.base_nodes {
+    // The scene objects draw their own nodes, which stand at the end of the list.
+    for node in shared.base_nodes.iter().take_while(|node| !node.kind.is_scene()) {
         let d = center.distance(Vec2::new(node.pos.x, node.pos.z));
         if d > NODE_RENDER_RADIUS || present.contains_key(&node.id) {
             continue;
@@ -2058,6 +2056,24 @@ fn sync_resource_nodes_system(
         ) {
             ec.insert(crate::game_shaders::FoliageWindTarget);
         }
+    }
+}
+
+/// Hides the tree of the scene whose node is down, and shows it again when it stands.
+fn hide_felled_scene_nodes(
+    client: Res<NetClientState>,
+    shared_opt: Option<Res<ArenaSharedAssets>>,
+    mut objects: Query<(&StreamedSceneObject, &mut Visibility)>,
+) {
+    let Some(shared) = shared_opt else {
+        return;
+    };
+    for (object, mut visibility) in &mut objects {
+        let Some(id) = shared.scene_nodes.get(&object.instance_idx) else {
+            continue;
+        };
+        let down = client.damaged_node_hps.get(id) == Some(&0);
+        visibility.set_if_neq(if down { Visibility::Hidden } else { Visibility::Inherited });
     }
 }
 
@@ -3397,7 +3413,8 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
             chip_mat: default(),
             blood_mat: default(),
             electric_mat: default(),
-            base_nodes: Vec::new(),
+            base_nodes: default(),
+            scene_nodes: default(),
             _pinned_node_scenes: default(),
         })
         .add_systems(Update, handle_ingame_hotkeys_and_actions);

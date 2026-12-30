@@ -275,7 +275,7 @@ impl ServerWorld {
         let world_hit = crate::world_physics::raycast_world(
             &self.terrain,
             &self.structures,
-            &self.nodes,
+            self.nodes.along(ray, reach),
             &self.enemies,
             &peers,
             ray,

@@ -25,7 +25,7 @@ use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
-    BASE_MAP_ID, LootDropKind, ReplicatedEnemy,
+    BASE_MAP_ID, LootDropKind, NodeField, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
     TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
     generate_default_resource_nodes, is_installed_playable_map, map_world_spec, remove_barred_nodes,
@@ -55,7 +55,7 @@ use super::protocol::{
     PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
     PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
     PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM, PLAYER_ANIM_WALK, PacketEnvelope,
-    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet, node_bitmap, node_ids,
+    PacketKind, ServerRealm, TICK_HZ, decode_packet, encode_packet, node_ids, node_pages,
     version_reject,
 };
 
@@ -221,14 +221,14 @@ pub struct ServerWorld {
     pub(crate) saved_players: HashMap<String, SavedPlayer>,
     /// What each player was last told of their lasting state.
     sent_progress: HashMap<u16, NetProgress>,
-    /// The bitmap of destroyed nodes as last sent.
-    sent_destroyed_nodes: Vec<u8>,
+    /// The pages of destroyed nodes as last sent.
+    sent_destroyed_nodes: BTreeMap<u8, Vec<u8>>,
     pub(crate) detached_building_owners: HashMap<u32, String>,
     pub(crate) addr_to_id: HashMap<SocketAddr, u16>,
     grid: InterestGrid,
     pub terrain: TerrainColliderGrid,
     pub structures: Vec<ReplicatedStructure>,
-    pub nodes: Vec<ReplicatedResourceNode>,
+    pub nodes: NodeField,
     pub enemies: Vec<ReplicatedEnemy>,
     pub loot_drops: Vec<ReplicatedLootDrop>,
     /// The rolls of the drop tables.
@@ -273,7 +273,7 @@ impl ServerWorld {
             "native ItemCfg and DrawingCfg must be installed before starting the game server",
         );
         let terrain = TerrainColliderGrid::load_for_map(map_id);
-        let nodes = generate_default_resource_nodes(&terrain);
+        let nodes = NodeField::from(generate_default_resource_nodes(&terrain));
         let enemies = generate_default_enemies(&terrain);
         let loot_drops = generate_default_loot_drops(&terrain);
         let vehicles = crate::world_physics::generate_default_vehicles(&terrain);
@@ -329,7 +329,7 @@ impl ServerWorld {
             rejected_realm_packets: 0,
             saved_players: HashMap::new(),
             sent_progress: HashMap::new(),
-            sent_destroyed_nodes: Vec::new(),
+            sent_destroyed_nodes: BTreeMap::new(),
             detached_building_owners: HashMap::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
             grid: InterestGrid::default(),
@@ -697,7 +697,7 @@ impl ServerWorld {
         self.configure_battle_rules(effective_rules);
         if self.terrain.map_id != target_map {
             self.terrain = TerrainColliderGrid::load_for_map(target_map);
-            self.nodes = generate_default_resource_nodes(&self.terrain);
+            self.nodes = generate_default_resource_nodes(&self.terrain).into();
             self.enemies = generate_default_enemies(&self.terrain);
             self.loot_drops = generate_default_loot_drops(&self.terrain);
             self.airdrop_in = AIRDROP_INTERVAL_SECS;
@@ -716,7 +716,9 @@ impl ServerWorld {
             }
             self.world_rev = self.world_rev.wrapping_add(1);
         }
-        remove_barred_nodes(&mut self.nodes, rules.mode_id);
+        let mut nodes = std::mem::take(&mut self.nodes).into_vec();
+        remove_barred_nodes(&mut nodes, rules.mode_id);
+        self.nodes = nodes.into();
     }
 
     /// Applies Lobby -> Battle handoff character, talent, and equipment state for `addr`.
@@ -1070,13 +1072,29 @@ impl ServerWorld {
         if send_sync {
             self.last_broadcast_rev = self.world_rev;
         }
-        // The whole set, as a client takes a node it is not told of for a full one.
-        let destroyed_nodes = send_sync
-            .then(|| node_bitmap(self.nodes.iter().filter(|n| n.hp == 0).map(|n| n.id)))
-            .filter(|bits| self.tick.is_multiple_of(60) || *bits != self.sent_destroyed_nodes);
-        if let Some(bits) = &destroyed_nodes {
-            self.sent_destroyed_nodes.clone_from(bits);
+        // The whole set, as a client takes a node it is not told of for a full one. A page
+        // that has emptied since is sent as an empty one.
+        let mut destroyed_nodes = Vec::new();
+        if send_sync {
+            let mut pages = node_pages(self.nodes.iter().filter(|n| n.hp == 0).map(|n| n.id));
+            for &page in self.sent_destroyed_nodes.keys() {
+                pages.entry(page).or_default();
+            }
+            let resend = self.tick.is_multiple_of(60);
+            destroyed_nodes.extend(
+                pages
+                    .iter()
+                    .filter(|&(page, bits)| resend || self.sent_destroyed_nodes.get(page) != Some(bits))
+                    .map(|(&page, bits)| (page, bits.clone())),
+            );
+            self.sent_destroyed_nodes = pages;
         }
+        // Found once for all players: a map holds tens of thousands of nodes.
+        let damaged_nodes: Vec<&ReplicatedResourceNode> = self
+            .nodes
+            .iter()
+            .filter(|n| send_sync && n.hp > 0 && n.hp < n.max_hp)
+            .collect();
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
         for (pid, code, arg) in std::mem::take(&mut self.pending_notices) {
             if let Some((&addr, _)) = self.addr_to_id.iter().find(|(_, id)| **id == pid) {
@@ -1203,11 +1221,9 @@ impl ServerWorld {
                     })
                     .collect();
 
-                let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = self
-                    .nodes
+                let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = damaged_nodes
                     .iter()
-                    .filter(|n| n.hp > 0 && n.hp < n.max_hp)
-                    .map(|n| (n.pos.distance_squared(viewer.pos), n))
+                    .map(|&n| (n.pos.distance_squared(viewer.pos), n))
                     .collect();
                 near_nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
                 let nodes = near_nodes
@@ -1309,8 +1325,8 @@ impl ServerWorld {
                     .collect();
 
                 // Before the world sync, so the client has the newer set when it reads that.
-                if let Some(bits) = &destroyed_nodes {
-                    out.push((addr, PacketKind::NodesDestroyed { bits: bits.clone() }));
+                for (page, bits) in &destroyed_nodes {
+                    out.push((addr, PacketKind::NodesDestroyed { page: *page, bits: bits.clone() }));
                 }
                 out.push((
                     addr,
@@ -1653,9 +1669,9 @@ pub struct NetClientState {
     pending_crafts: HashMap<u32, (PacketKind, u64)>,
     pub structures: HashMap<u32, ReplicatedStructure>,
     pub damaged_node_hps: HashMap<u16, u16>,
-    /// The destroyed nodes of the last `NodesDestroyed`; `damaged_node_hps` holds them as 0.
-    destroyed_nodes: Vec<u16>,
-    destroyed_nodes_seq: Option<u32>,
+    /// The destroyed nodes of each page's last `NodesDestroyed`, with its sequence number;
+    /// `damaged_node_hps` holds them as 0.
+    destroyed_nodes: BTreeMap<u8, (u32, Vec<u16>)>,
     pub enemies: HashMap<u16, ReplicatedEnemy>,
     pub loot_drops: HashMap<u16, ReplicatedLootDrop>,
     pub vehicles: HashMap<u16, crate::world_physics::ReplicatedVehicle>,
@@ -1721,8 +1737,7 @@ impl Default for NetClientState {
             pending_crafts: HashMap::new(),
             structures: HashMap::new(),
             damaged_node_hps: HashMap::new(),
-            destroyed_nodes: Vec::new(),
-            destroyed_nodes_seq: None,
+            destroyed_nodes: BTreeMap::new(),
             enemies: HashMap::new(),
             loot_drops: HashMap::new(),
             vehicles: HashMap::new(),
@@ -1777,7 +1792,6 @@ impl NetClientState {
         self.structures.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
-        self.destroyed_nodes_seq = None;
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
@@ -1839,7 +1853,6 @@ impl NetClientState {
         self.structures.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
-        self.destroyed_nodes_seq = None;
         self.enemies.clear();
         self.loot_drops.clear();
         self.vehicles.clear();
@@ -2270,7 +2283,8 @@ impl NetClientState {
                     }
                     self.base_power_pct = base_power_pct;
                     self.damaged_node_hps.clear();
-                    self.damaged_node_hps.extend(self.destroyed_nodes.iter().map(|&id| (id, 0)));
+                    self.damaged_node_hps
+                        .extend(self.destroyed_nodes.values().flat_map(|(_, ids)| ids).map(|&id| (id, 0)));
                     for n in nodes {
                         self.damaged_node_hps.insert(n.id, n.hp);
                     }
@@ -2347,18 +2361,19 @@ impl NetClientState {
                         );
                     }
                 }
-                PacketKind::NodesDestroyed { bits } => {
-                    if self.destroyed_nodes_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
+                PacketKind::NodesDestroyed { page, bits } => {
+                    let known = self.destroyed_nodes.get(&page);
+                    if known.is_some_and(|&(last, _)| !super::inventory::revision_is_newer(env.seq, last)) {
                         continue;
                     }
-                    self.destroyed_nodes_seq = Some(env.seq);
-                    for id in &self.destroyed_nodes {
+                    for id in known.iter().flat_map(|(_, ids)| ids) {
                         if self.damaged_node_hps.get(id) == Some(&0) {
                             self.damaged_node_hps.remove(id);
                         }
                     }
-                    self.destroyed_nodes = node_ids(&bits).collect();
-                    self.damaged_node_hps.extend(self.destroyed_nodes.iter().map(|&id| (id, 0)));
+                    let ids: Vec<u16> = node_ids(page, &bits).collect();
+                    self.damaged_node_hps.extend(ids.iter().map(|&id| (id, 0)));
+                    self.destroyed_nodes.insert(page, (env.seq, ids));
                 }
                 PacketKind::Notice { code, arg } => self.notice = Some((code, arg)),
                 PacketKind::ProgressSync(progress) => {
@@ -3099,12 +3114,13 @@ mod tests {
         world.players.get_mut(&pid).unwrap().pos = feet;
         let max_hp = ResourceNodeKind::PineTree.max_hp();
         world.nodes = vec![ReplicatedResourceNode { id: 9, kind: ResourceNodeKind::PineTree, pos: feet + Vec3::Z * 6.0,
-            yaw: 0.0, hp: max_hp, max_hp, respawn_secs: 0.0 }];
+            yaw: 0.0, hp: max_hp, max_hp, respawn_secs: 0.0 }].into();
         let swing = |world: &mut ServerWorld| world.apply_world_op(&address, super::super::protocol::OP_MELEE_SWING, 999, 0, 255, Vec3::Z.to_array());
         swing(&mut world);
         assert_eq!(world.nodes[0].hp, max_hp);
         world.tick += 16;
         world.nodes[0].pos.z = 1.6;
+        world.nodes.reindex();
         world.structures.push(ReplicatedStructure { id: 4, owner_id: pid, kind: BuildPieceKind::Wall, tier: 1,
             pos: feet + Vec3::Z * 0.5, rot_steps: 0, hp: 100, max_hp: 100, is_open: false });
         swing(&mut world);
@@ -3134,7 +3150,7 @@ mod tests {
         world.terrain = TerrainColliderGrid::default();
         world.structures.clear();
         world.vehicles.clear();
-        world.nodes.clear();
+        world.nodes = Default::default();
         world.battle_rules.pvp_enabled = true;
         let feet = Vec3::Y * 20.0;
         lone_enemy(&mut world, EnemyKind::Infected, feet + Vec3::X * 200.0, 200);
@@ -4429,7 +4445,7 @@ mod tests {
     #[test]
     fn ten_hand_hits_empty_a_node_for_400() {
         let (mut world, address, pid) = gatherer();
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)].into();
         assert_eq!(world.nodes[0].hp, 300);
         let before = held(&world, pid, STONE_ITEM_ID);
         for hit in 1..=10 {
@@ -4451,7 +4467,7 @@ mod tests {
     fn a_node_gives_400_in_all_whatever_hits_it_and_times_the_gather_multiplier() {
         let (mut world, address, pid) = gatherer();
         world.battle_rules.gather_multiplier = 3;
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)].into();
         let before = held(&world, pid, STONE_ITEM_ID);
         // The knife takes 45 of 300, so the seventh hit finds only 30 left.
         for _ in 0..7 {
@@ -4477,7 +4493,7 @@ mod tests {
             (ResourceNodeKind::Mushroom, [0, 0, 0, 0, 0, 0, 3]),
         ] {
             let (mut world, address, pid) = gatherer();
-            world.nodes = vec![node_ahead(1, kind, 1.4)];
+            world.nodes = vec![node_ahead(1, kind, 1.4)].into();
             let before = items.map(|id| held(&world, pid, id));
             swing(&mut world, &address, pid, 0);
             assert_eq!(gained(&world, pid, items, before), expected, "{kind:?}");
@@ -4489,7 +4505,7 @@ mod tests {
     fn a_held_stone_axe_takes_a_quarter_of_a_node() {
         use crate::net::protocol::MELEE_HELD_TOOL;
         let (mut world, address, pid) = gatherer();
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 2.6)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 2.6)].into();
         // Without the axe there is no swing, whatever the client claims.
         world.apply_input(&address, [0.0; 2], 0.0, 0, 55001);
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
@@ -4512,7 +4528,7 @@ mod tests {
     fn iron_node_gives_ore_not_ingots() {
         use crate::sim::{IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID};
         let (mut world, address, pid) = gatherer();
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::IronOre, 1.8)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::IronOre, 1.8)].into();
         let items = [IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID];
         let before = items.map(|id| held(&world, pid, id));
         let ingots = held(&world, pid, IRON_ITEM_ID);
@@ -4530,7 +4546,7 @@ mod tests {
         use crate::net::protocol::{MELEE_HELD_TOOL, OP_HARVEST_NODE};
         use crate::sim::TITANIUM_ORE_ITEM_ID;
         let (mut world, address, pid) = gatherer();
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::TitaniumOre, 1.8)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::TitaniumOre, 1.8)].into();
         assert_eq!(world.nodes[0].hp, 300);
         for id in [55001, 55002, 55003] {
             set_items(&mut world, pid, id, 1);
@@ -4544,6 +4560,7 @@ mod tests {
         }
         // A bullet does not take it either.
         world.nodes[0].pos = GROUND + Vec3::Z * 10.0;
+        world.nodes.reindex();
         let player = world.players.get_mut(&pid).unwrap();
         (player.has_gun, player.held_item_id) = (true, AKM as u16);
         set_items(&mut world, pid, crate::sim::RIFLE_AMMO_ITEM_ID, 60);
@@ -4555,6 +4572,7 @@ mod tests {
         assert_eq!(world.players[&pid].inventory, bag);
 
         world.nodes[0].pos = GROUND + Vec3::Z * 1.8;
+        world.nodes.reindex();
         world.apply_input(&address, [0.0; 2], 0.0, 0, 55003);
         world.players.get_mut(&pid).unwrap().pos = GROUND;
         let ore = held(&world, pid, TITANIUM_ORE_ITEM_ID);
@@ -4571,7 +4589,7 @@ mod tests {
             let (mut world, _, _) = world_with_player();
             world.configure_battle_session(map_id, BattleModeRules::default());
             let client = crate::world_physics::generate_default_resource_nodes(&TerrainColliderGrid::load_for_map(map_id));
-            assert_eq!(world.nodes, client, "map {map_id}");
+            assert_eq!(world.nodes[..], client[..], "map {map_id}");
         }
     }
 
@@ -4580,7 +4598,7 @@ mod tests {
         use crate::net::protocol::{MELEE_HELD_TOOL, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
         use crate::sim::{ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID};
         let (mut world, address, pid) = gatherer();
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::EnergyOre, 1.8)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::EnergyOre, 1.8)].into();
         assert_eq!(world.nodes[0].hp, 300);
         set_items(&mut world, pid, FUEL_ITEM_ID, 0);
         set_items(&mut world, pid, 55003, 1);
@@ -4607,7 +4625,7 @@ mod tests {
         assert_eq!(world.nodes[0].hp, 0);
 
         // The next whole node asks for its own.
-        world.nodes = vec![node_ahead(2, ResourceNodeKind::EnergyOre, 1.8)];
+        world.nodes = vec![node_ahead(2, ResourceNodeKind::EnergyOre, 1.8)].into();
         world.pending_notices.clear();
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
         assert_eq!(world.pending_notices, [(pid, NOTICE_NO_FUEL, 0)]);
@@ -4622,7 +4640,7 @@ mod tests {
         for id in [COPPER_PICK_ID, 55107, COPPER_ORE_ITEM_ID, ENERGY_ORE_ITEM_ID, 51008, 50015] {
             assert!(!world.craft_catalog.is_account_item(id), "battle item {id}");
         }
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::CopperOre, 1.8)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::CopperOre, 1.8)].into();
         assert_eq!(world.nodes[0].hp, 300);
         set_items(&mut world, pid, 55003, 1);
         set_items(&mut world, pid, COPPER_PICK_ID, 1);
@@ -4665,10 +4683,10 @@ mod tests {
         let parts = held(&world, pid, PARTS);
 
         // Nothing but coral yields down there, and only to the bare hand.
-        world.nodes = vec![under(ResourceNodeKind::StoneOre)];
+        world.nodes = vec![under(ResourceNodeKind::StoneOre)].into();
         swing(&mut world, &address, pid, 0);
         assert_eq!(world.nodes[0].hp, 300);
-        world.nodes = vec![under(ResourceNodeKind::Coral)];
+        world.nodes = vec![under(ResourceNodeKind::Coral)].into();
         set_items(&mut world, pid, 55003, 1);
         world.players.get_mut(&pid).unwrap().held_item_id = 55003;
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
@@ -4711,7 +4729,7 @@ mod tests {
             // The client leaves out the same ones.
             let mut client = crate::world_physics::generate_default_resource_nodes(&TerrainColliderGrid::load_for_map(map_id));
             crate::world_physics::remove_barred_nodes(&mut client, 18);
-            assert_eq!(client, nostalgia, "map {map_id}");
+            assert_eq!(client[..], nostalgia[..], "map {map_id}");
         }
     }
 
@@ -4719,7 +4737,7 @@ mod tests {
     fn a_far_harvest_is_ignored() {
         use crate::net::protocol::OP_HARVEST_NODE;
         let (mut world, address, pid) = gatherer();
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 10.0)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 10.0)].into();
         let bag = world.players[&pid].inventory.clone();
         // Out of a hand's reach, and a report without a shot does nothing.
         swing(&mut world, &address, pid, 0);
@@ -4736,7 +4754,7 @@ mod tests {
         let at = world.players[&pid].pos + Vec3::Z * 10.0;
         let mut node = node_ahead(1, ResourceNodeKind::StoneOre, 0.0);
         node.pos = at;
-        world.nodes = vec![node];
+        world.nodes = vec![node].into();
         world.structures.clear();
         let stone = held(&world, pid, STONE_ITEM_ID);
         let report = |world: &mut ServerWorld, point: Vec3| {
@@ -4764,7 +4782,7 @@ mod tests {
         let (mut world, address, pid) = gatherer();
         world.node_respawn_secs = [5.0, 5.0];
         // A toolbox has 1 HP, a red barrel 96 [observed cfg.BoxCfg], and a hand takes 22.
-        world.nodes = vec![node_ahead(1, ResourceNodeKind::LootBox(2), 1.2), node_ahead(2, ResourceNodeKind::LootBox(5), 1.2)];
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::LootBox(2), 1.2), node_ahead(2, ResourceNodeKind::LootBox(5), 1.2)].into();
         assert_eq!([world.nodes[0].hp, world.nodes[1].hp], [1, 96]);
         // A swing reaches the first box that stands.
         let hit = |world: &mut ServerWorld, id: u16| {
@@ -5516,7 +5534,7 @@ mod tests {
         world.terrain = TerrainColliderGrid::default();
         world.structures.clear();
         world.vehicles.clear();
-        world.nodes.clear();
+        world.nodes = Default::default();
         let player = world.players.get_mut(&pid).unwrap();
         player.pos = Vec3::Y * 20.0;
         player.has_gun = true;
@@ -5939,7 +5957,8 @@ mod tests {
         let node = world.nodes[0].clone();
         world.nodes = (1..=60_u16)
             .map(|id| ReplicatedResourceNode { id, pos: at + Vec3::X * f32::from(id), hp: 1, max_hp: 90, ..node.clone() })
-            .collect();
+            .collect::<Vec<_>>()
+            .into();
         (world.nodes[59].hp, world.nodes[59].respawn_secs) = (0, 60.0);
         // Forty monsters nearer than the boss.
         let infected = world.enemies.iter().find(|enemy| !enemy.kind.is_world_boss()).unwrap().clone();

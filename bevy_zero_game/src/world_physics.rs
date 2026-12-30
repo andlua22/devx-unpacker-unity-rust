@@ -17,7 +17,7 @@ use crate::crafting::{
     FURNACE_FACILITY_KIND, REFINER_FACILITY_KIND, WORKBENCH_FACILITY_KIND, WorkbenchAccess,
 };
 use crate::monster_controller::{MonsterSpec, monster_hp};
-use crate::scene_objects::MapSceneObjectsDb;
+use crate::scene_objects::{MapSceneObjectsDb, SceneObjectInstance};
 use crate::sim::MAX_RESPAWN_RADIUS;
 use crate::sim::loot::{
     FLARE_LOW_SUPPLY_BOX, LootRng, SUPER_AIRDROP_BOX, airdrop_crate, field_sack,
@@ -560,6 +560,9 @@ pub enum ResourceNodeKind {
     Coral,
     /// An index into [`LOOT_BOXES`].
     LootBox(u8),
+    /// A tree of the map's scene objects, which is what draws it, with the radius and the
+    /// height of its trunk in decimetres.
+    MapTree(u8, u8),
 }
 
 /// [observed cfg.TreeCfg] The HP of every tree row.
@@ -615,6 +618,15 @@ impl ResourceNodeKind {
         }
     }
 
+    pub fn is_tree(self) -> bool {
+        matches!(self, Self::PineTree | Self::PalmTree | Self::MapTree(..))
+    }
+
+    /// Whether the node stands as one of the map's scene objects, which draws it.
+    pub fn is_scene(self) -> bool {
+        matches!(self, Self::MapTree(..))
+    }
+
     /// A player walks through a plant.
     pub fn blocks_movement(self) -> bool {
         self.plant_id().is_none()
@@ -630,6 +642,7 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree => "Pine Tree".to_owned(),
             Self::PalmTree => "Palm Tree".to_owned(),
+            Self::MapTree(..) => "Tree".to_owned(),
             Self::StoneOre
             | Self::IronOre
             | Self::SulfurOre
@@ -659,6 +672,8 @@ impl ResourceNodeKind {
         match self {
             Self::PineTree => "world_prefabs/tree_tongyongshu_02.glb",
             Self::PalmTree => "world_prefabs/tree_yezishu_01.glb",
+            // Never loaded: the scene draws each tree with its own model.
+            Self::MapTree(..) => "world_prefabs/tree_songshu_01.glb",
             Self::StoneOre => "world_prefabs/ore_yanshikuang_01.glb",
             Self::IronOre => "world_prefabs/ore_tiekuang_01.glb",
             Self::SulfurOre => "world_prefabs/ore_liuhuangkuang_01.glb",
@@ -676,6 +691,7 @@ impl ResourceNodeKind {
     pub fn collider_radius(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 0.75,
+            Self::MapTree(radius, _) => f32::from(radius) * 0.1,
             // From the bounds of the models.
             Self::StoneOre
             | Self::IronOre
@@ -693,6 +709,7 @@ impl ResourceNodeKind {
     pub fn collider_height(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 4.2,
+            Self::MapTree(_, height) => f32::from(height) * 0.1,
             Self::StoneOre
             | Self::IronOre
             | Self::SulfurOre
@@ -708,7 +725,7 @@ impl ResourceNodeKind {
 
     pub fn max_hp(self) -> u16 {
         match self {
-            Self::PineTree | Self::PalmTree => TREE_HP,
+            Self::PineTree | Self::PalmTree | Self::MapTree(..) => TREE_HP,
             Self::Nettle | Self::Berry | Self::Mushroom | Self::Coral => PLANT_HP,
             Self::StoneOre
             | Self::IronOre
@@ -971,6 +988,115 @@ impl ReplicatedResourceNode {
         let h = self.kind.collider_height();
         point.clamp(self.pos + Vec3::new(-r, 0.0, -r), self.pos + Vec3::new(r, h, r))
     }
+}
+
+/// The side of a cell of [`NodeField`]'s grid.
+const NODE_CELL_M: f32 = 16.0;
+/// More than half the width of any node's box.
+const NODE_REACH_M: f32 = 4.0;
+
+/// The resource nodes of a map, with a grid over where they stand: a map holds tens of
+/// thousands of trees, so what looks for a node at a place asks the grid. A node does not
+/// move, as the grid is built from where it stands.
+#[derive(Debug, Clone, Default)]
+pub struct NodeField {
+    nodes: Vec<ReplicatedResourceNode>,
+    cells: HashMap<(i32, i32), Vec<u32>>,
+}
+
+fn node_cell(at: Vec2) -> (i32, i32) {
+    ((at.x / NODE_CELL_M).floor() as i32, (at.y / NODE_CELL_M).floor() as i32)
+}
+
+impl NodeField {
+    fn in_cells(&self, low: (i32, i32), high: (i32, i32)) -> impl Iterator<Item = ((i32, i32), &Vec<u32>)> {
+        (low.0..=high.0)
+            .flat_map(move |x| (low.1..=high.1).map(move |z| (x, z)))
+            .filter_map(|key| Some((key, self.cells.get(&key)?)))
+    }
+
+    /// Every node whose box comes within `radius` of `at` on the ground, and some farther ones.
+    pub fn near(&self, at: Vec2, radius: f32) -> impl Iterator<Item = &ReplicatedResourceNode> {
+        let reach = Vec2::splat(radius + NODE_REACH_M);
+        self.in_cells(node_cell(at - reach), node_cell(at + reach))
+            .flat_map(|(_, list)| list.iter().map(|&index| &self.nodes[index as usize]))
+    }
+
+    /// Every node whose box a ray of `length` may meet, and some beside it.
+    pub fn along(&self, ray: Ray3d, length: f32) -> impl Iterator<Item = &ReplicatedResourceNode> {
+        let from = ray.origin.xz();
+        let span = ray.get_point(length).xz() - from;
+        let to = from + span;
+        let reach = Vec2::splat(NODE_REACH_M);
+        // A cell whose middle is farther from the ray than this holds nothing on it.
+        let limit = NODE_CELL_M * std::f32::consts::FRAC_1_SQRT_2 + NODE_REACH_M;
+        self.in_cells(node_cell(from.min(to) - reach), node_cell(from.max(to) + reach))
+            .filter(move |&((x, z), _)| {
+                let middle = (Vec2::new(x as f32, z as f32) + 0.5) * NODE_CELL_M;
+                let t = ((middle - from).dot(span) / span.length_squared().max(f32::EPSILON)).clamp(0.0, 1.0);
+                middle.distance_squared(from + span * t) <= limit * limit
+            })
+            .flat_map(|(_, list)| list.iter().map(|&index| &self.nodes[index as usize]))
+    }
+
+    /// Builds the grid anew, for a test that moved a node.
+    pub fn reindex(&mut self) {
+        self.cells.clear();
+        for (index, node) in (0..).zip(&self.nodes) {
+            self.cells.entry(node_cell(node.pos.xz())).or_default().push(index);
+        }
+    }
+
+    pub fn into_vec(self) -> Vec<ReplicatedResourceNode> {
+        self.nodes
+    }
+}
+
+impl From<Vec<ReplicatedResourceNode>> for NodeField {
+    fn from(nodes: Vec<ReplicatedResourceNode>) -> Self {
+        let mut field = Self { nodes, cells: HashMap::new() };
+        field.reindex();
+        field
+    }
+}
+
+impl std::ops::Deref for NodeField {
+    type Target = [ReplicatedResourceNode];
+
+    fn deref(&self) -> &Self::Target {
+        &self.nodes
+    }
+}
+
+impl std::ops::DerefMut for NodeField {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.nodes
+    }
+}
+
+impl<'a> IntoIterator for &'a NodeField {
+    type Item = &'a ReplicatedResourceNode;
+    type IntoIter = std::slice::Iter<'a, ReplicatedResourceNode>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.nodes.iter()
+    }
+}
+
+/// Copies of `nodes` with the HP that the server last told of them.
+pub fn with_hps<'a>(
+    nodes: impl Iterator<Item = &'a ReplicatedResourceNode>,
+    hps: &HashMap<u16, u16>,
+) -> Vec<ReplicatedResourceNode> {
+    nodes
+        .map(|node| {
+            let mut node = node.clone();
+            if let Some(&hp) = hps.get(&node.id) {
+                node.hp = hp;
+            }
+            node
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1512,10 +1638,10 @@ pub fn within_sprint_arc(right: f32, forward: f32) -> bool {
 
 /// Pure-Bevy character controller movement + capsule/AABB collision step for one player tick.
 #[allow(clippy::too_many_arguments)]
-pub fn step_player_kinematics(
+pub fn step_player_kinematics<'a>(
     terrain: &TerrainColliderGrid,
     structures: &[ReplicatedStructure],
-    nodes: &[ReplicatedResourceNode],
+    nodes: impl IntoIterator<Item = &'a ReplicatedResourceNode>,
     pos: &mut Vec3,
     wish_xz: Vec2,
     velocity: &mut Vec3,
@@ -1630,10 +1756,10 @@ pub fn step_player_kinematics(
 
 /// Raycasts a 3D ray against terrain, placed structures, gatherable nodes, enemies, and player capsules.
 #[allow(clippy::too_many_arguments)]
-pub fn raycast_world(
+pub fn raycast_world<'a>(
     terrain: &TerrainColliderGrid,
     structures: &[ReplicatedStructure],
-    nodes: &[ReplicatedResourceNode],
+    nodes: impl IntoIterator<Item = &'a ReplicatedResourceNode>,
     enemies: &[ReplicatedEnemy],
     players: &[PlayerHitbox],
     ray: Ray3d,
@@ -1895,6 +2021,9 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
     let mut ore_rng = LootRng::new(ORE_SEED ^ u64::from(terrain.map_id.unsigned_abs()));
     let titanium_map = TITANIUM_MAPS.contains(&terrain.map_id);
     let mut boulders = 0;
+    // [designed] A map with trees of its own gets none of ours: they are its nodes.
+    let scene = MapSceneObjectsDb::load_for_map(terrain.map_id);
+    let scene_trees = scene.prefabs.iter().any(|prefab| is_scene_tree(&prefab.stem));
     // Place deterministic rings around the active map's spawn hub + clear central meadow for base building.
     for ring in 1..=9 {
         let count = 6 + ring * 3;
@@ -1950,6 +2079,9 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                     _ => continue,
                 },
             };
+            if scene_trees && kind.is_tree() {
+                continue;
+            }
             let kind = if kind == ResourceNodeKind::StoneOre { ore_kind(&mut ore_rng, false) } else { kind };
             nodes.push(ReplicatedResourceNode {
                 id: next_id,
@@ -1994,6 +2126,9 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
                             _ => continue,
                         }
                     };
+                    if scene_trees && kind.is_tree() {
+                        continue;
+                    }
                     let kind = if kind == ResourceNodeKind::StoneOre {
                         boulders += 1;
                         rare_ore(boulders, ore_kind(&mut ore_rng, titanium_map))
@@ -2018,8 +2153,100 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
     next_id = place_loot_boxes(terrain, &mut nodes, next_id);
     next_id = place_plants(terrain, &mut nodes, next_id);
     next_id = place_mine_clusters(terrain, &mut nodes, next_id);
-    place_corals(terrain, &mut nodes, next_id);
+    next_id = place_corals(terrain, &mut nodes, next_id);
+    // Last, so that the nodes this port places stand at the front of the list.
+    place_scene_trees(&scene, &mut nodes, next_id);
     nodes
+}
+
+/// Whether a scene object of this model is a tree to cut.
+pub(crate) fn is_scene_tree(stem: &str) -> bool {
+    stem.starts_with("tree_")
+}
+
+/// Where the trunk of each tree model stands: its radius and its offset (x, z) from the
+/// model's origin, in metres at scale 1. Measured on the models 1 m up, lower on those that
+/// end below that; a clump or a tree of two stems gets one cylinder [designed].
+const TREE_TRUNKS: [(&str, f32, f32, f32); 32] = [
+    ("tree_baihuashu_01", 0.35, 0.1, 0.0),
+    ("tree_baihuashu_02", 0.25, 0.1, 0.0),
+    ("tree_baihuashu_03", 0.35, 0.1, 0.0),
+    ("tree_gaoshanshu_01", 0.75, 0.1, -0.25),
+    ("tree_gaoshanshu_02", 0.75, 0.1, -0.25),
+    ("tree_gaoshanshu_03", 0.75, 0.1, -0.25),
+    ("tree_gaoshanshu_04", 0.65, 0.1, -0.2),
+    ("tree_kushu_01", 0.65, 0.0, 0.2),
+    ("tree_kushu_02", 0.65, 0.0, -0.2),
+    ("tree_kushu_03", 1.2, 2.1, 1.6),
+    ("tree_kushu_04", 0.3, 0.75, 1.9),
+    ("tree_kushu_05", 0.5, 0.1, 0.2),
+    ("tree_kushu_06", 0.45, 0.45, 0.55),
+    ("tree_redaishu_01", 0.25, 0.0, 0.0),
+    ("tree_redaiyulinshu_01", 2.8, 0.0, -0.25),
+    ("tree_redaiyulinshu_02", 2.9, 0.0, -0.2),
+    ("tree_redaiyulinshu_03", 1.0, 0.0, -0.1),
+    ("tree_shamolvshu_01", 0.7, -0.1, -0.2),
+    ("tree_songshu_01", 0.75, -0.1, -0.05),
+    ("tree_songshu_02", 0.75, -0.1, -0.05),
+    ("tree_tongyongshu_01", 0.7, 0.0, -0.2),
+    ("tree_tongyongshu_02", 0.65, 0.5, 0.0),
+    ("tree_tongyongshu_03", 0.9, 0.2, 0.6),
+    ("tree_tongyongshu_04", 0.55, 1.35, 1.2),
+    ("tree_tongyongshu_05", 0.55, 1.35, 1.2),
+    ("tree_tongyongxiaoshu_01", 0.25, 0.0, 0.3),
+    ("tree_tongyongxiaoshu_02", 0.2, 0.2, 0.1),
+    ("tree_yezishu_01", 0.55, 0.1, 0.1),
+    ("tree_yezishu_02", 1.0, 2.0, 0.0),
+    ("tree_zhuzi_01", 0.2, 0.0, 0.1),
+    ("tree_zhuzi_02", 1.3, 0.55, 0.5),
+    ("tree_zonglvshu_01", 0.55, 0.1, 0.1),
+];
+
+/// The node of an instance of a scene object that is one to cut: its kind and where its
+/// trunk stands.
+fn scene_node(scene: &MapSceneObjectsDb, instance: &SceneObjectInstance) -> Option<(ResourceNodeKind, Vec3)> {
+    let prefab = &scene.prefabs[usize::from(instance.prefab_idx)];
+    if !is_scene_tree(&prefab.stem) {
+        return None;
+    }
+    let (radius, x, z) = TREE_TRUNKS.iter().find(|trunk| trunk.0 == prefab.stem)
+        .map_or((0.5, 0.0, 0.0), |&(_, radius, x, z)| (radius, x, z));
+    let scale = instance.scale.x;
+    // As high as the model, up to the height of our own trees.
+    let height = (prefab.local_max.y * scale).clamp(0.5, 4.2);
+    let kind = ResourceNodeKind::MapTree((radius * scale * 10.0).round().max(2.0) as u8, (height * 10.0).round() as u8);
+    Some((kind, instance.pos + instance.rotation * Vec3::new(x * scale, 0.0, z * scale)))
+}
+
+/// Adds a node for every tree of the map's scene objects, in their order.
+fn place_scene_trees(scene: &MapSceneObjectsDb, nodes: &mut Vec<ReplicatedResourceNode>, mut next_id: u16) {
+    for instance in &scene.instances {
+        let Some((kind, pos)) = scene_node(scene, instance) else {
+            continue;
+        };
+        nodes.push(ReplicatedResourceNode {
+            id: next_id,
+            kind,
+            pos,
+            yaw: 0.0,
+            hp: kind.max_hp(),
+            max_hp: kind.max_hp(),
+            respawn_secs: 0.0,
+        });
+        let Some(id) = next_id.checked_add(1) else {
+            return;
+        };
+        next_id = id;
+    }
+}
+
+/// The node of every instance of the map's scene objects that has one, by the instance's
+/// index; `nodes` are those [`generate_default_resource_nodes`] made for the map of `scene`.
+pub fn scene_node_ids(scene: &MapSceneObjectsDb, nodes: &[ReplicatedResourceNode]) -> HashMap<u32, u16> {
+    let instances = (0..).zip(&scene.instances)
+        .filter(|(_, instance)| scene_node(scene, instance).is_some());
+    let placed = nodes.iter().filter(|node| node.kind.is_scene());
+    instances.zip(placed).map(|((index, _), node)| (index, node.id)).collect()
 }
 
 /// Leaves out the ore that a mode bars: `cfg.ModeBlockDropCfg` lists the energy ore and
@@ -2052,9 +2279,9 @@ const CORAL_SEED: u64 = 0x3_0000_0000;
 
 /// Adds the coral of a map to `nodes`, on the sea bed and the same on the server and on
 /// every client.
-fn place_corals(terrain: &TerrainColliderGrid, nodes: &mut Vec<ReplicatedResourceNode>, mut next_id: u16) {
+fn place_corals(terrain: &TerrainColliderGrid, nodes: &mut Vec<ReplicatedResourceNode>, mut next_id: u16) -> u16 {
     if !CORAL_MAPS.contains(&terrain.map_id) {
-        return;
+        return next_id;
     }
     let mut rng = LootRng::new(CORAL_SEED ^ u64::from(terrain.map_id.unsigned_abs()));
     let low = terrain.min_xz.max(Vec2::splat(-4800.0));
@@ -2086,6 +2313,7 @@ fn place_corals(terrain: &TerrainColliderGrid, nodes: &mut Vec<ReplicatedResourc
         next_id = next_id.saturating_add(1);
         placed += 1;
     }
+    next_id
 }
 
 /// Seeds of the rolls that lay out a map. [designed]
@@ -3868,7 +4096,8 @@ fn read_index_accessor(doc: &GlbDoc, bin: &[u8], acc_idx: usize) -> Option<Vec<u
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::protocol::{node_bitmap, node_ids};
+    use crate::net::protocol::{node_ids, node_pages};
+    use std::collections::BTreeSet;
 
     #[test]
     fn loads_real_island_terrain_chunks_and_samples_exact_height_and_ray() {
@@ -4583,7 +4812,66 @@ mod tests {
         assert!(generate_default_loot_drops(&grid).is_empty());
         let nodes = generate_default_resource_nodes(&grid);
         assert!(!nodes.is_empty());
-        assert!(nodes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS - 0.01));
+        // Only the trees the map itself has stand by the base spot.
+        assert!(nodes.iter().filter(|node| !node.kind.is_scene())
+            .all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS - 0.01));
+    }
+
+    #[test]
+    fn map_trees_become_nodes() {
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS.into_iter().filter(|id| is_installed_playable_map(*id)) {
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            let nodes = generate_default_resource_nodes(&grid);
+            let scene = MapSceneObjectsDb::load_for_map(map_id);
+            let trees: Vec<_> = scene.instances.iter()
+                .filter(|instance| is_scene_tree(&scene.prefabs[usize::from(instance.prefab_idx)].stem))
+                .collect();
+            assert!(!trees.is_empty(), "map {map_id}");
+            // None of ours is left beside them.
+            assert!(!nodes.iter().any(|node| matches!(node.kind, ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree)));
+            let felled: Vec<_> = nodes.iter().filter(|node| node.kind.is_scene()).collect();
+            assert_eq!(felled.len(), trees.len(), "map {map_id}");
+            // Each stands at its trunk, which only a few models have far from their origin.
+            assert!(felled.iter().zip(&trees).all(|(node, tree)| node.pos.distance(tree.pos) <= 2.9 * tree.scale.x), "map {map_id}");
+            assert!(trees.iter().all(|tree| TREE_TRUNKS.iter()
+                .any(|trunk| trunk.0 == scene.prefabs[usize::from(tree.prefab_idx)].stem)), "map {map_id}");
+            // The client finds each tree's node by its instance.
+            let ids = scene_node_ids(&scene, &nodes);
+            assert_eq!(ids.len(), trees.len(), "map {map_id}");
+            let places: HashMap<u16, Vec3> = felled.iter().map(|node| (node.id, node.pos)).collect();
+            assert!(ids.iter().all(|(&index, id)| {
+                let instance = &scene.instances[index as usize];
+                places.get(id) == scene_node(&scene, instance).map(|(_, pos)| pos).as_ref()
+            }), "map {map_id}");
+        }
+    }
+
+    #[test]
+    fn a_grid_query_returns_only_near_nodes() {
+        let grid = TerrainColliderGrid::load_for_map(1);
+        let field = NodeField::from(generate_default_resource_nodes(&grid));
+        assert!(field.len() > 30_000, "{}", field.len());
+        let tree = field.iter().find(|node| node.kind.is_scene()).unwrap();
+        let at = tree.pos.xz() + Vec2::new(3.0, -5.0);
+        let near: BTreeSet<u16> = field.near(at, 30.0).map(|node| node.id).collect();
+        assert!(near.contains(&tree.id));
+        assert!(near.len() < 500, "{}", near.len());
+        for node in &field {
+            let apart = node.pos.xz().distance(at);
+            assert!(apart > 30.0 || near.contains(&node.id), "node {} at {apart} m is left out", node.id);
+            assert!(apart < 80.0 || !near.contains(&node.id), "node {} at {apart} m is taken", node.id);
+        }
+        // A ray meets the same node with the grid as with the whole list.
+        let eye = tree.pos + Vec3::new(40.0, 1.5, 33.0);
+        for turn in 0..90_u8 {
+            let way = Vec2::from_angle(f32::from(turn) * std::f32::consts::TAU / 90.0);
+            let ray = Ray3d::new(eye, Dir3::new(Vec3::new(way.x, 0.0, way.y)).unwrap());
+            let empty = TerrainColliderGrid::default();
+            let hit = |nodes: Vec<&ReplicatedResourceNode>| {
+                raycast_world(&empty, &[], nodes, &[], &[], ray, 120.0, None).map(|hit| hit.target)
+            };
+            assert_eq!(hit(field.along(ray, 120.0).collect()), hit(field.iter().collect()), "turn {turn}");
+        }
     }
 
     #[test]
@@ -4594,8 +4882,11 @@ mod tests {
             assert_eq!(nodes, generate_default_resource_nodes(&grid));
             let ids: std::collections::BTreeSet<_> = nodes.iter().map(|node| node.id).collect();
             assert_eq!(ids.len(), nodes.len(), "map {map_id}");
-            // Every id fits the bitmap of destroyed nodes.
-            let sent: std::collections::BTreeSet<_> = node_ids(&node_bitmap(ids.iter().copied())).collect();
+            // Every id fits a page of destroyed nodes.
+            let sent: std::collections::BTreeSet<_> = node_pages(ids.iter().copied())
+                .iter()
+                .flat_map(|(&page, bits)| node_ids(page, bits))
+                .collect();
             assert_eq!(sent, ids, "map {map_id}");
             let boxes: Vec<_> = nodes.iter().filter(|node| node.kind.loot_box().is_some()).collect();
             assert_eq!(boxes.len(), BOXES_PER_MAP, "map {map_id}");
@@ -4605,8 +4896,10 @@ mod tests {
                 assert!(boxes.iter().all(|node| node.pos.xz().distance(BASE_SPOT) >= BASE_CLEAR_RADIUS));
             }
             for kind in RESOURCE_KINDS.into_iter().filter(|kind| {
-                // The rare kinds stand on some maps only.
-                !matches!(kind, ResourceNodeKind::TitaniumOre | ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre | ResourceNodeKind::Coral)
+                // The rare kinds stand on some maps only, and our own trees only on a map
+                // without trees of its own.
+                !matches!(kind, ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree | ResourceNodeKind::TitaniumOre
+                    | ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre | ResourceNodeKind::Coral)
             }) {
                 // The beginner island has trees, ore and plants too.
                 assert!(nodes.iter().any(|node| node.kind == kind), "map {map_id} {kind:?}");

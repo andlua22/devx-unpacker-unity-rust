@@ -70,6 +70,48 @@ mod tests {
         let pos = world.players[&pid].pos + Vec3::Z * 1.5;
         let node = world.nodes.iter_mut().find(|node| node.id == 1).unwrap();
         (node.kind, node.pos, node.hp, node.max_hp) = (kind, pos, kind.max_hp(), kind.max_hp());
+        world.nodes.reindex();
+    }
+
+    /// A tree of the map has an id past the first page of destroyed nodes.
+    #[test]
+    fn a_felled_map_tree_and_its_return_reach_the_client() {
+        let server = NetServerHandle::bind("127.0.0.1:0", "Trees").expect("loopback server must bind");
+        let addr = server.local_addr();
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(server)
+            .init_resource::<NetClientState>()
+            .init_resource::<PlayerSessionPrefs>()
+            .init_resource::<GameConfigs>()
+            .init_resource::<LocalizationDb>()
+            .add_systems(FixedUpdate, (step_embedded_server_system, poll_client_transport_system).chain());
+        app.world_mut().resource_mut::<NetClientState>()
+            .connect(addr, "3.14.0.0", "Woodcutter", 0)
+            .expect("client must connect");
+        for _ in 0..16 {
+            app.update();
+        }
+        let id = app.world().resource::<NetServerHandle>().world.nodes.iter().rev()
+            .find(|node| node.kind.is_scene())
+            .expect("the map has trees of its own")
+            .id;
+        assert!(id > 2040, "{id}");
+        let set_hp = |app: &mut App, hp: u16| {
+            let world = &mut app.world_mut().resource_mut::<NetServerHandle>().world;
+            let node = world.nodes.iter_mut().find(|node| node.id == id).unwrap();
+            (node.hp, node.respawn_secs) = (hp, if hp == 0 { 600.0 } else { 0.0 });
+            for _ in 0..10 {
+                app.update();
+            }
+        };
+        let known = |app: &App| app.world().resource::<NetClientState>().damaged_node_hps.get(&id).copied();
+        set_hp(&mut app, 0);
+        assert_eq!(known(&app), Some(0));
+        set_hp(&mut app, crate::world_physics::ResourceNodeKind::PineTree.max_hp());
+        assert_eq!(known(&app), None);
     }
 
     #[test]

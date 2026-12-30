@@ -84,7 +84,7 @@ fn given(hp: u16, max_hp: u16, total: i32) -> i32 {
 
 impl ServerWorld {
     pub(crate) fn step_nodes(&mut self, dt: f32) {
-        for node in &mut self.nodes {
+        for node in self.nodes.iter_mut() {
             if node.hp == 0 && node.respawn_secs > 0.0 {
                 node.respawn_secs = (node.respawn_secs - dt).max(0.0);
                 if node.respawn_secs <= 0.0 {
@@ -168,7 +168,9 @@ impl ServerWorld {
         };
         let share = paid(total);
         let gained = match kind {
-            ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree => vec![(WOOD_ITEM_ID, share)],
+            ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree | ResourceNodeKind::MapTree(..) => {
+                vec![(WOOD_ITEM_ID, share)]
+            }
             ResourceNodeKind::StoneOre => vec![(STONE_ITEM_ID, share)],
             ResourceNodeKind::IronOre => {
                 let refined = paid(NODE_TOTAL_OUTPUT * REFINED_ORE_PERCENT / 100);
