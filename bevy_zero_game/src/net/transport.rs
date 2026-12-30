@@ -227,6 +227,8 @@ pub struct ServerWorld {
     sent_field: HashMap<u16, Vec<super::protocol::NetStructureDto>>,
     field_batch: u32,
     pub(crate) detached_building_owners: HashMap<u32, String>,
+    /// How many saved plants of each account stand on other maps; they count toward its limit.
+    pub(crate) plants_elsewhere: HashMap<String, usize>,
     /// The account whose personal base this session is, once it has entered it.
     pub(crate) base_owner: Option<String>,
     /// What players planted on the loaded map.
@@ -340,6 +342,7 @@ impl ServerWorld {
             sent_field: HashMap::new(),
             field_batch: 0,
             detached_building_owners: HashMap::new(),
+            plants_elsewhere: HashMap::new(),
             base_owner: None,
             plants: Vec::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
@@ -716,6 +719,7 @@ impl ServerWorld {
             self.structures.clear();
             self.detached_building_owners.clear();
             self.base_owner = None;
+            self.plants_elsewhere.clear();
             self.plants.clear();
             self.turret_cooldowns.clear();
             self.generator_fuels.clear();
@@ -6393,6 +6397,12 @@ mod tests {
         sow(&mut world, &address);
         assert_eq!(world.pending_notices, [(pid, NOTICE_PLANT_LIMIT, 0)]);
         assert_eq!(held(&world, pid, NETTLE_SEED), 2);
+        // Those on other maps are of the same fifty.
+        world.plants.truncate(crate::sim::planting::MAX_PLANTS_PER_ACCOUNT - 10);
+        world.plants_elsewhere.insert("Account_A".to_owned(), 10);
+        world.pending_notices.clear();
+        sow(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_PLANT_LIMIT, 0)]);
     }
 
     #[test]
@@ -6439,6 +6449,8 @@ mod tests {
         battle.import_saved_base(&BaseSaveData::load_from_disk(&path).unwrap()).unwrap();
         assert!(battle.plants.is_empty());
         let account = battle.players[&rival].account_name.clone();
+        // The one on the base counts toward the account's limit here too.
+        assert_eq!(battle.plants_elsewhere.get(&account), Some(&1));
         battle.plants.push(crate::sim::planting::ServerPlant { id: 2, account, row: 11, pos, grow_secs: 0.0 });
         battle.autosave(rival);
         let kept = BaseSaveData::load_from_disk(&path).unwrap().plants;

@@ -15,7 +15,7 @@ use crate::sim::tables::GameTables;
 use crate::third_person_camera::ray_aabb_intersect;
 use crate::world_physics::{WATER_SWIM_DEPTH, hand_origin};
 
-/// [designed] The most plants one account has standing.
+/// [designed] The most plants one account has standing, over all maps.
 pub(crate) const MAX_PLANTS_PER_ACCOUNT: usize = 50;
 /// [designed] How far apart two plants stand at least, and how far ahead a seed goes.
 const PLANT_SPACING_M: f32 = 1.0;
@@ -115,7 +115,8 @@ impl ServerWorld {
             return refuse(self, NOTICE_CANNOT_PLANT_NOW);
         }
         let account = p.account_name.clone();
-        if self.plants.iter().filter(|plant| plant.account == account).count() >= MAX_PLANTS_PER_ACCOUNT {
+        let standing = self.plants.iter().filter(|plant| plant.account == account).count();
+        if standing + self.plants_elsewhere.get(&account).copied().unwrap_or(0) >= MAX_PLANTS_PER_ACCOUNT {
             return refuse(self, NOTICE_PLANT_LIMIT);
         }
         let (feet, hand) = (p.pos, hand_origin(p.pos, false, p.crouch));
@@ -165,11 +166,10 @@ impl ServerWorld {
     pub(crate) fn restore_plants(&mut self, account: &str, saved: &[SavedPlant]) {
         self.plants.retain(|plant| plant.account != account);
         let map_id = self.terrain.map_id;
-        for entry in saved
-            .iter()
-            .filter(|entry| entry.map_id == map_id && is_crop_row(entry.row))
-            .take(MAX_PLANTS_PER_ACCOUNT)
-        {
+        let (here, elsewhere): (Vec<_>, Vec<_>) =
+            saved.iter().filter(|entry| is_crop_row(entry.row)).partition(|entry| entry.map_id == map_id);
+        self.plants_elsewhere.insert(account.to_owned(), elsewhere.len());
+        for entry in here.into_iter().take(MAX_PLANTS_PER_ACCOUNT) {
             let pos = Vec3::new(entry.x, entry.y, entry.z);
             if !pos.is_finite() {
                 continue;
