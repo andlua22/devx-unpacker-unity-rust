@@ -1,7 +1,10 @@
 //! Resource nodes: harvesting and respawn.
 
+use std::collections::HashMap;
+
 use bevy::prelude::*;
 
+use crate::config::SavedSuperOre;
 use crate::net::protocol::{
     NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL, NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_SUPER_ORE_MADE,
 };
@@ -136,6 +139,26 @@ impl ServerWorld {
         }
         self.pending_notices.push((pid, NOTICE_SUPER_ORE_MADE, 0));
         self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// Makes the saved super ores of the loaded map out of their nodes again.
+    pub(crate) fn restore_super_ores(&mut self, saved: &[SavedSuperOre]) {
+        let map_id = self.terrain.map_id;
+        let saved: HashMap<u16, &SavedSuperOre> =
+            saved.iter().filter(|ore| ore.map_id == map_id).map(|ore| (ore.node_id, ore)).collect();
+        if saved.is_empty() {
+            return;
+        }
+        for node in self.nodes.iter_mut() {
+            let Some(ore) = saved.get(&node.id) else {
+                continue;
+            };
+            let Some(kind) = node.kind.base_ore().super_ore().filter(|kind| kind.mine_id() == Some(ore.row)) else {
+                continue;
+            };
+            (node.kind, node.max_hp, node.respawn_secs) = (kind, kind.max_hp(), 0.0);
+            node.hp = ore.hp.clamp(1, node.max_hp);
+        }
     }
 
     /// A bullet on a node, as the client reports it: it gathers only as a queued shot of

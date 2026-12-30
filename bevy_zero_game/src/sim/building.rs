@@ -563,6 +563,17 @@ impl ServerWorld {
                     })
                     .collect()
             }),
+            super_ores: self
+                .nodes
+                .iter()
+                .filter(|node| node.hp > 0 && node.kind.base_ore() != node.kind)
+                .map(|node| crate::config::SavedSuperOre {
+                    map_id: self.terrain.map_id,
+                    node_id: node.id,
+                    row: node.kind.mine_id().unwrap_or(0),
+                    hp: node.hp,
+                })
+                .collect(),
         }
     }
 
@@ -584,6 +595,7 @@ impl ServerWorld {
                 previous.deployed_vehicles.into_iter().filter(|vehicle| vehicle.map_id != self.terrain.map_id),
             );
             save.plants.extend(previous.plants.into_iter().filter(|plant| plant.map_id != self.terrain.map_id));
+            save.super_ores.extend(previous.super_ores.into_iter().filter(|ore| ore.map_id != self.terrain.map_id));
             if self.terrain.map_id != BASE_MAP_ID && previous.map_id == BASE_MAP_ID {
                 save.map_id = previous.map_id;
                 save.generator_fuel = previous.generator_fuel;
@@ -756,6 +768,7 @@ impl ServerWorld {
         if let Some(owner) = &save.owner_key {
             self.restore_plants(&owner.account_name, &save.plants);
         }
+        self.restore_super_ores(&save.super_ores);
         if save.map_id != self.terrain.map_id {
             self.world_rev = self.world_rev.wrapping_add(1);
             return Ok(());

@@ -186,6 +186,19 @@ pub struct SavedPlant {
     pub grow_secs: u32,
 }
 
+/// A super ore standing on a map. It belongs to no one; a save keeps it, as the detector that
+/// made it is spent.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedSuperOre {
+    pub map_id: i32,
+    /// The id of the node among its map's.
+    pub node_id: u16,
+    /// Its `cfg.MineCfg` row, so that a node that is now another ore is left alone.
+    pub row: i32,
+    pub hp: u16,
+}
+
 /// Serializable placed structure entry for offline/local-host base persistence. `part_id` is the
 /// `cfg.BuildPart` row, which names both the shape and the level.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -276,6 +289,8 @@ pub struct BaseSaveData {
     pub deployed_vehicles: Vec<SavedVehicle>,
     /// On all maps, like the vehicles.
     pub plants: Vec<SavedPlant>,
+    /// On all maps, like the vehicles.
+    pub super_ores: Vec<SavedSuperOre>,
 }
 
 impl Default for BaseSaveData {
@@ -298,6 +313,7 @@ impl Default for BaseSaveData {
             player: SavedPlayerState::default(),
             deployed_vehicles: Vec::new(),
             plants: Vec::new(),
+            super_ores: Vec::new(),
         }
     }
 }

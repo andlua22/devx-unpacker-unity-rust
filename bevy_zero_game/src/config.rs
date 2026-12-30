@@ -1324,7 +1324,7 @@ mod tests {
         assert_eq!(loaded.structures[0].fuel, 512);
         assert_eq!(loaded.structures[0].fuel_secs, None);
         assert!(loaded.structures[0].contents.is_empty() && loaded.structures[0].lock_code.is_empty());
-        assert!(loaded.learned_drawings.is_empty() && loaded.deployed_vehicles.is_empty());
+        assert!(loaded.learned_drawings.is_empty() && loaded.deployed_vehicles.is_empty() && loaded.super_ores.is_empty());
         assert_eq!(loaded.player, SavedPlayerState::default());
     }
 

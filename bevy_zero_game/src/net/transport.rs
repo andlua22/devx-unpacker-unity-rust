@@ -6465,6 +6465,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_super_ore_survives_save_and_reload() {
+        use crate::config::BaseSaveData;
+        let dir = save_file("super_ores").with_extension("d");
+        let (path, _) = left_base(&dir);
+        let (mut world, pid, _) = enter_base(&dir);
+        let (id, kind) = world.nodes.iter().find_map(|node| Some((node.id, node.kind.super_ore()?))).expect("the base has ore");
+        let node = |world: &ServerWorld| {
+            world.nodes.iter().find(|node| node.id == id).map(|node| (node.kind, node.hp, node.max_hp)).unwrap()
+        };
+        let set = |world: &mut ServerWorld, hp: u16| {
+            let node = world.nodes.iter_mut().find(|node| node.id == id).unwrap();
+            (node.kind, node.max_hp, node.hp) = (kind, kind.max_hp(), hp);
+        };
+        set(&mut world, 1234);
+        world.save_base(pid).unwrap();
+
+        // A session of another map keeps it.
+        let (mut battle, rival) = session_on(1);
+        battle.data_dir = dir.clone();
+        battle.import_saved_base(&BaseSaveData::load_from_disk(&path).unwrap()).unwrap();
+        battle.autosave(rival);
+        assert_eq!(BaseSaveData::load_from_disk(&path).unwrap().super_ores.len(), 1);
+
+        let (mut world, pid, _) = enter_base(&dir);
+        assert_eq!(node(&world), (kind, 1234, kind.max_hp()));
+        // Mined out, it is gone from the file, and the node comes back plain.
+        set(&mut world, 0);
+        world.save_base(pid).unwrap();
+        let (world, _, _) = enter_base(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(node(&world), (kind.base_ore(), kind.base_ore().max_hp(), kind.base_ore().max_hp()));
+    }
+
     /// A player of `gatherer` with a detector, and a whole node of `kind` two metres ahead.
     fn prospector(kind: ResourceNodeKind) -> (ServerWorld, SocketAddr, u16) {
         use crate::sim::SUPER_DETECTOR_ID;
