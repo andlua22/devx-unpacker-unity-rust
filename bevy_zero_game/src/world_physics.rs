@@ -563,6 +563,9 @@ pub enum ResourceNodeKind {
     /// A tree of the map's scene objects, which is what draws it, with the radius and the
     /// height of its trunk in decimetres.
     MapTree(u8, u8),
+    /// A cactus of the map's scene objects, cut as a tree is (cfg.TreeCfg 18-22), with the
+    /// radius and the height of its stems in decimetres.
+    MapCactus(u8, u8),
 }
 
 /// [observed cfg.TreeCfg] The HP of every tree row.
@@ -619,12 +622,12 @@ impl ResourceNodeKind {
     }
 
     pub fn is_tree(self) -> bool {
-        matches!(self, Self::PineTree | Self::PalmTree | Self::MapTree(..))
+        matches!(self, Self::PineTree | Self::PalmTree | Self::MapTree(..) | Self::MapCactus(..))
     }
 
     /// Whether the node stands as one of the map's scene objects, which draws it.
     pub fn is_scene(self) -> bool {
-        matches!(self, Self::MapTree(..))
+        matches!(self, Self::MapTree(..) | Self::MapCactus(..))
     }
 
     /// A player walks through a plant.
@@ -643,6 +646,7 @@ impl ResourceNodeKind {
             Self::PineTree => "Pine Tree".to_owned(),
             Self::PalmTree => "Palm Tree".to_owned(),
             Self::MapTree(..) => "Tree".to_owned(),
+            Self::MapCactus(..) => "Cactus".to_owned(),
             Self::StoneOre
             | Self::IronOre
             | Self::SulfurOre
@@ -674,6 +678,7 @@ impl ResourceNodeKind {
             Self::PalmTree => "world_prefabs/tree_yezishu_01.glb",
             // Never loaded: the scene draws each tree with its own model.
             Self::MapTree(..) => "world_prefabs/tree_songshu_01.glb",
+            Self::MapCactus(..) => "world_prefabs/plant_xianrenzhang_01.glb",
             Self::StoneOre => "world_prefabs/ore_yanshikuang_01.glb",
             Self::IronOre => "world_prefabs/ore_tiekuang_01.glb",
             Self::SulfurOre => "world_prefabs/ore_liuhuangkuang_01.glb",
@@ -691,7 +696,7 @@ impl ResourceNodeKind {
     pub fn collider_radius(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 0.75,
-            Self::MapTree(radius, _) => f32::from(radius) * 0.1,
+            Self::MapTree(radius, _) | Self::MapCactus(radius, _) => f32::from(radius) * 0.1,
             // From the bounds of the models.
             Self::StoneOre
             | Self::IronOre
@@ -709,7 +714,7 @@ impl ResourceNodeKind {
     pub fn collider_height(self) -> f32 {
         match self {
             Self::PineTree | Self::PalmTree => 4.2,
-            Self::MapTree(_, height) => f32::from(height) * 0.1,
+            Self::MapTree(_, height) | Self::MapCactus(_, height) => f32::from(height) * 0.1,
             Self::StoneOre
             | Self::IronOre
             | Self::SulfurOre
@@ -725,7 +730,7 @@ impl ResourceNodeKind {
 
     pub fn max_hp(self) -> u16 {
         match self {
-            Self::PineTree | Self::PalmTree | Self::MapTree(..) => TREE_HP,
+            Self::PineTree | Self::PalmTree | Self::MapTree(..) | Self::MapCactus(..) => TREE_HP,
             Self::Nettle | Self::Berry | Self::Mushroom | Self::Coral => PLANT_HP,
             Self::StoneOre
             | Self::IronOre
@@ -2161,13 +2166,18 @@ pub fn generate_default_resource_nodes(terrain: &TerrainColliderGrid) -> Vec<Rep
 
 /// Whether a scene object of this model is a tree to cut.
 pub(crate) fn is_scene_tree(stem: &str) -> bool {
-    stem.starts_with("tree_")
+    stem.starts_with("tree_") || is_cactus(stem)
+}
+
+/// [observed] The models of cfg.TreeCfg 18-22.
+fn is_cactus(stem: &str) -> bool {
+    stem.starts_with("plant_xianrenzhang_")
 }
 
 /// Where the trunk of each tree model stands: its radius and its offset (x, z) from the
 /// model's origin, in metres at scale 1. Measured on the models 1 m up, lower on those that
 /// end below that; a clump or a tree of two stems gets one cylinder [designed].
-const TREE_TRUNKS: [(&str, f32, f32, f32); 32] = [
+const TREE_TRUNKS: [(&str, f32, f32, f32); 37] = [
     ("tree_baihuashu_01", 0.35, 0.1, 0.0),
     ("tree_baihuashu_02", 0.25, 0.1, 0.0),
     ("tree_baihuashu_03", 0.35, 0.1, 0.0),
@@ -2200,6 +2210,11 @@ const TREE_TRUNKS: [(&str, f32, f32, f32); 32] = [
     ("tree_zhuzi_01", 0.2, 0.0, 0.1),
     ("tree_zhuzi_02", 1.3, 0.55, 0.5),
     ("tree_zonglvshu_01", 0.55, 0.1, 0.1),
+    ("plant_xianrenzhang_01", 0.3, -0.1, 0.0),
+    ("plant_xianrenzhang_02", 0.3, -0.3, 0.3),
+    ("plant_xianrenzhang_03", 0.4, 0.2, -0.1),
+    ("plant_xianrenzhang_04", 1.4, -0.1, 0.1),
+    ("plant_xianrenzhang_05", 2.1, 0.7, -0.5),
 ];
 
 /// The node of an instance of a scene object that is one to cut: its kind and where its
@@ -2214,7 +2229,8 @@ fn scene_node(scene: &MapSceneObjectsDb, instance: &SceneObjectInstance) -> Opti
     let scale = instance.scale.x;
     // As high as the model, up to the height of our own trees.
     let height = (prefab.local_max.y * scale).clamp(0.5, 4.2);
-    let kind = ResourceNodeKind::MapTree((radius * scale * 10.0).round().max(2.0) as u8, (height * 10.0).round() as u8);
+    let kind = if is_cactus(&prefab.stem) { ResourceNodeKind::MapCactus } else { ResourceNodeKind::MapTree };
+    let kind = kind((radius * scale * 10.0).round().max(2.0) as u8, (height * 10.0).round() as u8);
     Some((kind, instance.pos + instance.rotation * Vec3::new(x * scale, 0.0, z * scale)))
 }
 

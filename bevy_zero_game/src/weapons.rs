@@ -1200,7 +1200,10 @@ fn handle_weapon_and_gun_input_system(
             // [designed] The boxes of the settings page: wood, stone, sulfur, iron ore,
             // cloth, then supplies and food.
             let key = match kind {
-                ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree | ResourceNodeKind::MapTree(..) => "Gather_scp_resource_0",
+                ResourceNodeKind::PineTree
+                | ResourceNodeKind::PalmTree
+                | ResourceNodeKind::MapTree(..)
+                | ResourceNodeKind::MapCactus(..) => "Gather_scp_resource_0",
                 ResourceNodeKind::StoneOre => "Gather_scp_resource_1",
                 ResourceNodeKind::SulfurOre => "Gather_scp_resource_2",
                 ResourceNodeKind::IronOre => "Gather_scp_resource_3",

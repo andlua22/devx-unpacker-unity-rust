@@ -4734,6 +4734,21 @@ mod tests {
     }
 
     #[test]
+    fn a_cactus_gives_wood() {
+        let nodes = crate::world_physics::generate_default_resource_nodes(&TerrainColliderGrid::load_for_map(1));
+        let cacti: Vec<_> = nodes.iter().filter(|node| matches!(node.kind, ResourceNodeKind::MapCactus(..))).collect();
+        // As many as map 1 has of plant_xianrenzhang_01-05.
+        assert_eq!(cacti.len(), 3631);
+        let (mut world, address, pid) = gatherer();
+        let mut cactus = cacti[0].clone();
+        cactus.pos = GROUND + Vec3::Z * (cactus.kind.collider_radius() + 1.0);
+        world.nodes = vec![cactus].into();
+        let wood = held(&world, pid, WOOD_ITEM_ID);
+        swing(&mut world, &address, pid, 0);
+        assert_eq!((world.nodes[0].hp, held(&world, pid, WOOD_ITEM_ID) - wood), (270, 40));
+    }
+
+    #[test]
     fn a_far_harvest_is_ignored() {
         use crate::net::protocol::OP_HARVEST_NODE;
         let (mut world, address, pid) = gatherer();

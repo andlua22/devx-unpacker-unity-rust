@@ -168,9 +168,10 @@ impl ServerWorld {
         };
         let share = paid(total);
         let gained = match kind {
-            ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree | ResourceNodeKind::MapTree(..) => {
-                vec![(WOOD_ITEM_ID, share)]
-            }
+            ResourceNodeKind::PineTree
+            | ResourceNodeKind::PalmTree
+            | ResourceNodeKind::MapTree(..)
+            | ResourceNodeKind::MapCactus(..) => vec![(WOOD_ITEM_ID, share)],
             ResourceNodeKind::StoneOre => vec![(STONE_ITEM_ID, share)],
             ResourceNodeKind::IronOre => {
                 let refined = paid(NODE_TOTAL_OUTPUT * REFINED_ORE_PERCENT / 100);
