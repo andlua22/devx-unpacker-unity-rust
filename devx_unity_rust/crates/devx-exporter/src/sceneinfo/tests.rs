@@ -174,7 +174,7 @@ fn a_chunk_is_written_as_the_python_importer_writes_it() {
 
 #[test]
 fn missing_tables_are_listed_together_and_nothing_is_written() {
-    let f = fixture(&[2, 3, 6]);
+    let f = fixture(&[3, 4, 6]);
     fs::write(
         f.options.config.join("scenecell_jidi.json"),
         r#"{"cells":[{"smallSceneList":["G-1","E-7_01"]},{"smallSceneList":["G-2","g-1"]},{}]}"#,
@@ -188,9 +188,9 @@ fn missing_tables_are_listed_together_and_nothing_is_written() {
     assert_eq!(
         missing,
         &[
-            "map 2: i-081matou.oc",
-            "map 2: trees_map2.oc",
             "map 3: g-1.oc",
+            "map 4: m-016matou.oc",
+            "map 4: trees_mobamap.oc",
             "map 6: z-01.oc"
         ]
     );
@@ -231,7 +231,7 @@ fn two_files_of_one_name_have_to_be_equal() {
 
 fn parse(data: &[u8]) -> Parsed<Decoded> {
     let mut out = Decoded::default();
-    parse_table(data, true, "t", &mut out).map(|()| out)
+    parse_table(data, "t", &mut out).map(|()| out)
 }
 
 #[test]
@@ -282,7 +282,7 @@ fn tree(pos: [f32; 3], species: u8, instance: u32) -> Vec<u8> {
 
 #[test]
 fn heightfield_trees_stand_upright_and_stop_at_64_per_cell() {
-    let f = fixture(&[2]);
+    let f = fixture(&[4]);
     let buildings = [vec![0xff], vec![0; 16]].concat();
     let mut records: Vec<Vec<u8>> = (0..70u8)
         .map(|i| tree([-f32::from(i) - 1.0, 0.0, 1.0], 3, 360 + 90))
@@ -302,7 +302,6 @@ fn heightfield_trees_stand_upright_and_stop_at_64_per_cell() {
     let map = Heightfield {
         trees: ("trees", &digests.1),
         buildings: ("buildings", &digests.0),
-        stealth_list: true,
     };
     let mut tables = Tables::scan(&f.options.inputs).unwrap();
     let species = tree_species(&f.options.config).unwrap();
@@ -318,7 +317,7 @@ fn heightfield_trees_stand_upright_and_stop_at_64_per_cell() {
         [-1.0, 0.0, -1.0, 1.0, 4.0, 1.0],
     )]
     .into();
-    let (bytes, report) = compile(2, decoded, &bounds).unwrap();
+    let (bytes, report) = compile(4, decoded, &bounds).unwrap();
     assert_eq!((report.instances, report.tiers), (64, [0, 0, 64, 0]));
     assert_eq!(
         bytes.len(),
@@ -326,20 +325,19 @@ fn heightfield_trees_stand_upright_and_stop_at_64_per_cell() {
     );
     let found = reasons(&report.losses);
     for reason in [
-        "map2: cap: more than 64 trees in a 100 m cell (6)",
+        "map4: cap: more than 64 trees in a 100 m cell (6)",
         "trees: decode: no model for tree species 7 (1)",
         "trees: decode: no model for tree species 99 (1)",
     ] {
         assert!(found.contains(&reason.to_owned()), "{found:?}");
     }
 
-    // The real map 2 is pinned to one revision of each table.
+    // The real map 4 is pinned to one revision of each table.
     let error = decode_heightfield(
         &mut tables,
         &Heightfield {
-            trees: MAP2.trees,
-            buildings: ("buildings", MAP2.buildings.1),
-            stealth_list: false,
+            trees: MAP4.trees,
+            buildings: ("buildings", MAP4.buildings.1),
         },
         &species,
         &mut Decoded::default(),
@@ -383,14 +381,16 @@ fn placements_stacked_at_different_heights_are_both_written() {
     assert_eq!(heights, [0.0, 3.0]);
 }
 
-/// A buildings table with one cell that holds one object, with or without the list of stealth
-/// grass.
-fn buildings_table(stealth_list: bool) -> Vec<u8> {
-    let mut cell = vec![vec![0; 8], list(&[text("rock_y")]), list(&[]), list(&[])];
-    if stealth_list {
-        cell.push(list(&[vec![0; 42]]));
-    }
-    cell.push(list(&[record(0, [10.0, 0.0, 5.0], ONE, ZERO, 0)]));
+/// A chunk table with one cell that holds one object.
+fn buildings_table() -> Vec<u8> {
+    let cell = [
+        vec![0; 8],
+        list(&[text("rock_y")]),
+        list(&[]),
+        list(&[]),
+        list(&[vec![0; 42]]),
+        list(&[record(0, [10.0, 0.0, 5.0], ONE, ZERO, 0)]),
+    ];
     [
         vec![0xff],
         list(&[]),
@@ -402,13 +402,17 @@ fn buildings_table(stealth_list: bool) -> Vec<u8> {
 }
 
 #[test]
-fn heightfield_maps_are_decoded_in_their_own_record_layouts() {
+fn map_2_is_read_from_its_chunk_tables_and_map_4_from_its_heightfield_tables() {
     let f = fixture(&[2, 4]);
-    // The table of map 2 has no list of stealth grass, the one of map 4 has.
-    let (old, new) = (buildings_table(false), buildings_table(true));
+    let table = buildings_table();
     let trees = list(&[tree([500.0, 0.0, 500.0], 3, 0)]);
-    fs::write(f.options.inputs[0].join("old.oc"), &old).unwrap();
-    fs::write(f.options.inputs[0].join("new.oc"), &new).unwrap();
+    fs::write(
+        f.options.config.join("scenecell_map3.json"),
+        r#"{"cells":[{"smallSceneList":["I-001"]}]}"#,
+    )
+    .unwrap();
+    fs::write(f.options.inputs[0].join("I-001.oc"), &table).unwrap();
+    fs::write(f.options.inputs[0].join("new.oc"), &table).unwrap();
     fs::write(f.options.inputs[1].join("trees.oc"), &trees).unwrap();
     fs::write(
         f.options.config.join("cfg.TreeCfg.json"),
@@ -421,21 +425,18 @@ fn heightfield_maps_are_decoded_in_their_own_record_layouts() {
     )
     .unwrap();
 
-    let digests = [md5_hex(&old), md5_hex(&new), md5_hex(&trees)];
-    let map2 = Heightfield {
-        trees: ("trees", &digests[2]),
-        buildings: ("old", &digests[0]),
-        stealth_list: MAP2.stealth_list,
-    };
+    let digests = [md5_hex(&table), md5_hex(&trees)];
     let map4 = Heightfield {
-        trees: ("trees", &digests[2]),
-        buildings: ("new", &digests[1]),
-        stealth_list: MAP4.stealth_list,
+        trees: ("trees", &digests[1]),
+        buildings: ("new", &digests[0]),
     };
-    let reports = decode_pinned(&f.options, &map2, &map4).unwrap();
-    assert_eq!(reports.len(), 2);
+    let reports = decode_pinned(&f.options, &map4).unwrap();
+    let counts: Vec<_> = reports
+        .iter()
+        .map(|r| (r.map_id, r.tables, r.instances))
+        .collect();
+    assert_eq!(counts, [(2, 1, 1), (4, 2, 2)]);
     for report in &reports {
-        assert_eq!((report.tables, report.instances), (2, 2));
         let written = f
             .options
             .out_dir

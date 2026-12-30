@@ -1,4 +1,5 @@
-"""Restore SceneInfo placements only; import_native_map_terrain.py owns the ground meshes."""
+"""Restore the SceneInfo placements of Firepower (map 4) only; import_native_map_terrain.py owns
+the ground meshes, import_dawn_world.py the placements of Land of Dawn."""
 
 import argparse
 import hashlib
@@ -12,7 +13,6 @@ import import_sceneinfo_world as world
 
 
 MAPS = {
-    2: (('trees_Map2.oc', '1419c972c4f6d3282def5d5e7e39b649'), ('I-081matou.oc', 'b33a756dc1ec498308f18badeda11da7')),
     4: (('trees_MobaMap.oc', '79865dc5d0b7af03b72cd80f72cc6e84'), ('M-016matou.oc', '223a65991cd8a2b632a904a652191c63')),
 }
 TREE_MODELS = {'榆树': 'tongyongshu_01', '白桦树': 'baihuashu_01', '高杉树': 'gaoshanshu_01',
@@ -32,7 +32,7 @@ def install_placements(directory):
     tree_cfg = json.loads((world.ASSETS_DIR / 'config/cfg.TreeCfg.json').read_bytes())['records']
     species = {row['id']: TREE_MODELS.get(row['name']) for row in tree_cfg}
     for map_id, (trees, monument) in MAPS.items():
-        objects = world.parse_oc_file(source(directory, *monument), has_stealth_list=map_id != 2)
+        objects = world.parse_oc_file(source(directory, *monument))
         data = source(directory, *trees).read_bytes()
         count, = struct.unpack_from('<I', data)
         if len(data) != 4 + count * struct.calcsize('<fffBI'):

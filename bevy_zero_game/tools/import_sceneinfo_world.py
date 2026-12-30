@@ -205,7 +205,7 @@ def build_oc_lookup() -> dict[str, Path]:
     return oc_map
 
 
-def parse_oc_file(path: Path, *, has_stealth_list: bool = True) -> list[tuple[str, str, tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]]:
+def parse_oc_file(path: Path) -> list[tuple[str, str, tuple[float, float, float], tuple[float, float, float], tuple[float, float, float]]]:
     """Parses a binary `gs.battle.scmsg.SceneInfo` `.oc` chunk into `(role, prefab_stem, pos_lh, scale_lh, angles_lh)`."""
     d = path.read_bytes()
     if len(d) < 20:
@@ -250,9 +250,8 @@ def parse_oc_file(path: Path, *, has_stealth_list: bool = True) -> list[tuple[st
                     # Match Unity TreeObject.CopyByInstance: trees keep upright X=0, Z=0
                     items.append(("tree", nm, pos, scl, (0.0, ang[1], 0.0)))
 
-        if has_stealth_list:
-            sg_cnt = i32()
-            o += sg_cnt * 42
+        sg_cnt = i32()
+        o += sg_cnt * 42
 
         th_cnt = i32()
         for _ in range(th_cnt):

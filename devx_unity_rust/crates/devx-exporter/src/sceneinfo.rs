@@ -2,9 +2,12 @@
 //! (`BZSO` v1, read by `bevy_zero_game/src/scene_objects.rs`).
 //!
 //! A port of `bevy_zero_game/tools/import_sceneinfo_world.py` (maps 1, 3, 5 and 6) and of the
-//! placements of `import_heightfield_maps.py` (maps 2 and 4). The record layouts, the rules and
+//! placements of `import_heightfield_maps.py` (map 4). The record layouts, the rules and
 //! the name lists are theirs, and the output is byte for byte theirs. What the skipped bytes of
 //! a record mean is unknown.
+//!
+//! Map 2 is read from its chunk tables, which only the native CDN has, as its ground is. The
+//! tree and harbour tables that the Lite CDN lists for it belong to an older map and do not fit.
 //!
 //! The `.oc` files are downloaded data: every count is checked against the bytes that are left,
 //! and files are read up to a size limit.
@@ -110,25 +113,19 @@ struct ChunkMap {
 struct Heightfield<'a> {
     trees: (&'a str, &'a str),
     buildings: (&'a str, &'a str),
-    /// The older table of map 2 has no list of stealth grass.
-    stealth_list: bool,
 }
 
-const MAP2: Heightfield<'static> = Heightfield {
-    trees: ("trees_map2", "1419c972c4f6d3282def5d5e7e39b649"),
-    buildings: ("i-081matou", "b33a756dc1ec498308f18badeda11da7"),
-    stealth_list: false,
-};
 const MAP4: Heightfield<'static> = Heightfield {
     trees: ("trees_mobamap", "79865dc5d0b7af03b72cd80f72cc6e84"),
     buildings: ("m-016matou", "223a65991cd8a2b632a904a652191c63"),
-    stealth_list: true,
 };
 
 fn chunk_map(map_id: i32) -> Option<ChunkMap> {
     let (cells, fixed, excluded): (_, &[&str], &[&str]) = match map_id {
         // `z-01` is the personal island, which is map 6.
         1 => (Some("scenecell"), &[], &["z-01"]),
+        // Its ground is named after map 3: `cfg.MapCfg` 2 lists `scenecell_map3`.
+        2 => (Some("scenecell_map3"), &[], &[]),
         3 => (Some("scenecell_jidi"), &[], &["e-7_01"]),
         5 => (Some("scenecell_map5"), &[], &[]),
         6 => (None, &["z-01"], &[]),
@@ -172,7 +169,7 @@ fn io_error(path: &Path) -> impl FnOnce(std::io::Error) -> SceneinfoError {
 pub struct SceneinfoOptions {
     /// Directories that hold `*.oc` files.
     pub inputs: Vec<PathBuf>,
-    /// Directory with `scenecell*.json` (or the APK's `.obj`) and, for maps 2 and 4,
+    /// Directory with `scenecell*.json` (or the APK's `.obj`) and, for map 4,
     /// `cfg.TreeCfg.json`.
     pub config: PathBuf,
     /// `prefab_bounds.json`: local bounding box of every exported prefab.
@@ -362,13 +359,12 @@ impl<'a> Reader<'a> {
 }
 
 /// One `gs.battle.scmsg.SceneInfo` chunk. The first byte is skipped, its meaning is unknown.
-fn parse_table(data: &[u8], stealth_list: bool, table: &str, out: &mut Decoded) -> Parsed<()> {
+fn parse_table(data: &[u8], table: &str, out: &mut Decoded) -> Parsed<()> {
     let mut r = Reader { data };
     r.take(1)?;
     let prefabs = r.names()?;
     let (mut grass, mut stealth) = (0, 0);
-    let cell_size = if stealth_list { 28 } else { 24 };
-    for _ in 0..r.count(cell_size)? {
+    for _ in 0..r.count(28)? {
         r.take(8)?; // terrain x, y
         let names = r.names()?;
         let count = r.count(40)?;
@@ -377,11 +373,9 @@ fn parse_table(data: &[u8], stealth_list: bool, table: &str, out: &mut Decoded) 
         for _ in 0..r.count(43)? {
             r.placement(Role::Tree, &names, 5, table, out)?;
         }
-        if stealth_list {
-            let count = r.count(42)?;
-            r.take(count * 42)?;
-            stealth += count;
-        }
+        let count = r.count(42)?;
+        r.take(count * 42)?;
+        stealth += count;
         for _ in 0..r.count(38)? {
             r.placement(Role::Thing, &names, 0, table, out)?;
         }
@@ -858,7 +852,7 @@ fn pinned(tables: &mut Tables, (name, digest): (&str, &str)) -> Result<(PathBuf,
 fn decode_chunks(tables: &mut Tables, names: &[String], out: &mut Decoded) -> Result<()> {
     for name in names {
         let (path, data) = tables.read(name)?;
-        parse_table(&data, true, name, out).map_err(|e| invalid(&path, e))?;
+        parse_table(&data, name, out).map_err(|e| invalid(&path, e))?;
     }
     Ok(())
 }
@@ -870,7 +864,7 @@ fn decode_heightfield(
     out: &mut Decoded,
 ) -> Result<()> {
     let (path, data) = pinned(tables, map.buildings)?;
-    parse_table(&data, map.stealth_list, map.buildings.0, out).map_err(|e| invalid(&path, e))?;
+    parse_table(&data, map.buildings.0, out).map_err(|e| invalid(&path, e))?;
     let (path, data) = pinned(tables, map.trees)?;
     parse_trees(&data, species, map.trees.0, out).map_err(|e| invalid(&path, e))
 }
@@ -879,13 +873,12 @@ fn decode_heightfield(
 ///
 /// Nothing is written unless every map decodes. All missing tables are listed at once.
 pub fn decode_sceneinfo(options: &SceneinfoOptions) -> Result<Vec<MapReport>> {
-    decode_pinned(options, &MAP2, &MAP4)
+    decode_pinned(options, &MAP4)
 }
 
-/// [`decode_sceneinfo`] with the tables of maps 2 and 4 passed in, so that a test can replace them.
+/// [`decode_sceneinfo`] with the tables of map 4 passed in, so that a test can replace them.
 fn decode_pinned<'a>(
     options: &SceneinfoOptions,
-    map2: &'a Heightfield<'a>,
     map4: &'a Heightfield<'a>,
 ) -> Result<Vec<MapReport>> {
     let mut tables = Tables::scan(&options.inputs)?;
@@ -900,7 +893,6 @@ fn decode_pinned<'a>(
                 &format!("map{map_id}"),
                 &mut decoded.notes,
             )?),
-            (2, None) => Plan::Heightfield(map2),
             (4, None) => Plan::Heightfield(map4),
             _ => {
                 return Err(invalid(

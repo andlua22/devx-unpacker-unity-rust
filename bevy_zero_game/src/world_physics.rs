@@ -2226,7 +2226,7 @@ fn is_cactus(stem: &str) -> bool {
 /// Where the trunk of each tree model stands: its radius and its offset (x, z) from the
 /// model's origin, in metres at scale 1. Measured on the models 1 m up, lower on those that
 /// end below that; a clump or a tree of two stems gets one cylinder [designed].
-const TREE_TRUNKS: [(&str, f32, f32, f32); 37] = [
+const TREE_TRUNKS: [(&str, f32, f32, f32); 51] = [
     ("tree_baihuashu_01", 0.35, 0.1, 0.0),
     ("tree_baihuashu_02", 0.25, 0.1, 0.0),
     ("tree_baihuashu_03", 0.35, 0.1, 0.0),
@@ -2234,6 +2234,17 @@ const TREE_TRUNKS: [(&str, f32, f32, f32); 37] = [
     ("tree_gaoshanshu_02", 0.75, 0.1, -0.25),
     ("tree_gaoshanshu_03", 0.75, 0.1, -0.25),
     ("tree_gaoshanshu_04", 0.65, 0.1, -0.2),
+    ("tree_hongshu_01", 0.1, 0.0, 0.0),
+    ("tree_hongshu_02", 0.2, 0.1, -0.05),
+    ("tree_hongshu_03", 0.6, 0.15, -0.05),
+    ("tree_hongshu_04", 0.1, 0.0, 0.0),
+    ("tree_hongshu_05", 0.3, 0.05, -0.15),
+    ("tree_hongshu_06", 0.25, 0.0, -0.1),
+    ("tree_hongshu_07", 2.6, 0.15, -0.55),
+    ("tree_hongshugen_02", 1.5, -0.5, 0.1),
+    ("tree_hongshugen_03", 1.2, 0.0, 0.15),
+    ("tree_luhui_01", 1.3, 0.1, -0.1),
+    ("tree_luhui_02", 1.3, -0.15, -0.15),
     ("tree_kushu_01", 0.65, 0.0, 0.2),
     ("tree_kushu_02", 0.65, 0.0, -0.2),
     ("tree_kushu_03", 1.2, 2.1, 1.6),
@@ -2245,6 +2256,9 @@ const TREE_TRUNKS: [(&str, f32, f32, f32); 37] = [
     ("tree_redaiyulinshu_02", 2.9, 0.0, -0.2),
     ("tree_redaiyulinshu_03", 1.0, 0.0, -0.1),
     ("tree_shamolvshu_01", 0.7, -0.1, -0.2),
+    ("tree_shamolvshu_02", 0.85, 0.3, 0.15),
+    ("tree_shamolvshu_03", 0.85, -0.05, 0.0),
+    ("tree_shamolvshu_04", 0.25, 0.0, 0.0),
     ("tree_songshu_01", 0.75, -0.1, -0.05),
     ("tree_songshu_02", 0.75, -0.1, -0.05),
     ("tree_tongyongshu_01", 0.7, 0.0, -0.2),
@@ -4908,6 +4922,23 @@ mod tests {
                 let instance = &scene.instances[index as usize];
                 places.get(id) == scene_node(&scene, instance).map(|(_, pos)| pos).as_ref()
             }), "map {map_id}");
+        }
+    }
+
+    /// The ground and the placements of a map have to come from one revision of the original:
+    /// map 2 once had the tables of an older map, with most trees far above or under the ground.
+    #[test]
+    fn map_trees_stand_on_the_ground() {
+        for map_id in INSTALLED_PLAYABLE_MAP_IDS.into_iter().filter(|id| is_installed_playable_map(*id)) {
+            let grid = TerrainColliderGrid::load_for_map(map_id);
+            let scene = MapSceneObjectsDb::load_for_map(map_id);
+            let trees: Vec<_> = scene.instances.iter()
+                .filter(|instance| is_scene_tree(&scene.prefabs[usize::from(instance.prefab_idx)].stem))
+                .collect();
+            let grounded = trees.iter().filter(|tree| grid
+                .sample_height_and_normal(tree.pos.x, tree.pos.z)
+                .is_some_and(|(y, _)| (tree.pos.y - y).abs() < 4.0)).count();
+            assert!(grounded * 100 >= trees.len() * 95, "map {map_id}: {grounded} of {}", trees.len());
         }
     }
 
