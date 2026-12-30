@@ -1589,6 +1589,14 @@ fn handle_ingame_hotkeys_and_actions(
         })
         .cloned();
 
+    // [designed] A drop that is nearer than the vehicle takes the interact key, so that
+    // what lies beside a parked vehicle can still be taken up.
+    let near_vehicle = near_vehicle.filter(|vehicle| {
+        near_drop
+            .as_ref()
+            .is_none_or(|drop| vehicle.pos.distance_squared(player_pos) <= drop.pos.distance_squared(player_pos))
+    });
+
     ctx.survival.aimed_loot_drop_id = near_drop.as_ref().map(|d| d.id);
     ctx.survival.near_vehicle_id = near_vehicle.as_ref().map(|v| v.id);
     // Raycast world from camera center for crosshair context, build snap, doors, vehicles, and combat!
@@ -3888,6 +3896,42 @@ mod tests {
             !sounds.iter().any(|sound| sound == "sheshi_chuwuxiang_kai"),
             "{sounds:?}"
         );
+    }
+
+    /// A sack beside a parked vehicle can still be taken up.
+    #[test]
+    fn a_drop_nearer_than_a_vehicle_takes_the_interact_key() {
+        let mut app = modal_app();
+        let car = crate::world_physics::ReplicatedVehicle::spawn(
+            &crate::sim::tables::GameTables::shared(),
+            1,
+            VehicleKind::OffroadJeep.vehicle_cfg_id(),
+            Vec3::new(3.0, 200.0, 0.0),
+            0.0,
+        )
+        .unwrap();
+        let sack = |x: f32| crate::world_physics::ReplicatedLootDrop {
+            id: 9,
+            kind: LootDropKind::DropSack,
+            pos: Vec3::new(x, 200.0, 0.0),
+            stacks: Vec::new(),
+            table_id: 0,
+            unlock_secs: 0.0,
+            discarded: false,
+            box_pile: false,
+            ttl_secs: 0.0,
+        };
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.vehicles = [(1, car)].into();
+        client.loot_drops = [(9, sack(1.0))].into();
+        frame(&mut app, &[], &[]);
+        let survival = app.world().resource::<SurvivalSessionState>();
+        assert_eq!((survival.aimed_loot_drop_id, survival.near_vehicle_id), (Some(9), None));
+
+        app.world_mut().resource_mut::<NetClientState>().loot_drops = [(9, sack(-4.0))].into();
+        frame(&mut app, &[], &[]);
+        let survival = app.world().resource::<SurvivalSessionState>();
+        assert_eq!(survival.near_vehicle_id, Some(1), "the nearer vehicle keeps the key");
     }
 
     #[test]
