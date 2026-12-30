@@ -48,7 +48,7 @@ use super::protocol::{
     BTN_SPRINT, GsToBsHandoffDto, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
     NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState, NetProgress,
-    NetSoundBroadcast, BagAction, OP_BAG_ACTION, OP_CHANGE_BUILDING_SKIN,
+    NetSoundBroadcast, BagAction, OP_BAG_ACTION,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
     PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
@@ -1984,10 +1984,6 @@ impl NetClientState {
         }
         self.last_camera_state_sent = state_code;
         self.send_world_op(OP_CHANGE_CAMERA_STATE, 0, state_code, 0, Vec3::ZERO);
-    }
-
-    pub fn send_change_building_skin(&mut self, target_id: u32, skin_id: i32) {
-        self.send_world_op_arg(OP_CHANGE_BUILDING_SKIN, target_id, 0, 0, skin_id, Vec3::ZERO);
     }
 
     pub fn send_pickup_building(&mut self, target_id: u32, pos: Vec3) {

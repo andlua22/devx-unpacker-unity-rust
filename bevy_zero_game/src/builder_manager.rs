@@ -563,10 +563,6 @@ pub fn perform_builder_operation(
             fx.play_effect_at_world_pos(25, pos, 0.0, Some(configs));
             audio.play_at_pos(482, pos, Some(configs));
         }
-        BuilderOpKind::CycleSkin(skin_id) => {
-            client.send_change_building_skin(target_id, skin_id);
-            audio.play_at_pos(486, pos, Some(configs));
-        }
         BuilderOpKind::PickUp => {
             client.send_pickup_building(target_id, pos);
             fx.play_effect_at_world_pos(25, pos, 0.0, Some(configs));
@@ -582,7 +578,6 @@ pub enum BuilderOpKind {
     Repair,
     Rotate,
     Demolish,
-    CycleSkin(i32),
     PickUp,
 }
 

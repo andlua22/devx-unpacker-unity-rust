@@ -1486,7 +1486,6 @@ fn handle_native_battle_panel_clicks(
         &mut crate::player_controller::PlayerController,
         With<crate::ingame::LocalArenaAvatar>,
     >,
-    mut skin_cursor: Local<usize>,
     mut ctx: HudActionCtx,
 ) {
     // Nor a click meant for a modal screen over the HUD.
@@ -1597,26 +1596,10 @@ fn handle_native_battle_panel_clicks(
                 }
             }
             "btn_opChangeSkin" => {
-                if let Some(sid) = ctx.survival.aimed_structure_id {
-                    *skin_cursor = skin_cursor.wrapping_add(1);
-                    let skin_id = ctx
-                        .client
-                        .structures
-                        .get(&sid)
-                        .and_then(|st| {
-                            let part_id = part_id(st.kind, 1);
-                            let list: Vec<i32> = ctx
-                                .configs
-                                .build_skin_cfgs
-                                .iter()
-                                .filter(|s| s.build_id == part_id)
-                                .map(|s| s.skin_id)
-                                .collect();
-                            (!list.is_empty()).then(|| list[*skin_cursor % list.len()])
-                        })
-                        .unwrap_or((*skin_cursor % 4) as i32 + 1);
-                    dispatch_builder_op(BuilderOpKind::CycleSkin(skin_id), sid, &mut ctx);
-                }
+                // [designed] No part has a skin to show yet, and skins are account goods:
+                // the button says so and changes nothing.
+                ctx.survival.status_banner = "Building skins are not available yet".to_owned();
+                ctx.survival.status_banner_secs = 3.5;
             }
             "btn_opRecycle" => {
                 if let Some(sid) = ctx.survival.aimed_structure_id {
@@ -1651,9 +1634,6 @@ fn dispatch_builder_op(op_kind: BuilderOpKind, sid: u32, ctx: &mut HudActionCtx)
         }
         BuilderOpKind::Demolish => {
             ctx.client.send_world_op(OP_DEMOLISH_BUILD, sid, 0, 0, pos);
-        }
-        BuilderOpKind::CycleSkin(skin_id) => {
-            ctx.client.send_change_building_skin(sid, skin_id);
         }
         BuilderOpKind::PickUp => {
             ctx.client.send_pickup_building(sid, pos);
