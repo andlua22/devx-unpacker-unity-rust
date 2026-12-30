@@ -224,6 +224,8 @@ pub struct ServerWorld {
     /// The pages of destroyed nodes as last sent.
     sent_destroyed_nodes: BTreeMap<u8, Vec<u8>>,
     pub(crate) detached_building_owners: HashMap<u32, String>,
+    /// What players planted on the loaded map.
+    pub(crate) plants: Vec<crate::sim::planting::ServerPlant>,
     pub(crate) addr_to_id: HashMap<SocketAddr, u16>,
     grid: InterestGrid,
     pub terrain: TerrainColliderGrid,
@@ -331,6 +333,7 @@ impl ServerWorld {
             sent_progress: HashMap::new(),
             sent_destroyed_nodes: BTreeMap::new(),
             detached_building_owners: HashMap::new(),
+            plants: Vec::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
             grid: InterestGrid::default(),
             terrain,
@@ -704,6 +707,7 @@ impl ServerWorld {
             self.vehicles = crate::world_physics::generate_default_vehicles(&self.terrain);
             self.structures.clear();
             self.detached_building_owners.clear();
+            self.plants.clear();
             self.turret_cooldowns.clear();
             self.generator_fuels.clear();
             self.generator_active.clear();
@@ -1203,7 +1207,7 @@ impl ServerWorld {
                     .map(|s| (s.pos.distance_squared(viewer.pos), s))
                     .collect();
                 near_structs.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let structures = near_structs
+                let mut structures: Vec<super::protocol::NetStructureDto> = near_structs
                     .into_iter()
                     .take(super::protocol::MAX_SYNC_STRUCTURES)
                     .map(|(_, s)| super::protocol::NetStructureDto {
@@ -1220,6 +1224,30 @@ impl ServerWorld {
                         store: 0,
                     })
                     .collect();
+                let mut near_plants: Vec<_> = self
+                    .plants
+                    .iter()
+                    .map(|plant| (plant.pos.distance_squared(viewer.pos), plant))
+                    .collect();
+                near_plants.sort_by(|a, b| a.0.total_cmp(&b.0));
+                let free = super::protocol::MAX_SYNC_ENTRIES - structures.len();
+                structures.extend(near_plants.into_iter().take(free).map(|(_, plant)| {
+                    super::protocol::NetStructureDto {
+                        id: plant.id,
+                        owner_id: self
+                            .players
+                            .values()
+                            .find(|player| !player.is_bot && player.account_name == plant.account)
+                            .map_or(0, |player| player.player_id),
+                        part_id: plant.row,
+                        yaw_deg: 0,
+                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE,
+                        pos: plant.pos.to_array(),
+                        hp: 1,
+                        max_hp: 1,
+                        store: plant.grow_secs.ceil() as u32,
+                    }
+                }));
 
                 let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = damaged_nodes
                     .iter()
@@ -1668,6 +1696,7 @@ pub struct NetClientState {
     craft_request_seq: u32,
     pending_crafts: HashMap<u32, (PacketKind, u64)>,
     pub structures: HashMap<u32, ReplicatedStructure>,
+    pub plants: HashMap<u32, crate::sim::planting::ReplicatedPlant>,
     pub damaged_node_hps: HashMap<u16, u16>,
     /// The destroyed nodes of each page's last `NodesDestroyed`, with its sequence number;
     /// `damaged_node_hps` holds them as 0.
@@ -1736,6 +1765,7 @@ impl Default for NetClientState {
             craft_request_seq: 0,
             pending_crafts: HashMap::new(),
             structures: HashMap::new(),
+            plants: HashMap::new(),
             damaged_node_hps: HashMap::new(),
             destroyed_nodes: BTreeMap::new(),
             enemies: HashMap::new(),
@@ -1790,6 +1820,7 @@ impl NetClientState {
         self.total_online = 0;
         self.visible_peers.clear();
         self.structures.clear();
+        self.plants.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
         self.enemies.clear();
@@ -1851,6 +1882,7 @@ impl NetClientState {
         self.local_player_id = None;
         self.visible_peers.clear();
         self.structures.clear();
+        self.plants.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
         self.enemies.clear();
@@ -2341,7 +2373,21 @@ impl NetClientState {
                     }
                     self.structure_sync_seq = Some(env.seq);
                     self.structures.clear();
+                    self.plants.clear();
                     for dto in structures {
+                        if crate::sim::planting::is_crop_row(dto.part_id) {
+                            self.plants.insert(
+                                dto.id,
+                                crate::sim::planting::ReplicatedPlant {
+                                    id: dto.id,
+                                    owner_id: dto.owner_id,
+                                    row: dto.part_id,
+                                    pos: Vec3::from_array(dto.pos),
+                                    grow_secs: dto.store,
+                                },
+                            );
+                            continue;
+                        }
                         let Some((kind, tier)) = part_from_id(dto.part_id) else {
                             continue;
                         };
@@ -6147,5 +6193,141 @@ mod tests {
         assert_eq!(client.phase, ClientLinkPhase::Connecting);
         later(&mut client, 2);
         assert!(matches!(client.phase, ClientLinkPhase::Failed(_)), "{:?}", client.phase);
+    }
+
+    /// The nettle seed, the cultivated nettle and the cloth it gives.
+    const NETTLE_SEED: i32 = 50035;
+    const NETTLE_CROP: i32 = 102;
+    const CLOTH: i32 = 50003;
+
+    /// The player of `gatherer`, standing, with one nettle seed.
+    fn sower() -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = gatherer();
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.grounded, player.yaw) = (true, 0.0);
+        set_items(&mut world, pid, NETTLE_SEED, 1);
+        (world, address, pid)
+    }
+
+    fn sow(world: &mut ServerWorld, address: &SocketAddr) {
+        use crate::net::protocol::{BagAction, OP_BAG_ACTION};
+        world.apply_world_op(address, OP_BAG_ACTION, NETTLE_SEED as u32, BagAction::Use as u8, 1, [0.0; 3]);
+    }
+
+    /// One bare hand swing at the plant.
+    fn swing_at_plant(world: &mut ServerWorld, address: &SocketAddr, pid: u16) {
+        let player = world.players.get_mut(&pid).unwrap();
+        player.last_swing_tick = None;
+        let hand = crate::world_physics::hand_origin(player.pos, false, false);
+        let direction = (world.plants[0].pos + Vec3::Y * 0.4 - hand).normalize();
+        world.apply_world_op(address, crate::net::protocol::OP_MELEE_SWING, 0, 0, 0, direction.to_array());
+    }
+
+    #[test]
+    fn a_planted_nettle_gives_cloth_after_30_minutes() {
+        use crate::net::protocol::NOTICE_PLANT_PLANTED;
+        let (mut world, address, pid) = sower();
+        sow(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_PLANT_PLANTED, 0)]);
+        assert_eq!(held(&world, pid, NETTLE_SEED), 0);
+        let plant = world.plants[0].clone();
+        assert_eq!((plant.row, plant.grow_secs, plant.account.as_str()), (NETTLE_CROP, 1800.0, "Account_A"));
+        assert!(plant.pos.distance(GROUND + Vec3::Z * 1.2) < 0.01, "{}", plant.pos);
+        // The server's step grows it.
+        world.step_sim(0.5);
+        assert_eq!(world.plants[0].grow_secs, 1799.5);
+        world.step_plants(1799.5);
+        assert_eq!(world.plants[0].grow_secs, 0.0);
+        let cloth = held(&world, pid, CLOTH);
+        swing_at_plant(&mut world, &address, pid);
+        assert!(world.plants.is_empty());
+        assert_eq!(held(&world, pid, CLOTH) - cloth, 10);
+    }
+
+    #[test]
+    fn an_ungrown_plant_gives_nothing() {
+        use crate::net::protocol::{NOTICE_PLANT_GROWING, NOTICE_PLANT_PLANTED};
+        let (mut world, address, pid) = sower();
+        sow(&mut world, &address);
+        world.pending_notices.clear();
+        let cloth = held(&world, pid, CLOTH);
+        swing_at_plant(&mut world, &address, pid);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_PLANT_GROWING, 1800)]);
+        assert_eq!((world.plants.len(), held(&world, pid, CLOTH)), (1, cloth));
+        assert_ne!(NOTICE_PLANT_GROWING, NOTICE_PLANT_PLANTED);
+        // Damage removes it, grown or not.
+        let id = world.plants[0].id;
+        world.burn_plants(pid, &[id]);
+        assert!(world.plants.is_empty());
+    }
+
+    #[test]
+    fn a_seed_goes_only_into_open_ground() {
+        use crate::net::protocol::{NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_PLANT_LIMIT};
+        let (mut world, address, pid) = sower();
+        set_items(&mut world, pid, NETTLE_SEED, 3);
+        sow(&mut world, &address);
+        world.pending_notices.clear();
+        // Where a plant stands already, and then in the air.
+        sow(&mut world, &address);
+        world.players.get_mut(&pid).unwrap().grounded = false;
+        sow(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLANT_HERE, 0), (pid, NOTICE_CANNOT_PLANT_NOW, 0)]);
+        assert_eq!((world.plants.len(), held(&world, pid, NETTLE_SEED)), (1, 2));
+        world.players.get_mut(&pid).unwrap().grounded = true;
+        let first = world.plants[0].clone();
+        world.plants = (0..crate::sim::planting::MAX_PLANTS_PER_ACCOUNT as u32)
+            .map(|i| crate::sim::planting::ServerPlant { id: i, pos: first.pos + Vec3::X * (10.0 + i as f32), ..first.clone() })
+            .collect();
+        world.pending_notices.clear();
+        sow(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_PLANT_LIMIT, 0)]);
+        assert_eq!(held(&world, pid, NETTLE_SEED), 2);
+    }
+
+    #[test]
+    fn a_wild_plant_sometimes_gives_a_seed_of_its_own() {
+        let (mut world, _, _) = gatherer();
+        // The drop tables of the wild nettle and mushroom; coral's has no seed.
+        let seeds: Vec<_> = (0..200).filter_map(|_| world.roll_wild_seed(3003)).collect();
+        assert!((20..=60).contains(&seeds.len()), "{}", seeds.len());
+        assert!(seeds.iter().all(|&seed| seed == NETTLE_SEED));
+        assert!((0..200).filter_map(|_| world.roll_wild_seed(3001)).all(|seed| seed == 50036));
+        let coral = world.tables.cut_plants.iter().find(|plant| plant.id == ResourceNodeKind::Coral.plant_id().unwrap());
+        let coral = coral.unwrap().drop_id;
+        assert!((0..200).all(|_| world.roll_wild_seed(coral).is_none()));
+    }
+
+    #[test]
+    fn a_plant_survives_save_and_reload() {
+        use crate::config::{BaseSaveData, SavedPlant};
+        let dir = save_file("plants").with_extension("d");
+        let (path, _) = left_base(&dir);
+        let (mut world, pid, _) = enter_base(&dir);
+        let pos = world.structures[0].pos + Vec3::X * 20.0;
+        let account = world.players[&pid].account_name.clone();
+        world.plants.push(crate::sim::planting::ServerPlant { id: 1, account, row: NETTLE_CROP, pos, grow_secs: 99.5 });
+        world.save_base(pid).unwrap();
+        let saved = SavedPlant { map_id: BASE_MAP_ID, row: NETTLE_CROP, x: pos.x, y: pos.y, z: pos.z, grow_secs: 100 };
+        assert_eq!(BaseSaveData::load_from_disk(&path).unwrap().plants, std::slice::from_ref(&saved));
+
+        // A session of another map keeps it and adds its own.
+        let (mut battle, rival) = session_on(1);
+        battle.data_dir = dir.clone();
+        battle.import_saved_base(&BaseSaveData::load_from_disk(&path).unwrap()).unwrap();
+        assert!(battle.plants.is_empty());
+        let account = battle.players[&rival].account_name.clone();
+        battle.plants.push(crate::sim::planting::ServerPlant { id: 2, account, row: 11, pos, grow_secs: 0.0 });
+        battle.autosave(rival);
+        let kept = BaseSaveData::load_from_disk(&path).unwrap().plants;
+        assert_eq!(kept.iter().map(|plant| (plant.map_id, plant.row)).collect::<Vec<_>>(), [(1, 11), (BASE_MAP_ID, NETTLE_CROP)]);
+
+        let (world, pid, _) = enter_base(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(world.plants.len(), 1);
+        assert_eq!(
+            (world.plants[0].row, world.plants[0].pos, world.plants[0].grow_secs, &world.plants[0].account),
+            (NETTLE_CROP, pos, 100.0, &world.players[&pid].account_name),
+        );
     }
 }

@@ -2848,6 +2848,14 @@ pub struct CutPlantCfgEntry {
     /// The `cfg.DropItemCfg` table it gives.
     #[serde(default)]
     pub drop_id: i32,
+    /// Seconds from seed to harvest; -1 for a wild plant.
+    #[serde(default)]
+    pub grown_up_time: i32,
+    /// The models of the grown plant and of the sown one, as bundle paths.
+    #[serde(default)]
+    pub grown_up_model: String,
+    #[serde(default)]
+    pub seed_model: String,
 }
 
 /// A breakable box or barrel of `cfg.BoxCfg.json`.

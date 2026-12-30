@@ -177,7 +177,7 @@ impl ServerWorld {
     }
 
     /// Whether the segment meets terrain or a structure more than `slack` short of its end.
-    fn is_blocked(&self, from: Vec3, to: Vec3, slack: f32) -> bool {
+    pub(crate) fn is_blocked(&self, from: Vec3, to: Vec3, slack: f32) -> bool {
         let reach = from.distance(to) - slack;
         let Ok(direction) = Dir3::new(to - from) else {
             return false;
@@ -283,9 +283,17 @@ impl ServerWorld {
             Some(pid),
         );
         let veh_hit = crate::world_physics::raycast_vehicles(ray, reach, &self.vehicles);
-        let Some(hit) =
-            crate::world_physics::resolve_world_or_vehicle_hit(world_hit, veh_hit, &self.vehicles)
-        else {
+        let hit = crate::world_physics::resolve_world_or_vehicle_hit(world_hit, veh_hit, &self.vehicles);
+        // A plant in front of whatever else the swing would meet takes it.
+        if !swimming
+            && let Some((plant, distance, point)) = self.plant_on_ray(ray, reach)
+            && hit.as_ref().is_none_or(|hit| distance <= origin.distance(hit.point))
+        {
+            self.cut_plant(pid, plant);
+            self.pending_effects.push(NetEffectBroadcast { effect_id: 4, pos: point.to_array(), yaw: 0.0, target_player_id: 0 });
+            return;
+        }
+        let Some(hit) = hit else {
             return;
         };
         use crate::world_physics::WorldHitTarget;
@@ -504,6 +512,12 @@ impl ServerWorld {
             .filter(|enemy| enemy.hp > 0)
             .filter_map(|enemy| Some((enemy.id, share(enemy.closest_point(point), enemy.center())?)))
             .collect();
+        let plants: Vec<u32> = self
+            .plants
+            .iter()
+            .filter(|plant| share(plant.pos, plant.pos + Vec3::Y * 0.4).is_some())
+            .map(|plant| plant.id)
+            .collect();
 
         let source = DamageSource { kind: DamageKind::Blast, ..Self::gun_source(pid, &shot, None) };
         let role = self.gun_stats.role_factor(shot.ammo_id).unwrap_or(1.0);
@@ -517,6 +531,7 @@ impl ServerWorld {
         for (id, share) in enemies {
             self.hit_enemy(source, id, scaled_damage(damage, 1.0, share));
         }
+        self.burn_plants(pid, &plants);
         // [designed] A rocket gathers the node it goes off on.
         let struck = self
             .nodes

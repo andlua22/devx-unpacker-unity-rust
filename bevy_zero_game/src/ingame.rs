@@ -5,7 +5,7 @@
 //!   (`diji_lv1..gongzuotai_lv1`), tier upgrades (`Lv.1..Lv.5`), hinged doors (`[E]`), crafting
 //!   (`[Tab]`), and hitscan combat + VFX tracers (`Pure Bevy 0.20`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::ClearColorConfig;
@@ -331,6 +331,7 @@ impl Plugin for InGamePlugin {
             ))
             .add_systems(Update, (
                 sync_resource_nodes_system,
+                sync_plant_visuals,
                 hide_felled_scene_nodes,
                 hide_node_helpers_system,
                 sync_replicated_structures_system,
@@ -363,6 +364,7 @@ impl Plugin for InGamePlugin {
                     handle_ingame_hotkeys_and_actions,
                     crate::weapons::sync_active_equipment.in_set(crate::weapons::ResolveEquipment),
                     sync_resource_nodes_system,
+                    sync_plant_visuals,
                     hide_felled_scene_nodes,
                     hide_node_helpers_system,
                     sync_replicated_structures_system,
@@ -1085,7 +1087,10 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.learned_drawings = progress.learned_drawings.iter().map(|&id| i32::from(id)).collect();
     }
     if let Some((code, arg)) = ctx.client.notice.take() {
-        use crate::net::protocol::{NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
+        use crate::net::protocol::{
+            NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
+            NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED, NOTICE_SEED_UNSUPPORTED,
+        };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
             NOTICE_CRATE_LOCKED => Some(ctx.l10n.tr("解锁倒计时 {0}分{1}秒")
@@ -1093,6 +1098,25 @@ fn handle_ingame_hotkeys_and_actions(
                 .replace("{1}", &(arg % 60).to_string())),
             NOTICE_NO_COLLECTOR => Some(ctx.configs.get_string(&ctx.l10n, 1534, &[])),
             NOTICE_NO_FUEL => Some(ctx.configs.get_string(&ctx.l10n, 1535, &[])),
+            // cfg.MultiLanguageCfg: "Cannot plant in this area", "Cannot plant in this state", and
+            // "The plant is not mature yet" with "Maturity time:".
+            NOTICE_CANNOT_PLANT_HERE => Some(ctx.l10n.tr("当前区域不可进行种植").to_string()),
+            NOTICE_CANNOT_PLANT_NOW => Some(ctx.l10n.tr("当前状态不能种植").to_string()),
+            NOTICE_PLANT_GROWING => Some(format!(
+                "{} ({} {}:{:02}:{:02})",
+                ctx.l10n.tr("植物还未成熟，不能采集"),
+                ctx.l10n.tr("成熟时间："),
+                arg / 3600,
+                arg / 60 % 60,
+                arg % 60
+            )),
+            // [designed] The original's lines for these are not known.
+            NOTICE_PLANT_PLANTED => Some("Seed planted".to_owned()),
+            NOTICE_PLANT_LIMIT => Some(format!(
+                "You already have {} plants",
+                crate::sim::planting::MAX_PLANTS_PER_ACCOUNT
+            )),
+            NOTICE_SEED_UNSUPPORTED => Some("This seed cannot be planted yet".to_owned()),
             _ => None,
         };
         if let Some(line) = line {
@@ -2056,6 +2080,49 @@ fn sync_resource_nodes_system(
         ) {
             ec.insert(crate::game_shaders::FoliageWindTarget);
         }
+    }
+}
+
+/// A plant of the server's list, sown or grown.
+#[derive(Component)]
+struct PlantVisual {
+    id: u32,
+    grown: bool,
+}
+
+/// Draws the plants the server sent, with the sown model until a plant is grown.
+fn sync_plant_visuals(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    client: Res<NetClientState>,
+    existing_q: Query<(Entity, &PlantVisual)>,
+) {
+    let mut present = HashSet::new();
+    for (entity, visual) in &existing_q {
+        if client.plants.get(&visual.id).is_some_and(|plant| (plant.grow_secs == 0) == visual.grown) {
+            present.insert(visual.id);
+        } else {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    for plant in client.plants.values().filter(|plant| !present.contains(&plant.id)) {
+        let grown = plant.grow_secs == 0;
+        let tables = crate::sim::tables::GameTables::shared();
+        let Some(model) = crate::sim::planting::plant_model(&tables, plant.row, grown) else {
+            continue;
+        };
+        let scene: Handle<WorldAsset> = asset_server.load(format!("{model}#Scene0"));
+        // [designed] Each plant is turned its own way.
+        let yaw = (plant.id % 16) as f32 * std::f32::consts::FRAC_PI_8;
+        commands.spawn((
+            InGameRoot,
+            DespawnOnExit(AppState::InGame),
+            PlantVisual { id: plant.id, grown },
+            Name::new(format!("Plant_{}", plant.id)),
+            WorldAssetRoot(scene),
+            Visibility::default(),
+            Transform::from_translation(plant.pos).with_rotation(Quat::from_rotation_y(yaw)),
+        ));
     }
 }
 

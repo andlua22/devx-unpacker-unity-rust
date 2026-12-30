@@ -9,6 +9,7 @@ mod gathering;
 pub(crate) mod ids;
 pub(crate) mod loot;
 pub(crate) mod monsters;
+pub(crate) mod planting;
 pub(crate) mod step;
 mod survival;
 pub(crate) mod tables;

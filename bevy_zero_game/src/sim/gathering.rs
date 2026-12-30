@@ -212,10 +212,13 @@ impl ServerWorld {
             return Vec::new();
         };
         let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
-        let mut stacks = roll_drop_table(&self.tables, &self.craft_catalog, row.drop_id, &mut self.loot_rng);
+        let drop_id = row.drop_id;
+        let mut stacks = roll_drop_table(&self.tables, &self.craft_catalog, drop_id, &mut self.loot_rng);
         for stack in &mut stacks {
             stack.1 = stack.1.saturating_mul(gather);
         }
+        // One seed, however much the plant gave.
+        stacks.extend(self.roll_wild_seed(drop_id).map(|seed| (seed, 1)));
         stacks
     }
 }

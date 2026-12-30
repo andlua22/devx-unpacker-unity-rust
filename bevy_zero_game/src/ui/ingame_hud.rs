@@ -1534,6 +1534,10 @@ fn handle_native_battle_panel_clicks(
                             ctx.survival.status_banner = "Used quick-slot supply".to_owned();
                             ctx.survival.status_banner_secs = 2.5;
                         }
+                        // The server answers with a notice.
+                        BagUseOutcome::Planted { item_id } => {
+                            ctx.client.send_bag_action(item_id, BagAction::Use, 1);
+                        }
                         _ => {}
                     }
                 }
@@ -1880,6 +1884,9 @@ fn on_ingame_hud_action(
                     ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                     ctx.survival.status_banner = "Consumed survival supply".to_owned();
                     ctx.survival.status_banner_secs = 3.0;
+                }
+                Some(BagUseOutcome::Planted { item_id }) => {
+                    ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                 }
                 Some(BagUseOutcome::EquippedOptic { .. }) => {
                     ctx.survival.status_banner =

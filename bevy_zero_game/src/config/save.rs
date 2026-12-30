@@ -171,6 +171,21 @@ pub struct SavedVehicle {
     pub yaw: f32,
 }
 
+/// A plant the player sowed.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedPlant {
+    pub map_id: i32,
+    /// The `cfg.CutPlantCfg` row.
+    pub row: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// Seconds left until it is grown. A plant does not grow while its session is closed
+    /// [designed].
+    pub grow_secs: u32,
+}
+
 /// Serializable placed structure entry for offline/local-host base persistence. `part_id` is the
 /// `cfg.BuildPart` row, which names both the shape and the level.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -259,6 +274,8 @@ pub struct BaseSaveData {
     pub player: SavedPlayerState,
     /// On all maps; a session speaks only for those of its own.
     pub deployed_vehicles: Vec<SavedVehicle>,
+    /// On all maps, like the vehicles.
+    pub plants: Vec<SavedPlant>,
 }
 
 impl Default for BaseSaveData {
@@ -280,6 +297,7 @@ impl Default for BaseSaveData {
             learned_drawings: BTreeSet::new(),
             player: SavedPlayerState::default(),
             deployed_vehicles: Vec::new(),
+            plants: Vec::new(),
         }
     }
 }

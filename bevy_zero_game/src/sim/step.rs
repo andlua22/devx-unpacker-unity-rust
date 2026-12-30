@@ -143,6 +143,7 @@ impl ServerWorld {
         let t = self.tick as f32 * dt;
 
         self.step_nodes(dt);
+        self.step_plants(dt);
 
         self.step_loot_drops(dt);
 

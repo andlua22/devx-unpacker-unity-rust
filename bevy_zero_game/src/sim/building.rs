@@ -549,6 +549,20 @@ impl ServerWorld {
             player: p.map_or_else(Default::default, |player| player.kept.clone()),
             // No session sets vehicles out yet.
             deployed_vehicles: Vec::new(),
+            plants: p.map_or_else(Vec::new, |player| {
+                self.plants
+                    .iter()
+                    .filter(|plant| plant.account == player.account_name)
+                    .map(|plant| crate::config::SavedPlant {
+                        map_id: self.terrain.map_id,
+                        row: plant.row,
+                        x: plant.pos.x,
+                        y: plant.pos.y,
+                        z: plant.pos.z,
+                        grow_secs: plant.grow_secs.ceil() as u32,
+                    })
+                    .collect()
+            }),
         }
     }
 
@@ -569,6 +583,7 @@ impl ServerWorld {
             save.deployed_vehicles.extend(
                 previous.deployed_vehicles.into_iter().filter(|vehicle| vehicle.map_id != self.terrain.map_id),
             );
+            save.plants.extend(previous.plants.into_iter().filter(|plant| plant.map_id != self.terrain.map_id));
             if self.terrain.map_id != BASE_MAP_ID && previous.map_id == BASE_MAP_ID {
                 save.map_id = previous.map_id;
                 save.generator_fuel = previous.generator_fuel;
@@ -734,6 +749,9 @@ impl ServerWorld {
                     SavedPlayer { inventory, craft_queue: save.craft_queue.clone(), learned_drawings, kept },
                 );
             }
+        }
+        if let Some(owner) = &save.owner_key {
+            self.restore_plants(&owner.account_name, &save.plants);
         }
         if save.map_id != self.terrain.map_id {
             self.world_rev = self.world_rev.wrapping_add(1);

@@ -592,7 +592,7 @@ impl VThirdPersonCamera {
     }
 }
 
-fn ray_aabb_intersect(
+pub(crate) fn ray_aabb_intersect(
     origin: Vec3,
     dir: Vec3,
     min: Vec3,

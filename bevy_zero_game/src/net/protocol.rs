@@ -16,6 +16,11 @@ pub const MAX_SNAPSHOT_PEERS: usize = 48;
 /// Maximum replicated buildings serialized inside one MTU-bounded `WorldStateSync` packet.
 pub const MAX_SYNC_STRUCTURES: usize = 18;
 
+/// Plants travel in the same list as buildings. This many places of a `StructureSync` are kept
+/// for them, and they also take those that no building fills.
+pub const MAX_SYNC_PLANTS: usize = 11;
+pub const MAX_SYNC_ENTRIES: usize = MAX_SYNC_STRUCTURES + MAX_SYNC_PLANTS;
+
 /// Maximum damaged, still standing, resource node HPs inside one `WorldStateSync` packet, nearest
 /// first. Destroyed nodes travel all at once in `NodesDestroyed`.
 pub const MAX_SYNC_NODES: usize = 48;
@@ -460,6 +465,17 @@ pub const NOTICE_CRATE_LOCKED: u8 = 1;
 pub const NOTICE_NO_COLLECTOR: u8 = 2;
 /// [designed] `Notice` code: the collector has no fuel.
 pub const NOTICE_NO_FUEL: u8 = 3;
+/// [designed] `Notice` codes of planting: the seed is in the ground; no plant can go where the
+/// player aims; the player cannot plant while driving, swimming, lying or in the air.
+pub const NOTICE_PLANT_PLANTED: u8 = 4;
+pub const NOTICE_CANNOT_PLANT_HERE: u8 = 5;
+pub const NOTICE_CANNOT_PLANT_NOW: u8 = 6;
+/// [designed] `Notice` code: the account has as many plants as it may; `arg` is not used.
+pub const NOTICE_PLANT_LIMIT: u8 = 7;
+/// [designed] `Notice` code: the seed is of a plant that this port does not grow yet.
+pub const NOTICE_SEED_UNSUPPORTED: u8 = 8;
+/// [designed] `Notice` code: the plant is not grown; `arg` is the seconds left.
+pub const NOTICE_PLANT_GROWING: u8 = 9;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]
@@ -1347,7 +1363,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
         } => {
             out.push(24);
             out.extend_from_slice(&world_rev.to_le_bytes());
-            let count = structures.len().min(MAX_SYNC_STRUCTURES);
+            let count = structures.len().min(MAX_SYNC_ENTRIES);
             out.push(count as u8);
             for s in &structures[..count] {
                 out.extend_from_slice(&s.id.to_le_bytes());
@@ -2052,9 +2068,9 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
         24 => {
             let world_rev = read_u32(&mut cur)?;
             let count = usize::from(read_u8(&mut cur)?);
-            if count > MAX_SYNC_STRUCTURES {
+            if count > MAX_SYNC_ENTRIES {
                 return Err(format!(
-                    "sync structure count {count} exceeds {MAX_SYNC_STRUCTURES}"
+                    "sync structure count {count} exceeds {MAX_SYNC_ENTRIES}"
                 ));
             }
             let mut structures = Vec::with_capacity(count);
@@ -2966,7 +2982,7 @@ mod tests {
     fn structure_sync_at_capacity() -> PacketKind {
         PacketKind::StructureSync {
             world_rev: u32::MAX,
-            structures: (0..MAX_SYNC_STRUCTURES as u32)
+            structures: (0..MAX_SYNC_ENTRIES as u32)
                 .map(|id| NetStructureDto {
                     id: u32::MAX - id,
                     owner_id: u16::MAX,
@@ -3027,7 +3043,7 @@ mod tests {
 
     #[test]
     fn both_sync_packets_at_capacity_stay_under_the_mtu() {
-        for (kind, bytes) in [(world_state_sync_at_capacity(), 681), (structure_sync_at_capacity(), 682)] {
+        for (kind, bytes) in [(world_state_sync_at_capacity(), 681), (structure_sync_at_capacity(), 1089)] {
             let packet = PacketEnvelope { seq: 12, kind };
             let encoded = encode_packet(&packet);
             assert_eq!(encoded.len(), bytes);
@@ -3041,7 +3057,7 @@ mod tests {
         };
         assert_eq!(decode_packet(&encode_packet(&empty)).unwrap(), empty);
         let mut oversized = encode_packet(&empty);
-        oversized[15] = MAX_SYNC_STRUCTURES as u8 + 1;
+        oversized[15] = MAX_SYNC_ENTRIES as u8 + 1;
         assert!(decode_packet(&oversized).unwrap_err().contains("sync structure count"));
     }
 

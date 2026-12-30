@@ -54,6 +54,8 @@ pub enum BagUseOutcome {
     Healed { item_id: i32 },
     LearnedDrawing { drawing_id: i32 },
     Consumed { item_id: i32 },
+    /// A seed, which the server plants in front of the player.
+    Planted { item_id: i32 },
     EquippedOptic { item_id: i32 },
     EquippedGun { item_id: i32, slot: usize },
 }
@@ -745,6 +747,11 @@ impl BagMgr {
             });
         }
         let item_cfg = configs.item_cfgs.iter().find(|i| i.id == cur.item_id);
+        if item_cfg.and_then(crate::sim::planting::seed_row).is_some() {
+            return Some(BagUseOutcome::Planted {
+                item_id: cur.item_id,
+            });
+        }
         // The server works out the amount from the player's own maximum HP.
         if item_cfg.and_then(|item| crate::settings::medicine_heal(item, 100)).is_some() {
             return Some(BagUseOutcome::Healed {
@@ -775,6 +782,7 @@ impl BagMgr {
             || crate::weapons::supported_gun(item_id)
             || cfg.is_some_and(|c| c.item_type == 13 && c.child_type == 13)
             || cfg.is_some_and(|c| c.can_use)
+            || cfg.and_then(crate::sim::planting::seed_row).is_some()
             || matches!(item_id, 55101 | 55102)
     }
 }
@@ -923,5 +931,17 @@ mod tests {
         bag.sync_from_inventory(&BTreeMap::from([(55101, 10), (50001, 1100)]), &configs);
         assert_eq!(bag.coffer_slots[0].as_ref().map(|it| it.num), Some(600));
         assert_eq!(bag.bag_slots[1].as_ref().map(|it| it.num), Some(500));
+    }
+
+    #[test]
+    fn a_seed_can_be_used_from_the_bag() {
+        let (configs, catalog) = test_configs_and_catalog();
+        let mut bag = BagMgr::default();
+        bag.bag_slots[0] = Some(BagItem {
+            ins_id: 1, item_id: 50035, num: 2, durability: 0.0, max_durability: 0.0, ammo_in_mag: 0, is_binding: false,
+        });
+        bag.selected = Some(BagSelection { zone: BagZone::Bag, index: 0 });
+        assert!(BagMgr::can_use_item(50035, catalog.item(50035), &catalog));
+        assert_eq!(bag.use_selected(&configs, &catalog), Some(BagUseOutcome::Planted { item_id: 50035 }));
     }
 }

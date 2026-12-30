@@ -1238,8 +1238,15 @@ fn handle_weapon_and_gun_input_system(
                 let peers: Vec<_> = ctx.client.visible_peers.values().filter_map(|state| state.hitbox()).collect();
                 let ray = Ray3d::new(cam_tf.translation, cam_tf.forward());
                 let nodes = crate::world_physics::with_hps(shared.base_nodes.along(ray, 95.0), &ctx.client.damaged_node_hps);
-                let aim_point = raycast_world(terrain, &structures, &nodes, &enemies, &peers, ray, 95.0, ctx.client.local_player_id)
-                    .map_or_else(|| ray.get_point(95.0), |hit| hit.point);
+                let hit = raycast_world(terrain, &structures, &nodes, &enemies, &peers, ray, 95.0, ctx.client.local_player_id)
+                    .map(|hit| hit.point);
+                // A swing aimed at a plant goes to the plant, not to the ground behind it.
+                let reached = hit.map_or(95.0, |point| ray.origin.distance(point));
+                let plant = ctx.client.plants.values()
+                    .filter_map(|plant| crate::sim::planting::plant_distance(plant.pos, ray, reached))
+                    .min_by(f32::total_cmp)
+                    .map(|distance| ray.get_point(distance));
+                let aim_point = plant.or(hit).unwrap_or_else(|| ray.get_point(95.0));
                 let origin = crate::world_physics::hand_origin(av_tf.translation, pc.prone_toggled, pc.crouch_toggled);
                 let direction = (aim_point - origin).normalize_or_zero();
                 ctx.client.send_world_op(crate::net::protocol::OP_MELEE_SWING, 0, tool_code, 0, direction);

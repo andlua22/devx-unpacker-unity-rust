@@ -30,6 +30,9 @@ impl ServerWorld {
     }
 
     pub(crate) fn bag_use(&mut self, pid: u16, item_id: i32) {
+        if self.craft_catalog.item(item_id).and_then(crate::sim::planting::seed_row).is_some() {
+            return self.plant_seed(pid, item_id);
+        }
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
