@@ -6396,6 +6396,18 @@ mod tests {
     }
 
     #[test]
+    fn no_seed_goes_where_a_felled_tree_comes_back() {
+        use crate::net::protocol::NOTICE_CANNOT_PLANT_HERE;
+        let (mut world, address, pid) = sower();
+        let mut stump = node_ahead(1, ResourceNodeKind::PineTree, 1.2);
+        stump.hp = 0;
+        world.nodes = vec![stump].into();
+        sow(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLANT_HERE, 0)]);
+        assert_eq!((world.plants.len(), held(&world, pid, NETTLE_SEED)), (0, 1));
+    }
+
+    #[test]
     fn a_wild_plant_sometimes_gives_a_seed_of_its_own() {
         let (mut world, _, _) = gatherer();
         // The drop tables of the wild nettle and mushroom; coral's has no seed.

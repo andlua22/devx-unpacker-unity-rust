@@ -155,7 +155,8 @@ impl ServerWorld {
                     && low_corner.y < spot.y + PLANT_HEIGHT_M
                     && high_corner.y > spot.y - 0.5
             })
-            && !self.nodes.near(spot.xz(), 0.5).any(|node| node.hp > 0 && node.closest_point(low).distance(low) < 0.5)
+            // A felled tree or a mined ore comes back where it stood.
+            && !self.nodes.near(spot.xz(), 0.5).any(|node| node.closest_point(low).distance(low) < 0.5)
             && !self.is_blocked(hand, low, 0.0)
     }
 
