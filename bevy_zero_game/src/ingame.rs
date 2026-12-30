@@ -47,6 +47,7 @@ use crate::sim::building::next_tier;
 use crate::sim::{node_tool, swing_reach};
 use crate::weapons::swing_tool;
 use crate::sim::ids::part_id;
+use crate::sim::tables::GameTables;
 use crate::scene_objects::{MapSceneObjectsDb, StreamedSceneObject};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
@@ -2001,7 +2002,21 @@ fn handle_ingame_hotkeys_and_actions(
                 )
             } else {
                 action = false;
-                match hit.map(|h| (h.dist, h.target)) {
+                // A plant under the crosshair, in front of whatever else the ray meets.
+                let reached = hit.map_or(22.0, |hit| hit.dist.min(22.0));
+                let plant_line = crate::sim::planting::nearest_plant(&ctx.client.plants, look_ray, reached)
+                    .and_then(|(id, distance)| Some((ctx.client.plants.get(&id)?, distance)))
+                    .map(|(plant, distance)| {
+                        let name = GameTables::shared().cut_plants.iter().find(|row| row.id == plant.row)
+                            .map_or_else(|| "Plant".to_owned(), |row| ctx.l10n.tr(&row.name).to_string());
+                        let origin = crate::world_physics::hand_origin(player_pos, pc_prone, pc_crouch);
+                        let reach = swing_reach(swing_tool(active_item, ctx.survival.in_water));
+                        let meets = Dir3::new(look_ray.get_point(distance) - origin).is_ok_and(|aim| {
+                            crate::sim::planting::nearest_plant(&ctx.client.plants, Ray3d::new(origin, aim), reach).is_some()
+                        });
+                        plant_prompt(&name, plant.grow_secs, active_item, meets, &key(21))
+                    });
+                match plant_line.is_none().then(|| hit.map(|h| (h.dist, h.target))).flatten() {
                     Some((d, WorldHitTarget::Vehicle(vid))) if d <= 32.0 => {
                         let v_lbl = ctx
                             .client
@@ -2064,7 +2079,7 @@ fn handle_ingame_hotkeys_and_actions(
                     Some((d, WorldHitTarget::Player(pid))) if d <= 80.0 && crate::settings::setting_value(&ctx.profile, "OpenNameKey") > 0.5 => {
                         format!("[{}] Fire at Player #{pid} ({d:.0}m)", key(21))
                     }
-                    _ => String::new(),
+                    _ => plant_line.unwrap_or_default(),
                 }
             };
             ctx.survival.action_prompt = action;
@@ -3589,6 +3604,19 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
     app.world_mut().spawn((ArenaFollowCamera::new(avatar, 0.0, 0.0, 6.0), camera));
 }
 
+/// What the prompt says of a planted seed: when it ripens, then how to take it. Only a swing
+/// harvests; a bullet destroys a plant. The words are [designed].
+fn plant_prompt(name: &str, grow_secs: u32, held: HotbarItem, meets: bool, fire_key: &str) -> String {
+    if grow_secs > 0 {
+        let (hours, minutes, seconds) = (grow_secs / 3600, grow_secs / 60 % 60, grow_secs % 60);
+        return format!("{name} - ripe in {hours}:{minutes:02}:{seconds:02}");
+    }
+    if matches!(held, HotbarItem::Firearm(_) | HotbarItem::QuickItem(_)) {
+        return format!("{name} - ripe, harvest it with a swing");
+    }
+    node_prompt(name, None, held, meets, fire_key)
+}
+
 /// What the prompt says of the resource node under the crosshair. `missing` is the tool the
 /// node takes and `held` is not; `meets` is whether a swing from here reaches it. A bullet
 /// gathers from afar, so a gun needs no step closer. The two refusals are [designed].
@@ -3619,6 +3647,15 @@ mod tests {
         assert_eq!(say(Some("Refined Axe"), Firearm(52001), true), "Iron Mine - needs Refined Axe");
         assert!(node_tool(crate::world_physics::ResourceNodeKind::TitaniumOre).is_some());
         assert_eq!(node_tool(crate::world_physics::ResourceNodeKind::IronOre), None);
+    }
+
+    #[test]
+    fn a_plant_prompt_says_when_it_ripens_and_never_offers_a_shot() {
+        use HotbarItem::{Firearm, Hammer};
+        assert_eq!(plant_prompt("Wheat", 1798, Hammer, true, "Mouse 1"), "Wheat - ripe in 0:29:58");
+        assert_eq!(plant_prompt("Wheat", 0, Hammer, true, "Mouse 1"), "[Mouse 1] Harvest Wheat");
+        assert_eq!(plant_prompt("Wheat", 0, Hammer, false, "Mouse 1"), "Wheat - walk closer to harvest");
+        assert_eq!(plant_prompt("Wheat", 0, Firearm(52001), true, "Mouse 1"), "Wheat - ripe, harvest it with a swing");
     }
 
     #[test]
