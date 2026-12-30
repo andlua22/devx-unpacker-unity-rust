@@ -206,6 +206,17 @@ mod tests {
     }
 
     #[test]
+    fn the_two_infected_bodies_are_the_models_their_rows_name() {
+        let tables = GameTables::shared();
+        for kind in [EnemyKind::Infected, EnemyKind::ArmoredInfected] {
+            let row = tables.monsters.iter().find(|row| row.id == monster_ref(kind).id).unwrap();
+            assert_eq!(row.model_path, format!("role/{}", kind.glb_stem()), "{kind:?}");
+            let model = crate::config::resolve_assets_root().join(format!("models/{}.glb", kind.glb_stem()));
+            assert!(model.is_file(), "{model:?}");
+        }
+    }
+
+    #[test]
     fn every_monster_ref_exists_in_its_table() {
         let tables = GameTables::shared();
         for kind in [

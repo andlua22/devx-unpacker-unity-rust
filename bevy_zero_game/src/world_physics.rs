@@ -827,8 +827,9 @@ impl EnemyKind {
 
     pub fn glb_stem(self) -> &'static str {
         match self {
-            Self::Infected => "monster_xlt_01",
-            Self::ArmoredInfected => "boss_gangkoushouling_01_b",
+            // The bodies cfg.MonsterCfg 1000 and 1004 name, `sim::ids::monster_ref`'s rows.
+            Self::Infected => "npc_js_1",
+            Self::ArmoredInfected => "npc_js_6",
             Self::PortBossMech => "boss_gangkoushouling_01",
             Self::BossHelicopter => "npc_wuzhuangzhishengji_1",
             Self::BossTank => "npc_boss_1",
@@ -854,10 +855,10 @@ impl EnemyKind {
         matches!(self, Self::BossHelicopter)
     }
 
+    /// [designed] The boxes that shots, blows and blasts meet.
     pub fn collider_radius(self) -> f32 {
         match self {
-            Self::Infected => 0.50,
-            Self::ArmoredInfected => 0.72,
+            Self::Infected | Self::ArmoredInfected => 0.50,
             Self::PortBossMech => 1.35,
             Self::BossHelicopter => 2.60,
             Self::BossTank => 2.50,
@@ -866,8 +867,7 @@ impl EnemyKind {
 
     pub fn collider_height(self) -> f32 {
         match self {
-            Self::Infected => 1.85,
-            Self::ArmoredInfected => 2.25,
+            Self::Infected | Self::ArmoredInfected => 1.85,
             Self::PortBossMech => 3.60,
             Self::BossHelicopter => 3.80,
             Self::BossTank => 3.50,

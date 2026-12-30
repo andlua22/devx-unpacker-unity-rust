@@ -2662,7 +2662,6 @@ fn sync_replicated_enemies_system(
             (!matches!(rep.kind, EnemyKind::BossHelicopter | EnemyKind::BossTank))
                 .then(|| asset_server.load(asset_path.clone()));
         let scale = match rep.kind {
-            EnemyKind::ArmoredInfected => 1.15,
             EnemyKind::BossTank => 0.82,
             _ => 1.0,
         };
