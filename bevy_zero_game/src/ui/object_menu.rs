@@ -9,12 +9,16 @@ use crate::ingame::{DEMOLISH_TAG, DemolishAsked, ObjectMenuAsked};
 use crate::net::protocol::{OP_DEMOLISH_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_TOGGLE_DOOR};
 use crate::ported::runtime::{ClosePorted, Modal, Modals};
 use crate::ui::alert_box::MessageBoxState;
+use crate::ui::panel_loader::fit_text_font_px;
 use crate::world_physics::ReplicatedStructure;
 
 /// The menu's name on the modal stack.
 pub(crate) const OBJECT_MENU: &str = "ObjectMenu";
 /// "Confirm demolition?" [cfg.Strings]
 const CONFIRM_DEMOLISH: i32 = 340;
+/// `txt_aimedBtnsTopName`: its font size and its box. [observed BattlePanel]
+const TITLE_PX: f32 = 27.0;
+const TITLE_BOX: Vec2 = Vec2::new(225.0, 42.0);
 
 /// One row of the menu. Which rows a structure has is not known from the
 /// original, whose server side fills them. [DESIGNED]
@@ -170,6 +174,7 @@ pub(super) fn update_object_menu(
     names: Res<RowNames>,
     mut menu: ResMut<ObjectMenu>,
     mut texts: Query<&mut Text>,
+    mut fonts: Query<&mut TextFont>,
     mut visibility: Query<&mut Visibility>,
     mut layout: Query<&mut Node>,
 ) {
@@ -189,7 +194,16 @@ pub(super) fn update_object_menu(
         }
     };
     if let (Some(part), Some(title)) = (part, panel.object.title) {
-        write(title, structure_name(part, &configs, &l10n));
+        let name = structure_name(part, &configs, &l10n);
+        // The original cuts off what does not fit; a long name is made smaller here,
+        // so that it neither covers the first row nor loses a word. [DESIGNED]
+        let px = FontSize::Px(fit_text_font_px(&name, TITLE_PX, TITLE_BOX.x, TITLE_BOX.y));
+        if let Ok(mut font) = fonts.get_mut(title)
+            && font.font_size != px
+        {
+            font.font_size = px;
+        }
+        write(title, name);
     }
     let mut shown = Vec::new();
     for (index, &(node, label, ref parts)) in panel.object.rows.iter().enumerate() {
@@ -457,6 +471,30 @@ mod tests {
         rows.iter()
             .map(|(_, _, parts)| parts.iter().copied().filter(takes_a_click).collect())
             .collect()
+    }
+
+    #[test]
+    fn a_long_name_is_made_small_enough_for_the_title() {
+        let title_px = |name: &str| {
+            let mut app = column_app(&[part(BuildPieceKind::Wall, 1, false)]);
+            app.world_mut().resource_mut::<GameConfigs>().item_cfgs.push(crate::config::ItemCfgEntry {
+                id: part_id(BuildPieceKind::Wall, 1),
+                name: name.to_owned(),
+                ..Default::default()
+            });
+            app.world_mut().resource_mut::<ObjectMenu>().open_on = Some(1);
+            app.update();
+            let mut columns = app.world_mut().query::<&OperatesPanel>();
+            let title = columns.single(app.world()).unwrap().object.title.unwrap();
+            assert_eq!(app.world().get::<Text>(title).unwrap().0, name);
+            app.world().get::<TextFont>(title).unwrap().font_size
+        };
+        assert_eq!(title_px("Wall"), FontSize::Px(TITLE_PX));
+        let FontSize::Px(long) = title_px("Deep Refining Device") else {
+            panic!("a size in pixels");
+        };
+        // One line of it is no wider than the box.
+        assert!(long < 19.0, "{long}");
     }
 
     #[test]

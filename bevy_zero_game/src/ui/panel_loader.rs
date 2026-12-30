@@ -1180,7 +1180,7 @@ fn estimate_single_line_width(text: &str, font_size: f32) -> f32 {
     units * font_size.max(8.0)
 }
 
-fn fit_text_font_px(text: &str, base_px: f32, orig_w: f32, orig_h: f32) -> f32 {
+pub(super) fn fit_text_font_px(text: &str, base_px: f32, orig_w: f32, orig_h: f32) -> f32 {
     let mut px = base_px;
     if orig_w <= 24.0 || orig_h <= 10.0 {
         return px;
