@@ -41,7 +41,12 @@ pub struct BattleLoadState {
     music: Option<Handle<AudioSource>>,
     ready_secs: f32,
     grounded_frame: bool,
+    waited_secs: f32,
+    stall_reported: bool,
 }
+
+/// After this long on the loading screen the log says what is still missing. [designed]
+const STALL_REPORT_SECS: f32 = 30.0;
 
 pub struct BattlePlugin;
 
@@ -216,6 +221,18 @@ fn monitor_battle_loading(
         && large_scene_ready
         && avatar_ready && terrain.is_some();
     load.advance(connected, resources_ready, time.delta_secs());
+    if load.stalled(time.delta_secs()) {
+        // Nothing ends such a wait, so this is what a report of it has to go on.
+        warn!(
+            "Battle.Loading: not ready after {STALL_REPORT_SECS} s: link {:?}, player {}, assets {completed}/{required}, \
+             terrain chunks {}, terrain images pending {}, large scene {large_scene_ready}, avatar {avatar_ready}, collider {}",
+            client.phase,
+            client.local_player_state().is_some(),
+            terrain_roots.len(),
+            native_terrain.pending_count,
+            terrain.is_some(),
+        );
+    }
     if load.phase == BattleLoadPhase::Grounding && !load.grounded_frame {
         if let Some(terrain) = terrain.as_deref() && let Ok(mut transform) = queries.avatar.single_mut() {
             transform.translation.y = terrain.ground_y(transform.translation.x, transform.translation.z);
@@ -229,6 +246,14 @@ fn monitor_battle_loading(
 }
 
 impl BattleLoadState {
+    /// True once, when the loading screen has stood too long.
+    fn stalled(&mut self, delta_secs: f32) -> bool {
+        self.waited_secs += delta_secs;
+        let report = !self.stall_reported && self.waited_secs >= STALL_REPORT_SECS;
+        self.stall_reported |= report;
+        report
+    }
+
     fn advance(&mut self, connected: bool, resources_ready: bool, delta_secs: f32) {
         if !connected || !resources_ready {
             self.ready_secs = 0.0;
@@ -260,6 +285,14 @@ mod tests {
         load.advance(true, true, 0.06);
         assert_eq!(load.phase, BattleLoadPhase::Grounding);
         assert!(!load.grounded_frame);
+    }
+
+    #[test]
+    fn a_long_wait_is_reported_once() {
+        let mut load = BattleLoadState::default();
+        assert!(!load.stalled(STALL_REPORT_SECS - 1.0));
+        assert!(load.stalled(2.0));
+        assert!(!load.stalled(STALL_REPORT_SECS));
     }
 
     #[test]
