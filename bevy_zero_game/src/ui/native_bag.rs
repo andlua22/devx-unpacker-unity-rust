@@ -307,14 +307,10 @@ pub(super) fn prepare_bag_page(doc: &mut UiPanelDoc) -> Result<PreparedBagPage, 
                     if let Some(desc_txt) = find_panel_node_mut(child, "txt_desc_desc") {
                         desc_txt.canvas_rect = [840.0, 534.0, 582.0, 200.0];
                         desc_txt.canvas_render_rect = None;
-                        if let Some(UiPanelGraphicDto::Text {
-                            ref mut font_size,
-                            ref mut best_fit,
-                            ..
-                        }) = desc_txt.graphic
-                        {
-                            *font_size = 26.0;
-                            *best_fit = false;
+                        // The prefab's size stays. Its stand-in text, one unbroken Chinese
+                        // run, would shrink the label to 10 px when the panel is spawned.
+                        if let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = desc_txt.graphic {
+                            text.clear();
                         }
                     }
                 } else if child.name == "Image" {
@@ -1124,6 +1120,22 @@ pub(super) fn update_bag_panel(
 mod tests {
     use super::*;
     use crate::ui::panel_loader::load_ui_panel_doc;
+
+    #[test]
+    fn the_item_description_keeps_the_prefab_s_text_size() {
+        let mut doc = load_ui_panel_doc("ui_panels/BagAndBuildPanel.json").unwrap();
+        prepare_bag_page(&mut doc).unwrap();
+        // The weapon and equipment pages have labels of the same name; the popup's is meant.
+        let popup = find_panel_node_mut(&mut doc.root, "m_desc").unwrap();
+        let label = find_panel_node_mut(popup, "txt_desc_desc").unwrap();
+        let Some(UiPanelGraphicDto::Text { text, font_size, best_fit, .. }) = &label.graphic else {
+            panic!("the description is not a text");
+        };
+        assert_eq!((*font_size, *best_fit), (28.0, false));
+        // The size the panel spawner gives the label, which follows its stand-in text.
+        let [_, _, w, h] = label.canvas_rect;
+        assert_eq!(crate::ui::panel_loader::fit_text_font_px(text, *font_size, w, h), 28.0);
+    }
 
     #[test]
     fn the_merge_button_does_not_read_craft() {
