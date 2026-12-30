@@ -419,6 +419,17 @@ mod tests {
         CraftCatalog::load_default().unwrap()
     }
 
+    /// The model the client loads for a crate is the one its row names.
+    #[test]
+    fn the_airdrop_crates_show_the_model_of_their_rows() {
+        let tables = GameTables::shared();
+        for box_id in [SUPER_AIRDROP_BOX, FLARE_LOW_SUPPLY_BOX] {
+            let row = tables.air_drop_boxes.iter().find(|row| row.id == box_id).unwrap();
+            let kind = airdrop_crate(row, Vec3::ZERO).kind;
+            assert_eq!(row.model, format!("model/{}.ab", kind.glb_stem()));
+        }
+    }
+
     /// The tables of the boxes and of the airdrop crates.
     fn crate_tables() -> Vec<i32> {
         let tables = GameTables::shared();

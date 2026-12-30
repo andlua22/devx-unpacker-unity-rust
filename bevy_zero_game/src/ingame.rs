@@ -50,6 +50,7 @@ use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
 use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
+    LootDropKind,
     BASE_MAP_ID, BuildPieceKind, EnemyKind, ReplicatedEnemy,
     NodeField, TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
     generate_default_resource_nodes, raycast_vehicles, raycast_world, remove_barred_nodes, scene_node_ids,
@@ -181,6 +182,8 @@ pub(crate) struct SpawnedEnemyVisual {
 struct SpawnedLootVisual {
     id: u16,
     base_y: f32,
+    /// A sack bobs and turns [designed]; a crate stands still.
+    floats: bool,
 }
 
 #[derive(Resource)]
@@ -2713,8 +2716,10 @@ fn sync_replicated_loot_drops_system(
             present.insert(loot.id, entity);
             tf.translation.x = rep.pos.x;
             tf.translation.z = rep.pos.z;
-            tf.translation.y = loot.base_y + 0.14 + (t * 2.4 + f32::from(loot.id)).sin() * 0.08;
-            tf.rotate_y(time.delta_secs() * 1.1);
+            if loot.floats {
+                tf.translation.y = loot.base_y + 0.14 + (t * 2.4 + f32::from(loot.id)).sin() * 0.08;
+                tf.rotate_y(time.delta_secs() * 1.1);
+            }
         } else {
             commands.entity(entity).try_despawn();
         }
@@ -2732,16 +2737,18 @@ fn sync_replicated_loot_drops_system(
             .map(|p| p.asset_path.clone())
             .unwrap_or_else(|| format!("models/{stem}.glb"));
         let h: Handle<WorldAsset> = asset_server.load(format!("{asset_path}#Scene0"));
+        let sack = matches!(rep.kind, LootDropKind::DropSack | LootDropKind::DeathBox);
         commands.spawn((
             InGameRoot,
             DespawnOnExit(AppState::InGame),
             SpawnedLootVisual {
                 id,
                 base_y: rep.pos.y,
+                floats: sack,
             },
             Name::new(format!("LootDrop_{stem}_{id}")),
             WorldAssetRoot(h),
-            Transform::from_translation(rep.pos + Vec3::Y * 0.14),
+            Transform::from_translation(rep.pos + Vec3::Y * if sack { 0.14 } else { 0.0 }),
         ));
     }
 }

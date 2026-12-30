@@ -986,8 +986,8 @@ impl LootDropKind {
         match self {
             // [DESIGNED] a death box looks like a sack for now.
             Self::DropSack | Self::DeathBox => "wupin_madai_low",
-            Self::NormalCrate => "normalbox",
-            Self::SeniorCrate => "seniorbox",
+            // [observed cfg.AirDropBoxCfg] `model` of rows 2 and 20, which the two crates are.
+            Self::NormalCrate | Self::SeniorCrate => "project_wuzixiang_xiao",
         }
     }
 }
