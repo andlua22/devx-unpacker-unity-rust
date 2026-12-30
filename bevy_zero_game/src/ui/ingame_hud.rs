@@ -504,8 +504,9 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
 /// virtual joysticks/buttons (`m_TouchPad`, `yaogan`, `Shoot`, `m_swimPanel`, etc.), damage flashes,
 /// inactive status banners, and initializes hotbar slots `m_Item1..m_Item7` + vitals sliders.
 pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
-    // These take their click on a child image, which the whitelist does not name.
-    for name in ["btn_setting", "btn_quckChat"] {
+    // These take their click on a child image, which the whitelist does not name. The Skin
+    // button is also written as not interactable.
+    for name in ["btn_setting", "btn_quckChat", "btn_opChangeSkin"] {
         if let Some(button) = find_panel_node_mut(&mut doc.root, name) {
             button.is_interactive = true;
             button.widget_kind = Some("Button".into());
@@ -3326,6 +3327,7 @@ mod crafting_tests {
             let [_, top, _, height] = button.canvas_rect;
             let [_, y, _, h] = button.children[0].canvas_rect;
             assert!(y >= top && y + h <= top + height + 0.5, "{name}: face at {y}, button at {top}");
+            assert!(button.is_interactive, "{name} takes no click");
         }
     }
 
