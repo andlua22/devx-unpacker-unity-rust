@@ -2001,7 +2001,6 @@ fn handle_ingame_hotkeys_and_actions(
                     ctx.client.base_power_pct
                 )
             } else {
-                action = false;
                 // A plant under the crosshair, in front of whatever else the ray meets.
                 let reached = hit.map_or(22.0, |hit| hit.dist.min(22.0));
                 let plant_line = crate::sim::planting::nearest_plant(&ctx.client.plants, look_ray, reached)
@@ -2016,6 +2015,8 @@ fn handle_ingame_hotkeys_and_actions(
                         });
                         plant_prompt(&name, plant.grow_secs, active_item, meets, &key(21))
                     });
+                // A plant has no HP line, so its line brings the pill up itself.
+                action = plant_line.is_some();
                 match plant_line.is_none().then(|| hit.map(|h| (h.dist, h.target))).flatten() {
                     Some((d, WorldHitTarget::Vehicle(vid))) if d <= 32.0 => {
                         let v_lbl = ctx
