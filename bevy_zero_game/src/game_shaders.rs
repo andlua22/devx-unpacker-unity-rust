@@ -947,4 +947,73 @@ mod tests {
         app.update();
         assert!(app.world().get_entity(root).is_err());
     }
+
+    /// The original's Lit shaders read only the blue channel of their `_EmissionMap`
+    /// "Metallic(G) Emission(B) Noise(A)". A model exported with the whole map glows green.
+    #[test]
+    fn installed_models_glow_only_with_grey_emission_maps() {
+        fn glbs(dir: &Path, found: &mut Vec<std::path::PathBuf>) {
+            for path in std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path()) {
+                if path.is_dir() {
+                    glbs(&path, found);
+                } else if path.extension().is_some_and(|e| e == "glb") {
+                    found.push(path);
+                }
+            }
+        }
+        let root = crate::config::resolve_assets_root();
+        let mut files = Vec::new();
+        for dir in ["models", "scenes", "world_prefabs"] {
+            glbs(&root.join(dir), &mut files);
+        }
+        let (mut maps, mut wrong) = (0, Vec::new());
+        for path in files {
+            let bytes = std::fs::read(&path).unwrap();
+            let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
+            let gltf: serde_json::Value = serde_json::from_slice(&bytes[20..20 + json_len]).unwrap();
+            for material in gltf["materials"].as_array().into_iter().flatten() {
+                let number = |v: &serde_json::Value| v.as_f64().unwrap_or(0.0);
+                let factor: Vec<f64> = material["emissiveFactor"].as_array().into_iter().flatten().map(number).collect();
+                if factor.iter().all(|c| *c <= 0.001) {
+                    continue;
+                }
+                // _URP/Lit and _URP/Scene.Lit scale the glow by the colour's alpha.
+                let source = &material["extras"]["devx_material"];
+                let packed = [-1363253621126534003_i64, 187855770507922330]
+                    .iter()
+                    .any(|id| source["shader"]["path_id"].as_i64() == Some(*id));
+                if let Some(colour) = source["colors"]["_EmissionColor"].as_array().filter(|_| packed) {
+                    let alpha = number(&colour[3]).clamp(0.0, 1.0);
+                    if factor.iter().zip(colour).any(|(f, c)| (f - number(c).clamp(0.0, 1.0) * alpha).abs() > 0.003) {
+                        wrong.push(format!("{}: factor {factor:?}", path.display()));
+                    }
+                }
+                let Some(texture) = material["emissiveTexture"]["index"].as_u64() else {
+                    continue;
+                };
+                let image = gltf["textures"][texture as usize]["source"].as_u64().unwrap();
+                let view = gltf["images"][image as usize]["bufferView"].as_u64().unwrap();
+                let view = &gltf["bufferViews"][view as usize];
+                // The BIN chunk follows the JSON chunk behind its own 8 byte header.
+                let start = 28 + json_len + view["byteOffset"].as_u64().unwrap_or(0) as usize;
+                let data = &bytes[start..start + view["byteLength"].as_u64().unwrap() as usize];
+                let decoded = Image::from_buffer(
+                    data,
+                    bevy::image::ImageType::MimeType(gltf["images"][image as usize]["mimeType"].as_str().unwrap()),
+                    bevy::image::CompressedImageFormats::NONE,
+                    true,
+                    bevy::image::ImageSampler::Default,
+                    bevy::asset::RenderAssetUsages::MAIN_WORLD,
+                )
+                .unwrap();
+                let pixels = decoded.try_into_dynamic().unwrap().into_rgb8();
+                maps += 1;
+                if pixels.pixels().any(|p| p[0] != p[1] || p[1] != p[2]) {
+                    wrong.push(format!("{}: coloured emission map", path.display()));
+                }
+            }
+        }
+        assert!(maps > 0, "no emission map was read");
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
 }
