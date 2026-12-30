@@ -227,6 +227,8 @@ pub struct ServerWorld {
     sent_field: HashMap<u16, Vec<super::protocol::NetStructureDto>>,
     field_batch: u32,
     pub(crate) detached_building_owners: HashMap<u32, String>,
+    /// The account whose personal base this session is, once it has entered it.
+    pub(crate) base_owner: Option<String>,
     /// What players planted on the loaded map.
     pub(crate) plants: Vec<crate::sim::planting::ServerPlant>,
     pub(crate) addr_to_id: HashMap<SocketAddr, u16>,
@@ -338,6 +340,7 @@ impl ServerWorld {
             sent_field: HashMap::new(),
             field_batch: 0,
             detached_building_owners: HashMap::new(),
+            base_owner: None,
             plants: Vec::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
             grid: InterestGrid::default(),
@@ -712,6 +715,7 @@ impl ServerWorld {
             self.vehicles = crate::world_physics::generate_default_vehicles(&self.terrain);
             self.structures.clear();
             self.detached_building_owners.clear();
+            self.base_owner = None;
             self.plants.clear();
             self.turret_cooldowns.clear();
             self.generator_fuels.clear();
@@ -6342,6 +6346,29 @@ mod tests {
         assert_eq!((world.plants.len(), world.players[&pid].shots.len()), (1, 1));
         world.apply_world_op(&address, OP_HIT_PLANT, id, 0, 0, on_plant);
         assert!(world.plants.is_empty() && world.players[&pid].shots.is_empty());
+    }
+
+    #[test]
+    fn only_the_base_owner_clears_a_visitors_plant() {
+        let dir = save_file("visitors_plant").with_extension("d");
+        let (mut world, pid, _) = enter_base(&dir);
+        let _ = std::fs::remove_dir_all(&dir);
+        let visitor_address: SocketAddr = "127.0.0.1:31044".parse().unwrap();
+        let visitor = world.accept_or_reject_client(visitor_address, "Account_B".to_owned()).unwrap();
+        let pos = world.players[&pid].pos + Vec3::X;
+        let plant = |account: &str| crate::sim::planting::ServerPlant { id: 1, account: account.to_owned(), row: NETTLE_CROP, pos, grow_secs: 9.0 };
+        // The visitor cannot touch the owner's plant; the owner clears the visitor's.
+        world.plants = vec![plant("Account_A")];
+        world.burn_plants(visitor, &[1]);
+        assert_eq!(world.plants.len(), 1);
+        world.plants = vec![plant("Account_B")];
+        world.burn_plants(pid, &[1]);
+        assert!(world.plants.is_empty());
+        // Nobody owns a session that is not a base.
+        world.configure_battle_session(1, BattleModeRules::from_mode(2, None));
+        world.plants = vec![plant("Account_B")];
+        world.burn_plants(pid, &[1]);
+        assert_eq!(world.plants.len(), 1);
     }
 
     #[test]

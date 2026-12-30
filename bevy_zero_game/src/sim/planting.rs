@@ -228,10 +228,13 @@ impl ServerWorld {
             .min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
-    /// [designed] Where there is no raiding, only its owner harms a plant.
+    /// [designed] Where there is no raiding, a plant is harmed only by who planted it, and on
+    /// a personal base also by the owner of the base, so that a visitor's seeds can be cleared.
     fn may_harm_plant(&self, pid: u16, plant: &ServerPlant) -> bool {
         self.battle_rules.raid_enabled
-            || self.players.get(&pid).is_some_and(|player| player.account_name == plant.account)
+            || self.players.get(&pid).is_some_and(|player| {
+                player.account_name == plant.account || self.base_owner.as_ref() == Some(&player.account_name)
+            })
     }
 
     /// A swing on a plant: a grown one is cut and gives the drop table of its

@@ -622,6 +622,9 @@ impl ServerWorld {
     /// scene loads, before the server has heard the client's Hello, so the file is
     /// found by the session's account: there is no player yet.
     pub fn restore_saved_base(&mut self, account: &str, owner_id: u16) -> Option<(String, f32)> {
+        if self.terrain.map_id == BASE_MAP_ID {
+            self.base_owner = Some(account.to_owned());
+        }
         if !self.structures.is_empty() {
             return None;
         }
