@@ -33,6 +33,9 @@ impl ServerWorld {
         if self.craft_catalog.item(item_id).and_then(crate::sim::planting::seed_row).is_some() {
             return self.plant_seed(pid, item_id);
         }
+        if self.tables.super_mines.iter().any(|row| row.explore_id == item_id) {
+            return self.use_detector(pid, item_id);
+        }
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };

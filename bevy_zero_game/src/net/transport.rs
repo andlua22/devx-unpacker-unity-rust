@@ -1080,7 +1080,9 @@ impl ServerWorld {
         // that has emptied since is sent as an empty one.
         let mut destroyed_nodes = Vec::new();
         if send_sync {
-            let mut pages = node_pages(self.nodes.iter().filter(|n| n.hp == 0).map(|n| n.id));
+            // A super ore travels in the structure list, so its plain node is gone for the client.
+            let gone = |n: &&ReplicatedResourceNode| n.hp == 0 || n.kind.base_ore() != n.kind;
+            let mut pages = node_pages(self.nodes.iter().filter(gone).map(|n| n.id));
             for &page in self.sent_destroyed_nodes.keys() {
                 pages.entry(page).or_default();
             }
@@ -1097,7 +1099,12 @@ impl ServerWorld {
         let damaged_nodes: Vec<&ReplicatedResourceNode> = self
             .nodes
             .iter()
-            .filter(|n| send_sync && n.hp > 0 && n.hp < n.max_hp)
+            .filter(|n| send_sync && n.hp > 0 && n.hp < n.max_hp && n.kind.base_ore() == n.kind)
+            .collect();
+        let super_ores: Vec<_> = self
+            .nodes
+            .iter()
+            .filter(|n| send_sync && n.hp > 0 && n.kind.base_ore() != n.kind)
             .collect();
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
         for (pid, code, arg) in std::mem::take(&mut self.pending_notices) {
@@ -1230,6 +1237,21 @@ impl ServerWorld {
                     .map(|plant| (plant.pos.distance_squared(viewer.pos), plant))
                     .collect();
                 near_plants.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // All super ores of the map first: there are few, and each stands for a node
+                // the client was told is gone.
+                structures.extend(super_ores.iter().take(super::protocol::MAX_SYNC_PLANTS).map(|node| {
+                    super::protocol::NetStructureDto {
+                        id: u32::from(node.id),
+                        owner_id: 0,
+                        part_id: node.kind.mine_id().unwrap_or(0),
+                        yaw_deg: node.yaw.to_degrees().rem_euclid(360.0) as u16,
+                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE,
+                        pos: node.pos.to_array(),
+                        hp: u32::from(node.hp),
+                        max_hp: u32::from(node.max_hp),
+                        store: 0,
+                    }
+                }));
                 let free = super::protocol::MAX_SYNC_ENTRIES - structures.len();
                 structures.extend(near_plants.into_iter().take(free).map(|(_, plant)| {
                     super::protocol::NetStructureDto {
@@ -1697,6 +1719,8 @@ pub struct NetClientState {
     pending_crafts: HashMap<u32, (PacketKind, u64)>,
     pub structures: HashMap<u32, ReplicatedStructure>,
     pub plants: HashMap<u32, crate::sim::planting::ReplicatedPlant>,
+    /// The super ores of the map by node id; each stands where its plain node was.
+    pub super_ores: HashMap<u16, ReplicatedResourceNode>,
     pub damaged_node_hps: HashMap<u16, u16>,
     /// The destroyed nodes of each page's last `NodesDestroyed`, with its sequence number;
     /// `damaged_node_hps` holds them as 0.
@@ -1766,6 +1790,7 @@ impl Default for NetClientState {
             pending_crafts: HashMap::new(),
             structures: HashMap::new(),
             plants: HashMap::new(),
+            super_ores: HashMap::new(),
             damaged_node_hps: HashMap::new(),
             destroyed_nodes: BTreeMap::new(),
             enemies: HashMap::new(),
@@ -1821,6 +1846,7 @@ impl NetClientState {
         self.visible_peers.clear();
         self.structures.clear();
         self.plants.clear();
+        self.super_ores.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
         self.enemies.clear();
@@ -1883,6 +1909,7 @@ impl NetClientState {
         self.visible_peers.clear();
         self.structures.clear();
         self.plants.clear();
+        self.super_ores.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
         self.enemies.clear();
@@ -1982,6 +2009,16 @@ impl NetClientState {
         if item_id > 0 {
             self.send_world_op(OP_BAG_ACTION, item_id as u32, action as u8, qty, Vec3::ZERO);
         }
+    }
+
+    /// `nodes` as the server has them: with their HPs, and with the super ores.
+    pub fn nodes_as_served<'a>(
+        &self,
+        nodes: impl Iterator<Item = &'a ReplicatedResourceNode>,
+    ) -> Vec<ReplicatedResourceNode> {
+        let mut served = crate::world_physics::with_hps(nodes, &self.damaged_node_hps);
+        served.extend(self.super_ores.values().cloned());
+        served
     }
 
     pub fn drain_net_effects(&mut self) -> Vec<NetEffectBroadcast> {
@@ -2374,7 +2411,12 @@ impl NetClientState {
                     self.structure_sync_seq = Some(env.seq);
                     self.structures.clear();
                     self.plants.clear();
+                    self.super_ores.clear();
                     for dto in structures {
+                        if let Some(node) = super_ore_node(&dto) {
+                            self.super_ores.insert(node.id, node);
+                            continue;
+                        }
                         if crate::sim::planting::is_crop_row(dto.part_id) {
                             self.plants.insert(
                                 dto.id,
@@ -2731,6 +2773,24 @@ fn clamp_utf8(s: &str, max_bytes: usize) -> String {
         end -= 1;
     }
     s[..end].to_owned()
+}
+
+/// The super ore that an entry of the structure list stands for, if it is one: its id is
+/// the node's and its part id the `cfg.MineCfg` row.
+fn super_ore_node(dto: &super::protocol::NetStructureDto) -> Option<ReplicatedResourceNode> {
+    let kind = crate::world_physics::ResourceNodeKind::SuperOre(u16::try_from(dto.part_id).ok()?);
+    if kind.base_ore().super_ore() != Some(kind) {
+        return None;
+    }
+    Some(ReplicatedResourceNode {
+        id: u16::try_from(dto.id).ok()?,
+        kind,
+        pos: Vec3::from_array(dto.pos),
+        yaw: f32::from(dto.yaw_deg).to_radians(),
+        hp: hp_from_u32(dto.hp),
+        max_hp: hp_from_u32(dto.max_hp),
+        respawn_secs: 0.0,
+    })
 }
 
 #[cfg(test)]
@@ -6329,5 +6389,65 @@ mod tests {
             (world.plants[0].row, world.plants[0].pos, world.plants[0].grow_secs, &world.plants[0].account),
             (NETTLE_CROP, pos, 100.0, &world.players[&pid].account_name),
         );
+    }
+
+    /// A player of `gatherer` with a detector, and a whole node of `kind` two metres ahead.
+    fn prospector(kind: ResourceNodeKind) -> (ServerWorld, SocketAddr, u16) {
+        use crate::sim::SUPER_DETECTOR_ID;
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, kind, 2.0)].into();
+        set_items(&mut world, pid, SUPER_DETECTOR_ID, 1);
+        (world, address, pid)
+    }
+
+    fn detect(world: &mut ServerWorld, address: &SocketAddr) {
+        use crate::net::protocol::{BagAction, OP_BAG_ACTION};
+        world.apply_world_op(address, OP_BAG_ACTION, crate::sim::SUPER_DETECTOR_ID as u32, BagAction::Use as u8, 1, [0.0; 3]);
+    }
+
+    #[test]
+    fn the_detector_turns_an_iron_node_into_a_super_iron_node() {
+        use crate::net::protocol::{NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_SUPER_ORE_MADE};
+        use crate::sim::SUPER_DETECTOR_ID;
+        // A copper node has no super ore, so the detector is kept.
+        let (mut world, address, pid) = prospector(ResourceNodeKind::CopperOre);
+        detect(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_NO_ORE_FOR_DETECTOR, 0)]);
+        assert_eq!(held(&world, pid, SUPER_DETECTOR_ID), 1);
+
+        let (mut world, address, pid) = prospector(ResourceNodeKind::IronOre);
+        detect(&mut world, &address);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_SUPER_ORE_MADE, 0)]);
+        let node = world.nodes[0].clone();
+        assert_eq!((node.kind, node.hp, node.max_hp), (ResourceNodeKind::SuperOre(10014), 6000, 6000));
+        assert_eq!((node.kind.base_ore(), held(&world, pid, SUPER_DETECTOR_ID)), (ResourceNodeKind::IronOre, 0));
+        // It travels as a super ore.
+        let dto = crate::net::protocol::NetStructureDto {
+            id: 1, owner_id: 0, part_id: 10014, yaw_deg: 90, flags: 0, pos: node.pos.to_array(), hp: 6000, max_hp: 6000, store: 0,
+        };
+        assert_eq!(super::super_ore_node(&dto).map(|node| (node.id, node.kind, node.hp)), Some((1, node.kind, 6000)));
+        // Mined out, it comes back as the plain ore.
+        (world.nodes[0].hp, world.nodes[0].respawn_secs) = (0, 1.0);
+        world.step_nodes(2.0);
+        let node = &world.nodes[0];
+        assert_eq!((node.kind, node.hp, node.max_hp), (ResourceNodeKind::IronOre, 300, 300));
+    }
+
+    #[test]
+    fn a_super_node_gives_twenty_times_the_ore() {
+        use crate::sim::{IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID};
+        let (mut world, address, pid) = prospector(ResourceNodeKind::IronOre);
+        detect(&mut world, &address);
+        let items = [IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID];
+        let before = items.map(|item| held(&world, pid, item));
+        let mut hits = 0;
+        while world.nodes[0].hp > 0 {
+            swing(&mut world, &address, pid, 0);
+            hits += 1;
+            assert!(hits <= 200, "{}", world.nodes[0].hp);
+        }
+        // Each hit takes what it takes from a plain node, so there are twenty times as many.
+        assert_eq!(hits, 200);
+        assert_eq!(gained(&world, pid, items, before), [7200, 800]);
     }
 }

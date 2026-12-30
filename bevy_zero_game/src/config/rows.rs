@@ -2816,6 +2816,20 @@ pub struct MineCfgEntry {
     pub hp: i32,
 }
 
+/// What a detector makes of an ore, a row of `cfg.SuperMineCfg.json`; `id` is the
+/// `cfg.MineCfg` row of the ore.
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperMineCfgEntry {
+    #[serde(default)]
+    pub id: i32,
+    #[serde(default)]
+    pub after_id: i32,
+    /// The item that does it.
+    #[serde(default)]
+    pub explore_id: i32,
+}
+
 /// What the workbench takes to reach a level, a row of `cfg.WorkbenchLevelUpCfg.json`.
 #[derive(Debug, Clone, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]

@@ -55,6 +55,8 @@ pub(crate) const REFINED_ORE_ITEM_ID: i32 = 50015;
 pub(crate) const TITANIUM_ORE_ITEM_ID: i32 = 51008;
 pub(crate) const ENERGY_ORE_ITEM_ID: i32 = 51007;
 pub(crate) const COPPER_ORE_ITEM_ID: i32 = 70074;
+/// The super ore detector: the `exploreId` of every `cfg.SuperMineCfg` row [observed].
+pub(crate) const SUPER_DETECTOR_ID: i32 = 55014;
 pub(crate) const FUEL_ITEM_ID: i32 = 50038;
 /// The tool `cfg.MineCfg` names for copper [observed].
 pub(crate) const COPPER_PICK_ID: i32 = 55006;

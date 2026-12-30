@@ -476,6 +476,10 @@ pub const NOTICE_PLANT_LIMIT: u8 = 7;
 pub const NOTICE_SEED_UNSUPPORTED: u8 = 8;
 /// [designed] `Notice` code: the plant is not grown; `arg` is the seconds left.
 pub const NOTICE_PLANT_GROWING: u8 = 9;
+/// [designed] `Notice` codes of the super ore detector: it made a super ore; no ore in reach
+/// has one.
+pub const NOTICE_SUPER_ORE_MADE: u8 = 10;
+pub const NOTICE_NO_ORE_FOR_DETECTOR: u8 = 11;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

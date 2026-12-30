@@ -2,7 +2,9 @@
 
 use bevy::prelude::*;
 
-use crate::net::protocol::{NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL};
+use crate::net::protocol::{
+    NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL, NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_SUPER_ORE_MADE,
+};
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::roll_drop_table;
 use crate::sim::{
@@ -40,6 +42,9 @@ const COPPER_NODE_YIELD: i32 = 100;
 const ENERGY_NODE_FUEL: i32 = 1;
 /// [designed] How far from a node's box the point of a bullet or blast on it may lie.
 pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
+
+/// [designed] How far from a node's box the player may stand to use the detector on it.
+const DETECTOR_REACH_M: f32 = 3.0;
 
 /// What hits a node.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,11 +93,49 @@ impl ServerWorld {
             if node.hp == 0 && node.respawn_secs > 0.0 {
                 node.respawn_secs = (node.respawn_secs - dt).max(0.0);
                 if node.respawn_secs <= 0.0 {
+                    // A mined super ore comes back as the plain one.
+                    if node.kind.base_ore() != node.kind {
+                        node.kind = node.kind.base_ore();
+                        node.max_hp = node.kind.max_hp();
+                    }
                     node.hp = node.max_hp;
                     self.world_rev = self.world_rev.wrapping_add(1);
                 }
             }
         }
+    }
+
+    /// The detector on the nearest ore in reach that has a super ore: it is spent, and the
+    /// node becomes the super ore at full HP. The cfg's `cd` of 60 is not applied, as what
+    /// it counts is unknown.
+    pub(crate) fn use_detector(&mut self, pid: u16, detector_id: i32) {
+        let Some(player) = self.players.get(&pid) else {
+            return;
+        };
+        if player.hp == 0 || player.inventory.amount(detector_id) < 1 {
+            return;
+        }
+        let (at, feet) = (player.pos + Vec3::Y, player.pos.xz());
+        let found = self
+            .nodes
+            .near(feet, DETECTOR_REACH_M)
+            .filter(|node| node.hp > 0)
+            .filter_map(|node| Some((node.closest_point(at).distance(at), node.id, node.kind.super_ore()?)))
+            .filter(|(distance, ..)| *distance <= DETECTOR_REACH_M)
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        let Some((_, id, super_ore)) = found else {
+            self.pending_notices.push((pid, NOTICE_NO_ORE_FOR_DETECTOR, 0));
+            return;
+        };
+        if !self.players.get_mut(&pid).is_some_and(|player| player.spend(&[(detector_id, 1)])) {
+            return;
+        }
+        if let Some(node) = self.nodes.iter_mut().find(|node| node.id == id) {
+            (node.kind, node.max_hp, node.respawn_secs) = (super_ore, super_ore.max_hp(), 0.0);
+            node.hp = node.max_hp;
+        }
+        self.pending_notices.push((pid, NOTICE_SUPER_ORE_MADE, 0));
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     /// A bullet on a node, as the client reports it: it gathers only as a queued shot of
@@ -126,7 +169,9 @@ impl ServerWorld {
         if kind == ResourceNodeKind::Coral && hit != NodeHit::Hand {
             return;
         }
-        let tool = match kind {
+        // A super ore takes the tool, the hits and the fuel of the ore it was made from.
+        let base = kind.base_ore();
+        let tool = match base {
             ResourceNodeKind::TitaniumOre => Some(REFINED_AXE_ID),
             ResourceNodeKind::EnergyOre => Some(COLLECTOR_ID),
             ResourceNodeKind::CopperOre => Some(COPPER_PICK_ID),
@@ -134,13 +179,16 @@ impl ServerWorld {
         };
         if tool.is_some_and(|id| hit != NodeHit::Tool(id)) {
             // A swing says why; a bullet or a blast does nothing.
-            if kind == ResourceNodeKind::EnergyOre && !matches!(hit, NodeHit::Gun | NodeHit::Rocket) {
+            if base == ResourceNodeKind::EnergyOre && !matches!(hit, NodeHit::Gun | NodeHit::Rocket) {
                 self.pending_notices.push((pid, NOTICE_NO_COLLECTOR, 0));
             }
             return;
         }
         // The hit that starts a whole node pays for all of it, as a damaged node never heals.
-        let starts_energy_node = kind == ResourceNodeKind::EnergyOre && before == max_hp;
+        let starts_energy_node = base == ResourceNodeKind::EnergyOre && before == max_hp;
+        // [designed] A hit takes from a super ore what it takes from its plain ore, so the
+        // super HP is that many times the hits and the total; the original's is unknown.
+        let plain_hp = if base == kind { max_hp } else { base.max_hp() };
         if starts_energy_node && fuel < ENERGY_NODE_FUEL {
             self.pending_notices.push((pid, NOTICE_NO_FUEL, 0));
             return;
@@ -150,7 +198,7 @@ impl ServerWorld {
         } else if kind.plant_id().is_some() {
             max_hp
         } else {
-            (u32::from(max_hp) * hit.percent()).div_ceil(100).min(u32::from(u16::MAX)) as u16
+            (u32::from(plain_hp) * hit.percent()).div_ceil(100).min(u32::from(u16::MAX)) as u16
         };
         node.hp = node.hp.saturating_sub(damage);
         let after = node.hp;
@@ -160,21 +208,23 @@ impl ServerWorld {
         }
         let gather = i32::from(self.battle_rules.gather_multiplier.max(1));
         let paid = |total| (given(after, max_hp, total) - given(before, max_hp, total)) * gather;
-        let total = match kind {
+        let plain_total = match base {
             ResourceNodeKind::TitaniumOre => TITANIUM_NODE_YIELD,
             ResourceNodeKind::EnergyOre => ENERGY_NODE_YIELD,
             ResourceNodeKind::CopperOre => COPPER_NODE_YIELD,
             _ => NODE_TOTAL_OUTPUT,
         };
+        let supers = i32::from(max_hp / plain_hp.max(1)).max(1);
+        let total = plain_total * supers;
         let share = paid(total);
-        let gained = match kind {
+        let gained = match base {
             ResourceNodeKind::PineTree
             | ResourceNodeKind::PalmTree
             | ResourceNodeKind::MapTree(..)
             | ResourceNodeKind::MapCactus(..) => vec![(WOOD_ITEM_ID, share)],
             ResourceNodeKind::StoneOre => vec![(STONE_ITEM_ID, share)],
             ResourceNodeKind::IronOre => {
-                let refined = paid(NODE_TOTAL_OUTPUT * REFINED_ORE_PERCENT / 100);
+                let refined = paid(total * REFINED_ORE_PERCENT / 100);
                 vec![(IRON_ORE_ITEM_ID, share - refined), (REFINED_ORE_ITEM_ID, refined)]
             }
             ResourceNodeKind::TitaniumOre => vec![(TITANIUM_ORE_ITEM_ID, share)],
@@ -190,6 +240,8 @@ impl ServerWorld {
             | ResourceNodeKind::Berry
             | ResourceNodeKind::Mushroom
             | ResourceNodeKind::Coral => self.plant_yield(kind),
+            // `base` is never a super ore.
+            ResourceNodeKind::SuperOre(_) => Vec::new(),
             // A box gives only when it breaks.
             ResourceNodeKind::LootBox(_) => {
                 if after == 0 && let Some(spec) = kind.loot_box() {

@@ -54,8 +54,9 @@ pub enum BagUseOutcome {
     Healed { item_id: i32 },
     LearnedDrawing { drawing_id: i32 },
     Consumed { item_id: i32 },
-    /// A seed, which the server plants in front of the player.
-    Planted { item_id: i32 },
+    /// A seed or the super ore detector, which the server uses on the spot and answers
+    /// with a notice.
+    UsedInWorld { item_id: i32 },
     EquippedOptic { item_id: i32 },
     EquippedGun { item_id: i32, slot: usize },
 }
@@ -747,8 +748,8 @@ impl BagMgr {
             });
         }
         let item_cfg = configs.item_cfgs.iter().find(|i| i.id == cur.item_id);
-        if item_cfg.and_then(crate::sim::planting::seed_row).is_some() {
-            return Some(BagUseOutcome::Planted {
+        if item_cfg.and_then(crate::sim::planting::seed_row).is_some() || cur.item_id == crate::sim::SUPER_DETECTOR_ID {
+            return Some(BagUseOutcome::UsedInWorld {
                 item_id: cur.item_id,
             });
         }
@@ -783,7 +784,7 @@ impl BagMgr {
             || cfg.is_some_and(|c| c.item_type == 13 && c.child_type == 13)
             || cfg.is_some_and(|c| c.can_use)
             || cfg.and_then(crate::sim::planting::seed_row).is_some()
-            || matches!(item_id, 55101 | 55102)
+            || matches!(item_id, 55101 | 55102 | crate::sim::SUPER_DETECTOR_ID)
     }
 }
 
@@ -942,6 +943,6 @@ mod tests {
         });
         bag.selected = Some(BagSelection { zone: BagZone::Bag, index: 0 });
         assert!(BagMgr::can_use_item(50035, catalog.item(50035), &catalog));
-        assert_eq!(bag.use_selected(&configs, &catalog), Some(BagUseOutcome::Planted { item_id: 50035 }));
+        assert_eq!(bag.use_selected(&configs, &catalog), Some(BagUseOutcome::UsedInWorld { item_id: 50035 }));
     }
 }

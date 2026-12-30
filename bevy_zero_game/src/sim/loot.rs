@@ -38,6 +38,9 @@ const HARD_DRAWINGS: [i32; 4] = [57188, 57258, 57392, 57331];
 /// [designed] The tables of this port nearly never give those drawings, so a senior ammo
 /// crate gives one of them this often beside its table.
 const HARD_DRAWING_PERCENT: u64 = 10;
+/// [designed] No drop table of this port gives the super ore detector (its only drop row is
+/// `cfg.DropItemCfg` 3981, whose user is unknown), so a senior ammo crate rolls it.
+const SUPER_DETECTOR_PERCENT: u64 = 5;
 /// [designed] A broken box, mined ore, felled tree or picked plant stands again after 15 to
 /// 30 minutes; tip 104 of the original says so of its base mode [observed text].
 pub(crate) const NODE_RESPAWN_SECS: [f32; 2] = [15.0 * 60.0, 30.0 * 60.0];
@@ -300,6 +303,9 @@ impl ServerWorld {
         if spec.box_id == SENIOR_AMMO_BOX_ID && self.loot_rng.below(100) < HARD_DRAWING_PERCENT {
             let drawing = self.loot_rng.below(HARD_DRAWINGS.len() as u64) as usize;
             stacks.push((HARD_DRAWINGS[drawing], 1));
+        }
+        if spec.box_id == SENIOR_AMMO_BOX_ID && self.loot_rng.below(100) < SUPER_DETECTOR_PERCENT {
+            stacks.push((crate::sim::SUPER_DETECTOR_ID, 1));
         }
         self.push_loot_drop(ReplicatedLootDrop {
             stacks: piles(&self.craft_catalog, &stacks),
@@ -605,10 +611,12 @@ mod tests {
         let senior = LOOT_BOXES.iter().find(|spec| spec.box_id == SENIOR_AMMO_BOX_ID).unwrap();
         let pos = world.players[&pid].pos;
         let mut found = [0_u32; 4];
+        let mut detectors = 0_u32;
         for _ in 0..2000 {
             world.loot_drops.clear();
             world.break_loot_box(pid, senior, pos);
             for &(item_id, _) in world.loot_drops.iter().flat_map(|drop| &drop.stacks) {
+                detectors += u32::from(item_id == crate::sim::SUPER_DETECTOR_ID);
                 if let Some(at) = HARD_DRAWINGS.iter().position(|&id| id == item_id) {
                     found[at] += 1;
                 }
@@ -618,8 +626,10 @@ mod tests {
         assert!(found.iter().all(|&num| num >= 25), "{found:?}");
         let total: u32 = found.iter().sum();
         assert!((150..300).contains(&total), "{found:?}");
+        // The super ore detector, one crate in twenty.
+        assert!((60..150).contains(&detectors), "{detectors}");
         let mut bag = crate::crafting::ItemInventory::default();
-        for id in HARD_DRAWINGS {
+        for id in HARD_DRAWINGS.into_iter().chain([crate::sim::SUPER_DETECTOR_ID]) {
             assert_eq!(bag.add(&world.craft_catalog, id, 1), Ok(()), "item {id}");
         }
     }

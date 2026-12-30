@@ -560,6 +560,9 @@ pub enum ResourceNodeKind {
     Coral,
     /// An index into [`LOOT_BOXES`].
     LootBox(u8),
+    /// A super ore that a detector made of an ore node, by its `cfg.MineCfg` row. It is
+    /// no kind of the generated nodes.
+    SuperOre(u16),
     /// A tree of the map's scene objects, which is what draws it, with the radius and the
     /// height of its trunk in decimetres.
     MapTree(u8, u8),
@@ -606,8 +609,31 @@ impl ResourceNodeKind {
             Self::TitaniumOre => Some(10011),
             Self::EnergyOre => Some(10010),
             Self::CopperOre => Some(10006),
+            Self::SuperOre(row) => Some(i32::from(row)),
             _ => None,
         }
+    }
+
+    /// The super ore a detector makes of this node, by `cfg.SuperMineCfg` [observed].
+    pub fn super_ore(self) -> Option<Self> {
+        if matches!(self, Self::SuperOre(_)) {
+            return None;
+        }
+        let tables = GameTables::shared();
+        let row = tables.super_mines.iter().find(|row| Some(row.id) == self.mine_id())?;
+        u16::try_from(row.after_id).ok().map(Self::SuperOre)
+    }
+
+    /// The ore a super ore was made from, which its tool, yield and model follow; any
+    /// other node is its own.
+    pub fn base_ore(self) -> Self {
+        if !matches!(self, Self::SuperOre(_)) {
+            return self;
+        }
+        [Self::StoneOre, Self::IronOre, Self::SulfurOre, Self::TitaniumOre, Self::EnergyOre]
+            .into_iter()
+            .find(|ore| ore.super_ore() == Some(self))
+            .unwrap_or(Self::StoneOre)
     }
 
     /// The `cfg.CutPlantCfg` row of a wild plant [observed].
@@ -652,7 +678,8 @@ impl ResourceNodeKind {
             | Self::SulfurOre
             | Self::TitaniumOre
             | Self::EnergyOre
-            | Self::CopperOre => {
+            | Self::CopperOre
+            | Self::SuperOre(_) => {
                 let tables = GameTables::shared();
                 let row = tables.mines.iter().find(|row| Some(row.id) == self.mine_id());
                 row.map_or_else(|| "Ore".to_owned(), |row| l10n.tr(&row.name).to_owned())
@@ -685,6 +712,13 @@ impl ResourceNodeKind {
             Self::TitaniumOre => "world_prefabs/ore_taikuang_01.glb",
             Self::EnergyOre => "world_prefabs/ore_nengliangkuang_01.glb",
             Self::CopperOre => "world_prefabs/ore_tongkuang_01.glb",
+            Self::SuperOre(_) => match self.base_ore() {
+                Self::IronOre => "world_prefabs/ore_chaojitiekuang_01.glb",
+                Self::SulfurOre => "world_prefabs/ore_chaojiliuhuangkuang_01.glb",
+                Self::TitaniumOre => "world_prefabs/ore_chaojitaihejinkuang_01.glb",
+                Self::EnergyOre => "world_prefabs/ore_chaojinengliangkuang_01.glb",
+                _ => "world_prefabs/ore_chaojiyanshikuang_01.glb",
+            },
             Self::Nettle => "world_prefabs/plant_mianhua_01.glb",
             Self::Berry => "world_prefabs/plant_yeguo_01.glb",
             Self::Mushroom => "world_prefabs/plant_mogu_01.glb",
@@ -704,6 +738,7 @@ impl ResourceNodeKind {
             | Self::TitaniumOre
             | Self::EnergyOre
             | Self::CopperOre => 0.9,
+            Self::SuperOre(_) => 1.7,
             Self::Nettle | Self::Berry => 0.5,
             Self::Mushroom => 0.3,
             Self::Coral => 1.4,
@@ -721,6 +756,7 @@ impl ResourceNodeKind {
             | Self::TitaniumOre
             | Self::EnergyOre
             | Self::CopperOre => 1.6,
+            Self::SuperOre(_) => 2.8,
             Self::Nettle | Self::Berry => 0.9,
             Self::Mushroom => 0.35,
             Self::Coral => 1.5,
@@ -737,7 +773,8 @@ impl ResourceNodeKind {
             | Self::SulfurOre
             | Self::TitaniumOre
             | Self::EnergyOre
-            | Self::CopperOre => {
+            | Self::CopperOre
+            | Self::SuperOre(_) => {
                 let tables = GameTables::shared();
                 let row = tables.mines.iter().find(|row| Some(row.id) == self.mine_id());
                 row.map_or(1, |row| row.hp.clamp(1, i32::from(u16::MAX)) as u16)

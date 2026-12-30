@@ -178,6 +178,48 @@ mod tests {
         assert_eq!(seen(Some(0.0)).1, [(102, pid, 0)]);
     }
 
+    /// The client keeps the plain node down and draws the super ore in its place.
+    #[test]
+    fn a_super_ore_reaches_the_client_in_place_of_its_node() {
+        use crate::world_physics::ResourceNodeKind;
+        let server = NetServerHandle::bind("127.0.0.1:0", "Ores").expect("loopback server must bind");
+        let addr = server.local_addr();
+        let mut app = App::new();
+        app.add_plugins(TimePlugin)
+            .insert_resource(Time::<Fixed>::from_hz(TICK_HZ))
+            .insert_resource(TimeUpdateStrategy::FixedTimesteps(1))
+            .insert_resource(server)
+            .init_resource::<NetClientState>()
+            .init_resource::<PlayerSessionPrefs>()
+            .init_resource::<GameConfigs>()
+            .init_resource::<LocalizationDb>()
+            .add_systems(FixedUpdate, (step_embedded_server_system, poll_client_transport_system).chain());
+        app.world_mut().resource_mut::<NetClientState>()
+            .connect(addr, "3.14.0.0", "Prospector", 0)
+            .expect("client must connect");
+        for _ in 0..16 {
+            app.update();
+        }
+        let (id, kind) = app.world().resource::<NetServerHandle>().world.nodes.iter()
+            .find_map(|node| Some((node.id, node.kind.super_ore()?)))
+            .expect("the map has ore");
+        let set = |app: &mut App, kind: ResourceNodeKind, hp: u16| {
+            let world = &mut app.world_mut().resource_mut::<NetServerHandle>().world;
+            let node = world.nodes.iter_mut().find(|node| node.id == id).unwrap();
+            (node.kind, node.max_hp, node.hp) = (kind, kind.max_hp(), hp);
+            world.world_rev = world.world_rev.wrapping_add(1);
+            for _ in 0..10 {
+                app.update();
+            }
+            let client = app.world().resource::<NetClientState>();
+            (client.damaged_node_hps.get(&id).copied(), client.super_ores.get(&id).map(|node| (node.kind, node.hp)))
+        };
+        // Damaged, so that its HP does not stand it up again.
+        assert_eq!(set(&mut app, kind, kind.max_hp() - 1), (Some(0), Some((kind, kind.max_hp() - 1))));
+        assert_eq!(set(&mut app, kind, 0), (Some(0), None));
+        assert_eq!(set(&mut app, kind.base_ore(), kind.base_ore().max_hp()), (None, None));
+    }
+
     #[test]
     fn enforces_100_player_server_capacity_and_loopback_handshake() {
         let server = NetServerHandle::bind("127.0.0.1:0", "LoopbackTest100")

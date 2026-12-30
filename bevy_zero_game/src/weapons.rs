@@ -1117,7 +1117,7 @@ fn handle_weapon_and_gun_input_system(
                 let world_hit = raycast_world(
                     terrain,
                     &structures,
-                    &crate::world_physics::with_hps(shared.base_nodes.along(ray, 220.0), &ctx.client.damaged_node_hps),
+                    &ctx.client.nodes_as_served(shared.base_nodes.along(ray, 220.0)),
                     &enemies_r,
                     &peers_r,
                     ray,
@@ -1199,7 +1199,8 @@ fn handle_weapon_and_gun_input_system(
         let auto_harvest = ctx.survival.auto_gather && ctx.survival.gather_target.is_some_and(|kind| {
             // [designed] The boxes of the settings page: wood, stone, sulfur, iron ore,
             // cloth, then supplies and food.
-            let key = match kind {
+            // A super ore is gathered as its plain ore is.
+            let key = match kind.base_ore() {
                 ResourceNodeKind::PineTree
                 | ResourceNodeKind::PalmTree
                 | ResourceNodeKind::MapTree(..)
@@ -1213,7 +1214,7 @@ fn handle_weapon_and_gun_input_system(
                 ResourceNodeKind::LootBox(_) => "Gather_scp_collect_0",
                 ResourceNodeKind::Coral => "Gather_scp_collect_4",
                 // These need their own tool, and the page has no box for them.
-                ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre => return false,
+                ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre | ResourceNodeKind::SuperOre(_) => return false,
             };
             crate::settings::setting_value(&ctx.profile, key) > 0.5
         });
@@ -1237,7 +1238,7 @@ fn handle_weapon_and_gun_input_system(
                 let enemies: Vec<ReplicatedEnemy> = ctx.client.enemies.values().cloned().collect();
                 let peers: Vec<_> = ctx.client.visible_peers.values().filter_map(|state| state.hitbox()).collect();
                 let ray = Ray3d::new(cam_tf.translation, cam_tf.forward());
-                let nodes = crate::world_physics::with_hps(shared.base_nodes.along(ray, 95.0), &ctx.client.damaged_node_hps);
+                let nodes = ctx.client.nodes_as_served(shared.base_nodes.along(ray, 95.0));
                 let hit = raycast_world(terrain, &structures, &nodes, &enemies, &peers, ray, 95.0, ctx.client.local_player_id)
                     .map(|hit| hit.point);
                 // A swing aimed at a plant goes to the plant, not to the ground behind it.
@@ -1370,7 +1371,7 @@ fn step_bullets_system(
         {
             let ray = Ray3d::new(prev_pos, dir);
             if let Some(shared) = ctx.shared_opt.as_deref() {
-                nodes = crate::world_physics::with_hps(shared.base_nodes.along(ray, seg_len), &ctx.client.damaged_node_hps);
+                nodes = ctx.client.nodes_as_served(shared.base_nodes.along(ray, seg_len));
             }
             let world_hit = raycast_world(
                 t,
@@ -1703,7 +1704,7 @@ fn update_aim_laser_and_muzzle_vfx_system(
                 if let Some(hit) = raycast_world(
                     terrain,
                     &structures,
-                    &crate::world_physics::with_hps(shared.base_nodes.along(look_ray, 75.0), &ctx.client.damaged_node_hps),
+                    &ctx.client.nodes_as_served(shared.base_nodes.along(look_ray, 75.0)),
                     &enemies,
                     &[],
                     look_ray,

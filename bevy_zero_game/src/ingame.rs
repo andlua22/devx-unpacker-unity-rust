@@ -53,7 +53,7 @@ use crate::world_physics::{
     BASE_MAP_ID, BuildPieceKind, EnemyKind, ReplicatedEnemy,
     NodeField, TerrainColliderGrid, VehicleKind, WATER_SWIM_DEPTH, WorldHitTarget,
     generate_default_resource_nodes, raycast_vehicles, raycast_world, remove_barred_nodes, scene_node_ids,
-    water_depth_at, with_hps,
+    water_depth_at,
 };
 
 const NODE_RENDER_RADIUS: f32 = 12_000.0;
@@ -332,6 +332,7 @@ impl Plugin for InGamePlugin {
             .add_systems(Update, (
                 sync_resource_nodes_system,
                 sync_plant_visuals,
+                sync_super_ore_visuals,
                 hide_felled_scene_nodes,
                 hide_node_helpers_system,
                 sync_replicated_structures_system,
@@ -365,6 +366,7 @@ impl Plugin for InGamePlugin {
                     crate::weapons::sync_active_equipment.in_set(crate::weapons::ResolveEquipment),
                     sync_resource_nodes_system,
                     sync_plant_visuals,
+                    sync_super_ore_visuals,
                     hide_felled_scene_nodes,
                     hide_node_helpers_system,
                     sync_replicated_structures_system,
@@ -1089,7 +1091,8 @@ fn handle_ingame_hotkeys_and_actions(
     if let Some((code, arg)) = ctx.client.notice.take() {
         use crate::net::protocol::{
             NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
-            NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED, NOTICE_SEED_UNSUPPORTED,
+            NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
+            NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1117,6 +1120,8 @@ fn handle_ingame_hotkeys_and_actions(
                 crate::sim::planting::MAX_PLANTS_PER_ACCOUNT
             )),
             NOTICE_SEED_UNSUPPORTED => Some("This seed cannot be planted yet".to_owned()),
+            NOTICE_SUPER_ORE_MADE => Some("The ore became a super ore".to_owned()),
+            NOTICE_NO_ORE_FOR_DETECTOR => Some("Use the detector next to an ore".to_owned()),
             _ => None,
         };
         if let Some(line) = line {
@@ -1592,7 +1597,7 @@ fn handle_ingame_hotkeys_and_actions(
     let enemies: Vec<ReplicatedEnemy> = ctx.client.enemies.values().cloned().collect();
     let ray_origin = cam_tf.translation + cam_tf.forward() * 0.12;
     let look_ray = Ray3d::new(ray_origin, cam_tf.forward());
-    let nodes = with_hps(shared.base_nodes.along(look_ray, 95.0), &ctx.client.damaged_node_hps);
+    let nodes = ctx.client.nodes_as_served(shared.base_nodes.along(look_ray, 95.0));
     let local_id = ctx.client.local_player_id;
     let peers: Vec<_> = ctx
         .client
@@ -1756,7 +1761,7 @@ fn handle_ingame_hotkeys_and_actions(
                     let world_hit = raycast_world(
                         terrain,
                         &structures,
-                        &with_hps(shared.base_nodes.along(look_ray, fire_range), &ctx.client.damaged_node_hps),
+                        &ctx.client.nodes_as_served(shared.base_nodes.along(look_ray, fire_range)),
                         &enemies,
                         &peers,
                         look_ray,
@@ -2080,6 +2085,39 @@ fn sync_resource_nodes_system(
         ) {
             ec.insert(crate::game_shaders::FoliageWindTarget);
         }
+    }
+}
+
+/// A super ore of the server's list.
+#[derive(Component)]
+struct SuperOreVisual(u16);
+
+/// Draws the super ores the server sent; their plain nodes are hidden as destroyed.
+fn sync_super_ore_visuals(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    client: Res<NetClientState>,
+    existing_q: Query<(Entity, &SuperOreVisual)>,
+) {
+    let mut present = HashSet::new();
+    for (entity, visual) in &existing_q {
+        if client.super_ores.contains_key(&visual.0) {
+            present.insert(visual.0);
+        } else {
+            commands.entity(entity).try_despawn();
+        }
+    }
+    for node in client.super_ores.values().filter(|node| !present.contains(&node.id)) {
+        let scene: Handle<WorldAsset> = asset_server.load(format!("{}#Scene0", node.kind.glb_asset_path()));
+        commands.spawn((
+            InGameRoot,
+            DespawnOnExit(AppState::InGame),
+            SuperOreVisual(node.id),
+            Name::new(format!("SuperOre_{}", node.id)),
+            WorldAssetRoot(scene),
+            Visibility::default(),
+            Transform::from_translation(node.pos).with_rotation(Quat::from_rotation_y(node.yaw)),
+        ));
     }
 }
 
