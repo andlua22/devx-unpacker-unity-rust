@@ -4,8 +4,8 @@ use bevy::prelude::*;
 
 use crate::config::{ItemCfgEntry, SavedPlant};
 use crate::net::protocol::{
-    NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT,
-    NOTICE_PLANT_PLANTED, NOTICE_SEED_UNSUPPORTED,
+    MAX_VIEWER_PLANTS, NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_PLANT_GROWING,
+    NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED, NOTICE_SEED_UNSUPPORTED, NetStructureDto,
 };
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::roll_drop_table;
@@ -64,8 +64,8 @@ pub struct ServerPlant {
     pub grow_secs: f32,
 }
 
-/// What a client knows of a plant. It travels in the structure list with the crop row as
-/// its part id and the seconds until grown as its store.
+/// What a client knows of a plant. It travels in `FieldSync` with the crop row as its part id
+/// and the seconds until grown as its store.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ReplicatedPlant {
     pub id: u32,
@@ -172,6 +172,32 @@ impl ServerWorld {
                 }
             }
         }
+    }
+
+    /// The plants a viewer at `from` is told of, the nearest up to the cap, in the order of
+    /// their ids so that a page keeps its plants as the viewer walks.
+    pub(crate) fn plant_rows(&self, from: Vec3) -> Vec<NetStructureDto> {
+        let mut near: Vec<_> = self.plants.iter().map(|plant| (plant.pos.distance_squared(from), plant)).collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        near.truncate(MAX_VIEWER_PLANTS);
+        near.sort_by_key(|(_, plant)| plant.id);
+        near.into_iter()
+            .map(|(_, plant)| NetStructureDto {
+                id: plant.id,
+                owner_id: self
+                    .players
+                    .values()
+                    .find(|player| !player.is_bot && player.account_name == plant.account)
+                    .map_or(0, |player| player.player_id),
+                part_id: plant.row,
+                yaw_deg: 0,
+                flags: NetStructureDto::FLAG_MAY_USE,
+                pos: plant.pos.to_array(),
+                hp: 1,
+                max_hp: 1,
+                store: plant.grow_secs.ceil() as u32,
+            })
+            .collect()
     }
 
     /// The nearest plant that a swing along `ray` meets within `reach`: its id, how far it

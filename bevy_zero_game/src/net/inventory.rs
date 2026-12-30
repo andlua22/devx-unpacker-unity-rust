@@ -9,6 +9,37 @@ pub(super) fn revision_is_newer(candidate: u32, current: u32) -> bool {
     candidate != current && candidate.wrapping_sub(current) < (1 << 31)
 }
 
+/// The pages of the newest batch of a list that is sent in pages; it is given only whole.
+#[derive(Debug)]
+pub(super) struct PageAssembler<T> {
+    newest: Option<u32>,
+    pages: Vec<Option<Vec<T>>>,
+}
+
+impl<T> Default for PageAssembler<T> {
+    fn default() -> Self {
+        Self { newest: None, pages: Vec::new() }
+    }
+}
+
+impl<T> PageAssembler<T> {
+    pub fn receive(&mut self, batch: u32, page: u8, pages: u8, rows: Vec<T>) -> Option<Vec<T>> {
+        if self.newest != Some(batch) {
+            if self.newest.is_some_and(|newest| !revision_is_newer(batch, newest)) {
+                return None;
+            }
+            self.newest = Some(batch);
+            self.pages = (0..pages).map(|_| None).collect();
+        }
+        *self.pages.get_mut(usize::from(page))? = Some(rows);
+        if self.pages.iter().any(Option::is_none) {
+            return None;
+        }
+        // Drained, so that a page that comes twice gives nothing more.
+        Some(self.pages.drain(..).flatten().flatten().collect())
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct InventoryAssembler {
     committed_revision: Option<u32>,
@@ -127,6 +158,18 @@ mod tests {
             panic!("inventory snapshot");
         };
         assembler.receive(revision, page_index, page_count, items)
+    }
+
+    #[test]
+    fn a_paged_list_is_given_only_whole_and_never_from_an_older_batch() {
+        let mut assembler = PageAssembler::default();
+        assert_eq!(assembler.receive(5, 1, 2, vec![3]), None);
+        assert_eq!(assembler.receive(4, 0, 1, vec![9]), None);
+        assert_eq!(assembler.receive(5, 0, 2, vec![1, 2]), Some(vec![1, 2, 3]));
+        assert_eq!(assembler.receive(5, 0, 2, vec![1, 2]), None);
+        // A page of the next batch is lost; the one after it is complete.
+        assert_eq!(assembler.receive(6, 0, 2, vec![7]), None);
+        assert_eq!(assembler.receive(7, 0, 1, Vec::new()), Some(Vec::new()));
     }
 
     #[test]

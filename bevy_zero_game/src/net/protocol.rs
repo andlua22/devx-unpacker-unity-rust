@@ -16,10 +16,14 @@ pub const MAX_SNAPSHOT_PEERS: usize = 48;
 /// Maximum replicated buildings serialized inside one MTU-bounded `WorldStateSync` packet.
 pub const MAX_SYNC_STRUCTURES: usize = 18;
 
-/// Plants travel in the same list as buildings. This many places of a `StructureSync` are kept
-/// for them, and they also take those that no building fills.
-pub const MAX_SYNC_PLANTS: usize = 11;
-pub const MAX_SYNC_ENTRIES: usize = MAX_SYNC_STRUCTURES + MAX_SYNC_PLANTS;
+/// Super ores travel in the same list as buildings, in this many places of a `StructureSync`.
+pub const MAX_SYNC_SUPER_ORES: usize = 11;
+pub const MAX_SYNC_ENTRIES: usize = MAX_SYNC_STRUCTURES + MAX_SYNC_SUPER_ORES;
+
+/// Rows of one page of `FieldSync`, which carries its rows as `StructureSync` does.
+pub const MAX_FIELD_ROWS: usize = MAX_SYNC_ENTRIES;
+/// [designed] The most plants one viewer is told of, nearest first: four full gardens.
+pub const MAX_VIEWER_PLANTS: usize = 200;
 
 /// Maximum damaged, still standing, resource node HPs inside one `WorldStateSync` packet, nearest
 /// first. Destroyed nodes travel all at once in `NodesDestroyed`.
@@ -79,8 +83,9 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// entity HP in 32 bits and sends structures in their own `StructureSync` message.
 /// 10 drops the equipped depot item from the battle handoff. 11 adds the containers, progress, death,
 /// notice and combat messages, sends monsters in their own `EnemySync`, and widens hunger, thirst,
-/// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps.
-pub const PROTOCOL_VERSION: u16 = 12;
+/// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
+/// sends the plants in pages of their own.
+pub const PROTOCOL_VERSION: u16 = 13;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -869,6 +874,14 @@ pub enum PacketKind {
         page: u8,
         bits: Vec<u8>,
     },
+    /// One page of the plants near one viewer. The pages of a `batch` are the whole list, also
+    /// when it is empty. Sent on change and every 2 s [designed].
+    FieldSync {
+        batch: u32,
+        page: u8,
+        pages: u8,
+        rows: Vec<NetStructureDto>,
+    },
 }
 
 /// The ids of one page of destroyed nodes.
@@ -922,6 +935,7 @@ impl PacketKind {
             | Self::WorldOp { .. }
             | Self::WorldStateSync { .. }
             | Self::NodesDestroyed { .. }
+            | Self::FieldSync { .. }
             | Self::InventorySnapshot { .. }
             | Self::CraftRequest { .. }
             | Self::CraftStateSync { .. }
@@ -1367,19 +1381,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
         } => {
             out.push(24);
             out.extend_from_slice(&world_rev.to_le_bytes());
-            let count = structures.len().min(MAX_SYNC_ENTRIES);
-            out.push(count as u8);
-            for s in &structures[..count] {
-                out.extend_from_slice(&s.id.to_le_bytes());
-                out.extend_from_slice(&s.owner_id.to_le_bytes());
-                out.extend_from_slice(&s.part_id.to_le_bytes());
-                out.extend_from_slice(&s.yaw_deg.to_le_bytes());
-                out.push(s.flags);
-                write_pos(&mut out, s.pos);
-                out.extend_from_slice(&s.hp.to_le_bytes());
-                out.extend_from_slice(&s.max_hp.to_le_bytes());
-                out.extend_from_slice(&s.store.to_le_bytes());
-            }
+            write_list(&mut out, structures, MAX_SYNC_ENTRIES, write_structure);
         }
         PacketKind::ContainerOpen { kind, id } => {
             out.push(25);
@@ -1521,8 +1523,40 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.push(*page);
             write_list(&mut out, bits, MAX_NODE_BITMAP_BYTES, |out, &byte| out.push(byte));
         }
+        PacketKind::FieldSync { batch, page, pages, rows } => {
+            out.push(35);
+            out.extend_from_slice(&batch.to_le_bytes());
+            out.extend_from_slice(&[*page, *pages]);
+            write_list(&mut out, rows, MAX_FIELD_ROWS, write_structure);
+        }
     }
     out
+}
+
+fn write_structure(out: &mut Vec<u8>, s: &NetStructureDto) {
+    out.extend_from_slice(&s.id.to_le_bytes());
+    out.extend_from_slice(&s.owner_id.to_le_bytes());
+    out.extend_from_slice(&s.part_id.to_le_bytes());
+    out.extend_from_slice(&s.yaw_deg.to_le_bytes());
+    out.push(s.flags);
+    write_pos(out, s.pos);
+    out.extend_from_slice(&s.hp.to_le_bytes());
+    out.extend_from_slice(&s.max_hp.to_le_bytes());
+    out.extend_from_slice(&s.store.to_le_bytes());
+}
+
+fn read_structure(cur: &mut Cursor<&[u8]>) -> Result<NetStructureDto, String> {
+    Ok(NetStructureDto {
+        id: read_u32(cur)?,
+        owner_id: read_u16(cur)?,
+        part_id: read_i32(cur)?,
+        yaw_deg: read_u16(cur)?,
+        flags: read_u8(cur)?,
+        pos: [read_f32(cur)?, read_f32(cur)?, read_f32(cur)?],
+        hp: read_u32(cur)?,
+        max_hp: read_u32(cur)?,
+        store: read_u32(cur)?,
+    })
 }
 
 /// A list of at most `cap` entries behind a count byte; more are left out.
@@ -2069,42 +2103,10 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                 seats,
             }
         }
-        24 => {
-            let world_rev = read_u32(&mut cur)?;
-            let count = usize::from(read_u8(&mut cur)?);
-            if count > MAX_SYNC_ENTRIES {
-                return Err(format!(
-                    "sync structure count {count} exceeds {MAX_SYNC_ENTRIES}"
-                ));
-            }
-            let mut structures = Vec::with_capacity(count);
-            for _ in 0..count {
-                let id = read_u32(&mut cur)?;
-                let owner_id = read_u16(&mut cur)?;
-                let part_id = read_i32(&mut cur)?;
-                let yaw_deg = read_u16(&mut cur)?;
-                let flags = read_u8(&mut cur)?;
-                structures.push(NetStructureDto {
-                    id,
-                    owner_id,
-                    part_id,
-                    yaw_deg,
-                    flags,
-                    pos: [
-                        read_f32(&mut cur)?,
-                        read_f32(&mut cur)?,
-                        read_f32(&mut cur)?,
-                    ],
-                    hp: read_u32(&mut cur)?,
-                    max_hp: read_u32(&mut cur)?,
-                    store: read_u32(&mut cur)?,
-                });
-            }
-            PacketKind::StructureSync {
-                world_rev,
-                structures,
-            }
-        }
+        24 => PacketKind::StructureSync {
+            world_rev: read_u32(&mut cur)?,
+            structures: read_list(&mut cur, MAX_SYNC_ENTRIES, "sync structure", read_structure)?,
+        },
         25 => PacketKind::ContainerOpen { kind: read_container(&mut cur)?, id: read_u32(&mut cur)? },
         26 => {
             let kind = read_container(&mut cur)?.ok_or("a move needs a container")?;
@@ -2243,6 +2245,12 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             page: read_u8(&mut cur)?,
             bits: read_list(&mut cur, MAX_NODE_BITMAP_BYTES, "node bitmap byte", read_u8)?,
         },
+        35 => {
+            let batch = read_u32(&mut cur)?;
+            let (page, pages) = read_page(&mut cur)?;
+            let rows = read_list(&mut cur, MAX_FIELD_ROWS, "field row", read_structure)?;
+            PacketKind::FieldSync { batch, page, pages, rows }
+        }
         other => return Err(format!("unknown packet tag {other}")),
     };
 
@@ -2893,6 +2901,7 @@ mod tests {
                 ],
             },
             PacketKind::NodesDestroyed { page: u8::MAX, bits: vec![u8::MAX; MAX_NODE_BITMAP_BYTES] },
+            field_sync_at_capacity(),
             PacketKind::EnemySync {
                 world_rev: u32::MAX,
                 enemies: (0..MAX_SYNC_ENEMIES as u16)
@@ -3002,6 +3011,11 @@ mod tests {
         }
     }
 
+    fn field_sync_at_capacity() -> PacketKind {
+        let PacketKind::StructureSync { structures, .. } = structure_sync_at_capacity() else { unreachable!() };
+        PacketKind::FieldSync { batch: u32::MAX, page: u8::MAX - 1, pages: u8::MAX, rows: structures }
+    }
+
     fn world_state_sync_at_capacity() -> PacketKind {
         let nodes: Vec<NetNodeHpDto> = (0..MAX_SYNC_NODES as u16)
             .map(|id| NetNodeHpDto { id: id + 1, hp: 75 })
@@ -3063,6 +3077,10 @@ mod tests {
         let mut oversized = encode_packet(&empty);
         oversized[15] = MAX_SYNC_ENTRIES as u8 + 1;
         assert!(decode_packet(&oversized).unwrap_err().contains("sync structure count"));
+        // So does the last plant's.
+        let none = PacketKind::FieldSync { batch: 7, page: 0, pages: 1, rows: Vec::new() };
+        let none = PacketEnvelope { seq: 14, kind: none };
+        assert_eq!(decode_packet(&encode_packet(&none)).unwrap(), none);
     }
 
     #[test]
@@ -3081,7 +3099,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v12, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v13, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

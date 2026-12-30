@@ -114,9 +114,9 @@ mod tests {
         assert_eq!(known(&app), None);
     }
 
-    /// Plants travel in the structure list, with places of their own beside the buildings.
+    /// Plants travel in pages of their own, so no number of buildings crowds them out.
     #[test]
-    fn a_plant_and_its_growth_reach_the_client_past_a_full_base() {
+    fn a_full_garden_and_its_growth_reach_the_client_past_a_full_base() {
         let server = NetServerHandle::bind("127.0.0.1:0", "Gardens").expect("loopback server must bind");
         let addr = server.local_addr();
         let mut app = App::new();
@@ -152,13 +152,15 @@ mod tests {
                     is_open: false,
                 })
                 .collect();
-            world.plants = vec![crate::sim::planting::ServerPlant {
-                id: 5000,
-                account: "Gardener".to_owned(),
-                row: 102,
-                pos: pos + Vec3::Z * 30.0,
-                grow_secs: 600.0,
-            }];
+            world.plants = (0..crate::sim::planting::MAX_PLANTS_PER_ACCOUNT as u32)
+                .map(|i| crate::sim::planting::ServerPlant {
+                    id: 5000 + i,
+                    account: "Gardener".to_owned(),
+                    row: 102,
+                    pos: pos + Vec3::new(i as f32, 0.0, 30.0),
+                    grow_secs: 600.0,
+                })
+                .collect();
             world.world_rev = world.world_rev.wrapping_add(1);
         }
         let mut seen = |grow: Option<f32>| {
@@ -172,10 +174,16 @@ mod tests {
             (client.structures.len(), client.plants.values().map(|p| (p.row, p.owner_id, p.grow_secs)).collect::<Vec<_>>())
         };
         let (pieces, plants) = seen(None);
-        assert_eq!((pieces, plants.len()), (super::protocol::MAX_SYNC_STRUCTURES, 1));
-        assert_eq!((plants[0].0, plants[0].1), (102, pid));
-        assert!((599..=600).contains(&plants[0].2), "{}", plants[0].2);
-        assert_eq!(seen(Some(0.0)).1, [(102, pid, 0)]);
+        assert_eq!((pieces, plants.len()), (super::protocol::MAX_SYNC_STRUCTURES, 50));
+        assert!(plants.iter().all(|&(row, owner, grow)| (row, owner) == (102, pid) && (598..=600).contains(&grow)));
+        // One of them ripens: more than a page, so all the pages of the change arrive.
+        let ripe = seen(Some(0.0)).1;
+        assert_eq!((ripe.len(), ripe.iter().filter(|plant| plant.2 == 0).count()), (50, 1));
+        app.world_mut().resource_mut::<NetServerHandle>().world.plants.clear();
+        for _ in 0..10 {
+            app.update();
+        }
+        assert!(app.world().resource::<NetClientState>().plants.is_empty());
     }
 
     /// The client keeps the plain node down and draws the super ore in its place.

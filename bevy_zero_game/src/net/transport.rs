@@ -223,6 +223,9 @@ pub struct ServerWorld {
     sent_progress: HashMap<u16, NetProgress>,
     /// The pages of destroyed nodes as last sent.
     sent_destroyed_nodes: BTreeMap<u8, Vec<u8>>,
+    /// The `FieldSync` rows each player was last sent, and the number of that batch.
+    sent_field: HashMap<u16, Vec<super::protocol::NetStructureDto>>,
+    field_batch: u32,
     pub(crate) detached_building_owners: HashMap<u32, String>,
     /// What players planted on the loaded map.
     pub(crate) plants: Vec<crate::sim::planting::ServerPlant>,
@@ -332,6 +335,8 @@ impl ServerWorld {
             saved_players: HashMap::new(),
             sent_progress: HashMap::new(),
             sent_destroyed_nodes: BTreeMap::new(),
+            sent_field: HashMap::new(),
+            field_batch: 0,
             detached_building_owners: HashMap::new(),
             plants: Vec::new(),
             addr_to_id: HashMap::with_capacity(MAX_PLAYERS),
@@ -794,6 +799,7 @@ impl ServerWorld {
                 },
             );
             self.sent_progress.remove(&id);
+            self.sent_field.remove(&id);
             self.world_rev = self.world_rev.wrapping_add(1);
         }
     }
@@ -1231,15 +1237,9 @@ impl ServerWorld {
                         store: 0,
                     })
                     .collect();
-                let mut near_plants: Vec<_> = self
-                    .plants
-                    .iter()
-                    .map(|plant| (plant.pos.distance_squared(viewer.pos), plant))
-                    .collect();
-                near_plants.sort_by(|a, b| a.0.total_cmp(&b.0));
                 // All super ores of the map first: there are few, and each stands for a node
                 // the client was told is gone.
-                structures.extend(super_ores.iter().take(super::protocol::MAX_SYNC_PLANTS).map(|node| {
+                structures.extend(super_ores.iter().take(super::protocol::MAX_SYNC_SUPER_ORES).map(|node| {
                     super::protocol::NetStructureDto {
                         id: u32::from(node.id),
                         owner_id: 0,
@@ -1252,25 +1252,6 @@ impl ServerWorld {
                         store: 0,
                     }
                 }));
-                let free = super::protocol::MAX_SYNC_ENTRIES - structures.len();
-                structures.extend(near_plants.into_iter().take(free).map(|(_, plant)| {
-                    super::protocol::NetStructureDto {
-                        id: plant.id,
-                        owner_id: self
-                            .players
-                            .values()
-                            .find(|player| !player.is_bot && player.account_name == plant.account)
-                            .map_or(0, |player| player.player_id),
-                        part_id: plant.row,
-                        yaw_deg: 0,
-                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE,
-                        pos: plant.pos.to_array(),
-                        hp: 1,
-                        max_hp: 1,
-                        store: plant.grow_secs.ceil() as u32,
-                    }
-                }));
-
                 let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = damaged_nodes
                     .iter()
                     .map(|&n| (n.pos.distance_squared(viewer.pos), n))
@@ -1420,6 +1401,21 @@ impl ServerWorld {
                     addr,
                     PacketKind::StructureSync { world_rev: self.world_rev, structures },
                 ));
+                let rows = self.plant_rows(viewer.pos);
+                // A plant's countdown alone is no change: the client draws it sown until it is grown.
+                let known = |row: &super::protocol::NetStructureDto| super::protocol::NetStructureDto { store: row.store.min(1), ..*row };
+                if self.tick.is_multiple_of(60)
+                    || !self.sent_field.get(&viewer_id).is_some_and(|sent| sent.iter().map(known).eq(rows.iter().map(known)))
+                {
+                    self.field_batch = self.field_batch.wrapping_add(1);
+                    let size = super::protocol::MAX_FIELD_ROWS;
+                    let pages = rows.len().div_ceil(size).max(1) as u8;
+                    for page in 0..pages {
+                        let rows = rows.iter().skip(usize::from(page) * size).take(size).copied().collect();
+                        out.push((addr, PacketKind::FieldSync { batch: self.field_batch, page, pages, rows }));
+                    }
+                    self.sent_field.insert(viewer_id, rows);
+                }
                 let items: Vec<_> = viewer
                     .inventory
                     .counts()
@@ -1714,6 +1710,7 @@ pub struct NetClientState {
     pub craft_queue: Vec<super::protocol::NetCraftQueueDto>,
     pub craft_status: String,
     inventory_assembler: super::inventory::InventoryAssembler,
+    field_assembler: super::inventory::PageAssembler<super::protocol::NetStructureDto>,
     last_craft_tick: Option<u32>,
     craft_request_seq: u32,
     pending_crafts: HashMap<u32, (PacketKind, u64)>,
@@ -1785,6 +1782,7 @@ impl Default for NetClientState {
             craft_queue: Vec::new(),
             craft_status: String::new(),
             inventory_assembler: super::inventory::InventoryAssembler::default(),
+            field_assembler: Default::default(),
             last_craft_tick: None,
             craft_request_seq: 0,
             pending_crafts: HashMap::new(),
@@ -1846,6 +1844,7 @@ impl NetClientState {
         self.visible_peers.clear();
         self.structures.clear();
         self.plants.clear();
+        self.field_assembler = Default::default();
         self.super_ores.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
@@ -1909,6 +1908,7 @@ impl NetClientState {
         self.visible_peers.clear();
         self.structures.clear();
         self.plants.clear();
+        self.field_assembler = Default::default();
         self.super_ores.clear();
         self.damaged_node_hps.clear();
         self.destroyed_nodes.clear();
@@ -2413,24 +2413,10 @@ impl NetClientState {
                     }
                     self.structure_sync_seq = Some(env.seq);
                     self.structures.clear();
-                    self.plants.clear();
                     self.super_ores.clear();
                     for dto in structures {
                         if let Some(node) = super_ore_node(&dto) {
                             self.super_ores.insert(node.id, node);
-                            continue;
-                        }
-                        if crate::sim::planting::is_crop_row(dto.part_id) {
-                            self.plants.insert(
-                                dto.id,
-                                crate::sim::planting::ReplicatedPlant {
-                                    id: dto.id,
-                                    owner_id: dto.owner_id,
-                                    row: dto.part_id,
-                                    pos: Vec3::from_array(dto.pos),
-                                    grow_secs: dto.store,
-                                },
-                            );
                             continue;
                         }
                         let Some((kind, tier)) = part_from_id(dto.part_id) else {
@@ -2465,6 +2451,24 @@ impl NetClientState {
                     let ids: Vec<u16> = node_ids(page, &bits).collect();
                     self.damaged_node_hps.extend(ids.iter().map(|&id| (id, 0)));
                     self.destroyed_nodes.insert(page, (env.seq, ids));
+                }
+                PacketKind::FieldSync { batch, page, pages, rows } => {
+                    if let Some(rows) = self.field_assembler.receive(batch, page, pages, rows) {
+                        self.plants = rows
+                            .iter()
+                            .filter(|row| crate::sim::planting::is_crop_row(row.part_id))
+                            .map(|row| {
+                                let plant = crate::sim::planting::ReplicatedPlant {
+                                    id: row.id,
+                                    owner_id: row.owner_id,
+                                    row: row.part_id,
+                                    pos: Vec3::from_array(row.pos),
+                                    grow_secs: row.store,
+                                };
+                                (row.id, plant)
+                            })
+                            .collect();
+                    }
                 }
                 PacketKind::Notice { code, arg } => self.notice = Some((code, arg)),
                 PacketKind::ProgressSync(progress) => {
