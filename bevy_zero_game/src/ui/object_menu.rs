@@ -431,6 +431,7 @@ mod tests {
                         root: None,
                         upgrade_btn: None,
                         hammer: None,
+                        hammer_buttons: Vec::new(),
                         object: object.unwrap(),
                     });
                 },

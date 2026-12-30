@@ -113,6 +113,8 @@ struct OperatesPanel {
     upgrade_btn: Option<Entity>,
     /// `m_buildBaseBtns`, the hammer's column.
     hammer: Option<Entity>,
+    /// Its buttons, top to bottom.
+    hammer_buttons: Vec<Entity>,
     /// `m_buildoperatesbtns`, the object's column, over the same place.
     object: object_menu::ObjectColumn,
 }
@@ -443,6 +445,16 @@ fn set_node_text(node: &mut UiPanelNodeDto, target: &str, value: &str) {
     }
 }
 
+fn move_down(node: &mut UiPanelNodeDto, by: f32) {
+    node.canvas_rect[1] += by;
+    if let Some(rect) = &mut node.canvas_render_rect {
+        rect[1] += by;
+    }
+    for child in &mut node.children {
+        move_down(child, by);
+    }
+}
+
 /// How the battle HUD spawns `BattlePanel`: only the named nodes take a click.
 pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions {
     let whitelist = HashSet::from([
@@ -646,6 +658,16 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
                     set_node_text(btn, "Text", label);
                 }
             }
+        }
+    }
+
+    // The dump left the face of the Skin button far above its place, where the offscreen
+    // rule of the spawner drops it: put it back on the button.
+    if let Some(button) = find_panel_node_mut(&mut doc.root, "btn_opChangeSkin") {
+        let top = button.canvas_rect[1];
+        for face in &mut button.children {
+            // As far under the top of the button as the faces of the other buttons are.
+            move_down(face, top + 2.5 - face.canvas_rect[1]);
         }
     }
 
@@ -1204,6 +1226,10 @@ fn spawn_ingame_hud(
             root: holder.bound.first("m_operatesPanel"),
             upgrade_btn: holder.bound.first("btn_opUp"),
             hammer: holder.bound.first("m_buildBaseBtns"),
+            hammer_buttons: ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin", "btn_opRecycle"]
+                .into_iter()
+                .filter_map(|name| holder.bound.first(name))
+                .collect(),
             object: object_menu::ObjectColumn::bind(&holder.bound),
         };
         let keys = OperateKeyLabels(
@@ -2791,6 +2817,28 @@ fn update_operates_panel(
     if let Some(button) = panel.upgrade_btn {
         BoundUiPanel::set_entity_active(button, can_upgrade, &mut vis_q, &mut node_q);
     }
+    close_up(&panel.hammer_buttons, &mut node_q);
+}
+
+/// The original's column is a `VerticalLayoutGroup`: the shown buttons stand one under another
+/// from its top, with no room kept for a hidden one.
+fn close_up(buttons: &[Entity], node_q: &mut Query<&mut Node>) {
+    let mut top = 0.0;
+    for &button in buttons {
+        let Ok(mut node) = node_q.get_mut(button) else {
+            continue;
+        };
+        let Val::Percent(height) = node.height else {
+            continue;
+        };
+        if node.display == Display::None {
+            continue;
+        }
+        if node.top != Val::Percent(top) {
+            node.top = Val::Percent(top);
+        }
+        top += height;
+    }
 }
 
 /// Names the bound key on each operate button while the key works, which is in
@@ -3284,6 +3332,49 @@ mod crafting_tests {
             .aimed_structure_id = None;
         app.update();
         assert!(!shown(&app, root) && !shown(&app, button));
+    }
+
+    /// Every button of the hammer's column has its face on it, the Skin one too.
+    #[test]
+    fn every_operate_button_has_its_face_on_it() {
+        use crate::ui::panel_loader::find_panel_node_dto;
+
+        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+        prepare_battle_panel_doc(&mut doc);
+        for name in ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin", "btn_opRecycle"] {
+            let button = find_panel_node_dto(&doc.root, name).unwrap();
+            let [_, top, _, height] = button.canvas_rect;
+            let [_, y, _, h] = button.children[0].canvas_rect;
+            assert!(y >= top && y + h <= top + height + 0.5, "{name}: face at {y}, button at {top}");
+        }
+    }
+
+    #[test]
+    fn the_operate_buttons_close_up_over_a_hidden_one() {
+        let mut app = App::new();
+        app.init_resource::<SurvivalSessionState>()
+            .init_resource::<NetClientState>()
+            .add_systems(Update, update_operates_panel);
+        // As the panel spawns them: each in its authored slot of the column.
+        let buttons: Vec<Entity> = [0.0, 25.0, 75.0]
+            .into_iter()
+            .map(|top| {
+                let node = Node { top: Val::Percent(top), height: Val::Percent(10.0), ..default() };
+                app.world_mut().spawn((Visibility::Inherited, node)).id()
+            })
+            .collect();
+        app.world_mut().spawn(OperatesPanel {
+            upgrade_btn: Some(buttons[0]),
+            hammer_buttons: buttons.clone(),
+            ..default()
+        });
+        app.update();
+        // Nothing is aimed at, so there is no upgrade.
+        let top = |app: &App, e| app.world().get::<Node>(e).unwrap().top;
+        assert_eq!(
+            (top(&app, buttons[1]), top(&app, buttons[2])),
+            (Val::Percent(0.0), Val::Percent(10.0))
+        );
     }
 
     #[test]
