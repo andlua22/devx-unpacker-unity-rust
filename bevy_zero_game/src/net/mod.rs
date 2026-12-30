@@ -222,6 +222,19 @@ mod tests {
             let client = app.world().resource::<NetClientState>();
             (client.damaged_node_hps.get(&id).copied(), client.super_ores.get(&id).map(|node| (node.kind, node.hp)))
         };
+        // Every one of more than a page of them is drawn.
+        {
+            let world = &mut app.world_mut().resource_mut::<NetServerHandle>().world;
+            for node in world.nodes.iter_mut().filter(|node| node.kind.super_ore().is_some()).take(40) {
+                let kind = node.kind.super_ore().unwrap();
+                (node.kind, node.max_hp, node.hp) = (kind, kind.max_hp(), kind.max_hp());
+            }
+            world.world_rev = world.world_rev.wrapping_add(1);
+        }
+        for _ in 0..10 {
+            app.update();
+        }
+        assert_eq!(app.world().resource::<NetClientState>().super_ores.len(), 40);
         // Damaged, so that its HP does not stand it up again.
         assert_eq!(set(&mut app, kind, kind.max_hp() - 1), (Some(0), Some((kind, kind.max_hp() - 1))));
         // One node answers to the id, for the aimed node's name and HP bar.

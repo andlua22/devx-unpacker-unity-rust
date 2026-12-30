@@ -1220,7 +1220,7 @@ impl ServerWorld {
                     .map(|s| (s.pos.distance_squared(viewer.pos), s))
                     .collect();
                 near_structs.sort_by(|a, b| a.0.total_cmp(&b.0));
-                let mut structures: Vec<super::protocol::NetStructureDto> = near_structs
+                let structures: Vec<super::protocol::NetStructureDto> = near_structs
                     .into_iter()
                     .take(super::protocol::MAX_SYNC_STRUCTURES)
                     .map(|(_, s)| super::protocol::NetStructureDto {
@@ -1237,21 +1237,6 @@ impl ServerWorld {
                         store: 0,
                     })
                     .collect();
-                // All super ores of the map first: there are few, and each stands for a node
-                // the client was told is gone.
-                structures.extend(super_ores.iter().take(super::protocol::MAX_SYNC_SUPER_ORES).map(|node| {
-                    super::protocol::NetStructureDto {
-                        id: u32::from(node.id),
-                        owner_id: 0,
-                        part_id: node.kind.mine_id().unwrap_or(0),
-                        yaw_deg: node.yaw.to_degrees().rem_euclid(360.0) as u16,
-                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE,
-                        pos: node.pos.to_array(),
-                        hp: u32::from(node.hp),
-                        max_hp: u32::from(node.max_hp),
-                        store: 0,
-                    }
-                }));
                 let mut near_nodes: Vec<(f32, &ReplicatedResourceNode)> = damaged_nodes
                     .iter()
                     .map(|&n| (n.pos.distance_squared(viewer.pos), n))
@@ -1401,7 +1386,23 @@ impl ServerWorld {
                     addr,
                     PacketKind::StructureSync { world_rev: self.world_rev, structures },
                 ));
-                let rows = self.plant_rows(viewer.pos);
+                // All super ores of the map, as each stands for a node the client was told is gone.
+                let mut rows: Vec<super::protocol::NetStructureDto> = super_ores
+                    .iter()
+                    .map(|node| super::protocol::NetStructureDto {
+                        id: u32::from(node.id),
+                        owner_id: 0,
+                        part_id: node.kind.mine_id().unwrap_or(0),
+                        yaw_deg: node.yaw.to_degrees().rem_euclid(360.0) as u16,
+                        flags: super::protocol::NetStructureDto::FLAG_MAY_USE,
+                        pos: node.pos.to_array(),
+                        hp: u32::from(node.hp),
+                        max_hp: u32::from(node.max_hp),
+                        store: 0,
+                    })
+                    .collect();
+                rows.extend(self.plant_rows(viewer.pos));
+                rows.truncate(super::protocol::MAX_FIELD_ROWS * usize::from(u8::MAX));
                 // A plant's countdown alone is no change: the client draws it sown until it is grown.
                 let known = |row: &super::protocol::NetStructureDto| super::protocol::NetStructureDto { store: row.store.min(1), ..*row };
                 if self.tick.is_multiple_of(60)
@@ -2413,12 +2414,7 @@ impl NetClientState {
                     }
                     self.structure_sync_seq = Some(env.seq);
                     self.structures.clear();
-                    self.super_ores.clear();
                     for dto in structures {
-                        if let Some(node) = super_ore_node(&dto) {
-                            self.super_ores.insert(node.id, node);
-                            continue;
-                        }
                         let Some((kind, tier)) = part_from_id(dto.part_id) else {
                             continue;
                         };
@@ -2454,6 +2450,7 @@ impl NetClientState {
                 }
                 PacketKind::FieldSync { batch, page, pages, rows } => {
                     if let Some(rows) = self.field_assembler.receive(batch, page, pages, rows) {
+                        self.super_ores = rows.iter().filter_map(super_ore_node).map(|node| (node.id, node)).collect();
                         self.plants = rows
                             .iter()
                             .filter(|row| crate::sim::planting::is_crop_row(row.part_id))
@@ -2782,7 +2779,7 @@ fn clamp_utf8(s: &str, max_bytes: usize) -> String {
     s[..end].to_owned()
 }
 
-/// The super ore that an entry of the structure list stands for, if it is one: its id is
+/// The super ore that a row of `FieldSync` stands for, if it is one: its id is
 /// the node's and its part id the `cfg.MineCfg` row.
 fn super_ore_node(dto: &super::protocol::NetStructureDto) -> Option<ReplicatedResourceNode> {
     let kind = crate::world_physics::ResourceNodeKind::SuperOre(u16::try_from(dto.part_id).ok()?);
