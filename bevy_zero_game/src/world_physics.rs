@@ -673,7 +673,7 @@ impl ResourceNodeKind {
         self.plant_id().is_none()
     }
 
-    /// Whether the model comes with meshes that are not its body, such as a blob shadow.
+    /// Whether the model comes with meshes that are not its body, such as a shadow proxy.
     pub fn has_helper_meshes(self) -> bool {
         self.mine_id().is_some() || self.loot_box().is_some()
     }

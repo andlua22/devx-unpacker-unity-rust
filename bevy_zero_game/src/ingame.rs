@@ -112,9 +112,10 @@ struct SpawnedResourceVisual {
     untrimmed: bool,
 }
 
-/// The model of a loot box has a blob shadow, a shine copy of its body and a low detail
-/// copy, and an ore has a blob shadow, all opaque as exported. They are hidden once the
-/// model has spawned.
+/// The model of a loot box has a shadow proxy, a shine copy of its body and a low detail
+/// copy, and an ore has a shadow proxy, all opaque as exported. They are hidden once the
+/// model has spawned. The proxy (`shadow`) only casts in the original [observed: ShadowsOnly
+/// in the prefabs, so it is no blob shadow]; here the body casts.
 fn hide_node_helpers_system(
     mut commands: Commands,
     mut boxes_q: Query<(Entity, &mut SpawnedResourceVisual)>,
