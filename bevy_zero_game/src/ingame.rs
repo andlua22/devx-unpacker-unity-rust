@@ -1128,7 +1128,7 @@ fn handle_ingame_hotkeys_and_actions(
         use crate::net::protocol::{
             NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
-            NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE,
+            NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1158,6 +1158,8 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_SEED_UNSUPPORTED => Some("This seed cannot be planted yet".to_owned()),
             NOTICE_SUPER_ORE_MADE => Some("The ore became a super ore".to_owned()),
             NOTICE_NO_ORE_FOR_DETECTOR => Some("Use the detector next to an ore".to_owned()),
+            // cfg.MultiLanguageCfg: "Not enough materials!". The prompt names what is asked.
+            NOTICE_NOT_ENOUGH_MATERIALS => Some(ctx.l10n.tr("材料不足！").to_string()),
             _ => None,
         };
         if let Some(line) = line {

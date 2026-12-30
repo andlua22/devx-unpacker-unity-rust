@@ -5302,6 +5302,8 @@ mod tests {
             upgrade(&mut world);
             assert_eq!(world.structures[0].tier, tier - 1);
             assert_eq!(held(&world, pid, item_id), num - 1);
+            let told = (pid, crate::net::protocol::NOTICE_NOT_ENOUGH_MATERIALS, 0);
+            assert_eq!(world.pending_notices.pop(), Some(told));
 
             set_items(&mut world, pid, item_id, num + 7);
             upgrade(&mut world);

@@ -486,6 +486,8 @@ pub const NOTICE_PLANT_GROWING: u8 = 9;
 /// has one.
 pub const NOTICE_SUPER_ORE_MADE: u8 = 10;
 pub const NOTICE_NO_ORE_FOR_DETECTOR: u8 = 11;
+/// `Notice` code: an upgrade or a repair found too few materials in the bag.
+pub const NOTICE_NOT_ENOUGH_MATERIALS: u8 = 12;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

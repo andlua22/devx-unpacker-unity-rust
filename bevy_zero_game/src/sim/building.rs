@@ -7,7 +7,7 @@ use crate::crafting::{
     CraftCatalog, CraftQueue, CraftQueueEntry, FURNACE_FACILITY_KIND, ItemInventory,
     REFINER_FACILITY_KIND,
 };
-use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast};
+use crate::net::protocol::{NOTICE_NOT_ENOUGH_MATERIALS, NetEffectBroadcast, NetSoundBroadcast};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
@@ -316,6 +316,7 @@ impl ServerWorld {
             return;
         };
         if !p.spend(&cost) {
+            self.pending_notices.push((pid, NOTICE_NOT_ENOUGH_MATERIALS, 0));
             return;
         }
         st.tier = tier;
@@ -421,6 +422,7 @@ impl ServerWorld {
                 return;
             };
             if !p.spend(&cost) {
+                self.pending_notices.push((pid, NOTICE_NOT_ENOUGH_MATERIALS, 0));
                 return;
             }
             st.hp = st.max_hp;
