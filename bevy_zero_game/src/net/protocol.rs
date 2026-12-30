@@ -299,6 +299,9 @@ pub struct NetInventoryItemDto {
     pub num: i32,
 }
 
+/// [designed] The facility id the queue is sent with while a smelting job waits, its device gone.
+pub const CRAFT_WAITING_FACILITY: i64 = -2;
+
 /// One local crafting queue entry; facility IDs retain native signed 64-bit values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NetCraftQueueDto {

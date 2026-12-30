@@ -22,6 +22,7 @@ use crate::sim::ids::{
     yaw_deg,
 };
 use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
+use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
@@ -1459,7 +1460,11 @@ impl ServerWorld {
                                 remaining_count: entry.remaining_count,
                                 remaining_ms: (entry.remaining_seconds * 1000.0).ceil() as u32,
                                 batch_ms: (entry.batch_seconds * 1000.0).ceil() as u32,
-                                facility_id: entry.facility_id,
+                                facility_id: if job_runs(&self.craft_catalog, &self.structures, entry) {
+                                    entry.facility_id
+                                } else {
+                                    super::protocol::CRAFT_WAITING_FACILITY
+                                },
                             })
                             .collect(),
                     },
@@ -3650,11 +3655,21 @@ mod tests {
         set_items(&mut world, pid, CLOTH_ITEM_ID, 5);
         assert!(accepted(world.apply_craft_request(&address, 1, 65001, 1, -1)));
         assert!(accepted(world.apply_craft_request(&address, 2, 57100, 1, -1)));
+        let sent_facility = |sent: Vec<(SocketAddr, PacketKind)>| {
+            sent.into_iter().find_map(|(_, kind)| match kind {
+                PacketKind::CraftStateSync { queue, .. } => Some(queue.first()?.facility_id),
+                _ => None,
+            })
+        };
+        assert_eq!(sent_facility(world.step_and_build_snapshots(0.0)), Some(41));
         world.apply_world_op(&address, OP_PICKUP_BUILDING, 41, 0, 0, [0.0; 3]);
         assert!(world.structures.is_empty());
 
         let items = [IRON_ITEM_ID, BANDAGE_ITEM_ID];
         let before = items.map(|id| held(&world, pid, id));
+        // The queue is sent saying that the job at its head waits.
+        let waiting = crate::net::protocol::CRAFT_WAITING_FACILITY;
+        assert_eq!(sent_facility(world.step_and_build_snapshots(0.0)), Some(waiting));
         world.step_and_build_snapshots(60.0);
         // The bandage behind the job is made; the job keeps its place and its time.
         assert_eq!(gained(&world, pid, items, before), [0, 1]);

@@ -6,6 +6,7 @@ use bevy::ecs::query::QueryFilter;
 use super::*;
 use crate::crafting::{CraftMode, WORKBENCH_FACILITY_KIND};
 use crate::gun_stats::GunStats;
+use crate::net::protocol::{CRAFT_WAITING_FACILITY, NetCraftQueueDto};
 use crate::survival::BagBuildTab;
 use crate::ui::panel_loader::{UiAssetRefDto, UiPanelDoc, UiPanelGraphicDto};
 use crate::ui::retained_cells::{CloneSpec, clone_cell, node_by_ref, node_by_ref_mut};
@@ -1109,16 +1110,18 @@ pub(super) fn update_crafting_panel(
                 .iter()
                 .position(|entry| entry.drawing_id == drawing.id);
             active(cell.slots[5], queued.is_some(), &mut nodes, &mut visibility);
-            set_text(
-                &panel.bound,
-                cell.slots[10],
-                l10n.tr(if queued == Some(0) {
-                    "制造中"
-                } else {
-                    "排队中"
-                }),
-                &mut texts,
-            );
+            if let Some(index) = queued {
+                set_text(
+                    &panel.bound,
+                    cell.slots[10],
+                    match job_state(&client.craft_queue, index) {
+                        JobState::Running => l10n.tr("制造中"),
+                        JobState::Queued => l10n.tr("排队中"),
+                        JobState::Waiting => WAITING_LABEL,
+                    },
+                    &mut texts,
+                );
+            }
             image(
                 cell.slots[2],
                 drawing.target_item_id,
@@ -1402,10 +1405,10 @@ pub(super) fn update_crafting_panel(
                     &entry.remaining_count.to_string(),
                     &mut texts,
                 );
-                let status = if index == 0 {
-                    format!("{:.1}s", f64::from(entry.remaining_ms) / 1000.0)
-                } else {
-                    l10n.tr("排队中").to_owned()
+                let status = match job_state(&client.craft_queue, index) {
+                    JobState::Running => format!("{:.1}s", f64::from(entry.remaining_ms) / 1000.0),
+                    JobState::Queued => l10n.tr("排队中").to_owned(),
+                    JobState::Waiting => WAITING_LABEL.to_owned(),
                 };
                 set_text(&panel.bound, cell.slots[3], &status, &mut texts);
             }
@@ -1413,9 +1416,47 @@ pub(super) fn update_crafting_panel(
     }
 }
 
+/// [designed] A smelting job whose furnace or refining device is gone.
+const WAITING_LABEL: &str = "Waiting";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum JobState {
+    Running,
+    Queued,
+    Waiting,
+}
+
+/// What the server does with the job at `index`: it works on the first that is not waiting.
+fn job_state(queue: &[NetCraftQueueDto], index: usize) -> JobState {
+    let waits = |entry: &NetCraftQueueDto| entry.facility_id == CRAFT_WAITING_FACILITY;
+    if queue.get(index).is_some_and(waits) {
+        JobState::Waiting
+    } else if queue.iter().position(|entry| !waits(entry)) == Some(index) {
+        JobState::Running
+    } else {
+        JobState::Queued
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A job that waits for its device is not shown as being made, and the one behind it is.
+    #[test]
+    fn a_waiting_job_is_passed_over_in_the_queue() {
+        let job = |facility_id| NetCraftQueueDto {
+            drawing_id: 65001,
+            remaining_count: 1,
+            remaining_ms: 10_000,
+            batch_ms: 10_000,
+            facility_id,
+        };
+        let queue = [job(CRAFT_WAITING_FACILITY), job(-1), job(-1)];
+        let states = [0, 1, 2].map(|index| job_state(&queue, index));
+        assert_eq!(states, [JobState::Waiting, JobState::Running, JobState::Queued]);
+        assert_eq!(job_state(&[job(41)], 0), JobState::Running);
+    }
     use crate::ui::panel_loader::UiPanelNodeDto;
 
     #[test]
