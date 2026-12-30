@@ -1034,6 +1034,8 @@ pub(crate) fn driving_prompt(
 
 /// How long the interact key is held before it opens a menu. [DESIGNED]
 const HOLD_SECS: f32 = 0.4;
+/// [designed] How near a generator under the crosshair starts and stops from the interact key.
+const GENERATOR_REACH: f32 = 6.5;
 
 /// The message box tag of the demolish question, followed by the structure's id.
 pub(crate) const DEMOLISH_TAG: &str = "demolish:";
@@ -1588,7 +1590,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.active_chunk = chunk.to_owned();
     }
 
-    // Check proximity vehicles, loot drops, and power generators (`[F]` Interact).
+    // Check proximity vehicles and loot drops (`[F]` Interact).
     let near_drop = ctx
         .client
         .loot_drops
@@ -1605,19 +1607,6 @@ fn handle_ingame_hotkeys_and_actions(
         .vehicles
         .values()
         .filter(|v| v.driver_id == 0 && v.hp > 0 && v.pos.distance(player_pos) <= 7.5)
-        .min_by(|a, b| {
-            a.pos
-                .distance_squared(player_pos)
-                .total_cmp(&b.pos.distance_squared(player_pos))
-        })
-        .cloned();
-    let near_gen = ctx
-        .client
-        .structures
-        .values()
-        .filter(|s| {
-            s.kind == BuildPieceKind::Generator && s.hp > 0 && s.pos.distance(player_pos) <= 6.5
-        })
         .min_by(|a, b| {
             a.pos
                 .distance_squared(player_pos)
@@ -1694,6 +1683,17 @@ fn handle_ingame_hotkeys_and_actions(
         _ => None,
     };
 
+    // [DESIGNED] A generator is worked like a door: only while it is under the crosshair, so
+    // that standing by it does not take the interact key from anything else.
+    let aimed_generator = ctx
+        .survival
+        .aimed_structure_id
+        .and_then(|sid| ctx.client.structures.get(&sid))
+        .filter(|s| {
+            s.kind == BuildPieceKind::Generator && s.hp > 0 && s.pos.distance(player_pos) <= GENERATOR_REACH
+        })
+        .map(|s| (s.id, s.is_open));
+
     if let Some(sid) = ctx.survival.aimed_structure_id
         && let Some((st_kind, st_tier, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.tier, s.pos))
     {
@@ -1731,7 +1731,7 @@ fn handle_ingame_hotkeys_and_actions(
             })
         });
         ctx.survival.tap_structure_id = door
-            .or_else(|| near_gen.as_ref().map(|generator| generator.id))
+            .or(aimed_generator.map(|(id, _)| id))
             .filter(|_| !someone_first);
         match press {
             Some(Press::Hold) => {
@@ -1764,9 +1764,9 @@ fn handle_ingame_hotkeys_and_actions(
                     ctx.client
                         .send_world_op(OP_TOGGLE_DOOR, sid, 0, 0, Vec3::ZERO);
                     ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.75);
-                } else if let Some(ref gen_st) = near_gen {
+                } else if let Some((id, _)) = aimed_generator {
                     ctx.client
-                        .send_world_op(OP_REFUEL_OR_TOGGLE_POWER, gen_st.id, 0, 0, Vec3::ZERO);
+                        .send_world_op(OP_REFUEL_OR_TOGGLE_POWER, id, 0, 0, Vec3::ZERO);
                     ctx.audio.play_2d("sheshi_fadianji_yxz", 0.70);
                 }
             }
@@ -1990,16 +1990,6 @@ fn handle_ingame_hotkeys_and_actions(
                 )
             } else if let Some(drop) = near_drop.as_ref() {
                 format!("[{interact}] Loot {}", drop.kind.label())
-            } else if let Some(ref gen_st) = near_gen {
-                format!(
-                    "[{interact}] {} Generator (Grid {}%)",
-                    if gen_st.is_open {
-                        "Toggle/Refuel"
-                    } else {
-                        "Start/Refuel"
-                    },
-                    ctx.client.base_power_pct
-                )
             } else {
                 // A plant under the crosshair, in front of whatever else the ray meets.
                 let reached = hit.map_or(22.0, |hit| hit.dist.min(22.0));
@@ -2065,6 +2055,13 @@ fn handle_ingame_hotkeys_and_actions(
                             action = true;
                             let door = format!("[{interact}] Open/Close Door | Hold [{interact}] Menu");
                             upgrade.map_or_else(|| door.clone(), |upgrade| format!("{door} | {upgrade}"))
+                        } else if let Some((_, running)) = aimed_generator {
+                            action = true;
+                            let row = if running { "Toggle/Refuel" } else { "Start/Refuel" };
+                            format!(
+                                "[{interact}] {row} Generator (Grid {}%) | Hold [{interact}] Menu",
+                                ctx.client.base_power_pct
+                            )
                         } else if st.is_some_and(|s| s.kind == BuildPieceKind::Generator) {
                             format!("Walk closer to the Generator | Grid Power {}%", ctx.client.base_power_pct)
                         } else {
@@ -3914,6 +3911,40 @@ mod tests {
             .show_yes_no("", "", "");
         frame(&mut app, &[], &[]);
         assert_eq!(throttle(&app), 0.0);
+    }
+
+    #[test]
+    fn a_generator_takes_the_interact_key_only_under_the_crosshair() {
+        use crate::world_physics::ReplicatedStructure;
+        let mut app = modal_app();
+        let part = |id, kind, pos| ReplicatedStructure {
+            id, owner_id: 1, kind, tier: 1, is_open: false, pos, rot_steps: 0, hp: 100, max_hp: 100,
+        };
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.vehicles.clear();
+        client.structures.insert(8, part(8, BuildPieceKind::Generator, Vec3::new(3.0, 200.0, 0.0)));
+        frame(&mut app, &[], &[]);
+        let survival = |app: &App| {
+            let s = app.world().resource::<SurvivalSessionState>();
+            (s.aimed_structure_id, s.tap_structure_id, s.hovered_prompt.clone())
+        };
+        assert_eq!(survival(&app), (None, None, String::new()), "standing by it offers nothing");
+
+        // A door under the crosshair beside it keeps its own line and its own tap.
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.structures.insert(7, part(7, BuildPieceKind::Door, Vec3::new(0.0, 200.5, -2.0)));
+        frame(&mut app, &[], &[]);
+        let (aimed, tap, line) = survival(&app);
+        assert_eq!((aimed, tap), (Some(7), Some(7)));
+        assert!(line.contains("Open/Close Door") && !line.contains("Generator"), "{line}");
+
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.structures.remove(&7);
+        client.structures.get_mut(&8).unwrap().pos = Vec3::new(0.0, 201.3, -2.0);
+        frame(&mut app, &[], &[]);
+        let (aimed, tap, line) = survival(&app);
+        assert_eq!((aimed, tap), (Some(8), Some(8)), "{line}");
+        assert_eq!(line, "[F] Start/Refuel Generator (Grid 0%) | Hold [F] Menu");
     }
 
     #[test]
