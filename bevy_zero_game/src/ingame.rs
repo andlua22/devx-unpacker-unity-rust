@@ -184,6 +184,34 @@ struct SpawnedLootVisual {
     base_y: f32,
     /// A sack bobs and turns [designed]; a crate stands still.
     floats: bool,
+    /// The sack's model has spawned with its shine for a skin.
+    undressed: bool,
+}
+
+/// The sack's own texture. The model names it second, after the shine that the original
+/// draws over the same mesh [observed in the export of `wupin_madai_low`], and a mesh
+/// takes one material.
+const SACK_SKIN: &str = "models/wupin_madai_low.glb#Material1/std";
+
+fn dress_loot_sacks_system(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    mut sacks_q: Query<(Entity, &mut SpawnedLootVisual)>,
+    children_q: Query<&Children>,
+    meshes_q: Query<(), With<Mesh3d>>,
+) {
+    for (root, mut visual) in &mut sacks_q {
+        if !visual.undressed {
+            continue;
+        }
+        for entity in children_q.iter_descendants(root) {
+            if meshes_q.contains(entity) {
+                let skin: Handle<StandardMaterial> = asset_server.load(SACK_SKIN);
+                commands.entity(entity).insert(MeshMaterial3d(skin));
+                visual.undressed = false;
+            }
+        }
+    }
 }
 
 #[derive(Resource)]
@@ -338,6 +366,7 @@ impl Plugin for InGamePlugin {
                 sync_super_ore_visuals,
                 hide_felled_scene_nodes,
                 hide_node_helpers_system,
+                dress_loot_sacks_system,
                 sync_replicated_structures_system,
                 sync_replicated_enemies_system,
                 bind_and_drive_enemy_anims_system,
@@ -372,6 +401,7 @@ impl Plugin for InGamePlugin {
                     sync_super_ore_visuals,
                     hide_felled_scene_nodes,
                     hide_node_helpers_system,
+                dress_loot_sacks_system,
                     sync_replicated_structures_system,
                     sync_replicated_enemies_system,
                     bind_and_drive_enemy_anims_system,
@@ -2753,6 +2783,7 @@ fn sync_replicated_loot_drops_system(
                 id,
                 base_y: rep.pos.y,
                 floats: sack,
+                undressed: sack,
             },
             Name::new(format!("LootDrop_{stem}_{id}")),
             WorldAssetRoot(h),
