@@ -2017,6 +2017,9 @@ impl NetClientState {
         nodes: impl Iterator<Item = &'a ReplicatedResourceNode>,
     ) -> Vec<ReplicatedResourceNode> {
         let mut served = crate::world_physics::with_hps(nodes, &self.damaged_node_hps);
+        // The plain node of a super ore is down under the same id, and a lookup by id must
+        // not meet it first.
+        served.retain(|node| !self.super_ores.contains_key(&node.id));
         served.extend(self.super_ores.values().cloned());
         served
     }

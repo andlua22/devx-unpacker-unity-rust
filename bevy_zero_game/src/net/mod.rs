@@ -216,6 +216,11 @@ mod tests {
         };
         // Damaged, so that its HP does not stand it up again.
         assert_eq!(set(&mut app, kind, kind.max_hp() - 1), (Some(0), Some((kind, kind.max_hp() - 1))));
+        // One node answers to the id, for the aimed node's name and HP bar.
+        let nodes = app.world().resource::<NetServerHandle>().world.nodes.iter();
+        let served = app.world().resource::<NetClientState>().nodes_as_served(nodes);
+        let under_id: Vec<_> = served.iter().filter(|node| node.id == id).map(|node| (node.kind, node.hp)).collect();
+        assert_eq!(under_id, [(kind, kind.max_hp() - 1)]);
         assert_eq!(set(&mut app, kind, 0), (Some(0), None));
         assert_eq!(set(&mut app, kind.base_ore(), kind.base_ore().max_hp()), (None, None));
     }
