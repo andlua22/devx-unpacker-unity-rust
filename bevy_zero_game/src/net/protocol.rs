@@ -84,8 +84,9 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// notice and combat messages, sends monsters in their own `EnemySync`, and widens hunger, thirst,
 /// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
-/// 15 says how long each crate on the ground stays locked.
-pub const PROTOCOL_VERSION: u16 = 16;
+/// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
+/// 17 moves a placed part where the pickup was.
+pub const PROTOCOL_VERSION: u16 = 17;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -341,7 +342,8 @@ pub const OP_RELOAD_WEAPON: u8 = 16;
 #[cfg_attr(not(test), allow(dead_code))]
 pub const OP_BUILD_CHILD_PART: u8 = 17;
 pub const OP_CHANGE_BUILDING_SKIN: u8 = 18;
-pub const OP_PICKUP_BUILDING: u8 = 19;
+/// Puts the placed part `target_id` at `pos`, turned by `param_a` quarter turns.
+pub const OP_MOVE_BUILDING: u8 = 19;
 pub const OP_SYNC_EFFECT: u8 = 20;
 pub const OP_SYNC_SOUND: u8 = 21;
 pub const OP_CHANGE_CAMERA_STATE: u8 = 22;
@@ -3179,7 +3181,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v16, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v17, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });
@@ -3342,7 +3344,7 @@ mod tests {
     fn roundtrips_battle_events_and_bs_opcodes_within_mtu() {
         assert_eq!(OP_BUILD_CHILD_PART, 17);
         assert_eq!(OP_CHANGE_BUILDING_SKIN, 18);
-        assert_eq!(OP_PICKUP_BUILDING, 19);
+        assert_eq!(OP_MOVE_BUILDING, 19);
         assert_eq!(OP_SYNC_EFFECT, 20);
         assert_eq!(OP_SYNC_SOUND, 21);
         assert_eq!(OP_CHANGE_CAMERA_STATE, 22);

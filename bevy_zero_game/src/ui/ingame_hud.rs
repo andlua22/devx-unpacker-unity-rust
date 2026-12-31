@@ -111,8 +111,9 @@ struct BuildSubTile {
 #[derive(Component, Default)]
 struct OperatesPanel {
     root: Option<Entity>,
-    /// Upgrade, Rotate, Demolish and Repair of the hammer's column, shown as the part has them.
-    part_rows: [Option<Entity>; 4],
+    /// Upgrade, Move, Rotate, Demolish and Repair of the hammer's column, shown as the part has
+    /// them.
+    part_rows: [Option<Entity>; 5],
     /// `m_buildBaseBtns`, the hammer's column.
     hammer: Option<Entity>,
     /// Its buttons, top to bottom.
@@ -494,7 +495,7 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
         "btn_opDestory".to_owned(),
         "btn_opRepair".to_owned(),
         "btn_opChangeSkin".to_owned(),
-        "btn_opRecycle".to_owned(),
+        "btn_opMove".to_owned(),
         // The rows of the object menu, `m_buildoperatesbtns`.
         "b".to_owned(),
         "btn_chat".to_owned(),
@@ -536,7 +537,7 @@ fn name_build_categories(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
 pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
     // These take their click on a child image, which the whitelist does not name. The Skin
     // button is also written as not interactable.
-    for name in ["btn_setting", "btn_quckChat", "btn_opChangeSkin"] {
+    for name in ["btn_setting", "btn_quckChat", "btn_opChangeSkin", "btn_opMove"] {
         if let Some(button) = find_panel_node_mut(&mut doc.root, name) {
             button.is_interactive = true;
             button.widget_kind = Some("Button".into());
@@ -668,7 +669,7 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         hide_all_named(btns, "pc");
         for (btn_name, label, show) in [
             ("btn_opUp", "Upgrade", true),
-            ("btn_opMove", "Move", false),
+            ("btn_opMove", "Move", true),
             ("btn_opRotate", "Rotate", true),
             ("btn_opDestory", "Demolish", true),
             ("btn_opRepair", "Repair", true),
@@ -676,7 +677,8 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
             ("btn_installEwall", "", false),
             ("btn_desotryEwall", "", false),
             ("btn_removeEwall", "", false),
-            ("btn_opRecycle", "PickUp", true),
+            // The original's column never gets a pick-up row: Move stands where it was.
+            ("btn_opRecycle", "", false),
             ("btn_opHideCollider", "", false),
             ("btn_opShowCollider", "", false),
         ] {
@@ -1277,9 +1279,10 @@ fn spawn_ingame_hud(
         crate::ui::battle_chat::spawn_battle_chat(&mut commands, &holder.bound, holder.frame_scale);
         let operates = OperatesPanel {
             root: holder.bound.first("m_operatesPanel"),
-            part_rows: ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair"].map(|name| holder.bound.first(name)),
+            part_rows: ["btn_opUp", "btn_opMove", "btn_opRotate", "btn_opDestory", "btn_opRepair"]
+                .map(|name| holder.bound.first(name)),
             hammer: holder.bound.first("m_buildBaseBtns"),
-            hammer_buttons: ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin", "btn_opRecycle"]
+            hammer_buttons: ["btn_opUp", "btn_opMove", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin"]
                 .into_iter()
                 .filter_map(|name| holder.bound.first(name))
                 .collect(),
@@ -1287,7 +1290,12 @@ fn spawn_ingame_hud(
         };
         // The hammer buttons name their key after their label; the badge of a category button
         // holds its key alone.
-        let hammer = [("btn_opUp", "Upgrade", 716), ("btn_opDestory", "Demolish", 720), ("btn_opRepair", "Repair", 718)]
+        let hammer = [
+            ("btn_opUp", "Upgrade", 716),
+            ("btn_opMove", "Move", 717),
+            ("btn_opDestory", "Demolish", 720),
+            ("btn_opRepair", "Repair", 718),
+        ]
             .map(|(button, name, action)| (button, Some(name), action));
         let categories = ["btn_fundation", "btn_wall", "btn_window", "btn_stair", "btn_floor", "btn_obstacle", "btn_null"]
             .into_iter()
@@ -1798,9 +1806,11 @@ fn handle_native_battle_panel_clicks(
                 ctx.survival.status_banner = "Building skins are not available yet".to_owned();
                 ctx.survival.status_banner_secs = 3.5;
             }
-            "btn_opRecycle" => {
-                if let Some(sid) = ctx.survival.aimed_structure_id {
-                    dispatch_builder_op(BuilderOpKind::PickUp, sid, &mut ctx);
+            "btn_opMove" => {
+                if let Some(sid) = ctx.survival.aimed_structure_id
+                    && let Some((kind, rot_steps)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.rot_steps))
+                {
+                    ctx.survival.toggle_move(sid, kind, rot_steps);
                 }
             }
             _ => {}
@@ -1838,9 +1848,6 @@ fn dispatch_builder_op(op_kind: BuilderOpKind, sid: u32, ctx: &mut HudActionCtx)
         }
         BuilderOpKind::Demolish => {
             ctx.client.send_world_op(OP_DEMOLISH_BUILD, sid, 0, 0, pos);
-        }
-        BuilderOpKind::PickUp => {
-            ctx.client.send_pickup_building(sid, pos);
         }
     }
 }
@@ -3034,7 +3041,8 @@ fn update_operates_panel(
         .and_then(|id| client.structures.get(&id))
         .map(|part| part_ops(part, &client))
         .unwrap_or_default();
-    for (button, on) in panel.part_rows.into_iter().zip([ops.upgrade, ops.rotate, ops.demolish, ops.repair]) {
+    let rows_on = [ops.upgrade, ops.relocate, ops.rotate, ops.demolish, ops.repair];
+    for (button, on) in panel.part_rows.into_iter().zip(rows_on) {
         if let Some(button) = button {
             BoundUiPanel::set_entity_active(button, on, &mut vis_q, &mut node_q);
         }
@@ -3502,7 +3510,7 @@ mod crafting_tests {
         let button = app.world_mut().spawn((Visibility::Inherited, Node::default())).id();
         app.world_mut().spawn(OperatesPanel {
             root: Some(root),
-            part_rows: [Some(button), None, None, None],
+            part_rows: [Some(button), None, None, None, None],
             ..default()
         });
         let parts = [
@@ -3561,7 +3569,7 @@ mod crafting_tests {
 
         let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
         prepare_battle_panel_doc(&mut doc);
-        for name in ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin", "btn_opRecycle"] {
+        for name in ["btn_opUp", "btn_opMove", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin"] {
             let button = find_panel_node_dto(&doc.root, name).unwrap();
             let [_, top, _, height] = button.canvas_rect;
             let [_, y, _, h] = button.children[0].canvas_rect;
@@ -3585,7 +3593,7 @@ mod crafting_tests {
             })
             .collect();
         app.world_mut().spawn(OperatesPanel {
-            part_rows: [Some(buttons[0]), None, None, None],
+            part_rows: [Some(buttons[0]), None, None, None, None],
             hammer_buttons: buttons.clone(),
             ..default()
         });

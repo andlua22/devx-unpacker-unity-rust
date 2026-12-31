@@ -47,7 +47,7 @@ use super::protocol::{
     MAX_PEER_INFO, NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerInfo, NetPeerSexDto, NetPlayerState,
     NetProgress, peer_name,
     NetSoundBroadcast, BagAction, OP_BAG_ACTION,
-    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
+    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_MOVE_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
     PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
     ContainerKind,
@@ -2038,8 +2038,9 @@ impl NetClientState {
         self.structure_pages.may_demolish(id)
     }
 
-    pub fn send_pickup_building(&mut self, target_id: u32, pos: Vec3) {
-        self.send_world_op(OP_PICKUP_BUILDING, target_id, 0, 0, pos);
+    /// Asks to put the placed part `target_id` at `pos`, turned by `rot_steps` quarter turns.
+    pub fn send_move_building(&mut self, target_id: u32, rot_steps: u8, pos: Vec3) {
+        self.send_world_op(OP_MOVE_BUILDING, target_id, rot_steps, 0, pos);
     }
 
     /// Takes all that fits out of a drop on the ground.
@@ -3712,7 +3713,7 @@ mod tests {
 
     #[test]
     fn a_smelting_job_waits_while_no_device_stands() {
-        use crate::net::protocol::OP_PICKUP_BUILDING;
+        use crate::net::protocol::OP_DEMOLISH_BUILD;
         let (mut world, address, pid) = smelter(1.0);
         set_items(&mut world, pid, CLOTH_ITEM_ID, 5);
         assert!(accepted(world.apply_craft_request(&address, 1, 65001, 1, -1)));
@@ -3724,7 +3725,7 @@ mod tests {
             })
         };
         assert_eq!(sent_facility(world.step_and_build_snapshots(0.0)), Some(41));
-        world.apply_world_op(&address, OP_PICKUP_BUILDING, 41, 0, 0, [0.0; 3]);
+        world.apply_world_op(&address, OP_DEMOLISH_BUILD, 41, 0, 0, [0.0; 3]);
         assert!(world.structures.is_empty());
 
         let items = [IRON_ITEM_ID, BANDAGE_ITEM_ID];
@@ -4764,6 +4765,36 @@ mod tests {
     }
 
     #[test]
+    fn a_moved_device_keeps_what_it_is_and_nothing_else_moves() {
+        use crate::net::protocol::OP_MOVE_BUILDING;
+        let (mut world, address, pid) = world_with_player();
+        world.players.get_mut(&pid).unwrap().grounded = true;
+        let at = world.players[&pid].pos;
+        let (from, to) = (at + Vec3::X * 3.0, at + Vec3::Z * 5.0);
+        let held_before = world.players[&pid].inventory.counts().clone();
+        // A bench of the player, a wall of the player and a bench of another.
+        world.structures = vec![
+            structure(901, pid, BuildPieceKind::Workbench, 2, from),
+            structure(902, pid, BuildPieceKind::Wall, 1, from),
+            structure(903, 999, BuildPieceKind::Workbench, 1, from),
+        ];
+        world.structures[0].hp = 7;
+        for id in [901, 902, 903] {
+            world.apply_world_op(&address, OP_MOVE_BUILDING, id, 3, 0, to.to_array());
+        }
+        let moved = &world.structures[0];
+        assert_eq!((moved.id, moved.pos, moved.rot_steps, moved.hp, moved.tier), (901, to, 3, 7, 2));
+        assert!(world.structures[1..].iter().all(|s| s.pos == from && s.rot_steps == 0));
+        assert_eq!(*world.players[&pid].inventory.counts(), held_before);
+        // Not past the reach of a preview, and not from a part that is out of reach.
+        for (stands, goes) in [(to, at + Vec3::X * 30.0), (at + Vec3::X * 20.0, at + Vec3::X * 4.0)] {
+            world.structures[0].pos = stands;
+            world.apply_world_op(&address, OP_MOVE_BUILDING, 901, 0, 0, goes.to_array());
+            assert_eq!(world.structures[0].pos, stands);
+        }
+    }
+
+    #[test]
     fn a_part_without_the_rotate_button_is_not_turned() {
         let (mut world, _, pid) = world_with_player();
         let at = world.players[&pid].pos + Vec3::X * 3.0;
@@ -5459,24 +5490,19 @@ mod tests {
     }
 
     #[test]
-    fn demolish_refunds_half_the_placement_cost_and_pickup_all_of_it_at_any_tier() {
+    fn demolish_refunds_half_the_placement_cost_at_any_tier() {
         let (mut world, address, pid) = world_with_player();
         let near = world.players[&pid].pos + Vec3::X * 3.0;
         // A workbench costs its one item: half of it is nothing, so demolishing gives nothing
         // and leaves no piece.
-        for (kind, item_id, half, full) in [(BuildPieceKind::Workbench, 26024, 0, 1), (BuildPieceKind::Wall, WOOD_ITEM_ID, 25, 50)] {
-            // Demolish also takes another player's piece while raiding is on; pickup never does.
-            for (op, owner_id, refund, gone) in [
-                (crate::net::protocol::OP_DEMOLISH_BUILD, pid, half, true),
-                (crate::net::protocol::OP_DEMOLISH_BUILD, 999, half, true),
-                (OP_PICKUP_BUILDING, pid, full, true),
-                (OP_PICKUP_BUILDING, 999, 0, false),
-            ] {
+        for (kind, item_id, half) in [(BuildPieceKind::Workbench, 26024, 0), (BuildPieceKind::Wall, WOOD_ITEM_ID, 25)] {
+            // Demolish also takes another player's piece while raiding is on.
+            for owner_id in [pid, 999] {
                 world.structures = vec![structure(1, owner_id, kind, 3, near)];
                 let before = held(&world, pid, item_id);
-                world.apply_world_op(&address, op, 1, 0, 0, [0.0; 3]);
-                assert_eq!(held(&world, pid, item_id), before + refund, "{kind:?} op {op} owner {owner_id}");
-                assert_eq!(world.structures.len(), usize::from(!gone));
+                world.apply_world_op(&address, crate::net::protocol::OP_DEMOLISH_BUILD, 1, 0, 0, [0.0; 3]);
+                assert_eq!(held(&world, pid, item_id), before + half, "{kind:?} owner {owner_id}");
+                assert!(world.structures.is_empty());
             }
         }
     }
@@ -5630,17 +5656,15 @@ mod tests {
                 assert_eq!(change, expected, "upgrade {kind:?} from lv{tier}");
             }
 
-            // Demolish and pickup go by the placement cost at any level.
-            for (op, back) in [(OP_DEMOLISH_BUILD, num / 2), (OP_PICKUP_BUILDING, num)] {
-                world.structures = vec![structure(id, pid, kind, chain.len() as u8, world.players[&pid].pos)];
-                let change = inventory_change(&mut world, pid, |world| {
-                    world.apply_world_op(&address, op, id, 0, 0, [0.0; 3]);
-                });
-                let expected: std::collections::BTreeMap<i32, i32> =
-                    (back > 0).then_some((item_id, back)).into_iter().collect();
-                assert_eq!(change, expected, "op {op} on {kind:?}");
-                assert!(world.structures.is_empty());
-            }
+            // Demolish goes by the placement cost at any level.
+            world.structures = vec![structure(id, pid, kind, chain.len() as u8, world.players[&pid].pos)];
+            let change = inventory_change(&mut world, pid, |world| {
+                world.apply_world_op(&address, OP_DEMOLISH_BUILD, id, 0, 0, [0.0; 3]);
+            });
+            let expected: std::collections::BTreeMap<i32, i32> =
+                (num / 2 > 0).then_some((item_id, num / 2)).into_iter().collect();
+            assert_eq!(change, expected, "demolish {kind:?}");
+            assert!(world.structures.is_empty());
         }
     }
 

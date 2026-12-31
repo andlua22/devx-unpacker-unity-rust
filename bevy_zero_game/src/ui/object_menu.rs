@@ -449,7 +449,7 @@ mod tests {
                     });
                     commands.spawn(OperatesPanel {
                         root: None,
-                        part_rows: [None; 4],
+                        part_rows: [None; 5],
                         hammer: None,
                         hammer_buttons: Vec::new(),
                         object: object.unwrap(),

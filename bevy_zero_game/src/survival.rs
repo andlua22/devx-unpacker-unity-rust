@@ -100,6 +100,8 @@ pub struct SurvivalSessionState {
     pub device_row: bool,
     /// The held item that is being placed; without one the Device category has no preview.
     pub device_item: Option<i32>,
+    /// The placed part that is being moved, previewed like a piece in hand.
+    pub moving: Option<u32>,
     pub quick_slot_items: [Option<i32>; 7],
     pub firearm_ids: std::collections::HashSet<i32>,
     pub build_posture_blocked: bool,
@@ -179,6 +181,7 @@ impl Default for SurvivalSessionState {
             active_build_cat: 0,
             device_row: false,
             device_item: None,
+            moving: None,
             quick_slot_items: [None; 7],
             firearm_ids: std::collections::HashSet::new(),
             build_posture_blocked: false,
@@ -266,6 +269,7 @@ impl SurvivalSessionState {
 impl SurvivalSessionState {
     pub fn enter_build_mode(&mut self, piece: BuildPieceKind) {
         if self.build_posture_blocked || self.screen_blocks_input() || self.in_water || self.driving_vehicle_id != 0 { return; }
+        self.moving = None;
         if !self.build_mode || self.active_build_piece != piece {
             self.ghost_valid = false;
             self.ghost_pos = Vec3::ZERO;
@@ -287,7 +291,7 @@ impl SurvivalSessionState {
             return;
         }
         self.device_row = !self.device_row;
-        if !self.device_row {
+        if !self.device_row || self.moving.is_some() {
             self.drop_device();
         }
     }
@@ -306,19 +310,38 @@ impl SurvivalSessionState {
     }
 
     pub fn drop_device(&mut self) {
-        self.device_item = None;
+        (self.device_item, self.moving) = (None, None);
         self.ghost_valid = false;
         self.ghost_pos = Vec3::ZERO;
     }
 
     /// In the Device category with no device chosen: nothing to preview or place.
     pub fn picking_device(&self) -> bool {
-        self.build_mode && self.active_build_cat == HotbarItem::DEVICE_CATEGORY && self.device_item.is_none()
+        self.build_mode
+            && self.active_build_cat == HotbarItem::DEVICE_CATEGORY
+            && self.device_item.is_none()
+            && self.moving.is_none()
+    }
+
+    /// The Move button and key: previews the placed part `id` as a piece in hand, turned as it
+    /// stands. While a part is being moved they cancel instead [designed].
+    pub fn toggle_move(&mut self, id: u32, piece: BuildPieceKind, rot_steps: u8) {
+        if self.moving.is_some() {
+            self.drop_device();
+            return;
+        }
+        self.enter_build_mode(piece);
+        if self.build_mode {
+            (self.device_row, self.device_item, self.moving) = (false, None, Some(id));
+            self.build_rot_steps = rot_steps;
+            self.ghost_valid = false;
+            self.ghost_pos = Vec3::ZERO;
+        }
     }
 
     pub fn exit_build_mode(&mut self) {
         self.build_mode = false;
-        (self.device_row, self.device_item) = (false, None);
+        (self.device_row, self.device_item, self.moving) = (false, None, None);
         self.ghost_valid = false;
         self.ghost_pos = Vec3::ZERO;
     }

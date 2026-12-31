@@ -143,7 +143,7 @@ pub fn action_label(configs: &GameConfigs, profile: &PlayerProfileSave, id: i32)
 }
 
 pub fn playable_action(id: i32) -> bool {
-    matches!(id, 1..=4 | 6..=11 | 20..=24 | 305 | 500 | 501 | 508 | 600..=608 | 700..=716 | 718..=721 | 800 | 802..=805 | 900..=904)
+    matches!(id, 1..=4 | 6..=11 | 20..=24 | 305 | 500 | 501 | 508 | 600..=608 | 700..=721 | 800 | 802..=805 | 900..=904)
 }
 
 /// cfg.ItemCfg `type` of the medicines.

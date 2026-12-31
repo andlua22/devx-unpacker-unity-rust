@@ -45,7 +45,9 @@ use crate::net::protocol::{
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::prop_anim::{PropClips, drive_prop_clips};
-use crate::ui::aim_info::{AIM_CAMERA_REACH, aim_info, dead_player_boxes, monster_name, vehicle_name};
+use crate::ui::aim_info::{
+    AIM_CAMERA_REACH, aim_info, dead_player_boxes, monster_name, structure_name, vehicle_name,
+};
 use crate::ui::alert_box::MessageBoxState;
 use crate::sim::{node_tool, swing_reach};
 use crate::weapons::swing_tool;
@@ -1645,7 +1647,9 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.ghost_valid = false;
         return;
     };
-    let structures: Vec<_> = ctx.client.structures.values().cloned().collect();
+    // A part that is being moved is neither aimed at nor in its own way.
+    let moving_id = ctx.survival.moving;
+    let structures: Vec<_> = ctx.client.structures.values().filter(|s| moving_id != Some(s.id)).cloned().collect();
     let enemies: Vec<ReplicatedEnemy> = ctx.client.enemies.values().cloned().collect();
     let ray_origin = cam_tf.translation + cam_tf.forward() * 0.12;
     let look_ray = Ray3d::new(ray_origin, cam_tf.forward());
@@ -1721,14 +1725,19 @@ fn handle_ingame_hotkeys_and_actions(
         })
         .map(|s| (s.id, s.is_open));
 
-    if ctx.survival.build_mode
+    if ctx.survival.build_mode && !modal_open && ctx.survival.moving.is_some() && ctx.actions.down(717) {
+        ctx.survival.drop_device();
+    } else if ctx.survival.build_mode
         && !modal_open
+        && ctx.survival.moving.is_none()
         && let Some(sid) = ctx.survival.aimed_structure_id
         && let Some(part) = ctx.client.structures.get(&sid).cloned()
     {
         let ops = part_ops(&part, &ctx.client);
         let mut short = None;
-        if ctx.actions.down(716) && ops.upgrade {
+        if ctx.actions.down(717) && ops.relocate {
+            ctx.survival.toggle_move(sid, part.kind, part.rot_steps);
+        } else if ctx.actions.down(716) && ops.upgrade {
             short = part_shortage(BuilderOpKind::Upgrade, &part, &ctx.client.inventory, &ctx.configs, &ctx.l10n);
             if short.is_none() {
                 ctx.client.send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
@@ -1924,8 +1933,19 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.hovered_prompt.clear();
         }
         HotbarItem::Build(kind) => {
+            // A part that was demolished or destroyed under way is no longer moved.
+            if ctx.survival.moving.is_some_and(|id| !ctx.client.structures.contains_key(&id)) {
+                ctx.survival.drop_device();
+                return;
+            }
+            let moving = ctx.survival.moving.and_then(|id| ctx.client.structures.get(&id).cloned());
             // A device item may place a higher level of its shape.
             let tier = ctx.survival.device_item.and_then(device_part).map_or(1, |(_, tier)| tier);
+            let stock = if moving.is_some() {
+                PlacementStock::free()
+            } else {
+                PlacementStock::of_tier(kind, tier, &ctx.configs, &ctx.l10n, &ctx.client.inventory)
+            };
             // Allow up to 48m camera-ray distance AND fallback forward horizon ground point so
             // players aiming horizontally can always snap and build foundations/turrets reliably!
             let build_hit = hit.filter(|h| h.dist <= 48.0).unwrap_or_else(|| {
@@ -1951,7 +1971,7 @@ fn handle_ingame_hotkeys_and_actions(
                 kind,
                 ctx.survival.build_rot_steps,
                 free_build,
-                &PlacementStock::of_tier(kind, tier, &ctx.configs, &ctx.l10n, &ctx.client.inventory),
+                &stock,
             );
             let detect_overlap = !free_build
                 && eval.valid
@@ -1987,12 +2007,18 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.ghost_rot_steps = snap_rot;
             ctx.survival.ghost_kind = kind;
             let key = |id| crate::settings::action_label(&ctx.configs, &ctx.profile, id);
-            let mut prompt = if can_place {
+            let mut prompt = if let Some(part) = &moving {
+                let name = structure_name(part, &ctx.configs, &ctx.l10n);
+                let line = if can_place { format!("[{}] Move {name}", key(715)) } else { reason };
+                format!("{line} | [{}] Rotate | [{}] Cancel", key(719), key(717))
+            } else if can_place {
                 format!("[{}] {reason} | [{}] Rotate", key(715), key(719))
             } else {
                 reason
             };
-            if let Some(st) = ctx.survival.aimed_structure_id.and_then(|sid| ctx.client.structures.get(&sid)) {
+            if moving.is_none()
+                && let Some(st) = ctx.survival.aimed_structure_id.and_then(|sid| ctx.client.structures.get(&sid))
+            {
                 let ops = part_ops(st, &ctx.client);
                 let offers: Vec<String> = [
                     upgrade_offer(st.kind, st.tier, &ctx.configs, &ctx.l10n).map(|offer| format!("[{}] {offer}", key(716))),
@@ -2014,7 +2040,13 @@ fn handle_ingame_hotkeys_and_actions(
                 && !modal_open
                 && !any_ui_hovered
             {
-                ctx.client.send_place_part(part_id(kind, tier), snap_rot, snap_pos);
+                if let Some(part) = &moving {
+                    ctx.client.send_move_building(part.id, snap_rot, snap_pos);
+                    // Nothing is left in hand, so that a second click places nothing.
+                    ctx.survival.drop_device();
+                } else {
+                    ctx.client.send_place_part(part_id(kind, tier), snap_rot, snap_pos);
+                }
                 ctx.audio.play_at_pos(486, snap_pos, Some(&ctx.configs));
                 ctx.fx
                     .play_effect_at_world_pos(35, snap_pos, 0.0, Some(&ctx.configs));
@@ -2339,6 +2371,14 @@ fn sync_replicated_structures_system(
             continue;
         };
         present.insert(vis_meta.id, entity);
+        // A part is turned by the hammer and a device is moved, both under the same id.
+        let rotation = Quat::from_rotation_y(rep.yaw_radians());
+        if let Ok(mut place) = tf_q.get_mut(entity)
+            && (place.translation != rep.pos || place.rotation != rotation)
+        {
+            place.translation = rep.pos;
+            place.rotation = rotation;
+        }
         let has_children = children_opt.is_some_and(|c| !c.is_empty());
         // `FaDianJi` sets the generator's Animator to open or to close it.
         if rep.kind == BuildPieceKind::Generator

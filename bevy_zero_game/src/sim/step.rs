@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use crate::net::protocol::{
     self, BagAction, OP_BAG_ACTION, OP_CHANGE_BUILDING_SKIN,
-    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_SYNC_EFFECT,
+    OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_MOVE_BUILDING, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT,
     PLAYER_ANIM_WALK,
 };
@@ -94,7 +94,7 @@ impl ServerWorld {
             protocol::OP_REPAIR_BUILD => self.op_repair_build(pid, target_id),
             protocol::OP_RELOAD_WEAPON => self.op_reload_weapon(pid),
             OP_CHANGE_BUILDING_SKIN => self.op_change_building_skin(pid, target_id, arg),
-            OP_PICKUP_BUILDING => self.op_pickup_building(pid, target_id),
+            OP_MOVE_BUILDING => self.op_move_building(pid, target_id, param_a, pos),
             OP_SYNC_EFFECT => self.op_sync_effect(pid, target_id, param_a, pos),
             OP_SYNC_SOUND => self.op_sync_sound(pid, target_id, param_b, pos),
             OP_CHANGE_CAMERA_STATE => self.op_camera_state(pid, param_a),

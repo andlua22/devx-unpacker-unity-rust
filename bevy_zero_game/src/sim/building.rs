@@ -21,8 +21,11 @@ pub(crate) fn part_row(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> O
 
 /// The values of `cfg.BuildPart` `btns`, `BattlePanel.EnumBuildOperate` [observed dump].
 pub(crate) const BTN_DEMOLISH: i32 = 2;
+pub(crate) const BTN_MOVE: i32 = 4;
 pub(crate) const BTN_ROTATE: i32 = 5;
 pub(crate) const BTN_REPAIR: i32 = 6;
+/// [designed] How far from the player a moved part may be put down.
+const MOVE_REACH: f32 = 24.0;
 
 /// Whether a placed part of this shape can be turned: its row has the Rotate button and
 /// `canRotateAfterBuild` [observed cfg; that the server holds to it is designed].
@@ -236,13 +239,29 @@ impl ServerWorld {
         })
     }
 
+    /// Where the player stands if it can build now: alive, on its feet and not in water or a
+    /// vehicle.
+    fn builder_pos(&self, pid: u16) -> Option<Vec3> {
+        let p = self.players.get(&pid)?;
+        let busy = p.hp == 0
+            || p.prone
+            || !p.grounded
+            || self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH
+            || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid);
+        (!busy).then_some(p.pos)
+    }
+
+    fn clamp_to_map(&self, pos: [f32; 3]) -> Vec3 {
+        let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
+        Vec3::new(pos[0].clamp(min_b.x, max_b.x), pos[1], pos[2].clamp(min_b.y, max_b.y))
+    }
+
     /// `part` is the lv1 id of the shape to build, or a higher one that is placed from an item
     /// of its own (a workbench of level 2 or 3) [designed]; `yaw` its heading in degrees.
     pub(crate) fn op_place_build(&mut self, pid: u16, part: i32, yaw: u32, pos: [f32; 3]) {
-        let Some(p) = self.players.get_mut(&pid) else {
+        if self.builder_pos(pid).is_none() {
             return;
-        };
-        if p.hp == 0 || p.prone || !p.grounded || self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid) { return; }
+        }
         let Some((kind, tier)) = part_from_id(part) else {
             return;
         };
@@ -257,12 +276,7 @@ impl ServerWorld {
         if tier != 1 && cost.0 != part {
             return;
         }
-        let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
-        let p_pos = Vec3::new(
-            pos[0].clamp(min_b.x, max_b.x),
-            pos[1],
-            pos[2].clamp(min_b.y, max_b.y),
-        );
+        let p_pos = self.clamp_to_map(pos);
         // Prevent duplicate overlapping placements at the exact same grid socket.
         let duplicate = self
             .structures
@@ -271,7 +285,7 @@ impl ServerWorld {
         if duplicate {
             return;
         }
-        if !p.spend(&[cost]) {
+        if !self.players.get_mut(&pid).is_some_and(|p| p.spend(&[cost])) {
             return;
         }
         let id = self.next_build_id;
@@ -479,38 +493,42 @@ impl ServerWorld {
         }
     }
 
-    pub(crate) fn op_pickup_building(&mut self, pid: u16, target_id: u32) {
-        let Some(p) = self.players.get_mut(&pid) else {
+    /// Puts the player's own placed part with a Move button somewhere else. It keeps its id and
+    /// with it its HP, level, skin, fuel and queued jobs; nothing is paid and nothing goes to the
+    /// bag. The original sends `CPickUpBuilding` and cancels with `CCancelPickUpBuilding`; here the
+    /// part stands until the new place is sent [designed].
+    pub(crate) fn op_move_building(&mut self, pid: u16, target_id: u32, rot: u8, pos: [f32; 3]) {
+        let Some(p_pos) = self.builder_pos(pid) else {
             return;
         };
-        let p_pos = p.pos;
-        if let Some(idx) = self.structures.iter().position(|s| {
+        let pos = self.clamp_to_map(pos);
+        let Some(index) = self.structures.iter().position(|s| {
             s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
-        }) {
-            let removed = self.structures.swap_remove(idx);
-            self.generator_fuels.remove(&removed.id);
-            self.generator_active.remove(&removed.id);
-            self.structure_skins.remove(&removed.id);
-            // [designed] The whole placement cost.
-            if let Some(cost) = place_cost(&self.tables, removed.kind, 1)
-                && let Some(p_mut) = self.players.get_mut(&pid)
-            {
-                p_mut.grant(&self.craft_catalog, &[cost]);
-            }
-            self.pending_effects.push(NetEffectBroadcast {
-                effect_id: 25,
-                pos: [removed.pos.x, removed.pos.y, removed.pos.z],
-                yaw: 0.0,
-                target_player_id: pid,
-            });
-            self.pending_sounds.push(NetSoundBroadcast {
-                sound_id: 482,
-                pos: [removed.pos.x, removed.pos.y, removed.pos.z],
-                target_player_id: pid,
-                stop: false,
-            });
-            self.world_rev = self.world_rev.wrapping_add(1);
+        }) else {
+            return;
+        };
+        let (kind, tier) = (self.structures[index].kind, self.structures[index].tier);
+        let movable = part_row(&self.tables, kind, tier).is_some_and(|row| row.btns.contains(&BTN_MOVE));
+        // [designed] No farther than the client lets a preview stand, with room for the lag.
+        let taken = self.structures.iter().any(|s| s.id != target_id && s.kind == kind && s.pos.distance_squared(pos) < 0.25);
+        if !movable || taken || pos.distance(p_pos) > MOVE_REACH {
+            return;
         }
+        let part = &mut self.structures[index];
+        (part.pos, part.rot_steps) = (pos, rot & 3);
+        self.pending_effects.push(NetEffectBroadcast {
+            effect_id: 35,
+            pos: pos.to_array(),
+            yaw: 0.0,
+            target_player_id: pid,
+        });
+        self.pending_sounds.push(NetSoundBroadcast {
+            sound_id: 486,
+            pos: pos.to_array(),
+            target_player_id: pid,
+            stop: false,
+        });
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     /// Exports placed structures and owner inventory into a [`crate::config::BaseSaveData`] snapshot.

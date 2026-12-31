@@ -16,7 +16,7 @@ use crate::net::protocol::{
 };
 use crate::net::transport::NetClientState;
 use crate::sim::building::{
-    BTN_DEMOLISH, BTN_REPAIR, next_tier, part_row, place_cost, repair_cost, turns_after_build, upgrade_cost,
+    BTN_DEMOLISH, BTN_MOVE, BTN_REPAIR, next_tier, part_row, place_cost, repair_cost, turns_after_build, upgrade_cost,
 };
 use crate::sim::ids::part_id;
 use crate::sim::tables::GameTables;
@@ -587,11 +587,6 @@ pub fn perform_builder_operation(
             fx.play_effect_at_world_pos(25, pos, 0.0, Some(configs));
             audio.play_at_pos(482, pos, Some(configs));
         }
-        BuilderOpKind::PickUp => {
-            client.send_pickup_building(target_id, pos);
-            fx.play_effect_at_world_pos(25, pos, 0.0, Some(configs));
-            audio.play_at_pos(482, pos, Some(configs));
-        }
     }
 }
 
@@ -602,7 +597,6 @@ pub enum BuilderOpKind {
     Repair,
     Rotate,
     Demolish,
-    PickUp,
 }
 
 /// Operating mode mirroring `EasyBuildSystem.Runtimes.Internal.Builder.BuilderBehaviour`.
@@ -755,6 +749,7 @@ pub(crate) fn part_shortage(
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PartOps {
     pub upgrade: bool,
+    pub relocate: bool,
     pub rotate: bool,
     pub repair: bool,
     pub demolish: bool,
@@ -769,7 +764,8 @@ pub(crate) fn part_ops(part: &ReplicatedStructure, client: &NetClientState) -> P
     PartOps {
         // A workbench has no upgrade button in cfg; the port upgrades it here [designed].
         upgrade: next_tier(part.kind, part.tier).is_some(),
-        // [designed] Only its builder turns a part, which is what the server allows.
+        // [designed] Only its builder moves or turns a part, which is what the server allows.
+        relocate: own && row.btns.contains(&BTN_MOVE),
         rotate: own && turns_after_build(&tables, part.kind, part.tier),
         repair: row.btns.contains(&BTN_REPAIR) && part.hp < part.max_hp,
         // [designed] Another player's part only where the server allows raiding.
@@ -778,6 +774,11 @@ pub(crate) fn part_ops(part: &ReplicatedStructure, client: &NetClientState) -> P
 }
 
 impl PlacementStock {
+    /// For a part that is only moved: nothing is paid.
+    pub fn free() -> Self {
+        Self { item_name: String::new(), need: 0, have: 0, short: String::new() }
+    }
+
     /// Reads the cost the server charges. A shape without one cannot be paid for.
     pub fn of(
         kind: BuildPieceKind,
@@ -1351,7 +1352,8 @@ mod tests {
         };
         let mut client = NetClientState::default();
         client.local_player_id = Some(3);
-        let ops = |upgrade, rotate, repair, demolish| PartOps { upgrade, rotate, repair, demolish };
+        let ops = |upgrade, rotate, repair, demolish| PartOps { upgrade, relocate: false, rotate, repair, demolish };
+        let device = |upgrade, rotate| PartOps { upgrade, relocate: true, rotate, repair: false, demolish: true };
         for (piece, want) in [
             (part(BuildPieceKind::Wall, 1, 3, 100), ops(true, true, false, true)),
             (part(BuildPieceKind::Wall, 5, 3, 40), ops(false, true, true, true)),
@@ -1359,7 +1361,10 @@ mod tests {
             (part(BuildPieceKind::Ramp, 1, 3, 100), ops(true, false, false, true)),
             (part(BuildPieceKind::SlopedRoof, 1, 3, 100), ops(true, false, false, true)),
             (part(BuildPieceKind::LStairs, 1, 3, 100), ops(true, false, false, true)),
-            (part(BuildPieceKind::Workbench, 1, 3, 100), ops(true, true, false, true)),
+            // Only devices have a Move button.
+            (part(BuildPieceKind::Workbench, 1, 3, 100), device(true, true)),
+            (part(BuildPieceKind::Furnace, 1, 3, 100), device(false, true)),
+            (part(BuildPieceKind::Workbench, 1, 4, 100), ops(true, false, false, true)),
             // Another's part is not turned.
             (part(BuildPieceKind::Wall, 1, 4, 99), ops(true, false, true, true)),
         ] {
