@@ -1720,7 +1720,12 @@ pub fn within_sprint_arc(right: f32, forward: f32) -> bool {
     forward > 0.0 && forward >= COS_75_DEGREES * right.hypot(forward)
 }
 
+/// The farthest the body goes across the ground between two looks for walls, half of its
+/// radius. A dodge roll of 0.4 m a tick went through walls of map buildings.
+const MAX_PLAYER_STEP: f32 = 0.21;
+
 /// Pure-Bevy character controller movement + capsule/AABB collision step for one player tick.
+/// A fast one is taken in parts, each no longer than [`MAX_PLAYER_STEP`].
 #[allow(clippy::too_many_arguments)]
 pub fn step_player_kinematics<'a>(
     terrain: &TerrainColliderGrid,
@@ -1735,10 +1740,44 @@ pub fn step_player_kinematics<'a>(
     move_speed: f32,
     dt: f32,
 ) {
-    let radius = 0.42;
     if dt <= 0.0 {
         return;
     }
+    let speed = velocity.xz().length().max(if wish_xz == Vec2::ZERO { 0.0 } else { move_speed });
+    let parts = (speed * dt / MAX_PLAYER_STEP).ceil().max(1.0) as u32;
+    let nodes: Vec<&ReplicatedResourceNode> = nodes.into_iter().collect();
+    for part in 0..parts {
+        step_player_part(
+            terrain,
+            structures,
+            nodes.iter().copied(),
+            pos,
+            wish_xz,
+            velocity,
+            grounded,
+            jump_pressed && (part == 0 || terrain.water_depth(*pos) > WATER_SWIM_DEPTH - 0.15),
+            dive,
+            move_speed,
+            dt / parts as f32,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn step_player_part<'a>(
+    terrain: &TerrainColliderGrid,
+    structures: &[ReplicatedStructure],
+    nodes: impl IntoIterator<Item = &'a ReplicatedResourceNode>,
+    pos: &mut Vec3,
+    wish_xz: Vec2,
+    velocity: &mut Vec3,
+    grounded: &mut bool,
+    jump_pressed: bool,
+    dive: bool,
+    move_speed: f32,
+    dt: f32,
+) {
+    let radius = 0.42;
     let start = *pos;
     let swimming = terrain.water_depth(start) > WATER_SWIM_DEPTH - 0.15;
     let target = wish_xz.clamp_length_max(1.0) * if swimming { move_speed.min(PLAYER_SWIM_SPEED) } else { move_speed };

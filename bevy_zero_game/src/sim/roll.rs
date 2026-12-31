@@ -95,3 +95,28 @@ impl ServerWorld {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::math::{Vec2, Vec3, Vec3Swizzles};
+
+    use super::*;
+
+    #[test]
+    fn a_roll_stops_at_a_compound_wall() {
+        // A sprint from here stops after 1.5 m at a `project_weiqiang_01` of map 5.
+        let mut world = ServerWorld::new_for_map("Roll test", 5);
+        world.enemies.clear();
+        let address = "127.0.0.1:31990".parse().unwrap();
+        let pid = world.accept_or_reject_client(address, "Roller".to_owned()).unwrap();
+        let (start, way) = (Vec3::new(-1162.32, 36.33, -3568.70), Vec2::new(-0.98, 0.2));
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.pos, player.yaw, player.grounded) = (start, way.x.atan2(way.y), true);
+        world.apply_world_op(&address, crate::net::protocol::OP_ROLL, 0, 0, 0, [0.0; 3]);
+        for _ in 0..31 {
+            world.step_and_build_snapshots(1.0 / 30.0);
+        }
+        let moved = world.players[&pid].pos.xz().distance(start.xz());
+        assert!((0.5..3.0).contains(&moved), "moved {moved}");
+    }
+}
