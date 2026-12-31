@@ -2188,8 +2188,12 @@ pub fn compute_build_snap(
     kind: BuildPieceKind,
     rot_steps: u8,
 ) -> (Vec3, u8) {
+    // A foundation lines up with foundations only: over anything else it goes on the grid.
+    let ground_part = matches!(kind, BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation);
     if let WorldHitTarget::Structure(sid) = hit_target
         && let Some(parent) = structures.iter().find(|s| s.id == sid)
+        && (!ground_part
+            || matches!(parent.kind, BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation))
     {
         return snap_relative_to_structure(terrain, parent, hit_point, kind, rot_steps);
     }
@@ -2232,17 +2236,7 @@ fn snap_relative_to_structure(
             } else {
                 Vec3::new(0.0, 0.0, delta.z.signum() * BUILD_GRID_SIZE)
             };
-            let nx = p.x + step.x;
-            let nz = p.z + step.z;
-            let ny = if matches!(
-                parent.kind,
-                BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
-            ) {
-                p.y
-            } else {
-                terrain.ground_y(nx, nz) - 1.25
-            };
-            (Vec3::new(nx, ny, nz), rot_steps & 3)
+            (p + step, rot_steps & 3)
         }
         BuildPieceKind::Ramp => {
             // Outward from the edge that the aim is nearest to.
@@ -4953,6 +4947,16 @@ mod tests {
             step_player_kinematics(&terrain, &parts, &[], &mut pos, Vec2::Y, &mut velocity, &mut grounded, false, false, 4.0, 1.0 / 30.0);
         }
         assert!(pos.z > 2.6 && (pos.y - (found_y + 2.0)).abs() < 0.01, "{pos}");
+    }
+
+    /// Aimed at the steps, which stand off the grid, a foundation goes to the grid and not one
+    /// step from them.
+    #[test]
+    fn a_foundation_does_not_line_up_with_the_steps() {
+        let terrain = TerrainColliderGrid::load_default();
+        let steps = ReplicatedStructure { id: 5, ..ReplicatedStructure::shape(BuildPieceKind::Ramp, Vec3::new(3.45, 20.0, 8.0), 3) };
+        let (pos, _) = compute_build_snap(&terrain, std::slice::from_ref(&steps), Vec3::new(3.5, 20.0, 7.0), WorldHitTarget::Structure(5), BuildPieceKind::Foundation, 0);
+        assert_eq!(pos.xz(), Vec2::new(4.0, 8.0));
     }
 
     #[test]
