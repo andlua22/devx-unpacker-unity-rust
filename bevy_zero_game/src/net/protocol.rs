@@ -538,6 +538,8 @@ pub const NOTICE_NOT_ENOUGH_MATERIALS: u8 = 12;
 pub const NOTICE_ROLL_UNDER_WATER: u8 = 13;
 pub const NOTICE_SKILL_COOLING: u8 = 14;
 pub const NOTICE_ROLL_NO_HUNGER: u8 = 15;
+/// Nothing of what was to be taken fits the bag.
+pub const NOTICE_BAG_FULL: u8 = 16;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

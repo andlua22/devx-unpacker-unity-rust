@@ -1837,6 +1837,8 @@ pub struct NetClientState {
     /// The server's word on the local player's lasting state, and whether it is yet to be read.
     pub progress: Option<Box<NetProgress>>,
     pub progress_unread: bool,
+    /// The rows of the drop last looked into.
+    pub container: Option<(u32, Vec<NetItemRow>)>,
     /// The latest notice the server sent, as (code, argument), until it is shown.
     pub notice: Option<(u8, i32)>,
     progress_seq: Option<u32>,
@@ -1907,6 +1909,7 @@ impl Default for NetClientState {
             enemy_sync_seq: None,
             progress: None,
             progress_unread: false,
+            container: None,
             notice: None,
             progress_seq: None,
             base_power_pct: 0,
@@ -1967,6 +1970,7 @@ impl NetClientState {
         self.enemy_sync_seq = None;
         self.progress = None;
         self.progress_unread = false;
+        self.container = None;
         self.notice = None;
         self.progress_seq = None;
         self.base_power_pct = 0;
@@ -2034,6 +2038,7 @@ impl NetClientState {
         self.enemy_sync_seq = None;
         self.progress = None;
         self.progress_unread = false;
+        self.container = None;
         self.notice = None;
         self.progress_seq = None;
         self.peer_sex_male.clear();
@@ -2103,8 +2108,20 @@ impl NetClientState {
         self.send_world_op(OP_MOVE_BUILDING, target_id, rot_steps, 0, pos);
     }
 
+    /// Asks what lies in a drop on the ground.
+    pub fn send_open_drop(&mut self, drop_id: u16) {
+        if self.phase == ClientLinkPhase::Connected {
+            self.send_kind(PacketKind::ContainerOpen { kind: Some(ContainerKind::Drop), id: u32::from(drop_id) });
+        }
+    }
+
     /// Takes all that fits out of a drop on the ground.
     pub fn send_take_all(&mut self, drop_id: u16) {
+        self.send_take_row(drop_id, 0, 0);
+    }
+
+    /// Takes `amount` of `item_id` out of a drop; item 0 = all that fits.
+    pub fn send_take_row(&mut self, drop_id: u16, item_id: i32, amount: i32) {
         if self.phase != ClientLinkPhase::Connected {
             return;
         }
@@ -2112,8 +2129,8 @@ impl NetClientState {
             kind: ContainerKind::Drop,
             id: u32::from(drop_id),
             put: false,
-            item_id: 0,
-            amount: 0,
+            item_id,
+            amount,
             wear: 0,
         });
     }
@@ -2570,6 +2587,14 @@ impl NetClientState {
                     }
                 }
                 PacketKind::Notice { code, arg } => self.notice = Some((code, arg)),
+                PacketKind::ContainerSync { kind: Some(ContainerKind::Drop), id, rows, .. } => {
+                    self.container = Some((id, rows));
+                }
+                PacketKind::ContainerSync { kind: None, id, .. } => {
+                    if self.container.as_ref().is_some_and(|(open, _)| *open == id) {
+                        self.container = None;
+                    }
+                }
                 PacketKind::ProgressSync(progress) => {
                     if self.progress_seq.is_some_and(|last| !super::inventory::revision_is_newer(env.seq, last)) {
                         continue;

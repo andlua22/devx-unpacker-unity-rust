@@ -262,6 +262,7 @@ impl Plugin for InGameHudPlugin {
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
                     super::use_time::update,
+                    super::pick_list::update,
                     super::skill_button::update,
                     (
                         object_menu::open_and_shut_object_menu,
@@ -1339,6 +1340,7 @@ fn spawn_ingame_hud(
             }
 
             super::use_time::spawn(outer, &asset_server, &l10n, &font_source, win_size);
+            super::pick_list::spawn(outer, &asset_server, &l10n, &font_source, win_size);
 
             // Contextual interaction hint docked cleanly above hotbar (hidden unless active).
             outer

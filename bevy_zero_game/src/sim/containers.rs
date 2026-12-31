@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 use super::loot::{piles, roll_drop_table};
 use crate::crafting::ItemAmount;
 use crate::net::protocol::{
-    ContainerKind, MAX_CONTAINER_ROWS, NOTICE_CRATE_LOCKED, NetItemRow, PacketKind,
+    ContainerKind, MAX_CONTAINER_ROWS, NOTICE_BAG_FULL, NOTICE_CRATE_LOCKED, NetItemRow, PacketKind,
 };
 use crate::net::transport::ServerWorld;
 use crate::world_physics::ReplicatedLootDrop;
@@ -87,6 +87,9 @@ impl ServerWorld {
             }
         }
         if !taken {
+            if drop.stacks.iter().any(|&(row_item, _)| item_id == 0 || row_item == item_id) {
+                self.pending_notices.push((pid, NOTICE_BAG_FULL, 0));
+            }
             return Some(drop_rows(drop));
         }
         drop.stacks.retain(|&(_, num)| num > 0);

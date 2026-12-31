@@ -1163,7 +1163,7 @@ fn handle_ingame_hotkeys_and_actions(
         use crate::net::protocol::{
             NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
-            NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE,
+            NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE, NOTICE_BAG_FULL,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1199,6 +1199,8 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_ROLL_UNDER_WATER => Some(ctx.configs.get_string(&ctx.l10n, 1786, &[])),
             NOTICE_SKILL_COOLING => Some(ctx.configs.get_string(&ctx.l10n, 2681, &[])),
             NOTICE_ROLL_NO_HUNGER => Some(ctx.configs.get_string(&ctx.l10n, 2682, &[&arg.to_string()])),
+            // `cfg.Strings` 26, as the original's alert on a pick with a full bag.
+            NOTICE_BAG_FULL => Some(ctx.configs.get_string(&ctx.l10n, 26, &[])),
             _ => None,
         };
         if let Some(line) = line {
@@ -1786,11 +1788,18 @@ fn handle_ingame_hotkeys_and_actions(
     if !modal_open && !ctx.survival.build_mode {
         let someone_first = driving_v.is_some() || near_vehicle.is_some() || near_drop.is_some();
         let menu = ctx.survival.aimed_structure_id.filter(|_| !someone_first);
+        // What the drop holds is listed in `PickPanel`: a tap takes its marked row, a hold
+        // all of it [DESIGNED].
+        let listed = near_drop
+            .as_ref()
+            .filter(|_| driving_v.is_none() && near_vehicle.is_none())
+            .map(|drop| drop.id)
+            .filter(|&id| ctx.survival.pick.drop == Some(id) && !ctx.survival.pick.rows.is_empty());
         let press = interact.step(
             ctx.actions.down(11),
             ctx.actions.held(11),
             dt,
-            menu.is_some(),
+            menu.is_some() || listed.is_some(),
         );
         *ctx.interact = interact;
         let door = ctx.survival.aimed_structure_id.filter(|id| {
@@ -1803,7 +1812,10 @@ fn handle_ingame_hotkeys_and_actions(
             .filter(|_| !someone_first);
         match press {
             Some(Press::Hold) => {
-                if let Some(sid) = menu {
+                if let Some(id) = listed {
+                    ctx.client.send_take_all(id);
+                    ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
+                } else if let Some(sid) = menu {
                     ctx.object_menu.write(ObjectMenuAsked(sid));
                 }
             }
@@ -1826,7 +1838,13 @@ fn handle_ingame_hotkeys_and_actions(
                     };
                     ctx.audio.play_2d(start_sfx, 0.65);
                 } else if let Some(drop) = near_drop.as_ref() {
-                    ctx.client.send_take_all(drop.id);
+                    let pick = &mut ctx.survival.pick;
+                    match listed.and_then(|_| pick.rows.get(pick.highlight).copied()) {
+                        // The folded list opens first.
+                        Some(_) if pick.collapsed => pick.collapsed = false,
+                        Some((item_id, amount)) => ctx.client.send_take_row(drop.id, item_id, amount),
+                        None => ctx.client.send_take_all(drop.id),
+                    }
                     ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
                 } else if let Some(sid) = door {
                     // Its sound plays when the door turns, for whoever turned it.
@@ -3442,7 +3460,8 @@ fn arena_camera_controller_system(
         };
         if rig.current_state_kind == CameraStateKind::Scope {
             *scope_zoom_bias = (*scope_zoom_bias - scroll_y * 2.5).clamp(-10.0, 14.0);
-        } else {
+        } else if !ctx.survival.pick.open() {
+            // The wheel moves the mark of an open pick list instead.
             rig.user_zoom_offset = (rig.user_zoom_offset - scroll_y).clamp(-1.8, 34.0);
             rig.radius = (rig.radius - scroll_y).clamp(2.2, 42.0);
         }

@@ -1,12 +1,6 @@
 {
   "groups": [
     {
-      "reason": "Not loaded yet: memory/step10-plan.md names it in P-4, P-13.",
-      "panels": [
-        "PickPanel"
-      ]
-    },
-    {
       "reason": "Not loaded yet: memory/step10-plan.md names it in P-4, P-15.",
       "panels": [
         "DeathPanel"

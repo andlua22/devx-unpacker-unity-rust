@@ -137,6 +137,7 @@ pub struct SurvivalSessionState {
     pub ghost_kind: BuildPieceKind,
     pub aimed_structure_id: Option<u32>,
     pub aimed_loot_drop_id: Option<u16>,
+    pub pick: PickList,
     pub aimed_vehicle_id: Option<u16>,
     pub near_vehicle_id: Option<u16>,
     pub driving_vehicle_id: u16,
@@ -194,6 +195,24 @@ pub struct SurvivalSessionState {
     pub status_banner_secs: f32,
 }
 
+/// The list of `PickPanel`: what the drop beside the player holds.
+#[derive(Debug, Default)]
+pub struct PickList {
+    pub drop: Option<u16>,
+    /// (item id, count), one for each stack.
+    pub rows: Vec<(i32, i32)>,
+    /// The row the interact key takes.
+    pub highlight: usize,
+    /// Folded into its button by the X.
+    pub collapsed: bool,
+}
+
+impl PickList {
+    pub fn open(&self) -> bool {
+        !self.collapsed && !self.rows.is_empty()
+    }
+}
+
 impl Default for SurvivalSessionState {
     fn default() -> Self {
         Self {
@@ -234,6 +253,7 @@ impl Default for SurvivalSessionState {
             ghost_kind: BuildPieceKind::Foundation,
             aimed_structure_id: None,
             aimed_loot_drop_id: None,
+            pick: PickList::default(),
             aimed_vehicle_id: None,
             near_vehicle_id: None,
             driving_vehicle_id: 0,
