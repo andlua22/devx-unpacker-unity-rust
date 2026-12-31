@@ -171,6 +171,9 @@ struct NativeBattlePanelHolder {
     crosshair_point: Option<Entity>,
     hit_marker: Option<Entity>,
     pack_rate_text: Option<Entity>,
+    /// The craft gears on the backpack button, shown while something is made.
+    pack_slider: Option<Entity>,
+    pack_fill: Option<Entity>,
     item_icons: [Option<Entity>; 7],
     item1_gun_info: Option<Entity>,
     item1_blue_pips: [Option<Entity>; 5],
@@ -751,7 +754,14 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
             *color = [0.95, 0.98, 1.0, 1.0];
         }
     }
-    set_node_text(&mut doc.root, "txt_pack_rate", "Bag");
+    set_node_text(&mut doc.root, "txt_pack_rate", "");
+    // `BattlePanel.onShow` switches the turning gear of the craft button off.
+    if let Some(craft) = find_panel_node_mut(&mut doc.root, "btn_zhizao")
+        && let Some(gear) = find_panel_node_mut(craft, "m_chilun")
+    {
+        gear.active_self = false;
+        gear.active_in_hierarchy = false;
+    }
 
     // The chat line crosses the build counts where the panel puts them, so they
     // sit above it and the build bar that stands on it [DESIGNED].
@@ -1121,6 +1131,13 @@ fn spawn_ingame_hud(
                         let pack_rate_text = bound
                             .first("txt_pack_rate")
                             .and_then(|e| bound.node_text_child.get(&e).copied());
+                        let pack_slider = bound.first("m_pack_slider");
+                        let pack_fill = bound
+                            .by_canvas_path("m_root/m_zhu/xia/build/btn_pack/m_pack_slider/Fill Area/Fill");
+                        if let Some(fill) = pack_fill {
+                            // The green rises from the bottom; its height is set with the percent.
+                            frame.commands().entity(fill).remove::<UiFilledBar>();
+                        }
                         let item1_gun_info = bound.by_canvas_path(
                             "m_root/m_zhu/xia/wupin/m_bagItems/m_Item1/m_gunInfo",
                         );
@@ -1178,6 +1195,8 @@ fn spawn_ingame_hud(
                             crosshair_point,
                             hit_marker,
                             pack_rate_text,
+                            pack_slider,
+                            pack_fill,
                             item_icons,
                             item1_gun_info,
                             item1_blue_pips,
@@ -2119,6 +2138,8 @@ pub fn prepare_craft_request(
 #[derive(SystemParam)]
 struct HudSurvivalStateCtx<'w> {
     asset_server: Res<'w, AssetServer>,
+    images: Res<'w, Assets<Image>>,
+    l10n: Res<'w, LocalizationDb>,
     configs: Option<Res<'w, GameConfigs>>,
     client: Res<'w, NetClientState>,
     survival: Res<'w, SurvivalSessionState>,
@@ -2626,10 +2647,35 @@ fn update_ingame_survival_widgets(
             BoundUiPanel::set_entity_active(pip_e, lit, &mut all_vis, &mut all_nodes);
         }
     }
-    if let Some(pack_t) = h.pack_rate_text
-        && let Ok(mut t) = all_texts.get_mut(pack_t)
-    {
-        t.0 = format!("{}%", hud.bag.fill_ratio_pct());
+    // `BattlePanel.OnItemListChange`: the gears, the percent and the green fill show the
+    // first job of the queue, and only while there is one.
+    let crafted = hud.client.craft_queue.first().map(craft_share);
+    if let Some(slider) = h.pack_slider {
+        BoundUiPanel::set_entity_active(slider, crafted.is_some(), &mut all_vis, &mut all_nodes);
+    }
+    if let Some(share) = crafted {
+        if let Some(pack_t) = h.pack_rate_text
+            && let Ok(mut t) = all_texts.get_mut(pack_t)
+        {
+            // `cfg.Strings` 268, rounded up as `b__0` does.
+            let percent = ((share * 100.0).ceil() as u32).to_string();
+            t.0 = hud
+                .configs
+                .as_deref()
+                .map_or_else(|| format!("{percent}%"), |configs| configs.get_string(&hud.l10n, 268, &[&percent]));
+        }
+        if let Some(fill) = h.pack_fill {
+            if let Ok(mut node) = all_nodes.get_mut(fill) {
+                node.top = Val::Percent((1.0 - share) * 100.0);
+                node.height = Val::Percent(share * 100.0);
+            }
+            // Cut the picture to the part that shows, so that it is not squashed.
+            if let Ok(mut img) = all_imgs.get_mut(fill)
+                && let Some(size) = hud.images.get(&img.image).map(|image| image.size().as_vec2())
+            {
+                img.rect = Some(Rect::new(0.0, size.y * (1.0 - share), size.x, size.y));
+            }
+        }
     }
     for i in 0..7 {
         let sel = !show_build_bar && hud.survival.active_slot == i;
@@ -2781,6 +2827,14 @@ fn update_ingame_survival_widgets(
             &mut all_nodes,
         );
     }
+}
+
+/// How far along the first job of the craft queue is, `0..1`: the time gone of the
+/// item being made over the time of all that are left of the job
+/// (`ScProduceMgr.ChangeFinishTime` counts them together).
+fn craft_share(job: &crate::net::protocol::NetCraftQueueDto) -> f32 {
+    let whole = job.batch_ms as f32 * job.remaining_count.max(1) as f32;
+    (job.batch_ms.saturating_sub(job.remaining_ms) as f32 / whole.max(1.0)).clamp(0.0, 1.0)
 }
 
 /// Shows the operate panel while a placed structure is aimed at or its menu is
@@ -3026,6 +3080,21 @@ mod crafting_tests {
                 .clone(),
             ..default()
         }
+    }
+
+    #[test]
+    fn the_craft_gears_count_the_time_of_the_first_job() {
+        let job = |remaining_count, remaining_ms| crate::net::protocol::NetCraftQueueDto {
+            drawing_id: 1,
+            remaining_count,
+            remaining_ms,
+            batch_ms: 10_000,
+            facility_id: 0,
+        };
+        assert_eq!(craft_share(&job(1, 10_000)), 0.0);
+        assert_eq!(craft_share(&job(1, 6_100)), 0.39);
+        assert_eq!(craft_share(&job(3, 5_000)), 5_000.0 / 30_000.0);
+        assert_eq!(craft_share(&job(1, 0)), 1.0);
     }
 
     #[test]
@@ -3423,6 +3492,8 @@ mod prompt_tests {
         crate::ingame::add_prompt_system(&mut app, Vec3::new(0.0, 200.0, 0.0));
         app.init_resource::<BagMgr>()
             .init_resource::<CraftUiCatalog>()
+            .init_resource::<LocalizationDb>()
+            .init_resource::<Assets<Image>>()
             .init_resource::<Assets<crate::game_shaders::ScopeLensUiMaterial>>()
             .add_systems(PostUpdate, update_ingame_survival_widgets);
         app.world_mut()

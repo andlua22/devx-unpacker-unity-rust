@@ -946,6 +946,8 @@ fn is_continuous_loop_clip(name: &str) -> bool {
         || name.contains("chilun")
         || name.contains("Loop")
         || name.contains("Idle")
+        // The craft gears on the backpack button, which only show while crafting.
+        || name == "Battblepanel_Spin"
 }
 
 fn eval_ui_anim_scalar(times: &[f32], values: &[f32], t: f32) -> f32 {
