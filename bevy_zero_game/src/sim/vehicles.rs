@@ -2,10 +2,12 @@
 
 use bevy::prelude::*;
 
-use crate::net::protocol::{NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
+use crate::net::protocol::{NOTICE_NO_WAY_OUT, NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
 use crate::net::transport::ServerWorld;
 use crate::sim::{DamageKind, DamageSource, WOOD_ITEM_ID};
-use crate::world_physics::LootDropKind;
+use crate::world_physics::{
+    LootDropKind, PLAYER_RADIUS, ReplicatedVehicle, hand_origin, reach_is_clear, sample_surface_height,
+};
 
 impl ServerWorld {
     pub(crate) fn step_vehicles(&mut self, dt: f32) {
@@ -152,10 +154,32 @@ impl ServerWorld {
         Some(weapon.damage())
     }
 
+    /// [designed] Where a driver gets out of `vehicle`: beside it or behind it, with nothing
+    /// between the seat and that spot, where no part would push him. The second number is the
+    /// height of the floor there. `None` if there is no such spot.
+    fn way_out(&self, vehicle: &ReplicatedVehicle) -> Option<(Vec3, f32)> {
+        let half = vehicle.kind.half_extents();
+        let turn = Quat::from_rotation_y(vehicle.yaw);
+        let (aside, behind) = ((half.x + 1.0).max(2.8), (half.z + 1.0).max(2.8));
+        let (seat, _) = vehicle.driver_seat_world_pose();
+        let hand = seat.with_y(seat.y.max(vehicle.pos.y) + 0.6);
+        [Vec3::X * aside, Vec3::NEG_X * aside, Vec3::NEG_Z * behind].into_iter().find_map(|offset| {
+            let side = vehicle.pos + turn * offset;
+            let floor = sample_surface_height(&self.terrain, &self.structures, side.x, side.z, side.y + 0.4)
+                .max(self.terrain.sea_level_y - 2.6);
+            let spot = side.with_y(side.y.max(floor));
+            // The look stops 0.2 m short of its end, so it goes past the spot by the body.
+            let beyond = spot + (spot - hand).with_y(0.0).normalize_or_zero() * (PLAYER_RADIUS + 0.2);
+            (reach_is_clear(&self.terrain, &self.structures, hand, beyond)
+                && !self.structures.iter().any(|part| part.pushes_player(spot)))
+            .then_some((spot, floor))
+        })
+    }
+
     /// Damages a vehicle; its wreck costs the driver 65 HP.
     pub(crate) fn damage_vehicle(&mut self, source: DamageSource, veh_id: u16, dmg: u16) {
         let pid = source.attacker;
-        let mut blast_victim: Option<(u16, Vec3)> = None;
+        let mut blast_victim: Option<(u16, ReplicatedVehicle)> = None;
         if let Some(v) = self
             .vehicles
             .iter_mut()
@@ -179,17 +203,19 @@ impl ServerWorld {
                     stop: false,
                 });
                 if prev_driver != 0 {
-                    blast_victim = Some((prev_driver, v_pos));
+                    blast_victim = Some((prev_driver, v.clone()));
                 }
             }
             self.world_rev = self.world_rev.wrapping_add(1);
         }
-        if let Some((driver_id, v_pos)) = blast_victim
-            && let Some(driver) = self.players.get_mut(&driver_id)
-        {
-            // A driver who survives is put beside the wreck.
-            if driver.hp > 65 {
-                driver.pos = v_pos + Vec3::new(2.4, 0.6, 0.0);
+        if let Some((driver_id, wreck)) = blast_victim {
+            // A driver who survives is put beside the wreck, or stays in it if it is walled in.
+            let out = self.way_out(&wreck);
+            if let Some((spot, _)) = out
+                && let Some(driver) = self.players.get_mut(&driver_id)
+                && driver.hp > 65
+            {
+                driver.pos = spot;
             }
             self.damage_player(DamageSource::new(DamageKind::Wreck, pid), driver_id, 65);
         }
@@ -227,66 +253,59 @@ impl ServerWorld {
         if seat != 0 {
             return;
         }
-        let Some(p) = self.players.get_mut(&pid) else {
+        let Some(p) = self.players.get(&pid) else {
             return;
         };
         let p_pos = p.pos;
-        if let Some(v) = self.vehicles.iter_mut().find(|v| v.driver_id == pid) {
+        if let Some(index) = self.vehicles.iter().position(|v| v.driver_id == pid) {
+            let Some((spot, floor)) = self.way_out(&self.vehicles[index]) else {
+                self.pending_notices.push((pid, NOTICE_NO_WAY_OUT, 0));
+                return;
+            };
+            let v = &mut self.vehicles[index];
             v.driver_id = 0;
-            let side = Quat::from_rotation_y(v.yaw) * Vec3::X;
-            let raw_exit = v.pos + side * 2.8;
-            let floor = crate::world_physics::sample_surface_height(
-                &self.terrain, &self.structures, raw_exit.x, raw_exit.z, raw_exit.y + 0.4,
-            ).max(self.terrain.sea_level_y - 2.6);
+            let velocity = v.velocity;
             if let Some(driver) = self.players.get_mut(&pid) {
-                driver.pos = raw_exit.with_y(raw_exit.y.max(floor));
-                driver.velocity = v.velocity;
-                driver.grounded = driver.pos.y <= floor + 0.015 && driver.velocity.y <= 0.0;
+                driver.pos = spot;
+                driver.velocity = velocity;
+                driver.grounded = spot.y <= floor + 0.015 && velocity.y <= 0.0;
                 driver.jump_pressed = false;
                 driver.wish_xz = Vec2::ZERO;
             }
             self.world_rev = self.world_rev.wrapping_add(1);
-        } else {
-            let target_vid = target_id as u16;
-            let pick_idx = self
-                .vehicles
-                .iter()
-                .position(|v| {
-                    v.id == target_vid
-                        && v.driver_id == 0
-                        && v.hp > 0
-                        && v.pos.distance_squared(p_pos) <= 9.0 * 9.0
-                })
-                .or_else(|| {
-                    self.vehicles
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, v)| {
-                            v.driver_id == 0
-                                && v.hp > 0
-                                && v.pos.distance_squared(p_pos) <= 9.0 * 9.0
-                        })
-                        .min_by(|(_, a), (_, b)| {
-                            a.pos
-                                .distance_squared(p_pos)
-                                .total_cmp(&b.pos.distance_squared(p_pos))
-                        })
-                        .map(|(i, _)| i)
-                });
-            if let Some(vi) = pick_idx {
-                self.vehicles[vi].driver_id = pid;
-                let (seat_pos, _) = self.vehicles[vi].driver_seat_world_pose();
-                let seat_yaw = self.vehicles[vi].yaw;
-                if let Some(driver) = self.players.get_mut(&pid) {
-                    driver.pos = seat_pos;
-                    driver.yaw = seat_yaw;
-                    driver.velocity = Vec3::ZERO;
-                    driver.wish_xz = Vec2::ZERO;
-                    driver.jump_pressed = false;
-                    driver.grounded = true;
-                }
-                self.world_rev = self.world_rev.wrapping_add(1);
+            return;
+        }
+        // A free vehicle within 9 m that the hand reaches: the named one, else the nearest.
+        let hand = hand_origin(p_pos, false, false);
+        let pick = self
+            .vehicles
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| {
+                v.driver_id == 0
+                    && v.hp > 0
+                    && v.pos.distance_squared(p_pos) <= 9.0 * 9.0
+                    && reach_is_clear(&self.terrain, &self.structures, hand, v.pos)
+            })
+            .min_by(|(_, a), (_, b)| {
+                let rank = |v: &ReplicatedVehicle| (v.id != target_id as u16, v.pos.distance_squared(p_pos));
+                let (a, b) = (rank(a), rank(b));
+                a.0.cmp(&b.0).then(a.1.total_cmp(&b.1))
+            })
+            .map(|(index, _)| index);
+        if let Some(vi) = pick {
+            self.vehicles[vi].driver_id = pid;
+            let (seat_pos, _) = self.vehicles[vi].driver_seat_world_pose();
+            let seat_yaw = self.vehicles[vi].yaw;
+            if let Some(driver) = self.players.get_mut(&pid) {
+                driver.pos = seat_pos;
+                driver.yaw = seat_yaw;
+                driver.velocity = Vec3::ZERO;
+                driver.wish_xz = Vec2::ZERO;
+                driver.jump_pressed = false;
+                driver.grounded = true;
             }
+            self.world_rev = self.world_rev.wrapping_add(1);
         }
     }
 

@@ -557,6 +557,8 @@ pub const NOTICE_CANNOT_PLACE: u8 = 20;
 pub const NOTICE_CANNOT_ROTATE: u8 = 21;
 /// [designed] `Notice` code: a door or a generator that another player built was tried.
 pub const NOTICE_NO_PRIVILEGES: u8 = 22;
+/// [designed] `Notice` code: there is no room beside or behind the vehicle to get out into.
+pub const NOTICE_NO_WAY_OUT: u8 = 23;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

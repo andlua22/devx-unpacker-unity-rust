@@ -6010,7 +6010,8 @@ mod tests {
         assert_eq!((world.vehicles[0].hp, world.vehicles[0].driver_id), (0, 0));
         assert_eq!(world.vehicles[0].velocity, Vec3::ZERO);
         assert_eq!(world.players[&driver_id].hp, 35);
-        assert_eq!(world.players[&driver_id].pos, car_pos + Vec3::new(2.4, 0.6, 0.0));
+        let aside = (world.players[&driver_id].pos - car_pos).xz().length();
+        assert!((aside - 2.8).abs() < 1e-3, "beside the wreck, not {aside} m off");
         assert_eq!(world.players[&pid].hp, 100);
         let effect = world.pending_effects.last().unwrap();
         assert_eq!((effect.effect_id, effect.target_player_id), (39, pid));
@@ -6132,6 +6133,52 @@ mod tests {
         without_model.sort_unstable();
         assert_eq!(with_model, WITH_MODEL);
         assert_eq!(without_model, WITHOUT_MODEL);
+    }
+
+    #[test]
+    fn a_vehicle_is_no_way_through_a_wall() {
+        use crate::net::protocol::{NOTICE_NO_WAY_OUT, OP_ENTER_EXIT_VEHICLE};
+        use crate::world_physics::VehicleKind;
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        // A wall that runs along z at `x`, or along x at `z`.
+        let wall = |id, x: f32, z: f32| {
+            let mut part = structure(id, 999, BuildPieceKind::Wall, 1, at + Vec3::new(x, 0.0, z));
+            part.rot_steps = u8::from(x != 0.0);
+            part
+        };
+        world.gm_spawn_vehicle(VehicleKind::OffroadJeep.vehicle_cfg_id());
+        (world.vehicles[0].pos, world.vehicles[0].yaw) = (at, 0.0);
+        let id = u32::from(world.vehicles[0].id);
+        let interact = |world: &mut ServerWorld, from: Option<Vec3>| {
+            if let Some(from) = from {
+                world.players.get_mut(&pid).unwrap().pos = from;
+            }
+            world.pending_notices.clear();
+            world.apply_world_op(&address, OP_ENTER_EXIT_VEHICLE, id, 0, 0, [0.0; 3]);
+            (world.vehicles[0].driver_id == pid, world.players[&pid].pos - at)
+        };
+        // Not entered through a wall.
+        world.structures = vec![wall(1, 1.6, 0.0)];
+        assert!(!interact(&mut world, Some(at + Vec3::X * 3.5)).0);
+        // Nor left through one: out on the other side, then behind.
+        assert!(interact(&mut world, Some(at - Vec3::X * 2.0)).0);
+        let (inside, out) = interact(&mut world, None);
+        assert!(!inside && out.x < -2.0, "{out}");
+        assert!(interact(&mut world, None).0);
+        world.structures.push(wall(2, -1.6, 0.0));
+        let (inside, out) = interact(&mut world, None);
+        assert!(!inside && out.z < -2.0, "{out}");
+        // Walled in on all three sides, the driver stays, and is told.
+        assert!(interact(&mut world, Some(at - Vec3::Z * 2.5)).0);
+        world.structures.push(wall(3, 0.0, -2.6));
+        assert!(interact(&mut world, None).0);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_NO_WAY_OUT, 0)]);
+        // A wreck throws its driver out no further than he could get out by himself.
+        world.structures = vec![wall(1, 1.6, 0.0)];
+        let (car, hp) = (world.vehicles[0].id, world.vehicles[0].hp);
+        world.damage_vehicle(DamageSource::new(DamageKind::Wreck, pid), car, hp as u16);
+        assert!(world.players[&pid].pos.x - at.x < -2.0, "{}", world.players[&pid].pos - at);
     }
 
     #[test]
