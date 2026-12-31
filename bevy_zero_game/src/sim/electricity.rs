@@ -2,9 +2,13 @@
 
 use bevy::prelude::*;
 
+use crate::net::protocol::NOTICE_NO_PRIVILEGES;
 use crate::net::transport::ServerWorld;
 use crate::sim::{DamageKind, DamageSource, IRON_ITEM_ID, WOOD_ITEM_ID};
-use crate::world_physics::{BuildPieceKind, LootDropKind};
+use crate::world_physics::{BuildPieceKind, LootDropKind, ReplicatedStructure};
+
+/// [designed] How near a player is to a generator to work it.
+const GENERATOR_REACH: f32 = 9.0;
 
 impl ServerWorld {
     /// Stores the fuel and the on/off switch of a generator that was just added.
@@ -153,31 +157,35 @@ impl ServerWorld {
         }
     }
 
+    /// The generator the request means: the named one, else the nearest, and only one the
+    /// player gets at.
+    fn generator_at_hand(&self, pid: u16, target_id: u32) -> Option<&ReplicatedStructure> {
+        let feet = self.players.get(&pid)?.pos;
+        let at_hand = |id: u32| {
+            let part = &self.structures[self.part_at_hand(pid, id, GENERATOR_REACH)?];
+            (part.kind == BuildPieceKind::Generator && part.hp > 0).then_some(part)
+        };
+        at_hand(target_id).or_else(|| {
+            self.structures
+                .iter()
+                .filter_map(|s| at_hand(s.id))
+                .min_by(|a, b| a.pos.distance_squared(feet).total_cmp(&b.pos.distance_squared(feet)))
+        })
+    }
+
+    /// [designed] Only the one who built a generator fuels and switches it.
     pub(crate) fn op_refuel_or_toggle_power(&mut self, pid: u16, target_id: u32) {
+        let Some((gid, owner_id)) = self.generator_at_hand(pid, target_id).map(|s| (s.id, s.owner_id)) else {
+            return;
+        };
+        if owner_id != pid {
+            self.pending_notices.push((pid, NOTICE_NO_PRIVILEGES, 0));
+            return;
+        }
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        let p_pos = p.pos;
-        let gen_id = self
-            .structures
-            .iter()
-            .find(|s| s.id == target_id && s.kind == BuildPieceKind::Generator && s.hp > 0)
-            .or_else(|| {
-                self.structures
-                    .iter()
-                    .filter(|s| {
-                        s.kind == BuildPieceKind::Generator
-                            && s.hp > 0
-                            && s.pos.distance_squared(p_pos) <= 9.0 * 9.0
-                    })
-                    .min_by(|a, b| {
-                        a.pos
-                            .distance_squared(p_pos)
-                            .total_cmp(&b.pos.distance_squared(p_pos))
-                    })
-            })
-            .map(|s| s.id);
-        if let Some(gid) = gen_id {
+        {
             let cur_fuel = *self.generator_fuels.get(&gid).unwrap_or(&0.0);
             let cur_active = *self.generator_active.get(&gid).unwrap_or(&true);
             if cur_fuel < 400.0 && p.wood() >= 15 && p.iron() >= 10 {

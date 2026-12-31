@@ -6203,7 +6203,7 @@ mod tests {
 
     #[test]
     fn only_its_living_builder_who_gets_at_it_works_a_door() {
-        use crate::net::protocol::{NOTICE_NOT_YOUR_DOOR, OP_TOGGLE_DOOR};
+        use crate::net::protocol::{NOTICE_NO_PRIVILEGES, OP_TOGGLE_DOOR};
         let (mut world, address, pid) = bare_world();
         let at = world.players[&pid].pos;
         let door = |owner, metres| structure(1, owner, BuildPieceKind::Door, 1, at + Vec3::Z * metres);
@@ -6223,7 +6223,7 @@ mod tests {
         world.structures = vec![door(999, 3.0)];
         world.pending_notices.clear();
         assert!(!toggle(&mut world));
-        assert_eq!(world.pending_notices, [(pid, NOTICE_NOT_YOUR_DOOR, 0)]);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_NO_PRIVILEGES, 0)]);
         // Not from afar, not through a wall, and not by the dead.
         world.structures = vec![door(pid, 8.0)];
         assert!(!toggle(&mut world));
@@ -6236,6 +6236,32 @@ mod tests {
         world.players.get_mut(&pid).unwrap().hp = 100;
         world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 3.0)];
         assert!(!toggle(&mut world));
+    }
+
+    #[test]
+    fn only_its_builder_who_gets_at_it_fuels_and_switches_a_generator() {
+        use crate::net::protocol::{NOTICE_NO_PRIVILEGES, OP_REFUEL_OR_TOGGLE_POWER};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        let generator = |id, owner, metres| structure(id, owner, BuildPieceKind::Generator, 1, at + Vec3::Z * metres);
+        let wall = structure(9, 999, BuildPieceKind::Wall, 1, at + Vec3::Z * 2.0);
+        // Whether the switch of generator 1, which is on, was turned off.
+        let switched = |world: &mut ServerWorld, parts: Vec<ReplicatedStructure>, target: u32| {
+            world.structures = parts;
+            (world.generator_fuels, world.generator_active) = ([(1, 900.0)].into(), [(1, true)].into());
+            world.pending_notices.clear();
+            world.apply_world_op(&address, OP_REFUEL_OR_TOGGLE_POWER, target, 0, 0, [0.0; 3]);
+            !world.generator_active[&1]
+        };
+        for target in [1, 0, 77] {
+            assert!(switched(&mut world, vec![generator(1, pid, 4.0)], target), "target {target}");
+            assert!(!switched(&mut world, vec![generator(1, pid, 900.0)], target), "far, target {target}");
+            assert!(!switched(&mut world, vec![generator(1, pid, 4.0), wall.clone()], target), "walled, target {target}");
+            assert!(!switched(&mut world, vec![generator(1, 999, 4.0)], target), "another's, target {target}");
+            assert_eq!(world.pending_notices, [(pid, NOTICE_NO_PRIVILEGES, 0)], "target {target}");
+        }
+        world.players.get_mut(&pid).unwrap().hp = 0;
+        assert!(!switched(&mut world, vec![generator(1, pid, 4.0)], 1), "the dead");
     }
 
     #[test]

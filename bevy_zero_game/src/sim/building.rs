@@ -8,7 +8,7 @@ use crate::crafting::{
     REFINER_FACILITY_KIND,
 };
 use crate::net::protocol::{
-    NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_NOT_YOUR_DOOR,
+    NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_NO_PRIVILEGES,
     NetEffectBroadcast, NetSoundBroadcast,
 };
 use crate::net::transport::{SavedPlayer, ServerWorld};
@@ -393,7 +393,7 @@ impl ServerWorld {
             return;
         }
         if door.owner_id != pid {
-            self.pending_notices.push((pid, NOTICE_NOT_YOUR_DOOR, 0));
+            self.pending_notices.push((pid, NOTICE_NO_PRIVILEGES, 0));
             return;
         }
         door.is_open = !door.is_open;
@@ -401,7 +401,7 @@ impl ServerWorld {
     }
 
     /// The structure `target_id`, if the player lives and gets at it from where he stands.
-    fn part_at_hand(&self, pid: u16, target_id: u32, reach: f32) -> Option<usize> {
+    pub(crate) fn part_at_hand(&self, pid: u16, target_id: u32, reach: f32) -> Option<usize> {
         let feet = self.players.get(&pid).filter(|p| p.hp > 0)?.pos;
         let index = self.structures.iter().position(|s| s.id == target_id)?;
         self.gets_at(feet, &self.structures[index], reach).then_some(index)
