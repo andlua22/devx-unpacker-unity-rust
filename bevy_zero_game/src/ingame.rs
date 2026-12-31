@@ -38,7 +38,7 @@ use crate::config::{
 };
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
-    BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
+    BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_DRINK, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
     BagAction, OP_HIT_VEHICLE, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
@@ -52,6 +52,7 @@ use crate::ui::alert_box::MessageBoxState;
 use crate::sim::{node_tool, swing_reach};
 use crate::weapons::swing_tool;
 use crate::sim::ids::part_id;
+use crate::sim::survival::{fresh_water, near_water};
 use crate::sim::tables::GameTables;
 use crate::scene_objects::{MapSceneObjectsDb, StreamedSceneObject};
 use crate::states::{AppState, InGameRoot};
@@ -1133,6 +1134,20 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.survival.gather_target = None;
     ctx.survival.hunger = f32::from(ctx.client.battle_status.hunger);
     ctx.survival.thirst = f32::from(ctx.client.battle_status.thirst);
+    if let Some(progress) = &ctx.client.progress {
+        ctx.survival.oxygen = f32::from(progress.lung);
+        ctx.survival.heat = progress.heat;
+    }
+    // The original warns once, when hunger starts to take HP [observed ARM64 `RoleMgr`].
+    if ctx.survival.hunger >= 1.0 {
+        ctx.survival.told_hungry = false;
+    } else if ctx.client.hp < ctx.survival.hp_seen && !ctx.survival.told_hungry {
+        ctx.survival.told_hungry = true;
+        ctx.survival.status_banner = ctx.configs.get_string(&ctx.l10n, 383, &[]);
+        ctx.survival.status_banner_secs = 3.5;
+    }
+    ctx.survival.hp_seen = ctx.client.hp;
+    ctx.survival.drink_secs = (ctx.survival.drink_secs - dt).max(0.0);
     // Once per message, so that a drawing just asked for is not taken back before the answer.
     if std::mem::take(&mut ctx.client.progress_unread)
         && let Some(progress) = &ctx.client.progress
@@ -1345,15 +1360,13 @@ fn handle_ingame_hotkeys_and_actions(
                 .send_world_op(OP_ROTATE_BUILD, sid, 0, 0, Vec3::ZERO);
         }
     }
-    let auto_use = |key, slider, current| crate::settings::setting_value(&ctx.profile, key) > 0.5
-        && current < 100. * crate::settings::setting_value(&ctx.profile, slider);
-    // The medicine settings are shares of the player's maximum HP.
+    // The auto-use settings of the original work only while it plays for the player
+    // (`TrusteeshipMgr`), which is not ported.
     let max_hp = ctx.client.max_hp();
-    let auto_med = auto_use("AutoMedicine", "m_hp_slider", 100. * f32::from(ctx.client.hp) / f32::from(max_hp));
-    let use_food = ctx.actions.down(803) || auto_use("AutoFood", "m_food_slider", ctx.survival.hunger);
-    let use_water = ctx.actions.down(804) || ctx.actions.down(20) || auto_use("AutoDrink", "m_water_slider", ctx.survival.thirst);
+    let use_food = ctx.actions.down(803);
+    let use_water = ctx.actions.down(804);
     let use_supply = !modal_open && ctx.client.hp > 0 && ctx.survival.supply_cooldown <= 0.;
-    if use_supply && ctx.client.bandages > 0 && ctx.client.hp < max_hp && (ctx.actions.down(802) || auto_med) {
+    if use_supply && ctx.client.bandages > 0 && ctx.client.hp < max_hp && ctx.actions.down(802) {
         ctx.survival.supply_cooldown = 1.5;
         ctx.client
             .send_world_op(OP_CONSUME_BANDAGE, 0, 0, 0, Vec3::ZERO);
@@ -1422,6 +1435,7 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.survival.water_depth = depth;
     ctx.survival.in_water = depth > WATER_SWIM_DEPTH;
     ctx.survival.underwater = depth > WATER_SWIM_DEPTH + 0.55;
+    drink(&mut ctx, av_pos_opt, driving_v.is_some() || pc_prone, modal_open);
     if ctx.survival.in_water || driving_v.is_some() || ctx.survival.build_posture_blocked || ends_build {
         ctx.survival.exit_build_mode();
         if let Some(builder) = ctx.builder_opt.as_deref_mut() { builder.build_bar_expanded = false; }
@@ -1565,11 +1579,6 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.client.send_input([wish_xz.x, wish_xz.y], yaw, buttons, active_item.held_id());
 
     let player_pos = if let Some(av_pos) = av_pos_opt {
-        if ctx.survival.underwater {
-            ctx.survival.oxygen = (ctx.survival.oxygen - dt * 10.0).max(0.0);
-        } else {
-            ctx.survival.oxygen = (ctx.survival.oxygen + dt * 22.0).min(100.0);
-        }
         ctx.survival.nearby_workbenches = ctx
             .client
             .structures
@@ -3012,7 +3021,7 @@ pub(crate) fn sync_ingame_weapon_socket(
     children_q: Query<&Children>,
     names_q: Query<&Name>,
 ) {
-    let held_id = if survival.driving_vehicle_id != 0 {
+    let held_id = if survival.driving_vehicle_id != 0 || survival.hands_busy() {
         0
     } else {
         survival.active_item().held_id()
@@ -3046,6 +3055,38 @@ pub(crate) fn sync_ingame_weapon_socket(
 
     if let Some(mount) = assets.mount(&mut commands, socket, held_id) {
         commands.entity(mount).insert(LocalArenaWeaponMount { held_id });
+    }
+}
+
+/// The length of the drinking motion, `kongshou_zhan_heshui`.
+const DRINK_SECS: f32 = 1.83;
+
+/// The drink button shows where one can drink; it and its key take one drink.
+fn drink(ctx: &mut InGameInputCtx, avatar: Option<Vec3>, barred: bool, modal_open: bool) {
+    let asked = std::mem::take(&mut ctx.survival.drink_asked) || !modal_open && ctx.actions.down(20);
+    let pos = ctx.client.local_player_state().map(|state| Vec3::from_array(state.pos)).or(avatar);
+    ctx.survival.drink_water = ctx.terrain_opt.as_deref().zip(pos)
+        .filter(|&(terrain, pos)| !barred && ctx.client.hp > 0 && near_water(terrain, pos))
+        .map(|(terrain, pos)| fresh_water(&GameTables::shared(), terrain.map_id, pos));
+    let Some(fresh) = ctx.survival.drink_water else {
+        return;
+    };
+    // [designed] One drink at a time.
+    if !asked || ctx.survival.drink_secs > 0.0 {
+        return;
+    }
+    ctx.client.send_world_op(OP_DRINK, 0, 0, 0, Vec3::ZERO);
+    ctx.survival.drink_secs = DRINK_SECS;
+    // cfg.SoundCfg 715, and 716 or 717 by sex for the sea.
+    let sound = match (fresh, ctx.profile.sex_male) {
+        (true, _) => "item_heyinliao",
+        (false, true) => "item_heyinliao_haishuinan",
+        (false, false) => "item_heyinliao_haishuinv",
+    };
+    ctx.audio.play_2d(sound, 1.0);
+    if !fresh {
+        ctx.survival.status_banner = ctx.configs.get_string(&ctx.l10n, 1105, &[]);
+        ctx.survival.status_banner_secs = 3.5;
     }
 }
 
@@ -3946,9 +3987,6 @@ mod tests {
     #[test]
     fn the_quick_medicine_works_up_to_the_players_maximum_hp() {
         let mut app = modal_app();
-        // Heal by itself below the full bar, so that no key binding is needed.
-        let mut profile = app.world_mut().resource_mut::<PlayerProfileSave>();
-        crate::settings::set_slider(&mut profile, "m_hp_slider", 1.0);
         let mut client = app.world_mut().resource_mut::<NetClientState>();
         // Physique level 2: 110 HP.
         client.active_handoff = Some(crate::net::protocol::GsToBsHandoffDto {
@@ -3969,11 +4007,13 @@ mod tests {
             bs_port: 1,
         });
         (client.hp, client.bandages) = (110, 1);
-        frame(&mut app, &[], &[]);
+        // The quick medicine key, 8.
+        frame(&mut app, &[KeyCode::Digit8], &[]);
         let used = |app: &App| app.world().resource::<SurvivalSessionState>().supply_cooldown > 0.0;
         assert!(!used(&app), "nothing to heal");
         app.world_mut().resource_mut::<NetClientState>().hp = 105;
-        frame(&mut app, &[], &[]);
+        frame(&mut app, &[], &[KeyCode::Digit8]);
+        frame(&mut app, &[KeyCode::Digit8], &[]);
         assert!(used(&app), "105 of 110 HP");
     }
 

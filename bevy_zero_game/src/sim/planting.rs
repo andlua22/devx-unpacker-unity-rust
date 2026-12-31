@@ -254,6 +254,7 @@ impl ServerWorld {
         }
         let row = plant.row;
         self.plants.remove(index);
+        self.spend_needs(pid, self.combat_consts.needs.cut_plant);
         self.world_rev = self.world_rev.wrapping_add(1);
         let Some(drop_id) = self.tables.cut_plants.iter().find(|plant| plant.id == row).map(|plant| plant.drop_id) else {
             return;

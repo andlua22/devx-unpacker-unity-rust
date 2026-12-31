@@ -223,8 +223,6 @@ impl ServerWorld {
 
     /// [designed] A furnace or refining device burns while the job a connected player's queue
     /// works on smelts in it.
-    // The warmth of step 9 item 13 reads this.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn is_smelting(&self, structure_id: u32) -> bool {
         self.players.values().any(|player| {
             player
@@ -588,7 +586,7 @@ impl ServerWorld {
             inventory: p.map(|player| player.inventory.clone()),
             craft_queue: p.map_or_else(CraftQueue::default, |player| player.craft_queue.clone()),
             learned_drawings: p.map_or_else(Default::default, |player| player.craft_context.learned_drawings.clone()),
-            player: p.map_or_else(Default::default, |player| player.kept.clone()),
+            player: p.map_or_else(Default::default, |player| player.kept_now()),
             // No session sets vehicles out yet.
             deployed_vehicles: Vec::new(),
             plants: p.map_or_else(Vec::new, |player| {
@@ -799,7 +797,7 @@ impl ServerWorld {
                 player.inventory = inventory;
                 player.craft_queue = save.craft_queue.clone();
                 player.craft_context.learned_drawings = learned_drawings;
-                player.kept = kept;
+                player.restore_kept(kept);
             } else {
                 self.saved_players.insert(
                     owner.account_name.clone(),

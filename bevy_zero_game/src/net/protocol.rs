@@ -86,7 +86,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was.
-pub const PROTOCOL_VERSION: u16 = 17;
+pub const PROTOCOL_VERSION: u16 = 18;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -374,6 +374,8 @@ pub const OP_RESET_VEHICLE: u8 = 28;
 pub const OP_DETONATE: u8 = 29;
 /// A bullet met the plant `target_id` at `pos`.
 pub const OP_HIT_PLANT: u8 = 30;
+/// One drink from the water the player stands by.
+pub const OP_DRINK: u8 = 31;
 
 /// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
 pub const MAX_SYNC_EFFECTS: usize = 8;
@@ -414,7 +416,7 @@ pub struct NetBattleStatusSync {
 }
 
 impl Default for NetBattleStatusSync {
-    fn default() -> Self { Self { radiation: 0, battle_level: 0, battle_exp: 0, hunger: 94, thirst: 92 } }
+    fn default() -> Self { Self { radiation: 0, battle_level: 0, battle_exp: 0, hunger: 100, thirst: 100 } }
 }
 
 /// One occupied passenger seat. Reserved for passengers: the server sends none yet.
@@ -528,6 +530,8 @@ pub struct NetProgress {
     pub safe_box: [NetItemRow; SAFE_BOX_CELLS],
     pub max_hp: u16,
     pub lung: u8,
+    /// The warmth the player stands in, 0 = none.
+    pub heat: u8,
     /// The item being used, 0 = none.
     pub use_item: i32,
     pub use_left_ms: u16,
@@ -553,6 +557,7 @@ impl Default for NetProgress {
             safe_box: [NetItemRow::default(); SAFE_BOX_CELLS],
             max_hp: 100,
             lung: 100,
+            heat: 0,
             use_item: 0,
             use_left_ms: 0,
             use_total_ms: 0,
@@ -1483,6 +1488,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             }
             out.extend_from_slice(&progress.max_hp.to_le_bytes());
             out.push(progress.lung);
+            out.push(progress.heat);
             out.extend_from_slice(&progress.use_item.to_le_bytes());
             for value in [
                 progress.use_left_ms,
@@ -2219,6 +2225,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             }
             progress.max_hp = read_u16(&mut cur)?;
             progress.lung = read_u8(&mut cur)?;
+            progress.heat = read_u8(&mut cur)?;
             progress.use_item = read_i32(&mut cur)?;
             progress.use_left_ms = read_u16(&mut cur)?;
             progress.use_total_ms = read_u16(&mut cur)?;
@@ -2930,6 +2937,7 @@ mod tests {
                 safe_box: [row, NetItemRow::default(), row, row],
                 max_hp: u16::MAX,
                 lung: u8::MAX,
+                heat: u8::MAX,
                 use_item: 55103,
                 use_left_ms: 1,
                 use_total_ms: 8000,
@@ -3181,7 +3189,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v17, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v18, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

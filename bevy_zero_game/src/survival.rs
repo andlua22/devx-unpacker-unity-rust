@@ -149,7 +149,19 @@ pub struct SurvivalSessionState {
     pub in_water: bool,
     pub underwater: bool,
     pub water_depth: f32,
+    /// Air left of 100, as the server says.
     pub oxygen: f32,
+    /// The warmth the player stands in, as the server says.
+    pub heat: u8,
+    /// Set while the player stands where it can drink: whether that water is fresh.
+    pub drink_water: Option<bool>,
+    /// The drink button was pressed.
+    pub drink_asked: bool,
+    /// What is left of the drinking motion.
+    pub drink_secs: f32,
+    /// The hunger warning was given and the player has not eaten since.
+    pub told_hungry: bool,
+    pub hp_seen: u16,
     pub hunger: f32,
     pub thirst: f32,
     pub map_open: bool,
@@ -223,8 +235,14 @@ impl Default for SurvivalSessionState {
             underwater: false,
             water_depth: 0.0,
             oxygen: 100.0,
-            hunger: 94.0,
-            thirst: 92.0,
+            heat: 0,
+            drink_water: None,
+            drink_asked: false,
+            drink_secs: 0.0,
+            told_hungry: false,
+            hp_seen: 0,
+            hunger: 100.0,
+            thirst: 100.0,
             map_open: false,
             settings_open: false,
             settings_input_guard: false,
@@ -245,6 +263,11 @@ impl Default for SurvivalSessionState {
 impl SurvivalSessionState {
     pub fn settings_blocks_input(&self) -> bool {
         self.settings_open || self.settings_input_guard
+    }
+
+    /// The hands are taken up, so nothing is held in them.
+    pub fn hands_busy(&self) -> bool {
+        self.drink_secs > 0.0
     }
 
     /// A screen is up that stops the player from moving, firing and building.

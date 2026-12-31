@@ -748,8 +748,6 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         read_json_or_warn(cfg_dir, "cfg.ForbidTipsCfg.json", &mut warnings);
     let kill_effect_cfgs: DecodedOcFile<KillEffectCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.KillEffectCfg.json", &mut warnings);
-    let heat_effect_cfgs: DecodedOcFile<HeatEffectCfgEntry> =
-        read_json_or_warn(cfg_dir, "cfg.HeatEffectCfg.json", &mut warnings);
     let interfere_effect_cfgs: DecodedOcFile<InterfereEffectCfgEntry> =
         read_json_or_warn(cfg_dir, "cfg.InterfereEffectCfg.json", &mut warnings);
     let map_image_cfgs: DecodedOcFile<MapImageCfgEntry> =
@@ -887,7 +885,7 @@ pub(crate) fn load_small_configs_from_dir(cfg_dir: &Path) -> SmallConfigBundle {
         friend_relationship_cfgs: friend_relationship_cfgs.records,
         forbid_tips_cfgs: forbid_tips_cfgs.records,
         kill_effect_cfgs: kill_effect_cfgs.records,
-        heat_effect_cfgs: heat_effect_cfgs.records,
+        heat_effect_cfgs: tables.heat_effects.clone(),
         interfere_effect_cfgs: interfere_effect_cfgs.records,
         map_image_cfgs: map_image_cfgs.records,
         map_tips_area_cfgs: map_tips_area_cfgs.records,

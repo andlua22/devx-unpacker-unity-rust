@@ -9,9 +9,29 @@ use serde::Deserialize;
 use crate::config::{
     AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry, WorkbenchLevelUpCfgEntry,
     DecodedOcFile, DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
-    MineCfgEntry, SuperMineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
+    HeatEffectCfgEntry, MineCfgEntry, SuperMineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
 };
+
+/// A part that warms who stands by it, from `cfg.BuildingHeatCfg`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct BuildingHeatRow {
+    pub id: i32,
+    pub is_enable: bool,
+    pub radius: f32,
+}
+
+/// The fresh water of a map, from `cfg.MapCfg`, in the axes of the original.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct MapRow {
+    pub id: i32,
+    pub fresh_water_rect_x: f32,
+    pub fresh_water_rect_z: f32,
+    pub fresh_water_rect_width: f32,
+    pub fresh_water_rect_height: f32,
+}
 
 #[derive(Debug, Default)]
 pub(crate) struct GameTables {
@@ -37,6 +57,9 @@ pub(crate) struct GameTables {
     pub cut_plants: Vec<CutPlantCfgEntry>,
     pub mode_blocks: Vec<ModeBlockDropCfgEntry>,
     pub workbench_levels: Vec<WorkbenchLevelUpCfgEntry>,
+    pub heat_effects: Vec<HeatEffectCfgEntry>,
+    pub building_heat: Vec<BuildingHeatRow>,
+    pub maps: Vec<MapRow>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -89,6 +112,9 @@ impl GameTables {
             cut_plants: rows(dir, "cfg.CutPlantCfg.json", &mut warnings),
             mode_blocks: rows(dir, "cfg.ModeBlockDropCfg.json", &mut warnings),
             workbench_levels: rows(dir, "cfg.WorkbenchLevelUpCfg.json", &mut warnings),
+            heat_effects: rows(dir, "cfg.HeatEffectCfg.json", &mut warnings),
+            building_heat: rows(dir, "cfg.BuildingHeatCfg.json", &mut warnings),
+            maps: rows(dir, "cfg.MapCfg.json", &mut warnings),
             warnings,
         }
     }

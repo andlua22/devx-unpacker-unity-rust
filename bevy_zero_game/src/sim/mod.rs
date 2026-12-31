@@ -5,13 +5,13 @@ pub(crate) mod building;
 mod combat;
 mod containers;
 mod electricity;
-mod gathering;
+pub(crate) mod gathering;
 pub(crate) mod ids;
 pub(crate) mod loot;
 pub(crate) mod monsters;
 pub(crate) mod planting;
 pub(crate) mod step;
-mod survival;
+pub(crate) mod survival;
 pub(crate) mod tables;
 mod vehicles;
 
@@ -150,6 +150,8 @@ pub(crate) enum DamageKind {
     Monster,
     Wreck,
     Fall,
+    /// Hunger, thirst or no air.
+    Needs,
 }
 
 impl DamageSource {
@@ -229,6 +231,10 @@ impl ServerWorld {
             return;
         };
         player.hp = hp;
+        // [designed] One who comes back does so fed, watered and full of air.
+        player.hunger = self.combat_consts.needs.hunger_start;
+        player.thirst = self.combat_consts.needs.thirst_start;
+        player.vitals = survival::Vitals::default();
         if reset_velocity {
             player.velocity = Vec3::ZERO;
         }

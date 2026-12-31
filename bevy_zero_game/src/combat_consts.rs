@@ -74,6 +74,94 @@ pub struct CombatConsts {
     pub body_id_head: i32,
     pub shoot_consume_hunger: f32,
     pub shoot_consume_thirsty: f32,
+    pub needs: NeedsConsts,
+}
+
+/// What `cfg.ConstsBs` says of hunger, thirst, air and warmth.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NeedsConsts {
+    pub hunger_start: f32,
+    pub thirst_start: f32,
+    pub hunger_max: f32,
+    pub thirst_max: f32,
+    /// Seconds for one point to go (`CONSUME_HUNGER_SPEED`); the unit is [inferred].
+    pub hunger_secs: f32,
+    pub thirst_secs: f32,
+    /// [designed] Seconds for one HP to go with none left, from `CONSUME_HP_SPEED_WHEN_NO_*`.
+    pub starve_secs: f32,
+    pub parch_secs: f32,
+    /// Hunger and thirst that one hit of gathering costs.
+    pub cut_tree: [f32; 2],
+    pub mine: [f32; 2],
+    pub cut_plant: [f32; 2],
+    pub drink_fresh: f32,
+    pub drink_sea: f32,
+    /// Air under water and how fast it goes and comes back, per second [inferred units].
+    pub lung_max: f32,
+    pub lung_use: f32,
+    pub lung_gain: f32,
+    /// HP a second without air [inferred unit].
+    pub drown_hp: f32,
+    /// Seconds between two gifts of warmth.
+    pub heat_secs: f32,
+}
+
+impl Default for NeedsConsts {
+    fn default() -> Self {
+        Self {
+            hunger_start: 100.0,
+            thirst_start: 100.0,
+            hunger_max: 500.0,
+            thirst_max: 500.0,
+            hunger_secs: 30.0,
+            thirst_secs: 20.0,
+            starve_secs: 15.0,
+            parch_secs: 15.0,
+            cut_tree: [0.2, 0.2],
+            mine: [0.2, 0.2],
+            cut_plant: [0.2, 0.2],
+            drink_fresh: 500.0,
+            drink_sea: 10.0,
+            lung_max: 100.0,
+            lung_use: 2.8,
+            lung_gain: 20.0,
+            drown_hp: 10.0,
+            heat_secs: 60.0,
+        }
+    }
+}
+
+impl NeedsConsts {
+    fn from_values(values: &HashMap<String, Value>) -> Self {
+        let default = Self::default();
+        let value = |key: &str, fallback: f32| float_value(values, key, fallback);
+        // A speed or a maximum of zero would divide by zero.
+        let above = |key, fallback| Some(value(key, fallback)).filter(|read| *read > 0.0).unwrap_or(fallback);
+        let pair = |act: &str, [hunger, thirst]: [f32; 2]| [
+            value(&format!("{act}_CONSUME_HUNGER"), hunger),
+            value(&format!("{act}_CONSUME_THIRSTY"), thirst),
+        ];
+        Self {
+            hunger_start: value("DEFAULT_HUNGER", default.hunger_start),
+            thirst_start: value("DEFAULT_Thirsty", default.thirst_start),
+            hunger_max: above("MAX_HUNGER", default.hunger_max),
+            thirst_max: above("MAX_Thirsty", default.thirst_max),
+            hunger_secs: above("CONSUME_HUNGER_SPEED", default.hunger_secs),
+            thirst_secs: above("CONSUME_THIRSTY_SPEED", default.thirst_secs),
+            starve_secs: above("CONSUME_HP_SPEED_WHEN_NO_HUNGER", default.starve_secs),
+            parch_secs: above("CONSUME_HP_SPEED_WHEN_NO_THIRSTY", default.parch_secs),
+            cut_tree: pair("CUT_TREE", default.cut_tree),
+            mine: pair("MINE", default.mine),
+            cut_plant: pair("CUT_PLANT", default.cut_plant),
+            drink_fresh: value("RESTORE_THIRSTY_DRINK_FRESH_WATER", default.drink_fresh),
+            drink_sea: value("REDUCE_THIRSTY_DRINK_SEA_WATER", default.drink_sea),
+            lung_max: above("MAX_LUNG_VOLUME", default.lung_max),
+            lung_use: value("UNDER_WATER_REDUCE_LUNG_VOLUME", default.lung_use),
+            lung_gain: value("ABOVE_WATER_ADD_LUNG_VOLUME", default.lung_gain),
+            drown_hp: above("REDUCE_HP_WHEN_LUNG_VOLUME_IS_ZERO", default.drown_hp),
+            heat_secs: above("HEAT_RECOVERY_TIME", default.heat_secs * 1000.0) / 1000.0,
+        }
+    }
 }
 
 impl Default for CombatConsts {
@@ -94,6 +182,7 @@ impl Default for CombatConsts {
             body_id_head: 9,
             shoot_consume_hunger: 0.1,
             shoot_consume_thirsty: 0.1,
+            needs: NeedsConsts::default(),
         }
     }
 }
@@ -154,6 +243,7 @@ impl CombatConsts {
                 "SHOOT_CONSUME_THIRSTY",
                 default.shoot_consume_thirsty,
             ),
+            needs: NeedsConsts::from_values(values),
         }
     }
 
@@ -209,6 +299,8 @@ mod tests {
         let consts = CombatConsts::load_from_config_dir(&cfg_dir).unwrap();
 
         assert_eq!(consts.hp_player, 100);
+        // The table agrees with what is assumed when it cannot be read.
+        assert_eq!(consts.needs, NeedsConsts::default());
         assert!((consts.bullet_head_damage_factor - 1.5).abs() < 1e-6);
         assert!((consts.bullet_body_damage_factor - 1.0).abs() < 1e-6);
         assert!((consts.bullet_leg_damage_factor - 0.7).abs() < 1e-6);

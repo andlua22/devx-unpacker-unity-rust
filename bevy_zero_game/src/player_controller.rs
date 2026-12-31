@@ -132,6 +132,8 @@ pub struct BasePlayerController {
     pub jump_up_secs: f32,
     pub landing_secs: f32,
     pub consumable_secs: f32,
+    /// A motion of the hands that stands in for the supply clip.
+    pub hand_clip: Option<&'static str>,
     pub inspect_secs: f32,
     pub equip_secs: f32,
     pub emote_secs: f32,
@@ -163,6 +165,7 @@ impl Default for BasePlayerController {
             jump_up_secs: 0.0,
             landing_secs: 0.0,
             consumable_secs: 0.0,
+            hand_clip: None,
             inspect_secs: 0.0,
             equip_secs: 0.0,
             emote_secs: 0.0,
@@ -353,6 +356,9 @@ impl BasePlayerController {
         }
 
         let swimming = matches!(self.posture, PlayerPosture::Swim | PlayerPosture::Underwater);
+        if let Some(clip) = self.hand_clip.filter(|_| !swimming) {
+            return (AnimState::Consumable, Some(clip.to_owned()), false);
+        }
         if self.consumable_secs > 0.0 && !swimming {
             let cclip = if self.posture == PlayerPosture::Prone {
                 "kongshou_pa_dabengdai01"
@@ -1169,6 +1175,7 @@ fn update_local_player_controller_system(
         base.consumable_secs = (base.consumable_secs - dt)
             .max(0.0)
             .max(ctx.survival.supply_cooldown);
+        base.hand_clip = (ctx.survival.drink_secs > 0.0).then_some("kongshou_zhan_heshui");
         base.inspect_secs = (base.inspect_secs - dt).max(0.0);
         base.equip_secs = (base.equip_secs - dt).max(0.0);
         base.emote_secs = (base.emote_secs - dt).max(0.0);

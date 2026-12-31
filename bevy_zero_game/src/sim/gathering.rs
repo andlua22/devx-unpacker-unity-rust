@@ -228,6 +228,17 @@ impl ServerWorld {
         } else {
             (u32::from(plain_hp) * hit.percent()).div_ceil(100).min(u32::from(u16::MAX)) as u16
         };
+        // A swing at a node costs hunger and thirst [observed ARM64 `HandAttack`]; a box is
+        // not gathering [designed].
+        let needs = self.combat_consts.needs;
+        let cost = match base {
+            _ if matches!(hit, NodeHit::Gun | NodeHit::Rocket) || kind.loot_box().is_some() => None,
+            _ if kind.plant_id().is_some() => Some(needs.cut_plant),
+            ResourceNodeKind::PineTree | ResourceNodeKind::PalmTree | ResourceNodeKind::MapTree(..) | ResourceNodeKind::MapCactus(..) => {
+                Some(needs.cut_tree)
+            }
+            _ => Some(needs.mine),
+        };
         node.hp = node.hp.saturating_sub(damage);
         let after = node.hp;
         if after == 0 {
@@ -282,6 +293,9 @@ impl ServerWorld {
             for stack in gained.into_iter().filter(|(_, num)| *num > 0) {
                 player.grant(&self.craft_catalog, &[stack]);
             }
+        }
+        if let Some(cost) = cost {
+            self.spend_needs(pid, cost);
         }
         self.world_rev = self.world_rev.wrapping_add(1);
     }

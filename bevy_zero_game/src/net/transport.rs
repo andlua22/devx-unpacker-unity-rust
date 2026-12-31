@@ -21,6 +21,7 @@ use crate::sim::ids::{MonsterRef, hp_from_u32, part_id, yaw_deg};
 use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
+use crate::sim::survival::Vitals;
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
     BASE_MAP_ID, LootDropKind, NodeField, ReplicatedEnemy,
@@ -105,6 +106,8 @@ pub struct ServerPlayer {
     pub radiation: u16,
     pub hunger: f32,
     pub thirst: f32,
+    /// Air, warmth and the clocks of the needs.
+    pub(crate) vitals: Vitals,
     pub battle_level: u8,
     pub battle_exp: u32,
     pub camera_state: u8,
@@ -146,6 +149,22 @@ pub struct ServerShot {
 }
 
 impl ServerPlayer {
+    /// What is to be kept of this player, with the needs of now.
+    pub(crate) fn kept_now(&self) -> SavedPlayerState {
+        let mut kept = self.kept.clone();
+        kept.needs = Some([self.hunger, self.thirst].map(|need| need.round() as u16));
+        kept
+    }
+
+    /// Takes up what was kept of the player.
+    pub(crate) fn restore_kept(&mut self, mut kept: SavedPlayerState) {
+        // The live values are on the player; `kept` holds them only while stored.
+        if let Some([hunger, thirst]) = kept.needs.take() {
+            (self.hunger, self.thirst) = (f32::from(hunger), f32::from(thirst));
+        }
+        self.kept = kept;
+    }
+
     pub(crate) fn movement_animation(&self, depth: f32, running: bool) -> u8 {
         let moving = self.velocity.xz().length_squared() > 0.04;
         if self.hp == 0 {
@@ -615,6 +634,7 @@ impl ServerWorld {
                 self.detached_building_owners.remove(&structure.id);
             }
         }
+        let needs = self.combat_consts.needs;
         self.players.insert(
             player_id,
             ServerPlayer {
@@ -659,11 +679,13 @@ impl ServerWorld {
                     learned_drawings: saved.learned_drawings,
                     ..Default::default()
                 },
-                kept: saved.kept,
+                kept: SavedPlayerState::default(),
                 craft_requests: HashMap::new(),
                 newest_craft_request: None,
                 radiation: 0,
-                hunger: 94., thirst: 92.,
+                hunger: needs.hunger_start,
+                thirst: needs.thirst_start,
+                vitals: Vitals::default(),
                 battle_level: 1,
                 battle_exp: 0,
                 camera_state: 0,
@@ -676,6 +698,9 @@ impl ServerWorld {
                 shots: VecDeque::new(),
             },
         );
+        if let Some(player) = self.players.get_mut(&player_id) {
+            player.restore_kept(saved.kept);
+        }
         self.addr_to_id.insert(addr, player_id);
         Ok(player_id)
     }
@@ -800,13 +825,14 @@ impl ServerWorld {
                     .insert(structure.id, player.account_name.clone());
                 structure.owner_id = 0;
             }
+            let kept = player.kept_now();
             self.saved_players.insert(
                 player.account_name,
                 SavedPlayer {
                     inventory: player.inventory,
                     craft_queue: player.craft_queue,
                     learned_drawings: player.craft_context.learned_drawings,
-                    kept: player.kept,
+                    kept,
                 },
             );
             self.sent_progress.remove(&id);
@@ -991,7 +1017,9 @@ impl ServerWorld {
                     craft_requests: HashMap::new(),
                     newest_craft_request: None,
                     radiation: 0,
-                    hunger: 94., thirst: 92.,
+                    hunger: self.combat_consts.needs.hunger_start,
+                    thirst: self.combat_consts.needs.thirst_start,
+                    vitals: Vitals::default(),
                     battle_level: 1,
                     battle_exp: 0,
                     camera_state: 0,
@@ -1407,6 +1435,8 @@ impl ServerWorld {
                         .filter_map(|&id| u16::try_from(id).ok())
                         .collect(),
                     max_hp: viewer.max_hp,
+                    lung: viewer.vitals.lung.ceil() as u8,
+                    heat: viewer.vitals.heat,
                     next_airdrop_secs: self.next_airdrop_secs(),
                     next_heli_secs: self.next_heli_secs(),
                     ..NetProgress::default()
@@ -3157,6 +3187,177 @@ mod tests {
         assert_eq!(world.players[&pid].hp, 100);
     }
 
+    /// A player on dry ground far from anything, on flat terrain whose sea is at `SEA_LEVEL_Y`.
+    fn idle_player() -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        world.players.get_mut(&pid).unwrap().pos = Vec3::Y * (world.terrain.sea_level_y + 20.0);
+        (world, address, pid)
+    }
+
+    /// The needs alone, for `secs` seconds of ticks.
+    fn idle(world: &mut ServerWorld, secs: f32) {
+        for _ in 0..(secs * TICK_HZ as f32).round() as u32 {
+            world.step_needs(1.0 / TICK_HZ as f32);
+        }
+    }
+
+    #[test]
+    fn thirst_drops_one_point_in_20_s() {
+        let (mut world, _, pid) = idle_player();
+        assert_eq!((world.players[&pid].hunger, world.players[&pid].thirst), (100.0, 100.0));
+        idle(&mut world, 20.0);
+        let player = &world.players[&pid];
+        assert!((player.thirst - 99.0).abs() < 0.01, "{}", player.thirst);
+        assert!((player.hunger - (100.0 - 20.0 / 30.0)).abs() < 0.01, "{}", player.hunger);
+    }
+
+    #[test]
+    fn an_empty_bar_takes_one_hp_in_15_s() {
+        let (mut world, _, pid) = idle_player();
+        world.players.get_mut(&pid).unwrap().thirst = 0.0;
+        idle(&mut world, 14.9);
+        assert_eq!(world.players[&pid].hp, 100);
+        idle(&mut world, 0.2);
+        assert_eq!(world.players[&pid].hp, 99);
+        // Both empty take one each.
+        world.players.get_mut(&pid).unwrap().hunger = 0.0;
+        idle(&mut world, 30.0);
+        assert_eq!(world.players[&pid].hp, 95);
+    }
+
+    #[test]
+    fn drowning_costs_hp() {
+        let (mut world, _, pid) = idle_player();
+        let deep = Vec3::Y * (world.terrain.sea_level_y - 5.0);
+        world.players.get_mut(&pid).unwrap().pos = deep;
+        // 100 air at 2.8 a second lasts 35.7 s.
+        idle(&mut world, 35.0);
+        assert_eq!(world.players[&pid].hp, 100);
+        assert!((world.players[&pid].vitals.lung - 2.0).abs() < 0.1, "{}", world.players[&pid].vitals.lung);
+        world.players.get_mut(&pid).unwrap().vitals.lung = 0.0;
+        idle(&mut world, 1.0);
+        assert_eq!(world.players[&pid].hp, 90);
+        // At the surface the air comes back and nothing more is lost.
+        world.players.get_mut(&pid).unwrap().pos = Vec3::Y * (world.terrain.sea_level_y - 0.5);
+        idle(&mut world, 5.1);
+        assert_eq!((world.players[&pid].hp, world.players[&pid].vitals.lung), (90, 100.0));
+        // One who drowns comes back fed, watered and full of air.
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.pos, player.vitals.lung, player.hunger, player.thirst) = (deep, 0.0, 12.0, 13.0);
+        idle(&mut world, 9.0);
+        let player = &world.players[&pid];
+        assert_eq!((player.hp, player.vitals.lung, player.hunger, player.thirst), (100, 100.0, 100.0, 100.0));
+    }
+
+    #[test]
+    fn fresh_water_fills_the_bar_and_sea_water_costs_10() {
+        let (mut world, address, pid) = idle_player();
+        let surface = world.terrain.sea_level_y;
+        let mut drink = |x: f32, y: f32, thirst: f32| {
+            let player = world.players.get_mut(&pid).unwrap();
+            (player.pos, player.thirst) = (Vec3::new(x, surface + y, 100.0), thirst);
+            world.apply_world_op(&address, crate::net::protocol::OP_DRINK, 0, 0, 0, [0.0; 3]);
+            world.players[&pid].thirst
+        };
+        // Map 1: the fresh rectangle reaches 2500 m from the middle.
+        assert_eq!(drink(100.0, -1.0, 10.0), 500.0);
+        assert_eq!(drink(2600.0, -1.0, 50.0), 40.0);
+        assert_eq!(drink(2600.0, -1.0, 4.0), 0.0);
+        // Out of the water, and too deep under it, nothing is drunk.
+        assert_eq!(drink(100.0, 0.5, 10.0), 10.0);
+        assert_eq!(drink(100.0, -3.0, 10.0), 10.0);
+        // The base's lake, whose x the original counts the other way.
+        let tables = GameTables::shared();
+        let base = |x: f32, z: f32| crate::sim::survival::fresh_water(&tables, BASE_MAP_ID, Vec3::new(x, 0.0, z));
+        assert!(base(-2000.0, 2000.0));
+        assert!(!base(2000.0, 2000.0));
+        assert!(!base(BASE_SPOT.x, BASE_SPOT.y));
+    }
+
+    #[test]
+    fn a_running_furnace_heals_one_hp_a_minute() {
+        let (mut world, address, pid) = smelter(1.0);
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.hp, player.hunger) = (50, 50.0);
+        // A cold furnace gives nothing.
+        idle(&mut world, 61.0);
+        assert_eq!((world.players[&pid].hp, world.players[&pid].vitals.heat), (50, 0));
+        assert!(accepted(world.apply_craft_request(&address, 1, 65001, 2, -1)));
+        world.players.get_mut(&pid).unwrap().hunger = 50.0;
+        idle(&mut world, 59.9);
+        assert_eq!((world.players[&pid].hp, world.players[&pid].vitals.heat), (50, 10));
+        idle(&mut world, 0.2);
+        let player = &world.players[&pid];
+        assert_eq!(player.hp, 51);
+        assert!((player.hunger - (50.0 - 60.1 / 30.0 + 1.0)).abs() < 0.01, "{}", player.hunger);
+        // Nor does it reach past its 8 m.
+        world.structures[0].pos += Vec3::X * 8.0;
+        idle(&mut world, 61.0);
+        assert_eq!((world.players[&pid].hp, world.players[&pid].vitals.heat), (51, 0));
+    }
+
+    #[test]
+    fn a_running_generator_warms_too() {
+        let (mut world, _, pid) = idle_player();
+        let at = world.players[&pid].pos + Vec3::X * 2.0;
+        world.structures = vec![structure(41, pid, BuildPieceKind::Generator, 1, at)];
+        idle(&mut world, 0.1);
+        assert_eq!(world.players[&pid].vitals.heat, 0);
+        world.structures[0].is_open = true;
+        idle(&mut world, 0.1);
+        assert_eq!(world.players[&pid].vitals.heat, 10);
+    }
+
+    #[test]
+    fn hunger_and_thirst_outlast_a_reconnect_and_a_reload() {
+        let (mut world, address, pid) = world_with_player();
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.hunger, player.thirst) = (320.0, 45.0);
+        let saved = world.export_saved_base(pid);
+        world.remove_addr(&address);
+        let pid = world.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        let needs = |world: &ServerWorld, pid: u16| (world.players[&pid].hunger, world.players[&pid].thirst);
+        assert_eq!(needs(&world, pid), (320.0, 45.0));
+
+        let decoded: crate::config::BaseSaveData = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        let mut restored = ServerWorld::new("Needs reload");
+        restored.import_saved_base(&decoded).unwrap();
+        let pid = restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        assert_eq!(needs(&restored, pid), (320.0, 45.0));
+        // A save made before they were kept starts them anew.
+        let mut old = serde_json::to_value(&saved).unwrap();
+        old["player"].as_object_mut().unwrap().remove("needs");
+        let decoded: crate::config::BaseSaveData = serde_json::from_value(old).unwrap();
+        let mut restored = ServerWorld::new("Old needs reload");
+        restored.import_saved_base(&decoded).unwrap();
+        let pid = restored.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+        assert_eq!(needs(&restored, pid), (100.0, 100.0));
+    }
+
+    #[test]
+    fn gathering_and_shooting_cost_hunger_and_thirst() {
+        use crate::sim::gathering::NodeHit;
+        let (mut world, _, pid) = world_with_player();
+        let needs = |world: &ServerWorld, pid: u16| {
+            let player = &world.players[&pid];
+            [player.hunger, player.thirst].map(|need| (need * 10.0).round() / 10.0)
+        };
+        let tree = world.nodes.iter().find(|node| matches!(node.kind, ResourceNodeKind::MapTree(..) | ResourceNodeKind::PineTree));
+        let tree = tree.expect("a tree").id;
+        world.hit_node(pid, tree, NodeHit::Hand);
+        assert_eq!(needs(&world, pid), [99.8, 99.8]);
+        // A bullet pays as a shot and not as a swing.
+        world.hit_node(pid, tree, NodeHit::Gun);
+        assert_eq!(needs(&world, pid), [99.8, 99.8]);
+
+        let (mut world, address, pid) = gunner_world(AKM);
+        fire(&mut world, &address, AKM);
+        assert_eq!(world.players[&pid].shots.len(), 1);
+        assert_eq!(needs(&world, pid), [99.9, 99.9]);
+    }
+
     #[test]
     fn a_supply_without_an_effect_is_not_spent() {
         let (mut world, address, pid) = world_with_player();
@@ -3202,21 +3403,22 @@ mod tests {
     fn food_changes_hp_hunger_and_water_by_cfg() {
         let (mut world, address, pid) = world_with_player();
         let player = world.players.get_mut(&pid).unwrap();
-        player.grant(&world.craft_catalog, &[(55207, 1), (55209, 1), (55212, 1)]);
+        player.grant(&world.craft_catalog, &[(55207, 2), (55209, 1), (55212, 1)]);
         let mut eat = |item: u32, hp: u16, hunger: f32, thirst: f32| {
             let player = world.players.get_mut(&pid).unwrap();
             (player.hp, player.hunger, player.thirst) = (hp, hunger, thirst);
             world.apply_world_op(&address, OP_BAG_ACTION, item, BagAction::Use as u8, 1, [0.0; 3]);
             let player = &world.players[&pid];
-            assert_eq!(player.inventory.amount(item as i32), 0, "item {item}");
             (player.hp, player.hunger, player.thirst)
         };
-        // Meat can: 5 HP, 200 hunger up to the cap, 10 water.
-        assert_eq!(eat(55207, 50, 10.0, 10.0), (55, 100.0, 20.0));
+        // Meat can: 5 HP, 200 hunger, 10 water; hunger stops at 500.
+        assert_eq!(eat(55207, 50, 400.0, 10.0), (55, 500.0, 20.0));
+        assert_eq!(eat(55207, 50, 10.0, 10.0), (55, 210.0, 20.0));
         // Jerky takes water away.
         assert_eq!(eat(55209, 50, 10.0, 10.0), (51, 40.0, 5.0));
         // A bad dish only takes away, and never the last HP.
         assert_eq!(eat(55212, 5, 50.0, 50.0), (1, 40.0, 20.0));
+        assert!([55207, 55209, 55212].iter().all(|&item| world.players[&pid].inventory.amount(item) == 0));
     }
 
     #[test]

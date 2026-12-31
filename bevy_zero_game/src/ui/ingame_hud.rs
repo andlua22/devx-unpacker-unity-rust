@@ -182,6 +182,12 @@ struct NativeBattlePanelHolder {
     item1_blue_pips: [Option<Entity>; 5],
     item_highlights: [Option<Entity>; 7],
     item_nums: [Option<Entity>; 7],
+    drink_btn: Option<Entity>,
+    drink_fresh: Option<Entity>,
+    drink_sea: Option<Entity>,
+    heat_root: Option<Entity>,
+    heat_values: Vec<Entity>,
+    heat_detail: Option<Entity>,
 }
 
 #[allow(dead_code)]
@@ -531,6 +537,15 @@ fn name_build_categories(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
     }
 }
 
+/// Writes the key on the hint beside the drink button, where the prefab has a stand-in.
+fn label_drink_key(doc: &mut UiPanelDoc, key: &str) {
+    if let Some(button) = find_panel_node_mut(&mut doc.root, "btn_drinkWater")
+        && let Some(hint) = find_panel_node_mut(button, "pc")
+    {
+        set_node_text(hint, "txt", key);
+    }
+}
+
 /// Prepares `BattlePanel.json` for clean PC desktop gameplay: hides `BlackBase`, mobile touch
 /// virtual joysticks/buttons (`m_TouchPad`, `yaogan`, `Shoot`, `m_swimPanel`, etc.), damage flashes,
 /// inactive status banners, and initializes hotbar slots `m_Item1..m_Item7` + vitals sliders.
@@ -592,14 +607,12 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         "m_yuyin_xiangguan",
         "m_gme",
         "btn_competitionLeaveWord",
-        "m_reneng",
         "fs",
         "m_plantFinishTimeSlider",
         "btn_operate",
         "m_buildChilds",
         "scp_bagBuilds",
         "btn_getWater",
-        "btn_drinkWater",
         "m_newbee_effect",
         "xiuli",
         "m_durationSlider",
@@ -733,8 +746,8 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         tmp_fill.active_self = false;
     }
     set_node_text(&mut doc.root, "txt_mybloodNum", "100/100");
-    set_node_text(&mut doc.root, "txt_hunger", "94");
-    set_node_text(&mut doc.root, "txt_bodyWater", "92");
+    set_node_text(&mut doc.root, "txt_hunger", "100/500");
+    set_node_text(&mut doc.root, "txt_bodyWater", "100/500");
     set_node_text(&mut doc.root, "txt_gameTime", "12:30");
 
     if let Some(boss) = find_panel_node_mut(&mut doc.root, "m_boss_headInfo")
@@ -809,6 +822,7 @@ fn spawn_ingame_hud(
     windows: Query<&Window>,
     mut survival: ResMut<SurvivalSessionState>,
     mut scope_lens_mats: ResMut<Assets<crate::game_shaders::ScopeLensUiMaterial>>,
+    profile: Res<PlayerProfileSave>,
 ) {
     let font_source = FontSource::sans_serif();
     let catalog = CraftCatalog::from_configs(&configs);
@@ -872,6 +886,7 @@ fn spawn_ingame_hud(
             if let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattlePanel.json") {
                 prepare_battle_panel_doc(&mut doc);
                 name_build_categories(&mut doc, &l10n);
+                label_drink_key(&mut doc, &crate::settings::action_label(&configs, &profile, 20));
                 let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
                 let opts = battle_panel_options(win_size, metrics.scale);
                 canvas_size = Some(metrics.canvas_size);
@@ -1175,6 +1190,18 @@ fn spawn_ingame_hud(
                             bound.by_canvas_path("m_root/m_zhu/xia/wupin/m_bagItems/m_Item1/m_gunInfo/m_bluePoint/Image (8)"),
                             bound.by_canvas_path("m_root/m_zhu/xia/wupin/m_bagItems/m_Item1/m_gunInfo/m_bluePoint/Image (9)"),
                         ];
+                        let drink_btn = bound.first("btn_drinkWater");
+                        let drink_fresh = bound.first("m_danshui");
+                        let drink_sea = bound.first("m_haishui");
+                        let heat_root = bound.first("m_reneng");
+                        let heat_values = bound
+                            .all("txt_heat_value")
+                            .iter()
+                            .filter_map(|e| bound.node_text_child.get(e).copied())
+                            .collect();
+                        let heat_detail = bound
+                            .first("txt_heat_desc_detail")
+                            .and_then(|e| bound.node_text_child.get(&e).copied());
 
                         holder_opt = Some(NativeBattlePanelHolder {
                             bound,
@@ -1229,6 +1256,12 @@ fn spawn_ingame_hud(
                             item1_blue_pips,
                             item_highlights,
                             item_nums,
+                            drink_btn,
+                            drink_fresh,
+                            drink_sea,
+                            heat_root,
+                            heat_values,
+                            heat_detail,
                         });
                     });
             }
@@ -1706,6 +1739,7 @@ fn handle_native_battle_panel_clicks(
             }
         }
         match click.node_name.as_str() {
+            "btn_drinkWater" => ctx.survival.drink_asked = true,
             "btn_pack" => {
                 if ctx.survival.craft_menu_open && ctx.survival.bag_build_tab == BagBuildTab::Bag {
                     ctx.survival.craft_menu_open = false;
@@ -2572,27 +2606,58 @@ fn update_ingame_survival_widgets(
     {
         t.0 = format!("{}/{}", hud.client.hp, 100 + hud.bag.max_hp_bonus);
     }
+    let needs = hud.configs.as_deref().map(|configs| configs.combat_consts.needs).unwrap_or_default();
     if let Some(e) = h.hunger_fill
         && let Ok(mut n) = all_nodes.get_mut(e)
     {
-        n.width = Val::Px(161.1 * s * (hud.survival.hunger / 100.0).clamp(0.0, 1.0));
+        n.width = Val::Px(161.1 * s * (hud.survival.hunger / needs.hunger_max).clamp(0.0, 1.0));
         n.height = Val::Px(30.3 * s);
     }
     if let Some(e) = h.hunger_text
         && let Ok(mut t) = all_texts.get_mut(e)
     {
-        t.0 = format!("{:.0}", hud.survival.hunger);
+        // The original writes the value over the maximum [observed ARM64 0x14C285C].
+        t.0 = format!("{:.0}/{:.0}", hud.survival.hunger, needs.hunger_max);
     }
     if let Some(e) = h.water_fill
         && let Ok(mut n) = all_nodes.get_mut(e)
     {
-        n.width = Val::Px(161.3 * s * (hud.survival.thirst / 100.0).clamp(0.0, 1.0));
+        n.width = Val::Px(161.3 * s * (hud.survival.thirst / needs.thirst_max).clamp(0.0, 1.0));
         n.height = Val::Px(30.8 * s);
     }
     if let Some(e) = h.water_text
         && let Ok(mut t) = all_texts.get_mut(e)
     {
-        t.0 = format!("{:.0}", hud.survival.thirst);
+        t.0 = format!("{:.0}/{:.0}", hud.survival.thirst, needs.thirst_max);
+    }
+
+    // The drink button, with the drop of the water it stands for.
+    let fresh = hud.survival.drink_water;
+    for (entity, shown) in [(h.drink_btn, fresh.is_some()), (h.drink_fresh, fresh == Some(true)), (h.drink_sea, fresh == Some(false))] {
+        if let Some(e) = entity {
+            BoundUiPanel::set_entity_active(e, shown, &mut all_vis, &mut all_nodes);
+        }
+    }
+    // The warmth, and what it gives.
+    let heat = i32::from(hud.survival.heat);
+    if let Some(e) = h.heat_root {
+        BoundUiPanel::set_entity_active(e, heat > 0, &mut all_vis, &mut all_nodes);
+    }
+    if heat > 0
+        && let Some(configs) = hud.configs.as_deref()
+        && let Some(row) = configs.heat_effect_cfgs.iter().filter(|row| row.id <= heat).max_by_key(|row| row.id)
+    {
+        for &e in &h.heat_values {
+            if let Ok(mut t) = all_texts.get_mut(e) {
+                t.0 = heat.to_string();
+            }
+        }
+        if let Some(e) = h.heat_detail
+            && let Ok(mut t) = all_texts.get_mut(e)
+        {
+            let args = [needs.heat_secs.round() as i32, row.restore_hp, row.restore_hunger].map(|value| value.to_string());
+            t.0 = configs.get_string(&hud.l10n, 853, &args.each_ref().map(String::as_str));
+        }
     }
 
     // 3. Day/night clock + Helicopter boss radar icon (`m_map/zhou_ye`)

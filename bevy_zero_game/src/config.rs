@@ -1258,6 +1258,7 @@ mod tests {
                 corruption: 40,
                 worn: vec![SavedWornItem { item_id: 54001, left: 450 }],
                 quest: SavedQuest { group: 50901, counts: [1, 2, 0, 0] },
+                needs: Some([320, 45]),
             },
             deployed_vehicles: vec![SavedVehicle { cfg_id: 86300, hp: 500, fuel: 12.5, map_id: 3, ..Default::default() }],
             ..Default::default()

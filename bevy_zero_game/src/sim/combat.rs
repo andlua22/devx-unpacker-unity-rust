@@ -100,6 +100,8 @@ impl ServerWorld {
             blast: stats.is_explosive,
             gathered: false,
         });
+        let cost = [self.combat_consts.shoot_consume_hunger, self.combat_consts.shoot_consume_thirsty];
+        self.spend_needs(pid, cost);
         true
     }
 

@@ -154,6 +154,8 @@ pub struct SavedPlayerState {
     pub corruption: u16,
     pub worn: Vec<SavedWornItem>,
     pub quest: SavedQuest,
+    /// Hunger and thirst; `None` in a save made before they were kept.
+    pub needs: Option<[u16; 2]>,
 }
 
 /// A vehicle the player set out.
