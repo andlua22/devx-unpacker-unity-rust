@@ -430,6 +430,6 @@ mod tests {
 
         let mg4 = table.get(52801).unwrap();
         assert_eq!(mg4.mag_capacity, 100);
-        assert_eq!(table.len(), 94);
+        assert_eq!(table.len(), 105);
     }
 }

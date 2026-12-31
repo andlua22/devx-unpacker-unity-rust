@@ -1040,10 +1040,7 @@ mod tests {
         assert!(!small.activity_tasks.is_empty(), "ActivityPanelTaskCfg must load");
         assert!(!small.season_cfgs.is_empty(), "SeasonCfg must load");
         assert!(!small.ladder_cfgs.is_empty(), "LadderCfg must load");
-        assert!(
-            small.load_panels.len() >= 3,
-            "LoadPanelCfg must load 3 backdrops"
-        );
+        assert_eq!(small.load_panels.len(), 2, "LoadPanelCfg must load its 2 backdrops");
         assert!(
             small.strings.contains_key(&435),
             "Strings must contain ID 435"
@@ -1089,7 +1086,7 @@ mod tests {
             &["wq_m4_1".to_owned(), "wq_bq_1".to_owned()],
         );
         assert!(items.len() > 10_000, "ItemCfg.json must load 16k+ items");
-        assert_eq!(small.drawing_cfgs.len(), 315);
+        assert_eq!(small.drawing_cfgs.len(), 537);
         let bandage = items.iter().find(|item| item.id == 55101).unwrap();
         assert_eq!(bandage.child_type, 32);
         assert_eq!(bandage.max_pile_num, 10);
@@ -1403,14 +1400,14 @@ mod tests {
         let mut configs = GameConfigs::default();
         apply_small_config_bundle(&mut configs, None, bundle);
 
-        assert_eq!(configs.effect_cfgs.len(), 728);
-        assert_eq!(configs.sound_cfgs.len(), 1039);
+        assert_eq!(configs.effect_cfgs.len(), 974);
+        assert_eq!(configs.sound_cfgs.len(), 1058);
         assert_eq!(configs.scene_sound_cfgs.len(), 1136);
         assert_eq!(configs.foot_sound_ground_cfgs.len(), 44);
         assert_eq!(configs.build_part_detect_cfgs.len(), 3);
-        assert_eq!(configs.build_skin_cfgs.len(), 1100);
+        assert_eq!(configs.build_skin_cfgs.len(), 1371);
         assert_eq!(configs.battle_level_cfgs.len(), 15);
-        assert_eq!(configs.build_parts.len(), 622);
+        assert_eq!(configs.build_parts.len(), 667);
 
         let door_detect = configs
             .build_part_detect_cfgs

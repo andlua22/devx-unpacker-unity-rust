@@ -182,7 +182,7 @@ impl ServerWorld {
             return;
         };
         let drawing_id = target_id as i32;
-        if self.craft_catalog.drawing(drawing_id).is_some()
+        if self.craft_catalog.drawing(drawing_id).is_some_and(|d| !self.craft_catalog.makes_account_item(d))
             && !p.craft_context.learned_drawings.contains(&drawing_id)
             && p.inventory.amount(drawing_id) >= 1
             && p.spend(&[(drawing_id, 1)])
@@ -213,7 +213,7 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        if self.craft_catalog.drawing(item_id).is_some()
+        if self.craft_catalog.drawing(item_id).is_some_and(|d| !self.craft_catalog.makes_account_item(d))
             && !p.craft_context.learned_drawings.contains(&item_id)
             && p.inventory.amount(item_id) >= 1
             && p.spend(&[(item_id, 1)])

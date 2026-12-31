@@ -39,6 +39,19 @@ steps:
       - assets/model/wq_vss_1_10001.ab
     out: models
     glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
+  # The guns of the newer CDN cfg tables that have a model in the CDN cache (2026-12-31). Their
+  # manifest props entries are written by hand, as for arena-equipment. The flamethrower
+  # (wq_flamethrower_10001) is on no list and in no bundle we have.
+  - name: cdn-guns
+    input: ../../test/cdn-2026-12-25/lite/model
+    bundles:
+      - wq_ntw_1_10001.ab
+      - wq_yeniu_1_10001.ab
+      - wq_diancibuqiang_1_10001.ab
+      - wq_zhuanhuanbuqiang_1_10001.ab
+      - wq_aug_1_10001.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
   - name: arena-scopes
     input: ../../test/lite4.0.apk
     bundles: [assets/icon/jing_zhunxing.ab]

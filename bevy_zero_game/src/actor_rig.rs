@@ -13,6 +13,10 @@ use crate::config::{AssetManifest, EquipCfgEntry, GameConfigs, GlbAssetEntry, Pl
 
 /// Path to the shared 1,142-clip male & female `Bip001` animation library exported from `lite4.0.apk`.
 pub const ROLE_ANIMATION_BANK_PATH: &str = "models/role_animations.glb";
+
+/// Emotes of the newer cfg.ActionCfg that the bank has no clip for: their clips are in a
+/// newer animation bundle than the APK's.
+pub const EMOTES_WITHOUT_CLIP: [i32; 5] = [120060, 120063, 120065, 120066, 120069];
 /// Canonical root node name baked into [`ROLE_ANIMATION_BANK_PATH`] for `AnimationTargetId` matching.
 pub const ROLE_ANIMATION_ROOT_NAME: &str = "RoleAnimRoot";
 
@@ -713,9 +717,13 @@ pub fn select_character_trousers(
 /// Returns the hand-socket (`wuqi_guadian`) mounting transform that zeroes out any leftover Unity
 /// prefab root scene-placement offset on exported `wq_*` weapon GLBs so the weapon grip sits at
 /// `[0, 0, 0]` inside `Bip001 R Hand -> wuqi_guadian`. A skinned gun exported without a root
-/// rotation is already in the socket's frame (barrel +X, sight +Z) and needs none.
+/// rotation is already in the socket's frame (barrel +X, sight +Z) and needs none. The guns
+/// of the newer CDN tables carry a root rotation that leaves them upright, so they are laid
+/// back into that frame.
 pub fn weapon_hand_socket_transform(weapon_name: &str) -> Transform {
     match weapon_name.to_ascii_lowercase().as_str() {
+        "wq_ntw_1_10001" | "wq_yeniu_1_10001" | "wq_diancibuqiang_1_10001" | "wq_zhuanhuanbuqiang_1_10001"
+        | "wq_aug_1_10001" => Transform::from_rotation(Quat::from_rotation_x(std::f32::consts::FRAC_PI_2)),
         "wq_mg4_1" => Transform::from_xyz(-0.255, 0.0, -0.343),
         "wq_qbu97_1" => Transform::from_xyz(-0.150_647_34, 0.0, -0.054_567_203),
         "wq_c4" => Transform::from_xyz(-1.421_822_3, -1.314_408_4, -0.412_792_12),
@@ -2637,11 +2645,12 @@ mod tests {
             &std::fs::read_to_string(root.join("config/cfg.ActionCfg.json")).unwrap(),
         )
         .unwrap();
-        assert_eq!(actions.records.len(), 59);
+        assert_eq!(actions.records.len(), 64);
         for act in &actions.records {
-            assert!(
-                find_clip_by_name_or_path(&act.path, &nodes).is_some(),
-                "ActionCfg {} (`{}`) failed to resolve in role_animations.glb",
+            assert_eq!(
+                find_clip_by_name_or_path(&act.path, &nodes).is_none(),
+                EMOTES_WITHOUT_CLIP.contains(&act.id),
+                "ActionCfg {} (`{}`) in role_animations.glb",
                 act.id,
                 act.path
             );

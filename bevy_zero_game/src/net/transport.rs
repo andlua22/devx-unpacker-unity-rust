@@ -1570,7 +1570,7 @@ impl ServerWorld {
                         .craft_context
                         .learned_drawings
                         .iter()
-                        .filter_map(|&id| u16::try_from(id).ok())
+                        .filter_map(|&id| u32::try_from(id).ok())
                         .collect(),
                     max_hp: viewer.max_hp,
                     lung: viewer.vitals.lung.ceil() as u8,
@@ -3242,8 +3242,9 @@ mod tests {
         for kind in BuildPieceKind::ALL {
             produced.extend(crate::sim::building::place_cost(&world.tables, kind, 1).map(|cost| cost.0));
         }
-        // Production.
-        produced.extend(catalog.drawings.values().map(|drawing| drawing.target_item_id));
+        // Production. A drawing whose product is an account item is refused at the queue.
+        let drawings = catalog.drawings.values().filter(|drawing| !catalog.makes_account_item(drawing));
+        produced.extend(drawings.map(|drawing| drawing.target_item_id));
         for id in produced {
             let mut bag = ItemInventory::default();
             assert_eq!(bag.add(catalog, id, 1), Ok(()), "item {id}");
@@ -4857,7 +4858,7 @@ mod tests {
             client.progress.as_ref().map_or_else(Vec::new, |progress| progress.learned_drawings.clone())
         };
         let mut client = join(&mut server, &|c| c.local_player_id.is_some() && c.progress.is_some());
-        assert_eq!(told(&client), Vec::<u16>::new());
+        assert_eq!(told(&client), Vec::<u32>::new());
         client.send_learn_drawing(57008);
         for _ in 0..200 {
             server.poll_and_step(0.0);
@@ -5055,7 +5056,7 @@ mod tests {
     #[test]
     fn monster_spawn_matches_cfg() {
         let tables = GameTables::shared();
-        assert_eq!(tables.monsters.len(), 421);
+        assert_eq!(tables.monsters.len(), 422);
         let (mut world, _, _) = world_with_player();
         let or = |value: f32, fallback: f32| if value > 0.0 { value } else { fallback };
         for row in &tables.monsters {
@@ -5945,19 +5946,22 @@ mod tests {
 
     #[test]
     fn every_vehicle_with_a_model_spawns() {
-        const WITH_MODEL: [i32; 26] = [
-            86001, 86002, 86008, 86009, 86011, 86013, 86014, 86017, 86021, 86024, 86025, 86026,
-            86027, 86031, 86047, 86049, 86100, 86101, 86202, 86210, 86211, 86214, 86300, 86310,
+        const WITH_MODEL: [i32; 28] = [
+            86001, 86002, 86008, 86009, 86011, 86013, 86014, 86017, 86021, 86024, 86025, 86026, 86027,
+            86031, 86042, 86043, 86047, 86049, 86100, 86101, 86202, 86210, 86211, 86214, 86300, 86310,
             86313, 86400,
         ];
         // The GLB of these rows' `abPath` is not installed. 87777 has no `abPath`.
-        const WITHOUT_MODEL: [i32; 72] = [
-            86000, 86003, 86004, 86005, 86006, 86007, 86010, 86012, 86015, 86016, 86018, 86019,
-            86020, 86022, 86023, 86028, 86029, 86030, 86032, 86033, 86034, 86035, 86045, 86102,
-            86103, 86104, 86105, 86106, 86200, 86201, 86203, 86204, 86205, 86206, 86207, 86212,
-            86213, 86215, 86216, 86301, 86302, 86303, 86304, 86305, 86306, 86307, 86308, 86309,
-            86311, 86312, 86314, 86315, 86316, 86317, 86318, 86319, 86320, 86321, 86322, 86323,
-            86324, 86325, 86326, 86327, 86328, 86329, 86333, 86352, 86353, 86358, 87777, 87778,
+        const WITHOUT_MODEL: [i32; 112] = [
+            86000, 86003, 86004, 86005, 86006, 86007, 86010, 86012, 86015, 86016, 86018, 86019, 86020,
+            86022, 86023, 86028, 86029, 86030, 86032, 86033, 86034, 86035, 86036, 86038, 86039, 86041,
+            86044, 86050, 86060, 86061, 86063, 86064, 86065, 86102, 86103, 86104, 86105, 86106, 86200,
+            86201, 86203, 86204, 86205, 86206, 86207, 86212, 86213, 86215, 86216, 86217, 86218, 86219,
+            86220, 86224, 86226, 86230, 86231, 86233, 86234, 86301, 86302, 86303, 86304, 86305, 86306,
+            86307, 86308, 86309, 86311, 86312, 86314, 86315, 86316, 86317, 86318, 86319, 86320, 86321,
+            86322, 86323, 86324, 86325, 86326, 86327, 86328, 86329, 86330, 86331, 86332, 86333, 86342,
+            86351, 86352, 86353, 86354, 86357, 86358, 86359, 86360, 86361, 86362, 86363, 86364, 86366,
+            86367, 86368, 86369, 86370, 86401, 86403, 87777, 87778,
         ];
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         server.set_read_timeout(Some(Duration::from_secs(1))).unwrap();

@@ -123,17 +123,20 @@ const WIPE_MEDAL_ID: i32 = 4;
 /// The ItemCfg rows named 兑换券 that no type, depot or shop row marks: the vouchers
 /// of the lobby mall (82000, 83000) and of exchanges that give only account goods.
 /// Other ExchangeItemCfg prices stay, as matches harvest and spend some of them.
-/// [designed]
-const LOBBY_VOUCHER_IDS: [i32; 11] =
-    [70066, 70067, 70068, 70069, 70077, 70256, 70271, 70353, 70379, 82000, 83000];
+/// 230-233 are the 代金券 redeemed by mail, which the newer tables no longer type as
+/// lobby goods. [designed]
+const LOBBY_VOUCHER_IDS: [i32; 15] =
+    [230, 231, 232, 233, 70066, 70067, 70068, 70069, 70077, 70256, 70271, 70353, 70379, 82000, 83000];
 
 /// Event tokens: ExchangeItemCfg prices that buy only account goods and that no
 /// match harvests or takes. Tokens that plants give or a battle shop takes stay.
 /// [designed]
-const EVENT_TOKEN_IDS: [i32; 33] = [
+const EVENT_TOKEN_IDS: [i32; 38] = [
     70029, 70045, 70076, 70098, 70099, 70121, 70200, 70203, 70206, 70242, 70320, 70323, 70332,
     70333, 70344, 70351, 70367, 70371, 70373, 70391, 70419, 70420, 70426, 70427, 70432, 70510,
     70511, 71060, 71061, 71062, 71063, 71067, 71068,
+    // Of the newer tables: 70080 is no longer a depot item, and the rest are new.
+    70080, 300282, 300283, 300284, 594008,
 ];
 
 /// The items that belong to the account (the lobby's StoreMgr) and never enter a
@@ -323,6 +326,13 @@ impl CraftCatalog {
     /// Whether the account owns this item, so that it cannot enter a battle inventory.
     pub fn is_account_item(&self, item_id: i32) -> bool {
         self.account_items.contains(&item_id)
+    }
+
+    /// Whether the drawing's product belongs to the account, as some decorations of the
+    /// newer tables do (they are sold from the depot). Such a drawing is listed, but it
+    /// cannot be learned or produced in a battle. [designed]
+    pub fn makes_account_item(&self, drawing: &DrawingCfgEntry) -> bool {
+        self.is_account_item(drawing.target_item_id)
     }
 
     pub fn load_default() -> Result<Self, CraftError> {
@@ -597,6 +607,9 @@ impl CraftQueue {
         let facility_id = context.facility_for(drawing)?;
         let materials = catalog.materials_for(drawing, request.create_num)?;
         let output = catalog.output_for(drawing)?;
+        if catalog.makes_account_item(drawing) {
+            return Err(CraftError::AccountItem(output.item_id));
+        }
         if drawing.need_time <= 0 {
             return Err(CraftError::InvalidQuantity);
         }
@@ -801,8 +814,8 @@ mod tests {
     #[test]
     fn complete_native_drawing_rows_roundtrip_and_join_item_catalog() {
         let catalog = catalog();
-        // The 315 rows of cfg, the smelting recipes and the alloy.
-        assert_eq!(catalog.drawings.len(), 320);
+        // The 537 rows of cfg, the smelting recipes and the alloy.
+        assert_eq!(catalog.drawings.len(), 542);
         assert!(catalog.items.len() > 16_000);
         let raw: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(resolve_assets_root().join("config/cfg.DrawingCfg.json"))
@@ -826,7 +839,7 @@ mod tests {
                 .values()
                 .filter(|row| row.is_default)
                 .count(),
-            47
+            48
         );
     }
 
@@ -872,7 +885,7 @@ mod tests {
             .collect();
         assert_eq!(ported, cfg);
         // The client takes them with its config.
-        assert_eq!(crate::config::load_small_configs_for_tests().drawing_cfgs.len(), 320);
+        assert_eq!(crate::config::load_small_configs_for_tests().drawing_cfgs.len(), 542);
     }
 
     #[test]
@@ -1110,11 +1123,31 @@ mod tests {
             assert!(!catalog.is_account_item(id), "battle item {id}");
         }
         for drawing in catalog.drawings.values() {
-            assert!(!catalog.is_account_item(drawing.target_item_id), "drawing {}", drawing.id);
             for material in &drawing.material {
                 assert!(!catalog.is_account_item(material.item_id), "drawing {}", drawing.id);
             }
         }
+        // Eight decorations of the newer tables are depot goods: no battle makes them.
+        let account_drawings: Vec<i32> =
+            catalog.drawings.values().filter(|d| catalog.makes_account_item(d)).map(|d| d.id).collect();
+        assert_eq!(account_drawings, [56515, 56516, 56523, 56529, 56547, 56548, 57797, 57862]);
+    }
+
+    #[test]
+    fn a_drawing_of_an_account_item_takes_no_material() {
+        let catalog = catalog();
+        let drawing = catalog.drawing(56515).unwrap();
+        let held: Vec<_> = drawing.material.iter().map(|material| (material.item_id, material.num)).collect();
+        let mut bag = inventory(&held);
+        let before = bag.clone();
+        let mut context = CraftContext { toolbox_level: 3, ..Default::default() };
+        context.learned_drawings.insert(drawing.id);
+        context.workbenches.push(WorkbenchAccess { facility_id: 1, kind: drawing.need_workbench, level: 3 });
+        let mut queue = CraftQueue::default();
+        let refused = queue.enqueue(catalog, &mut bag, request(drawing.id, 1), &context);
+        assert_eq!(refused, Err(CraftError::AccountItem(drawing.target_item_id)));
+        assert!(queue.entries.is_empty());
+        assert_eq!(bag, before);
     }
 
     #[test]

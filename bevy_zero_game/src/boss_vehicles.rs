@@ -290,16 +290,6 @@ impl Default for HuracanSkinRegistry {
         Self {
             presets: vec![
                 HuracanSkinPreset {
-                    id: 86045,
-                    name: "Huracan Pearl (86045)".to_owned(),
-                    model_stem: "car_huracanpaoche_01_haiwai",
-                    visual_scale: 0.92,
-                    apply_tint: false,
-                    base_color: Color::WHITE,
-                    metallic: 0.85,
-                    roughness: 0.18,
-                },
-                HuracanSkinPreset {
                     id: 86047,
                     name: "Huracan Supreme Gold (86047)".to_owned(),
                     model_stem: "car_huracanpaoche_02",
@@ -1868,7 +1858,7 @@ mod tests {
 
         assert_eq!(heli.records.len(), 4);
         assert_eq!(tank_boss.records.len(), 4);
-        assert_eq!(tanks.records.len(), 9);
+        assert_eq!(tanks.records.len(), 16);
         assert_eq!(ships.records.len(), 7);
         assert_eq!(freighters.records.len(), 1);
         assert_eq!(freighters.records[0].model_path, "huolun");
@@ -1879,7 +1869,7 @@ mod tests {
             .iter()
             .filter(|v| v.vehicle_type == 4)
             .collect();
-        assert_eq!(donate_tanks.len(), 9);
+        assert_eq!(donate_tanks.len(), 16);
         for v in donate_tanks {
             assert_eq!(v.vehicle_parts.len(), 4, "vehicle {} missing 4 armor parts", v.id);
         }
@@ -1942,7 +1932,7 @@ mod tests {
         .unwrap();
 
         let mut reg = CustomTankRegistry::from_configs(&vehicles.records, &tanks.records);
-        assert_eq!(reg.presets.len(), 9);
+        assert_eq!(reg.presets.len(), 16);
         let initial_idx = reg.active_idx;
         let first_id = reg.current().unwrap().id;
         let first_part0 = reg.current().unwrap().part_hps[0];
@@ -1961,7 +1951,7 @@ mod tests {
             );
         }
 
-        for _ in 0..9 {
+        for _ in 0..16 {
             reg.cycle_next();
         }
         assert_eq!(reg.active_idx, initial_idx);
@@ -1988,7 +1978,7 @@ mod tests {
         let assets_root = resolve_assets_root();
         let mut skins = HuracanSkinRegistry::default();
         let ids: Vec<i32> = skins.presets.iter().map(|s| s.id).collect();
-        assert!(ids.contains(&86045) && ids.contains(&86047) && ids.contains(&86049));
+        assert!(ids.contains(&86047) && ids.contains(&86049));
         for s in &skins.presets {
             assert!(
                 assets_root.join(format!("models/{}.glb", s.model_stem)).is_file(),

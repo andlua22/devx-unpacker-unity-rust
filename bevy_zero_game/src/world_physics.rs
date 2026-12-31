@@ -3223,6 +3223,14 @@ fn model_stem(ab_path: &str) -> &str {
     file.strip_suffix(".ab").unwrap_or(file)
 }
 
+/// The model of the `cfg.VehicleCfg` row that stands for a chassis class.
+pub fn chassis_model_stem(kind: VehicleKind) -> String {
+    let id = kind.vehicle_cfg_id();
+    let tables = GameTables::shared();
+    let row = tables.vehicles.iter().find(|row| row.id == id);
+    row.map_or_else(String::new, |row| model_stem(&row.ab_path).to_owned())
+}
+
 /// Deterministic Phase 5 island land/air vehicles placed on clear roads and plateaus around `terrain.spawn_xz`
 /// (plus deep-water harbor boats on archipelago/coastal maps `3`, `5`, and `6`).
 pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<ReplicatedVehicle> {

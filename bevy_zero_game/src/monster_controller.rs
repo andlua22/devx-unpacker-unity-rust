@@ -136,7 +136,8 @@ fn or_fallback(value: f32, fallback: f32) -> f32 {
 
 /// Damage of one hit of a MonsterCfg row. The server formula is unknown; both links are inferred:
 /// `nearWeaponId` to `CloseWeaponCfg.baseDamage`, else `weaponId` to the gun's damage times the
-/// `roleDamageFactor` of `bulletId`.
+/// `roleDamageFactor` of `bulletId`. A gun without a damage of its own hits with the
+/// `ThrowCfg` damage of the row's round, which may not be the gun's first.
 fn cfg_damage(row: &MonsterCfgEntry, tables: &GameTables) -> u16 {
     if let Some(weapon) = tables.close_weapons.iter().find(|weapon| weapon.id == row.near_weapon_id)
         && weapon.base_damage > 0
@@ -149,7 +150,14 @@ fn cfg_damage(row: &MonsterCfgEntry, tables: &GameTables) -> u16 {
             .iter()
             .find(|bullet| bullet.id == row.bullet_id)
             .map_or(1.0, |bullet| bullet.role_damage_factor);
-        return scaled_damage(projectile_damage_from_cfg(gun, &tables.throws), role, 1.0);
+        let round = tables.throws.iter().find(|throw| throw.id == row.bullet_id);
+        let base = match round {
+            Some(round) if gun.factors.get(33).is_none_or(|&direct| direct.round() <= 1.0) => {
+                round.damage.clamp(1, i32::from(u16::MAX)) as u16
+            }
+            _ => projectile_damage_from_cfg(gun, &tables.throws),
+        };
+        return scaled_damage(base, role, 1.0);
     }
     if row.id == 1004 {
         ARMORED_INFECTED_DAMAGE

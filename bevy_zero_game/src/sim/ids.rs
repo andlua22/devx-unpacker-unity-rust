@@ -89,14 +89,15 @@ pub(crate) fn vehicle_from_cfg_id(id: i32) -> Option<VehicleKind> {
 
 /// The chassis class of a cfg.VehicleCfg row. The rows of [`vehicle_cfg_id`] keep their own class.
 /// The port has no geometry or physics for the other rows, so each takes a class by its
-/// `vehicleType`. [designed]
+/// `vehicleType`; 9, the maglev motorbikes of the newer tables, goes with the other
+/// motorbikes. [designed]
 pub(crate) fn vehicle_chassis(cfg_id: i32, vehicle_type: i32) -> Option<VehicleKind> {
     vehicle_from_cfg_id(cfg_id).or(match vehicle_type {
         0 | 5 | 7 => Some(VehicleKind::OffroadJeep),
         4 => Some(VehicleKind::ArmoredTank),
         2 => Some(VehicleKind::GunshipHeli),
         1 => Some(VehicleKind::Speedboat),
-        3 | 6 | 8 => Some(VehicleKind::HuracanSportsCar),
+        3 | 6 | 8 | 9 => Some(VehicleKind::HuracanSportsCar),
         _ => None,
     })
 }
@@ -196,10 +197,11 @@ mod tests {
             (6, HuracanSportsCar),
             (7, OffroadJeep),
             (8, HuracanSportsCar),
+            (9, HuracanSportsCar),
         ] {
             assert_eq!(vehicle_chassis(86045, vehicle_type), Some(kind), "vehicleType {vehicle_type}");
         }
-        assert_eq!(vehicle_chassis(86045, 9), None);
+        assert_eq!(vehicle_chassis(86045, 10), None);
         // The eight ignore the type: 86100 and 86101 are both boats in cfg.
         assert_eq!(vehicle_chassis(86100, 1), Some(WoodenBoat));
         assert_eq!(vehicle_chassis(86013, 4), Some(CustomShopTank));

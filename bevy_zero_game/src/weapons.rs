@@ -1733,11 +1733,11 @@ mod tests {
         let actions: DecodedOcFile<ActionCfgEntry> =
             serde_json::from_str(&load("cfg.ActionCfg.json")).unwrap();
 
-        assert_eq!(guns.records.len(), 94);
+        assert_eq!(guns.records.len(), 105);
         assert_eq!(close.records.len(), 42);
-        assert_eq!(bullets.records.len(), 38);
-        assert_eq!(trails.records.len(), 26);
-        assert_eq!(actions.records.len(), 59);
+        assert_eq!(bullets.records.len(), 45);
+        assert_eq!(trails.records.len(), 33);
+        assert_eq!(actions.records.len(), 64);
 
         let manifest = load_manifest_from_disk(&resolve_assets_root()).unwrap();
         let configs = GameConfigs {
@@ -1749,8 +1749,7 @@ mod tests {
             ..default()
         };
         let cat = GunCatalog::from_configs(&configs, &manifest);
-        assert_eq!(cat.presets.len(), 94);
-        assert!(cat.presets.iter().any(|preset| preset.id == HARPOON_ID
+        assert_eq!(cat.presets.len(), 105);        assert!(cat.presets.iter().any(|preset| preset.id == HARPOON_ID
             && preset.stats.use_in_water
             && preset.stats.mag_capacity == 1));
         let sdq = cat.presets.iter().find(|p| p.model_stem == "wq_sdq_2").unwrap();
@@ -1814,6 +1813,28 @@ mod tests {
         assert!(ctrl.aim.radius() > 0.0);
         ctrl.select_item(Some(52001), 45);
         assert_eq!(ctrl.aim.radius(), 0.0, "another gun starts its own circle");
+    }
+
+    /// The guns of the newer tables hold their own model; the flamethrower has none anywhere.
+    #[test]
+    fn the_newer_guns_hold_their_models() {
+        let manifest = load_manifest_from_disk(&resolve_assets_root()).unwrap();
+        let mut configs = crate::config::load_item_configs_for_tests();
+        configs.guns = crate::sim::tables::GameTables::shared().guns.clone();
+        let cat = GunCatalog::from_configs(&configs, &manifest);
+        for (id, stem) in [
+            (52131, "wq_yeniu_1_10001"),
+            (52233, "wq_diancibuqiang_1_10001"),
+            (52251, "wq_zhuanhuanbuqiang_1_10001"),
+            (52252, "wq_zhuanhuanbuqiang_1_10001"),
+            (52261, "wq_aug_1_10001"),
+            (52331, "wq_ntw_1_10001"),
+        ] {
+            let held = cat.held_props.get(&(id as u16)).map(|&at| manifest.props[at].name.as_str());
+            assert_eq!(held, Some(stem), "{id}");
+            assert!(resolve_assets_root().join(format!("models/{stem}.glb")).is_file(), "{stem}");
+        }
+        assert!(!cat.held_props.contains_key(&52605));
     }
 
     #[test]

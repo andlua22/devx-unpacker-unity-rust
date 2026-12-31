@@ -169,9 +169,9 @@ mod tests {
     fn shared_tables_hold_every_row() {
         let tables = GameTables::shared();
         assert!(tables.warnings.is_empty(), "{:?}", tables.warnings);
-        assert_eq!(tables.build_parts.len(), 622);
-        assert_eq!(tables.vehicles.len(), 98);
-        assert_eq!(tables.monsters.len(), 421);
+        assert_eq!(tables.build_parts.len(), 667);
+        assert_eq!(tables.vehicles.len(), 140);
+        assert_eq!(tables.monsters.len(), 422);
         assert!(!tables.cars.is_empty());
         assert!(!tables.helicopter_monsters.is_empty());
         assert!(!tables.tank_monsters.is_empty());

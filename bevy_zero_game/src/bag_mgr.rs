@@ -746,7 +746,7 @@ impl BagMgr {
         craft_catalog: &CraftCatalog,
     ) -> Option<BagUseOutcome> {
         let cur = self.slot(sel)?.clone();
-        if craft_catalog.drawing(cur.item_id).is_some() {
+        if craft_catalog.drawing(cur.item_id).is_some_and(|d| !craft_catalog.makes_account_item(d)) {
             return Some(BagUseOutcome::LearnedDrawing {
                 drawing_id: cur.item_id,
             });

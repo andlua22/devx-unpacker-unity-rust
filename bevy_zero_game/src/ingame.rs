@@ -1181,7 +1181,7 @@ fn handle_ingame_hotkeys_and_actions(
     if std::mem::take(&mut ctx.client.progress_unread)
         && let Some(progress) = &ctx.client.progress
     {
-        ctx.survival.learned_drawings = progress.learned_drawings.iter().map(|&id| i32::from(id)).collect();
+        ctx.survival.learned_drawings = progress.learned_drawings.iter().filter_map(|&id| i32::try_from(id).ok()).collect();
     }
     if let Some((code, arg)) = ctx.client.notice.take() {
         use crate::net::protocol::{
@@ -2748,12 +2748,18 @@ fn sync_replicated_vehicles_system(
         if present.contains_key(&id) {
             continue;
         }
-        let (stem, scale_f) = crate::boss_vehicles::resolve_active_vehicle_model(
+        let (mut stem, scale_f) = crate::boss_vehicles::resolve_active_vehicle_model(
             rep,
             skins.tanks.as_deref(),
             skins.huracans.as_deref(),
             skins.offroads.as_deref(),
         );
+        // [DESIGNED] a row whose model is not installed is drawn as the row of its chassis.
+        let stand_in;
+        if !crate::config::resolve_assets_root().join(format!("models/{stem}.glb")).is_file() {
+            stand_in = crate::world_physics::chassis_model_stem(rep.kind);
+            stem = &stand_in;
+        }
         let h: Handle<WorldAsset> = asset_server.load(format!("models/{stem}.glb#Scene0"));
         let scale = Vec3::splat(scale_f);
         let (spawn_pos, spawn_rot) = if !rep.kind.is_aircraft()

@@ -461,23 +461,23 @@ mod tests {
         use VehicleKind::*;
         let table = VehicleCombatTable::from_config_dir(&cfg_dir()).unwrap();
         let tables = GameTables::shared();
-        let car = [(50030, 150), (50010, 120), (56008, 18), (50047, 18)];
-        let heli = [(50030, 300), (50010, 170), (56008, 30), (50047, 30)];
-        let tank = [(50010, 320), (50050, 4), (56008, 80), (50047, 40)];
+        let car: &[(i32, i32)] = &[(50030, 150), (50010, 120), (56008, 18), (50047, 18)];
+        let heli: &[(i32, i32)] = &[(50030, 250), (50010, 145), (56008, 25), (50047, 25)];
+        let tank: &[(i32, i32)] = &[(50008, 850), (50010, 125)];
         for (kind, cfg_id, max_hp, consume, fix) in [
             (OffroadJeep, 86001, 10_000, 0.017, car),
-            (ArmoredTank, 86009, 35_000, 0.068, tank),
-            (GunshipHeli, 86214, 9000, 0.034, heli),
-            (CustomShopTank, 86013, 32_000, 0.068, tank),
+            (ArmoredTank, 86009, 40_000, 0.015, tank),
+            (GunshipHeli, 86214, 12_000, 0.025, heli),
+            (CustomShopTank, 86013, 40_000, 0.015, tank),
             (Speedboat, 86101, 9000, 0.017, car),
             (WoodenBoat, 86100, 9000, 0.017, car),
             (CargoTruck, 86027, 10_000, 0.017, car),
-            (HuracanSportsCar, 86049, 9000, 0.017, car),
+            (HuracanSportsCar, 86049, 9000, 0.015, car),
         ] {
             let spec = table.vehicle(kind.vehicle_cfg_id()).unwrap();
             assert_eq!(
                 (spec.cfg_id, spec.max_hp, spec.max_fuel, spec.repair_cost()),
-                (cfg_id, max_hp, 1000.0, Some(&fix[..])),
+                (cfg_id, max_hp, 1000.0, Some(fix)),
                 "{kind:?}"
             );
             assert!((spec.fuel_consume - consume).abs() < 1e-6, "{kind:?}");

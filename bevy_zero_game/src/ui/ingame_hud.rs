@@ -2122,7 +2122,11 @@ fn on_ingame_hud_action(
         InGameHudAction::LearnCraftDrawing => {
             if let Some(drawing_id) = ctx.survival.craft_selected_drawing {
                 let bp_owned = ctx.client.inventory.get(&drawing_id).copied().unwrap_or(0);
-                if bp_owned > 0 {
+                let catalog = &ctx.craft_catalog.catalog;
+                if catalog.drawing(drawing_id).is_some_and(|d| catalog.makes_account_item(d)) {
+                    ctx.survival.status_banner = "Account item: not made in battle".to_owned();
+                    ctx.survival.status_banner_secs = 3.5;
+                } else if bp_owned > 0 && catalog.drawing(drawing_id).is_some() {
                     ctx.client.send_learn_drawing(drawing_id);
                     ctx.survival.learned_drawings.insert(drawing_id);
                     let name = ctx

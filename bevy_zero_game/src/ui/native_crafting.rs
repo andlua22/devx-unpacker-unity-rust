@@ -1089,6 +1089,7 @@ pub(super) fn update_crafting_panel(
                     .any(|wb| wb.kind == wb_kind && wb.level >= wb_level);
             let meets_lvl = drawing.level_limit <= 1 || player_lvl >= drawing.level_limit;
             let can_produce = !locked
+                && !catalog.makes_account_item(drawing)
                 && maximum_craft_quantity(drawing, &client.inventory) > 0
                 && has_wb
                 && meets_lvl;
@@ -1199,7 +1200,10 @@ pub(super) fn update_crafting_panel(
             );
             let (kind, level) = context.workbench_requirement(drawing);
             let mut cond_parts = Vec::new();
-            if locked {
+            // Its blueprint is not learned in battle, so no way to it is told.
+            if catalog.makes_account_item(drawing) {
+                cond_parts.push("Account item: not made in battle".to_owned());
+            } else if locked {
                 let bp_qty = client.inventory.get(&drawing.id).copied().unwrap_or(0);
                 if bp_qty > 0 {
                     cond_parts.push(format!("Blueprint in bag (x{bp_qty}) - click Learn"));
@@ -1495,7 +1499,7 @@ mod tests {
         let panel = panels.single(app.world()).unwrap();
         assert_eq!(panel.queue.len(), 4);
         assert_eq!(panel.fixed_materials.len(), 4);
-        assert_eq!(panel.recipes.len(), 320);
+        assert_eq!(panel.recipes.len(), 542);
         let input = app.world().get::<UiTextInput>(panel.page[25]).unwrap();
         assert_eq!(input.max_len, 3);
         assert!(input.count_utf16_units);
@@ -1526,7 +1530,7 @@ mod tests {
         let prepared = prepare_panel(doc, &catalog).unwrap();
         assert_eq!(prepared.recipe_step, [145.0, 145.0]);
         assert_eq!(prepared.material_step, [156.0, 146.0]);
-        assert_eq!(prepared.recipes.len(), 320);
+        assert_eq!(prepared.recipes.len(), 542);
         let content = node_by_ref(&prepared.doc.root, prepared.recipe_content).unwrap();
         assert_eq!(content.children[0].canvas_rect, template.canvas_rect);
         assert_eq!(
@@ -1602,8 +1606,10 @@ mod tests {
         );
     }
 
+    /// The icons of 77 products of the newer tables are only in the newer CDN atlases, which
+    /// are not downloaded; their cells show the placeholder picture.
     #[test]
-    fn all_315_drawing_targets_resolve_real_item_icons() {
+    fn drawing_targets_resolve_item_icons_but_for_those_of_newer_atlases() {
         let catalog = CraftCatalog::load_default().unwrap();
         let configs = GameConfigs {
             item_cfgs: catalog.items.values().cloned().collect(),
@@ -1625,10 +1631,11 @@ mod tests {
                 resolved.is_none().then_some((d.id, d.target_item_id, item.icon.clone()))
             })
             .collect();
-        assert!(
-            missing.is_empty(),
-            "All 315 DrawingCfg targets should resolve an extracted PNG icon, missing: {missing:?}"
-        );
+        assert_eq!(missing.len(), 77, "drawing targets without an icon: {missing:?}");
+        // Only the pulse ammunition of the drawings known from the start is one of them.
+        let by_default: Vec<i32> =
+            missing.iter().map(|&(id, ..)| id).filter(|&id| catalog.drawings[&id].is_default).collect();
+        assert_eq!(by_default, [57032]);
     }
 
     #[test]

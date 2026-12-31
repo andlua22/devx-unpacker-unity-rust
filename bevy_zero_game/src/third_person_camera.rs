@@ -87,6 +87,11 @@ impl CameraStateKind {
     /// The camera of the vehicle of cfg.VehicleCfg row `cfg_id` with its
     /// `mainCameraStateName`.
     pub fn for_vehicle(cfg_id: i32, state_name: &str) -> Self {
+        // [DESIGNED] the newer tables name a state for the maglev motorbikes whose values
+        // are in a newer camera.ab than we have, so they ride with the motorbike camera.
+        if state_name == "DriveMaglevMoto" {
+            return Self::DriveMoto;
+        }
         [
             Self::DriveCar, Self::DriveShip, Self::DriveTank, Self::DriveSmallPlane, Self::DriveMoto,
             Self::DriveMiddlePlane, Self::DriveBigPlane, Self::DriveBigTank, Self::MechaControl,
@@ -665,8 +670,10 @@ mod tests {
         let mut modelled = 0;
         for row in &tables.vehicles {
             let kind = CameraStateKind::for_vehicle(row.id, &row.main_camera_state_name);
-            // A named state is the row's own.
-            if !row.main_camera_state_name.is_empty() {
+            // A named state is the row's own, but for the one we have no values of.
+            if row.main_camera_state_name == "DriveMaglevMoto" {
+                assert_eq!(kind, CameraStateKind::DriveMoto, "vehicle {}", row.id);
+            } else if !row.main_camera_state_name.is_empty() {
                 assert_eq!(kind.label(), row.main_camera_state_name, "vehicle {}", row.id);
             }
             let stem = row.ab_path.rsplit('/').next().and_then(|file| file.strip_suffix(".ab")).unwrap_or_default();

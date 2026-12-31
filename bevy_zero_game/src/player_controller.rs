@@ -1216,8 +1216,9 @@ fn update_local_player_controller_system(
                 base.emote_secs = act.time.clamp(2.5, 14.5);
                 base.inspect_secs = 0.0;
                 let short = act.path.rsplit('.').next().unwrap_or(&act.path);
+                let missing = if crate::actor_rig::EMOTES_WITHOUT_CLIP.contains(&act.id) { " - no animation of its own" } else { "" };
                 ctx.survival.status_banner =
-                    format!("Emote [{}/{}]: {short} ([Y] Next)", idx + 1, ctx.configs.action_cfgs.len());
+                    format!("Emote [{}/{}]: {short}{missing} ([Y] Next)", idx + 1, ctx.configs.action_cfgs.len());
                 ctx.survival.status_banner_secs = 2.2;
             }
         }

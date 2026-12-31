@@ -59,8 +59,11 @@ pub const MAX_STRUCTURE_NAME_CHARS: usize = 12;
 pub const MAX_CONTAINER_ROWS: usize = 64;
 /// Materials listed by the upkeep block.
 pub const MAX_UPKEEP_ITEMS: usize = 5;
-/// Learned drawings in `ProgressSync`; `cfg.DrawingCfg` has 315 rows.
-pub const MAX_SYNC_DRAWINGS: usize = 320;
+/// Learned drawings in `ProgressSync`; `cfg.DrawingCfg` has 537 rows. They go in ascending
+/// order, each as its step from the one before in 7-bit groups, and may take no more than
+/// [`MAX_SYNC_DRAWING_BYTES`].
+pub const MAX_SYNC_DRAWINGS: usize = 640;
+pub const MAX_SYNC_DRAWING_BYTES: usize = 640;
 /// Equipment slots: cells 0-6 of `cfg.EquipCfg.cellIndex`, one unused, and the optic in 8.
 pub const EQUIP_SLOTS: usize = 9;
 pub const SAFE_BOX_CELLS: usize = 4;
@@ -85,8 +88,8 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
-/// 17 moves a placed part where the pickup was.
-pub const PROTOCOL_VERSION: u16 = 21;
+/// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535.
+pub const PROTOCOL_VERSION: u16 = 22;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -556,7 +559,8 @@ pub const NOTICE_CANNOT_ROTATE: u8 = 21;
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetProgress {
-    pub learned_drawings: Vec<u16>,
+    /// Ascending.
+    pub learned_drawings: Vec<u32>,
     /// One item id per equipment slot, 0 = empty.
     pub equipped: [i32; EQUIP_SLOTS],
     /// Item id 0 = empty cell.
@@ -1519,11 +1523,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
         }
         PacketKind::ProgressSync(progress) => {
             out.push(29);
-            let count = progress.learned_drawings.len().min(MAX_SYNC_DRAWINGS);
-            out.extend_from_slice(&(count as u16).to_le_bytes());
-            for id in &progress.learned_drawings[..count] {
-                out.extend_from_slice(&id.to_le_bytes());
-            }
+            write_drawings(&mut out, &progress.learned_drawings);
             for item_id in progress.equipped {
                 out.extend_from_slice(&item_id.to_le_bytes());
             }
@@ -1661,6 +1661,57 @@ fn read_structure(cur: &mut Cursor<&[u8]>) -> Result<NetStructureDto, String> {
 }
 
 /// A list of at most `cap` entries behind a count byte; more are left out.
+/// Writes the count and the steps of an ascending id list. An id out of order and what no
+/// longer fits are left out.
+fn write_drawings(out: &mut Vec<u8>, ids: &[u32]) {
+    let (mut steps, mut last, mut count) = (Vec::new(), 0_u32, 0_usize);
+    for &id in ids {
+        if id <= last || count == MAX_SYNC_DRAWINGS {
+            continue;
+        }
+        let mut step = id - last;
+        let mut bytes = Vec::with_capacity(5);
+        while step >= 0x80 {
+            bytes.push(step as u8 | 0x80);
+            step >>= 7;
+        }
+        bytes.push(step as u8);
+        if steps.len() + bytes.len() > MAX_SYNC_DRAWING_BYTES {
+            break;
+        }
+        steps.append(&mut bytes);
+        (last, count) = (id, count + 1);
+    }
+    out.extend_from_slice(&(count as u16).to_le_bytes());
+    out.append(&mut steps);
+}
+
+fn read_drawings(cur: &mut Cursor<&[u8]>) -> Result<Vec<u32>, String> {
+    let count = usize::from(read_u16(cur)?);
+    if count > MAX_SYNC_DRAWINGS {
+        return Err(format!("drawing count {count} exceeds {MAX_SYNC_DRAWINGS}"));
+    }
+    let mut last = 0_u32;
+    (0..count)
+        .map(|_| {
+            let mut step = 0_u64;
+            for shift in (0..35).step_by(7) {
+                let byte = read_u8(cur)?;
+                step |= u64::from(byte & 0x7F) << shift;
+                if byte < 0x80 {
+                    let id = u32::try_from(u64::from(last) + step).map_err(|_| "drawing id overflows")?;
+                    if step == 0 {
+                        return Err("drawing ids must ascend".to_owned());
+                    }
+                    last = id;
+                    return Ok(id);
+                }
+            }
+            Err("drawing step too long".to_owned())
+        })
+        .collect()
+}
+
 fn write_list<T>(out: &mut Vec<u8>, list: &[T], cap: usize, write: impl Fn(&mut Vec<u8>, &T)) {
     let count = list.len().min(cap);
     out.push(count as u8);
@@ -2251,12 +2302,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             PacketKind::ContainerSync { kind, id, name, slots, page, pages, rows, upkeep }
         }
         29 => {
-            let count = usize::from(read_u16(&mut cur)?);
-            if count > MAX_SYNC_DRAWINGS {
-                return Err(format!("drawing count {count} exceeds {MAX_SYNC_DRAWINGS}"));
-            }
             let mut progress = NetProgress {
-                learned_drawings: (0..count).map(|_| read_u16(&mut cur)).collect::<Result<_, _>>()?,
+                learned_drawings: read_drawings(&mut cur)?,
                 ..NetProgress::default()
             };
             for item_id in &mut progress.equipped {
@@ -2974,7 +3021,7 @@ mod tests {
                 }),
             },
             PacketKind::ProgressSync(Box::new(NetProgress {
-                learned_drawings: (0..MAX_SYNC_DRAWINGS as u16).map(|id| u16::MAX - id).collect(),
+                learned_drawings: (1..=MAX_SYNC_DRAWINGS as u32).collect(),
                 equipped: [i32::MAX; EQUIP_SLOTS],
                 safe_box: [row, NetItemRow::default(), row, row],
                 max_hp: u16::MAX,
@@ -3087,10 +3134,20 @@ mod tests {
             let decoded = decode_packet(&encode_packet(&PacketEnvelope { seq: 6, kind }));
             assert_eq!(decoded.is_ok(), accepted, "vital {vital}");
         }
-        // Every drawing of the table fits the list and its 16 bits.
+        // Every drawing of the table, learned at once, comes through, and the message still fits.
         let drawings = crate::crafting::CraftCatalog::load_default().expect("installed cfg").drawings;
-        assert!(drawings.len() <= MAX_SYNC_DRAWINGS);
-        assert!(drawings.keys().all(|&id| u16::try_from(id).is_ok()));
+        let learned: Vec<u32> = drawings.keys().map(|&id| u32::try_from(id).unwrap()).collect();
+        assert!(learned.iter().any(|&id| id > u32::from(u16::MAX)));
+        let progress = NetProgress {
+            learned_drawings: learned,
+            worn: vec![NetWornItem { item_id: i32::MAX, left: u16::MAX }; MAX_SYNC_WORN],
+            cabinets: vec![[-1200.0, 1300.0]; MAX_SYNC_CABINETS],
+            ..NetProgress::default()
+        };
+        let packet = PacketEnvelope { seq: 7, kind: PacketKind::ProgressSync(Box::new(progress)) };
+        let encoded = encode_packet(&packet);
+        assert!(encoded.len() < 1100, "{} bytes", encoded.len());
+        assert_eq!(decode_packet(&encoded).unwrap(), packet);
     }
 
     #[test]
@@ -3247,7 +3304,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v21, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v22, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });
