@@ -559,6 +559,8 @@ pub const NOTICE_CANNOT_ROTATE: u8 = 21;
 pub const NOTICE_NO_PRIVILEGES: u8 = 22;
 /// [designed] `Notice` code: there is no room beside or behind the vehicle to get out into.
 pub const NOTICE_NO_WAY_OUT: u8 = 23;
+/// [designed] `Notice` code: somebody stands where a door would shut.
+pub const NOTICE_DOORWAY_TAKEN: u8 = 24;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

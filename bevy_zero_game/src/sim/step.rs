@@ -102,7 +102,7 @@ impl ServerWorld {
             protocol::OP_ROLL => self.op_roll(pid),
             protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id, param_a),
             protocol::OP_REFUEL_OR_TOGGLE_POWER => self.op_refuel_or_toggle_power(pid, target_id),
-            protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid, target_id),
+            protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid),
             protocol::OP_DEMOLISH_BUILD => self.op_demolish_build(pid, target_id),
             protocol::OP_ROTATE_BUILD => self.op_rotate_build(pid, target_id),
             protocol::OP_REPAIR_BUILD => self.op_repair_build(pid, target_id),

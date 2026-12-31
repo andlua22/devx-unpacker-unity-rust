@@ -9,7 +9,7 @@ use crate::crafting::{
     REFINER_FACILITY_KIND,
 };
 use crate::net::protocol::{
-    NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_NO_PRIVILEGES,
+    NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_DOORWAY_TAKEN, NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_NO_PRIVILEGES,
     NetEffectBroadcast, NetSoundBroadcast,
 };
 use crate::net::transport::{SavedPlayer, ServerWorld};
@@ -402,7 +402,14 @@ impl ServerWorld {
             self.pending_notices.push((pid, NOTICE_NO_PRIVILEGES, 0));
             return;
         }
-        door.is_open = !door.is_open;
+        let mut turned = door.clone();
+        turned.is_open = !turned.is_open;
+        // [designed] It does not shut on anybody, whom its push could leave inside.
+        if !turned.is_open && self.stands_into_somebody(&turned) {
+            self.pending_notices.push((pid, NOTICE_DOORWAY_TAKEN, 0));
+            return;
+        }
+        self.structures[index] = turned;
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 

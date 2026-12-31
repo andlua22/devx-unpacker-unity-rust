@@ -424,7 +424,7 @@ impl ServerWorld {
 
     /// Spends the whole `fixMaterials` list of the vehicle's row and restores full HP.
     /// [designed]: the amount the original restores is unknown (`GetBaseReducedNum` is not ported).
-    pub(crate) fn op_repair_vehicle(&mut self, pid: u16, target_id: u32) {
+    pub(crate) fn op_repair_vehicle(&mut self, pid: u16) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
@@ -432,11 +432,7 @@ impl ServerWorld {
         let Some(v) = self
             .vehicles
             .iter_mut()
-            .filter(|v| {
-                v.driver_id == pid
-                    || v.id == target_id as u16
-                    || v.pos.distance_squared(p_pos) <= 10.0 * 10.0
-            })
+            .filter(|v| v.driver_id == pid || v.pos.distance_squared(p_pos) <= 10.0 * 10.0)
             .min_by(|a, b| {
                 a.pos
                     .distance_squared(p_pos)

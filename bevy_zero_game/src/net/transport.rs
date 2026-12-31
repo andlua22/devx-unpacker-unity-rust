@@ -6310,6 +6310,14 @@ mod tests {
         repair(&mut world, car_id);
         assert_eq!(stock(&world), [150, 120, 18, 18]);
 
+        // Nothing is repaired from afar, named or not.
+        let near = world.players[&pid].pos;
+        world.players.get_mut(&pid).unwrap().pos = near + Vec3::X * 900.0;
+        world.vehicles[car].hp = 100;
+        repair(&mut world, car_id);
+        assert_eq!((world.vehicles[car].hp, stock(&world)), (100, [150, 120, 18, 18]));
+        world.players.get_mut(&pid).unwrap().pos = near;
+
         // The named vehicle is only a candidate: the nearest one is repaired. A wreck comes back.
         world.vehicles[car].hp = 0;
         world.vehicles[other].hp = 100;
@@ -6542,6 +6550,32 @@ mod tests {
         // From inside they are.
         world.players.get_mut(&pid).unwrap().pos = inside - Vec3::X * 1.2;
         assert_ne!(worked(&mut world), (1, None));
+    }
+
+    #[test]
+    fn a_door_does_not_shut_on_anybody() {
+        use crate::net::protocol::{NOTICE_DOORWAY_TAKEN, OP_TOGGLE_DOOR};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        let guest = world.accept_or_reject_client("127.0.0.1:31043".parse().unwrap(), "Guest".to_owned()).unwrap();
+        let doorway = at + Vec3::Z * 2.0;
+        let mut door = structure(1, pid, BuildPieceKind::Door, 1, doorway);
+        door.is_open = true;
+        world.structures = vec![door, structure(2, pid, BuildPieceKind::DoorFrame, 1, doorway)];
+        let shut = |world: &mut ServerWorld| {
+            world.pending_notices.clear();
+            world.apply_world_op(&address, OP_TOGGLE_DOOR, 1, 0, 0, [0.0; 3]);
+            !world.structures[0].is_open
+        };
+        for off in [-0.3, -0.05, 0.05, 0.3] {
+            let feet = doorway + Vec3::Z * off;
+            world.players.get_mut(&guest).unwrap().pos = feet;
+            assert!(!shut(&mut world), "guest at {off}");
+            assert_eq!(world.pending_notices, [(pid, NOTICE_DOORWAY_TAKEN, 0)]);
+            assert_eq!(world.players[&guest].pos, feet);
+        }
+        world.players.get_mut(&guest).unwrap().pos = doorway + Vec3::Z * 1.0;
+        assert!(shut(&mut world));
     }
 
     #[test]

@@ -1146,7 +1146,7 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
             NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE, NOTICE_BAG_FULL,
             NOTICE_SELF_RESCUING, NOTICE_NO_PACEMAKER, NOTICE_NO_DEFIBRILLATOR, NOTICE_CANNOT_PLACE,
-            NOTICE_CANNOT_ROTATE, NOTICE_NO_PRIVILEGES, NOTICE_NO_WAY_OUT,
+            NOTICE_CANNOT_ROTATE, NOTICE_NO_PRIVILEGES, NOTICE_NO_WAY_OUT, NOTICE_DOORWAY_TAKEN,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1195,6 +1195,7 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_NO_PRIVILEGES => Some(ctx.configs.get_string(&ctx.l10n, 848, &[])),
             // [designed] The original's line for this is not known.
             NOTICE_NO_WAY_OUT => Some("No room to get out here".to_owned()),
+            NOTICE_DOORWAY_TAKEN => Some("Somebody is in the doorway".to_owned()),
             _ => None,
         };
         if let Some(line) = line {
