@@ -477,10 +477,8 @@ impl ReplicatedStructure {
             (min + slack).cmplt(other_max).all() && (other_min + slack).cmplt(max).all()
         };
         match (self.kind.place(), other.kind.place()) {
-            // Steps take the ground beside their foundation, so no foundation or other steps
-            // go there.
-            (Some(PartPlace::Steps), Some(PartPlace::Steps | PartPlace::Ground))
-            | (Some(PartPlace::Ground), Some(PartPlace::Steps))
+            // Foundations and steps share the ground: they may touch and no more.
+            (Some(PartPlace::Steps | PartPlace::Ground), Some(PartPlace::Steps | PartPlace::Ground))
             | (None, None) => boxes_meet(),
             (Some(a), Some(b)) => a == b && self.pos.distance_squared(other.pos) < 0.36,
             _ => false,

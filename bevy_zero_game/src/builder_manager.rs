@@ -1053,7 +1053,23 @@ pub fn evaluate_build_placement(
                 ) && s.pos.distance(pos) <= 5.0
             }),
         };
-        if !supported {
+        // Walls, doors, ceilings and roofs hang on a socket, never on the grid under the aim
+        // [observed `RequireSockets` 1 on the original's wall, window wall, door frame, door and
+        // ceiling; designed for the others].
+        let hangs = matches!(
+            kind,
+            BuildPieceKind::Wall
+                | BuildPieceKind::HalfWall
+                | BuildPieceKind::WindowWall
+                | BuildPieceKind::Fence
+                | BuildPieceKind::DoorFrame
+                | BuildPieceKind::Door
+                | BuildPieceKind::DoubleDoor
+                | BuildPieceKind::Roof
+                | BuildPieceKind::TriangleRoof
+                | BuildPieceKind::SlopedRoof
+        );
+        if !supported || hangs && !snapped_to_socket {
             let need = match kind {
                 BuildPieceKind::Door | BuildPieceKind::DoubleDoor => "a Doorframe",
                 BuildPieceKind::Roof
@@ -1493,6 +1509,30 @@ mod tests {
             assert_eq!(eval.rot_steps, steps);
         }
         assert!(!place(&[], Vec3::X * 4.0).valid);
+    }
+
+    /// A ceiling or wall aimed past every socket is refused: before, it went to the grid cell
+    /// under the aim, inside a foundation. No foundation goes partly into another.
+    #[test]
+    fn parts_never_go_into_one_another() {
+        let terrain = TerrainColliderGrid::load_default();
+        let at = |id, kind, pos| ReplicatedStructure { id, owner_id: 1, ..ReplicatedStructure::shape(kind, pos, 0) };
+        let ground = at(1, BuildPieceKind::Foundation, Vec3::new(10.3, 40.0, 7.7));
+        // A wall gives the support that was enough for a ceiling before.
+        let parts = [ground.clone(), at(2, BuildPieceKind::Wall, ground.pos + Vec3::new(0.0, 2.0, 2.0))];
+        let stock = PlacementStock { item_name: "Wood".to_owned(), need: 0, have: 0, short: String::new() };
+        let hit = WorldRayHit {
+            dist: 4.0,
+            point: ground.pos + Vec3::new(9.0, 1.0, 0.0),
+            normal: Vec3::Y,
+            target: WorldHitTarget::Terrain,
+        };
+        for kind in [BuildPieceKind::Roof, BuildPieceKind::Wall] {
+            let eval = evaluate_build_placement(&terrain, &parts, ground.pos, &hit, kind, 0, false, &stock);
+            assert!(!eval.valid && !eval.snapped_to_socket, "{kind:?}: {}", eval.reason);
+        }
+        assert!(at(3, BuildPieceKind::Foundation, ground.pos + Vec3::X * 2.5).overlaps(&ground));
+        assert!(!at(3, BuildPieceKind::Foundation, ground.pos + Vec3::X * 4.0).overlaps(&ground));
     }
 
     #[test]
