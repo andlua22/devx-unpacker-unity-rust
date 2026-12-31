@@ -474,6 +474,17 @@ mod tests {
 
         // Place Foundation -> wait for WorldStateSync -> Upgrade Lv.2 -> Place Door -> Toggle Door!
         let at = app.world().resource::<NetServerHandle>().world.players.values().next().unwrap().pos;
+        // The door needs a doorframe to stand in.
+        {
+            let world = &mut app.world_mut().resource_mut::<NetServerHandle>().world;
+            let owner = *world.players.keys().next().unwrap();
+            let kind = crate::world_physics::BuildPieceKind::DoorFrame;
+            world.structures.push(crate::world_physics::ReplicatedStructure {
+                id: 9000,
+                owner_id: owner,
+                ..crate::world_physics::ReplicatedStructure::shape(kind, at + Vec3::Z * 3.0, 0)
+            });
+        }
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_place_build(crate::world_physics::BuildPieceKind::Foundation, 1, at + Vec3::new(5.0, -1.25, 0.0));
@@ -485,7 +496,7 @@ mod tests {
 
         let (found_id, door_id) = {
             let client = app.world().resource::<NetClientState>();
-            assert_eq!(client.structures.len(), 2);
+            assert_eq!(client.structures.len(), 3);
             assert!(client.wood < 120, "wood cost must be deducted server-side");
             let found = client
                 .structures
@@ -533,7 +544,7 @@ mod tests {
             client.send_place_build(
                 crate::world_physics::BuildPieceKind::Turret,
                 0,
-                Vec3::new(0.0, 18.0, 4.0),
+                at - Vec3::X * 4.0,
             );
         }
         for _ in 0..10 {

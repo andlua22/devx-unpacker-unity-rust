@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use crate::builder_manager::supported;
 use crate::config::BuildPartEntry;
 use crate::crafting::{
     CraftCatalog, CraftQueue, CraftQueueEntry, FURNACE_FACILITY_KIND, ItemInventory,
@@ -297,7 +298,10 @@ impl ServerWorld {
         }
         // Not where the builder cannot see it go, such as inside a closed room, nor into
         // somebody.
-        if !self.gets_at(builder, &shape, PLACE_REACH) || self.stands_into_somebody(&shape) {
+        if !supported(&self.structures, &shape)
+            || !self.gets_at(builder, &shape, PLACE_REACH)
+            || self.stands_into_somebody(&shape)
+        {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }
@@ -549,7 +553,10 @@ impl ServerWorld {
         if !movable || taken || !in_reach {
             return;
         }
-        if !self.gets_at(p_pos, &shape, PLACE_REACH) || self.stands_into_somebody(&shape) {
+        if !supported(&self.structures, &shape)
+            || !self.gets_at(p_pos, &shape, PLACE_REACH)
+            || self.stands_into_somebody(&shape)
+        {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }

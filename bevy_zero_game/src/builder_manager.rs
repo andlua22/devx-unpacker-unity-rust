@@ -890,6 +890,57 @@ fn find_best_socket_snap(
     best.map(|(_, p, r, stab)| (p, r, stab))
 }
 
+/// Whether parts of `kind` stand in a socket of another part and nowhere else.
+fn hangs(kind: BuildPieceKind) -> bool {
+    matches!(
+        kind,
+        BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence
+            | BuildPieceKind::DoorFrame
+            | BuildPieceKind::Door
+            | BuildPieceKind::DoubleDoor
+            | BuildPieceKind::Roof
+            | BuildPieceKind::TriangleRoof
+            | BuildPieceKind::SlopedRoof
+    )
+}
+
+/// What holds `part` up, for the preview and for the server: what hangs stands where a socket
+/// of another part takes its kind, the steps hang on a foundation and the stairs stand on a
+/// foundation or floor. Foundations and devices need nothing. A saved base is not asked.
+pub(crate) fn supported(structures: &[ReplicatedStructure], part: &ReplicatedStructure) -> bool {
+    let mut others = structures.iter().filter(|other| other.id != part.id);
+    let floor = |other: &ReplicatedStructure| {
+        matches!(other.kind, BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation)
+    };
+    match part.kind {
+        BuildPieceKind::Ramp => others.any(|other| {
+            floor(other)
+                && (other.pos.y - part.pos.y).abs() < 0.5
+                && other.pos.xz().distance(part.pos.xz()) <= crate::world_physics::STEPS_FROM_CENTRE + 0.15
+        }),
+        BuildPieceKind::LStairs => others.any(|other| {
+            (floor(other) || matches!(other.kind, BuildPieceKind::Roof | BuildPieceKind::TriangleRoof))
+                && other.pos.distance(part.pos) <= 5.0
+        }),
+        kind if hangs(kind) => others.any(|parent| {
+            let yaw = Quat::from_rotation_y(parent.yaw_radians());
+            BuildManager::sockets_for_structure(parent).iter().flat_map(|socket| &socket.part_offsets).any(|offer| {
+                // A wall or door stands along its socket; a ceiling or roof may face any way.
+                let along = match kind {
+                    BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => true,
+                    BuildPieceKind::Door | BuildPieceKind::DoubleDoor => (part.rot_steps ^ parent.rot_steps) & 1 == 0,
+                    _ => (part.rot_steps ^ (parent.rot_steps + offer.rotation_steps)) & 1 == 0,
+                };
+                offer.part_type == kind && along && part.pos.distance(parent.pos + yaw * offer.position) < 0.05
+            })
+        }),
+        _ => true,
+    }
+}
+
 /// Evaluates 1:1 socket snapping, structural support, duplicate overlap, slope, waterline, and resource cost.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_build_placement(
@@ -902,7 +953,8 @@ pub fn evaluate_build_placement(
     free_build_mode: bool,
     stock: &PlacementStock,
 ) -> BuildPlacementEval {
-    let (pos, snapped_rot, snapped_to_socket, stability_pct) = if free_build_mode {
+    // What hangs goes into its socket in either mode: there is no building without one.
+    let (pos, snapped_rot, snapped_to_socket, stability_pct) = if free_build_mode && !hangs(kind) && kind != BuildPieceKind::Ramp {
         (hit.point, rot_steps & 3, false, 100)
     } else if let Some((s_pos, s_rot, stab)) =
         find_best_socket_snap(structures, hit.point, kind, rot_steps)
@@ -991,104 +1043,24 @@ pub fn evaluate_build_placement(
         };
     }
 
-    // Enforce authentic EasyBuildSystem socket support when snapping in Standard mode.
-    if !free_build_mode {
-        let supported = match kind {
-            BuildPieceKind::Foundation
-            | BuildPieceKind::TriangleFoundation
-            | BuildPieceKind::Workbench
-            | BuildPieceKind::Turret
-            | BuildPieceKind::Generator
-            | BuildPieceKind::Battery
-            | BuildPieceKind::ElectricTurret
-            | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace
-            | BuildPieceKind::RefiningDevice => true,
-            // The steps hang on a socket of their foundation [observed `RequireSockets` 1].
-            BuildPieceKind::Ramp => structures.iter().any(|s| {
-                matches!(
-                    s.kind,
-                    BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
-                ) && (s.pos.y - pos.y).abs() < 0.5
-                    && s.pos.xz().distance(pos.xz()) <= crate::world_physics::STEPS_FROM_CENTRE + 0.15
-            }),
-            BuildPieceKind::Wall
-            | BuildPieceKind::HalfWall
-            | BuildPieceKind::WindowWall
-            | BuildPieceKind::Fence
-            | BuildPieceKind::DoorFrame => structures.iter().any(|s| {
-                matches!(
-                    s.kind,
-                    BuildPieceKind::Foundation
-                        | BuildPieceKind::TriangleFoundation
-                        | BuildPieceKind::Wall
-                        | BuildPieceKind::HalfWall
-                        | BuildPieceKind::WindowWall
-                        | BuildPieceKind::DoorFrame
-                        | BuildPieceKind::Roof
-                        | BuildPieceKind::TriangleRoof
-                ) && s.pos.distance(pos) <= 5.4
-            }),
-            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => structures
-                .iter()
-                .any(|s| s.kind == BuildPieceKind::DoorFrame && s.pos.distance(pos) <= 1.35),
-            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => {
-                structures.iter().any(|s| {
-                    matches!(
-                        s.kind,
-                        BuildPieceKind::Wall
-                            | BuildPieceKind::HalfWall
-                            | BuildPieceKind::WindowWall
-                            | BuildPieceKind::DoorFrame
-                            | BuildPieceKind::Roof
-                            | BuildPieceKind::TriangleRoof
-                    ) && s.pos.distance(pos) <= 5.4
-                })
-            }
-            BuildPieceKind::LStairs => structures.iter().any(|s| {
-                matches!(
-                    s.kind,
-                    BuildPieceKind::Foundation
-                        | BuildPieceKind::TriangleFoundation
-                        | BuildPieceKind::Roof
-                        | BuildPieceKind::TriangleRoof
-                ) && s.pos.distance(pos) <= 5.0
-            }),
+    // Walls, doors, ceilings and roofs hang on a socket, never on the grid under the aim
+    // [observed `RequireSockets` 1 on the original's wall, window wall, door frame, door and
+    // ceiling; designed for the others]. The server asks for the same support.
+    if !supported(structures, &candidate) || hangs(kind) && !snapped_to_socket {
+        let need = match kind {
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => "a Doorframe",
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => "Walls or Roofs",
+            BuildPieceKind::LStairs => "a Foundation or Floor",
+            _ => "a Foundation",
         };
-        // Walls, doors, ceilings and roofs hang on a socket, never on the grid under the aim
-        // [observed `RequireSockets` 1 on the original's wall, window wall, door frame, door and
-        // ceiling; designed for the others].
-        let hangs = matches!(
-            kind,
-            BuildPieceKind::Wall
-                | BuildPieceKind::HalfWall
-                | BuildPieceKind::WindowWall
-                | BuildPieceKind::Fence
-                | BuildPieceKind::DoorFrame
-                | BuildPieceKind::Door
-                | BuildPieceKind::DoubleDoor
-                | BuildPieceKind::Roof
-                | BuildPieceKind::TriangleRoof
-                | BuildPieceKind::SlopedRoof
-        );
-        if !supported || hangs && !snapped_to_socket {
-            let need = match kind {
-                BuildPieceKind::Door | BuildPieceKind::DoubleDoor => "a Doorframe",
-                BuildPieceKind::Roof
-                | BuildPieceKind::TriangleRoof
-                | BuildPieceKind::SlopedRoof => "Walls or Roofs",
-                BuildPieceKind::LStairs => "a Foundation or Floor",
-                _ => "a Foundation",
-            };
-            return BuildPlacementEval {
-                valid: false,
-                pos,
-                rot_steps: snapped_rot,
-                snapped_to_socket,
-                stability_pct,
-                reason: format!("{} requires {need} socket support", kind.label()),
-            };
-        }
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: format!("{} requires {need} socket support", kind.label()),
+        };
     }
 
     // The server refuses it too: out of the builder's sight, or into him.
@@ -1104,10 +1076,10 @@ pub fn evaluate_build_placement(
         };
     }
 
-    let snap_tag = if free_build_mode {
-        "Free"
-    } else if snapped_to_socket {
+    let snap_tag = if snapped_to_socket {
         "Socket Snap"
+    } else if free_build_mode {
+        "Free"
     } else {
         "Grid"
     };
@@ -1427,7 +1399,7 @@ mod tests {
         );
         assert!(!eval_dup.valid, "duplicate socket placement must fail");
 
-        // Unsupported door without doorframe fails in snap mode, succeeds in free-build mode.
+        // A door without a doorframe fails in either mode, as the server refuses it.
         let terrain_hit = WorldRayHit {
             dist: 4.0,
             point: Vec3::new(6.0, SEA_LEVEL_Y + 4.0, 0.0),
@@ -1455,7 +1427,19 @@ mod tests {
             true,
             &stock(100),
         );
-        assert!(free_ok.valid);
+        assert!(!free_ok.valid);
+        // A foundation goes anywhere in that mode.
+        let free_foundation = evaluate_build_placement(
+            &terrain,
+            &[],
+            Vec3::new(4.0, SEA_LEVEL_Y + 4.0, 2.0),
+            &terrain_hit,
+            BuildPieceKind::Foundation,
+            0,
+            true,
+            &stock(100),
+        );
+        assert!(free_foundation.valid && free_foundation.pos == terrain_hit.point);
     }
 
     /// Joined foundations make one floor and one wall: a snapped neighbour stands 4.0 m from

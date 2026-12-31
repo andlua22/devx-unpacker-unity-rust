@@ -4490,7 +4490,8 @@ mod tests {
         let (mut world, address, pid) = world_with_player();
         set_items(&mut world, pid, WOOD_ITEM_ID, 500);
         let pos = (world.players[&pid].pos + Vec3::Z * 3.0).to_array();
-        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: 24012, pos };
+        let arg = part_id(BuildPieceKind::Foundation, 1);
+        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg, pos };
         world.apply_world_request(&address, request);
         assert_eq!(world.structures.len(), 1);
         let kept = world.players[&pid].inventory.clone();
@@ -6369,6 +6370,45 @@ mod tests {
         assert!(!switched(&mut world, vec![generator(1, pid, 4.0)], 1), "the dead");
     }
 
+    #[test]
+    fn the_server_puts_a_wall_door_or_ceiling_into_a_socket_only() {
+        use crate::net::protocol::{NOTICE_CANNOT_PLACE, OP_PLACE_BUILD};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        for item in [WOOD_ITEM_ID, STONE_ITEM_ID, IRON_ITEM_ID] {
+            set_items(&mut world, pid, item, 5000);
+        }
+        // A foundation whose deck is the ground here, and the player south of it.
+        let centre = at + Vec3::new(0.0, -2.0, 5.0);
+        let deck = centre + Vec3::Y * 2.0;
+        world.structures = vec![structure(901, pid, BuildPieceKind::Foundation, 1, centre)];
+        let place = |world: &mut ServerWorld, kind, pos: Vec3, yaw: u32| {
+            world.pending_notices.clear();
+            let before = world.structures.len();
+            let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: yaw, param_a: 0, param_b: 0, arg: part_id(kind, 1), pos: pos.to_array() };
+            world.apply_world_request(&address, request);
+            world.structures.len() > before
+        };
+        let refused = |world: &mut ServerWorld, kind, pos: Vec3, yaw: u32| {
+            let held = world.players[&pid].inventory.counts().clone();
+            assert!(!place(world, kind, pos, yaw), "{kind:?} at {pos}");
+            assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)], "{kind:?} at {pos}");
+            assert_eq!(*world.players[&pid].inventory.counts(), held);
+        };
+        let edge = deck + Vec3::Z * 2.0;
+        refused(&mut world, BuildPieceKind::Wall, edge + Vec3::Y * 9.0, 0);
+        refused(&mut world, BuildPieceKind::Door, edge, 0);
+        // Across its socket, or beside it.
+        refused(&mut world, BuildPieceKind::Wall, edge, 90);
+        refused(&mut world, BuildPieceKind::Wall, edge - Vec3::Z * 0.61, 0);
+        assert!(place(&mut world, BuildPieceKind::DoorFrame, edge, 0));
+        refused(&mut world, BuildPieceKind::Door, edge - Vec3::Z * 0.61, 0);
+        refused(&mut world, BuildPieceKind::Door, edge, 90);
+        assert!(place(&mut world, BuildPieceKind::Door, edge, 0));
+        refused(&mut world, BuildPieceKind::Roof, deck + Vec3::new(4.0, 4.0, 0.0), 0);
+        assert!(place(&mut world, BuildPieceKind::Roof, deck + Vec3::Y * 4.0, 0));
+    }
+
     /// A room of another player: four walls round `centre` and a ceiling on them.
     fn closed_room(centre: Vec3) -> Vec<ReplicatedStructure> {
         let part = |id, kind, offset: Vec3, rot| {
@@ -6446,7 +6486,7 @@ mod tests {
         set_items(&mut world, pid, WOOD_ITEM_ID, 500);
         let at = world.players[&pid].pos;
         let place = |world: &mut ServerWorld, pos: Vec3| {
-            let arg = part_id(BuildPieceKind::Wall, 1);
+            let arg = part_id(BuildPieceKind::Foundation, 1);
             let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg, pos: pos.to_array() };
             world.apply_world_request(&address, request);
             world.structures.len()
@@ -6674,10 +6714,24 @@ mod tests {
     }
 
     fn place_beside_the_player(world: &mut ServerWorld, address: &SocketAddr, pid: u16, kind: BuildPieceKind) {
-        let pos = (world.players[&pid].pos + Vec3::Z * 3.0).to_array();
-        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: part_id(kind, 1), pos };
+        let at = world.players[&pid].pos + Vec3::Z * 3.0;
+        // What holds it up, where it needs that.
+        let support = match kind {
+            BuildPieceKind::Wall | BuildPieceKind::HalfWall | BuildPieceKind::WindowWall | BuildPieceKind::Fence
+            | BuildPieceKind::DoorFrame => Some((BuildPieceKind::Foundation, Vec3::new(0.0, -2.0, 2.0))),
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => Some((BuildPieceKind::DoorFrame, Vec3::ZERO)),
+            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => {
+                Some((BuildPieceKind::Wall, Vec3::new(0.0, -4.0, -2.0)))
+            }
+            BuildPieceKind::Ramp | BuildPieceKind::LStairs => Some((BuildPieceKind::Foundation, Vec3::Z * -4.55)),
+            _ => None,
+        };
+        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: part_id(kind, 1), pos: at.to_array() };
         world.structures.clear();
+        world.structures.extend(support.map(|(under, offset)| structure(9000, pid, under, 1, at + offset)));
         world.apply_world_request(address, request);
+        world.structures.retain(|s| s.id != 9000);
+        assert!(!world.structures.is_empty(), "{kind:?} was not placed: {:?}", world.pending_notices);
     }
 
     #[test]
@@ -7324,7 +7378,10 @@ mod tests {
     fn a_piece_is_placed_by_its_lv1_part_id_and_a_right_angle_yaw() {
         let (mut world, address, pid) = world_with_player();
         set_items(&mut world, pid, WOOD_ITEM_ID, 500);
-        let pos = (world.players[&pid].pos + Vec3::Z * 3.0).to_array();
+        let at = world.players[&pid].pos + Vec3::Z * 3.0;
+        let pos = at.to_array();
+        // Its -x edge takes a wall of yaw 270 at `pos`.
+        world.structures = vec![structure(9000, pid, BuildPieceKind::Foundation, 1, at + Vec3::new(2.0, -2.0, 0.0))];
         let place = |world: &mut ServerWorld, part: i32, yaw: u32| {
             let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: yaw, param_a: 0, param_b: 0, arg: part, pos };
             world.apply_world_request(&address, request);
@@ -7332,11 +7389,11 @@ mod tests {
         // A lv2 id, a part without a shape, no id at all and yaws that are not right angles.
         for (part, yaw) in [(24013, 0), (28000, 0), (0, 0), (24012, 45), (24012, u32::MAX)] {
             place(&mut world, part, yaw);
-            assert!(world.structures.is_empty(), "part {part} yaw {yaw}");
+            assert_eq!(world.structures.len(), 1, "part {part} yaw {yaw}");
             assert_eq!(held(&world, pid, WOOD_ITEM_ID), 500);
         }
         place(&mut world, 24012, 270);
-        let piece = &world.structures[0];
+        let piece = &world.structures[1];
         assert_eq!((piece.kind, piece.tier, piece.rot_steps), (BuildPieceKind::Wall, 1, 3));
         assert!(held(&world, pid, WOOD_ITEM_ID) < 500);
     }
@@ -7346,7 +7403,8 @@ mod tests {
         use crate::net::protocol::{OP_CHANGE_BUILDING_SKIN, OP_ENTER_EXIT_VEHICLE};
         let (mut world, address, pid) = world_with_player();
         let at = world.players[&pid].pos;
-        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at)];
+        // Beside the player and the vehicle, not between them.
+        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 3.0)];
         let request = WorldOpRequest {
             op: OP_CHANGE_BUILDING_SKIN, target_id: 1, param_a: 0, param_b: 0, arg: 798_540_060, pos: [0.0; 3],
         };
