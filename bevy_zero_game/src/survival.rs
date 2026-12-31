@@ -39,14 +39,17 @@ impl HotbarItem {
         }
     }
 
+    /// The category whose pieces are placed from held items: key 7, `btn_null` "Device".
+    pub const DEVICE_CATEGORY: usize = 6;
+
     pub const BUILD_CATEGORY_PIECES: [&[BuildPieceKind]; 7] = [
         &[BuildPieceKind::Foundation, BuildPieceKind::TriangleFoundation],
         &[BuildPieceKind::Wall, BuildPieceKind::HalfWall],
         &[BuildPieceKind::DoorFrame, BuildPieceKind::Door, BuildPieceKind::DoubleDoor, BuildPieceKind::WindowWall],
         &[BuildPieceKind::Ramp, BuildPieceKind::LStairs],
         &[BuildPieceKind::Roof, BuildPieceKind::TriangleRoof, BuildPieceKind::SlopedRoof],
-        &[BuildPieceKind::Fence, BuildPieceKind::Turret, BuildPieceKind::ElectricTurret],
-        &[BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::RefiningDevice, BuildPieceKind::Generator, BuildPieceKind::Battery],
+        &[BuildPieceKind::Fence],
+        &[BuildPieceKind::Turret, BuildPieceKind::ElectricTurret, BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::RefiningDevice, BuildPieceKind::Generator, BuildPieceKind::Battery],
     ];
 
     #[allow(dead_code)]
@@ -93,6 +96,10 @@ pub struct SurvivalSessionState {
     pub build_mode: bool,
     pub active_build_piece: BuildPieceKind,
     pub active_build_cat: usize,
+    /// The row of held devices over the build bar is open.
+    pub device_row: bool,
+    /// The held item that is being placed; without one the Device category has no preview.
+    pub device_item: Option<i32>,
     pub quick_slot_items: [Option<i32>; 7],
     pub firearm_ids: std::collections::HashSet<i32>,
     pub build_posture_blocked: bool,
@@ -170,6 +177,8 @@ impl Default for SurvivalSessionState {
             build_mode: false,
             active_build_piece: BuildPieceKind::Foundation,
             active_build_cat: 0,
+            device_row: false,
+            device_item: None,
             quick_slot_items: [None; 7],
             firearm_ids: std::collections::HashSet::new(),
             build_posture_blocked: false,
@@ -264,20 +273,54 @@ impl SurvivalSessionState {
         self.build_mode = true;
         self.active_build_piece = piece;
         self.active_build_cat = HotbarItem::BUILD_CATEGORY_PIECES.iter().position(|category| category.contains(&piece)).unwrap_or(0);
+        if self.active_build_cat != HotbarItem::DEVICE_CATEGORY {
+            (self.device_row, self.device_item) = (false, None);
+        }
     }
 
-    pub fn exit_build_mode(&mut self) {
-        self.build_mode = false;
+    /// The Device key: opens the row of held devices, and closes it again. Closing also drops
+    /// the preview [designed].
+    pub fn toggle_device_row(&mut self) {
+        if !self.build_mode || self.active_build_cat != HotbarItem::DEVICE_CATEGORY {
+            self.enter_build_mode(HotbarItem::BUILD_CATEGORY_PIECES[HotbarItem::DEVICE_CATEGORY][0]);
+            self.device_row = self.build_mode;
+            return;
+        }
+        self.device_row = !self.device_row;
+        if !self.device_row {
+            self.drop_device();
+        }
+    }
+
+    /// A cell of the row, or a device in a quick slot: previews its part. The same cell again
+    /// cancels.
+    pub fn pick_device(&mut self, item_id: i32, piece: BuildPieceKind) {
+        if self.build_mode && self.device_item == Some(item_id) {
+            self.drop_device();
+            return;
+        }
+        self.enter_build_mode(piece);
+        if self.build_mode {
+            self.device_item = Some(item_id);
+        }
+    }
+
+    pub fn drop_device(&mut self) {
+        self.device_item = None;
         self.ghost_valid = false;
         self.ghost_pos = Vec3::ZERO;
     }
 
-    pub fn cycle_build_pair(&mut self, first: BuildPieceKind, second: BuildPieceKind) {
-        match (self.build_mode, self.active_build_piece) {
-            (true, selected) if selected == second => self.exit_build_mode(),
-            (true, selected) if selected == first => self.enter_build_mode(second),
-            _ => self.enter_build_mode(first),
-        }
+    /// In the Device category with no device chosen: nothing to preview or place.
+    pub fn picking_device(&self) -> bool {
+        self.build_mode && self.active_build_cat == HotbarItem::DEVICE_CATEGORY && self.device_item.is_none()
+    }
+
+    pub fn exit_build_mode(&mut self) {
+        self.build_mode = false;
+        (self.device_row, self.device_item) = (false, None);
+        self.ghost_valid = false;
+        self.ghost_pos = Vec3::ZERO;
     }
 
     pub fn toggle_build_mode(&mut self) {

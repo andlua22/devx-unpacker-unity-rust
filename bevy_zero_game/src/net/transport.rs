@@ -2004,7 +2004,12 @@ impl NetClientState {
 
     /// Asks for a lv1 piece of the shape, turned by `rot_steps` quarter turns.
     pub fn send_place_build(&mut self, kind: crate::world_physics::BuildPieceKind, rot_steps: u8, pos: Vec3) {
-        self.send_world_op_arg(OP_PLACE_BUILD, u32::from(yaw_deg(rot_steps)), 0, 0, part_id(kind, 1), pos);
+        self.send_place_part(part_id(kind, 1), rot_steps, pos);
+    }
+
+    /// Places the part `part`: a lv1 shape, or a device of a higher level.
+    pub fn send_place_part(&mut self, part: i32, rot_steps: u8, pos: Vec3) {
+        self.send_world_op_arg(OP_PLACE_BUILD, u32::from(yaw_deg(rot_steps)), 0, 0, part, pos);
     }
 
     #[allow(dead_code)]
@@ -2978,7 +2983,7 @@ mod tests {
         ]);
         // What demolishing and picking up a building give back.
         for kind in BuildPieceKind::ALL {
-            produced.extend(crate::sim::building::place_cost(&world.tables, kind).map(|cost| cost.0));
+            produced.extend(crate::sim::building::place_cost(&world.tables, kind, 1).map(|cost| cost.0));
         }
         // Production.
         produced.extend(catalog.drawings.values().map(|drawing| drawing.target_item_id));
@@ -4723,6 +4728,33 @@ mod tests {
         let stone_left = held(&world, pid, STONE_ITEM_ID);
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
         assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - stone_left), (225, 100));
+    }
+
+    #[test]
+    fn a_workbench_item_places_a_bench_of_its_level() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        world.players.get_mut(&pid).unwrap().grounded = true;
+        let pos = (at + Vec3::X * 3.0).to_array();
+        let benches = |world: &ServerWorld| {
+            world.structures.iter().filter(|s| s.kind == BuildPieceKind::Workbench).map(|s| (s.tier, s.max_hp)).collect::<Vec<_>>()
+        };
+        let before = benches(&world);
+        // Without the item nothing is placed.
+        world.op_place_build(pid, 26025, 0, pos);
+        assert_eq!(benches(&world), before);
+        world.gm_grant_local_item(26025, 1);
+        // A wall of level 2 is no item of its own: it is upgraded to.
+        world.gm_grant_local_item(STONE_ITEM_ID, 1000);
+        let walls = world.structures.len();
+        world.op_place_build(pid, 24013, 0, pos);
+        assert_eq!(world.structures.len(), walls);
+        world.op_place_build(pid, 26025, 0, pos);
+        let placed = benches(&world);
+        assert_eq!(placed.len(), before.len() + 1);
+        let hp = crate::sim::building::part_hp(&world.tables, BuildPieceKind::Workbench, 2).unwrap();
+        assert_eq!(placed.last(), Some(&(2, hp)));
+        assert_eq!(held(&world, pid, 26025), 0);
     }
 
     #[test]

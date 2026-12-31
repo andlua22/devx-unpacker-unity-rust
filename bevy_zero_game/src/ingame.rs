@@ -29,6 +29,7 @@ use crate::actor_rig::{
 };
 use crate::battle::BattleLoadingSet;
 use crate::builder_manager::{
+    device_part, held_devices, use_device_slot,
     BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement, item_name, upgrade_offer,
 };
 use crate::config::{
@@ -1189,8 +1190,6 @@ fn handle_ingame_hotkeys_and_actions(
         return;
     }
 
-    let k_turret = KeybindProfile::keycode(&ctx.profile.keybinds.turret_key);
-    let k_generator = KeybindProfile::keycode(&ctx.profile.keybinds.generator_key);
     let k_save = KeybindProfile::keycode(&ctx.profile.keybinds.save_base_key);
 
     // A modal screen is not to be covered by the bag.
@@ -1284,16 +1283,33 @@ fn handle_ingame_hotkeys_and_actions(
         if modal_open { break; }
         if ctx.survival.build_mode {
             if ctx.actions.down(701 + idx as i32) {
-                ctx.survival.active_build_cat = idx;
-                ctx.survival.enter_build_mode(category[0]);
+                if idx == HotbarItem::DEVICE_CATEGORY {
+                    ctx.survival.toggle_device_row();
+                } else {
+                    ctx.survival.enter_build_mode(category[0]);
+                }
             }
-            if ctx.actions.down(708 + idx as i32)
-                && let Some(piece) = HotbarItem::BUILD_CATEGORY_PIECES[ctx.survival.active_build_cat].get(idx) {
-                ctx.survival.enter_build_mode(*piece);
+            if ctx.actions.down(708 + idx as i32) {
+                if ctx.survival.active_build_cat == HotbarItem::DEVICE_CATEGORY {
+                    // The nth cell of the row.
+                    let held = held_devices(&ctx.configs, &ctx.client.inventory);
+                    if let Some((item, kind)) = held.get(idx).and_then(|&(item, _)| Some((item, device_part(item)?.0))) {
+                        ctx.survival.pick_device(item, kind);
+                    }
+                } else if let Some(piece) = HotbarItem::BUILD_CATEGORY_PIECES[ctx.survival.active_build_cat].get(idx) {
+                    ctx.survival.enter_build_mode(*piece);
+                }
             }
         } else if ctx.actions.down(602 + idx as i32) {
             ctx.survival.active_slot = idx;
+            use_device_slot(&mut ctx.survival, idx, &ctx.configs);
         }
+    }
+    // The preview goes with the last of the item.
+    if let Some(item) = ctx.survival.device_item
+        && ctx.client.inventory.get(&item).is_none_or(|&num| num <= 0)
+    {
+        ctx.survival.drop_device();
     }
     if !modal_open && ctx.actions.down(9) { ctx.survival.auto_forward = !ctx.survival.auto_forward; }
     if ctx.actions.held(2) || modal_open { ctx.survival.auto_forward = false; }
@@ -1308,12 +1324,6 @@ fn handle_ingame_hotkeys_and_actions(
         if let Some(ref mut b) = ctx.builder_opt {
             b.build_bar_expanded = false;
         }
-    }
-    if !modal_open && ctx.keys.just_pressed(k_turret) {
-        ctx.survival.cycle_build_pair(BuildPieceKind::Turret, BuildPieceKind::ElectricTurret);
-    }
-    if !modal_open && ctx.keys.just_pressed(k_generator) {
-        ctx.survival.cycle_build_pair(BuildPieceKind::Generator, BuildPieceKind::Battery);
     }
     if !modal_open && ctx.survival.build_mode && ctx.actions.down(719) {
         let delta = match ctx.survival.active_item() {
@@ -1900,7 +1910,16 @@ fn handle_ingame_hotkeys_and_actions(
 
     let active_item = ctx.survival.active_item();
     match active_item {
+        // The Device category with no device chosen has nothing to show or place.
+        HotbarItem::Build(kind) if ctx.survival.picking_device() => {
+            ctx.survival.ghost_valid = false;
+            ctx.survival.ghost_pos = Vec3::ZERO;
+            ctx.survival.ghost_kind = kind;
+            ctx.survival.hovered_prompt.clear();
+        }
         HotbarItem::Build(kind) => {
+            // A device item may place a higher level of its shape.
+            let tier = ctx.survival.device_item.and_then(device_part).map_or(1, |(_, tier)| tier);
             // Allow up to 48m camera-ray distance AND fallback forward horizon ground point so
             // players aiming horizontally can always snap and build foundations/turrets reliably!
             let build_hit = hit.filter(|h| h.dist <= 48.0).unwrap_or_else(|| {
@@ -1926,7 +1945,7 @@ fn handle_ingame_hotkeys_and_actions(
                 kind,
                 ctx.survival.build_rot_steps,
                 free_build,
-                &PlacementStock::of(kind, &ctx.configs, &ctx.l10n, &ctx.client.inventory),
+                &PlacementStock::of_tier(kind, tier, &ctx.configs, &ctx.l10n, &ctx.client.inventory),
             );
             let detect_overlap = !free_build
                 && eval.valid
@@ -1981,7 +2000,7 @@ fn handle_ingame_hotkeys_and_actions(
                 && !modal_open
                 && !any_ui_hovered
             {
-                ctx.client.send_place_build(kind, snap_rot, snap_pos);
+                ctx.client.send_place_part(part_id(kind, tier), snap_rot, snap_pos);
                 ctx.audio.play_at_pos(486, snap_pos, Some(&ctx.configs));
                 ctx.fx
                     .play_effect_at_world_pos(35, snap_pos, 0.0, Some(&ctx.configs));

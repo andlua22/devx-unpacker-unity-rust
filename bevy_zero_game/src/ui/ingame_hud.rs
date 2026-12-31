@@ -17,7 +17,8 @@ use crate::audio_mgr::{AudioManager, SoundEffectMgr};
 use crate::bag_mgr::{BagMgr, BagSelection, BagUseOutcome};
 use crate::battle_sc_mgr::BattleScMgr;
 use crate::builder_manager::{
-    BuilderManagerState, BuilderOpKind, PlacementStock, perform_builder_operation,
+    BuilderManagerState, BuilderOpKind, PlacementStock, device_part, held_devices, perform_builder_operation,
+    use_device_slot,
 };
 use crate::config::{
     DrawingCfgEntry, GameConfigs, LocalizationDb, PlayerProfileSave, resolve_assets_root,
@@ -123,7 +124,7 @@ struct OperatesPanel {
 /// The operate buttons whose key works in build mode: the button's text, its
 /// name and its cfg.PCKeyCodeCfg action.
 #[derive(Component)]
-struct OperateKeyLabels(Vec<(Entity, &'static str, i32)>);
+struct OperateKeyLabels(Vec<(Entity, Option<&'static str>, i32)>);
 
 #[derive(Component)]
 struct NativeBattlePanelHolder {
@@ -189,8 +190,6 @@ enum InGameHudAction {
     SelectBagBuildTab(BagBuildTab),
     ToggleMapOverlay,
     DisconnectToLobby,
-    SelectTurretBuild,
-    SelectGeneratorBuild,
     SaveBaseNow,
     SelectCraftRecipe(i32),
     AdjustCraftQuantity(i32),
@@ -219,6 +218,8 @@ enum InGameHudAction {
     CraftMaterialInfo(usize),
     ToggleCraftUseFilter,
     SelectBuildPiece(BuildPieceKind),
+    /// A cell of the Device row.
+    SelectDevice(i32),
 }
 
 /// Registers UI systems for `LoadingScene` and 1:1 native `BattlePanel` HUD overlays.
@@ -257,6 +258,7 @@ impl Plugin for InGameHudPlugin {
                         object_menu::answer_demolish,
                         update_operates_panel,
                         update_aim_panel,
+                        update_device_row,
                         object_menu::update_object_menu,
                     )
                         .chain(),
@@ -485,6 +487,8 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
         "btn_stair".to_owned(),
         "btn_window".to_owned(),
         "btn_null".to_owned(),
+        "btn_obstacle".to_owned(),
+        "btn_lantu".to_owned(),
         "btn_opUp".to_owned(),
         "btn_opRotate".to_owned(),
         "btn_opDestory".to_owned(),
@@ -505,6 +509,24 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
         hide_offscreen_nodes: true,
         interactive_whitelist: Some(whitelist),
         ..default()
+    }
+}
+
+/// The category buttons in the original's words, in the language of the game.
+fn name_build_categories(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
+    for (button, key) in [
+        ("btn_fundation", "地基"),
+        ("btn_wall", "墙壁"),
+        ("btn_window", "门窗"),
+        ("btn_stair", "楼梯"),
+        ("btn_floor", "天花板"),
+        ("btn_obstacle", "路障"),
+        ("btn_null", "设备"),
+        ("btn_lantu", "蓝图"),
+    ] {
+        if let Some(button) = find_panel_node_mut(&mut doc.root, button) {
+            set_node_text(button, "Text", l10n.tr(key));
+        }
     }
 }
 
@@ -575,8 +597,6 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         "btn_operate",
         "m_buildChilds",
         "scp_bagBuilds",
-        "btn_lantu",
-        "btn_obstacle",
         "btn_getWater",
         "btn_drinkWater",
         "m_newbee_effect",
@@ -736,17 +756,10 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         }
     }
 
-    // Localize build bar button text and free-build toggle cleanly.
-    for (btn_name, label) in [
-        ("btn_fundation", "Found [1]"),
-        ("btn_wall", "Wall [2]"),
-        ("btn_floor", "Roof [3]"),
-        ("btn_window", "Door [4]"),
-        ("btn_stair", "Ramp"),
-        ("btn_null", "Tech [T/G]"),
-    ] {
-        if let Some(btn) = find_panel_node_mut(&mut doc.root, btn_name) {
-            set_node_text(btn, "Text", label);
+    // The blueprint button has no key, so no key badge.
+    if let Some(btn) = find_panel_node_mut(&mut doc.root, "btn_lantu") {
+        for badge in btn.children.iter_mut().filter(|child| child.name.starts_with("pc")) {
+            (badge.active_self, badge.active_in_hierarchy) = (false, false);
         }
     }
     if let Some(fb) = find_panel_node_mut(&mut doc.root, "btn_freeBuildModel") {
@@ -856,6 +869,7 @@ fn spawn_ingame_hud(
             // Layer 1: Native APK BattlePanel HUD (`BattleLiveHudLayer`, hidden during Craft or Map modal)
             if let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattlePanel.json") {
                 prepare_battle_panel_doc(&mut doc);
+                name_build_categories(&mut doc, &l10n);
                 let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
                 let opts = battle_panel_options(win_size, metrics.scale);
                 canvas_size = Some(metrics.canvas_size);
@@ -963,6 +977,7 @@ fn spawn_ingame_hud(
                             ));
                         }
 
+                        spawn_device_row(frame, metrics);
                         spawn_build_sub_bar(
                             frame,
                             &asset_server,
@@ -1270,12 +1285,23 @@ fn spawn_ingame_hud(
                 .collect(),
             object: object_menu::ObjectColumn::bind(&holder.bound),
         };
+        // The hammer buttons name their key after their label; the badge of a category button
+        // holds its key alone.
+        let hammer = [("btn_opUp", "Upgrade", 716), ("btn_opDestory", "Demolish", 720), ("btn_opRepair", "Repair", 718)]
+            .map(|(button, name, action)| (button, Some(name), action));
+        let categories = ["btn_fundation", "btn_wall", "btn_window", "btn_stair", "btn_floor", "btn_obstacle", "btn_null"]
+            .into_iter()
+            .zip(701..)
+            .map(|(button, action)| (button, None, action));
         let keys = OperateKeyLabels(
-            [("btn_opUp", "Upgrade", 716), ("btn_opDestory", "Demolish", 720), ("btn_opRepair", "Repair", 718)]
+            hammer
                 .into_iter()
+                .chain(categories)
                 .filter_map(|(button, name, action)| {
                     let nodes = holder.bound.subtree_entities(holder.bound.first(button)?);
-                    let text = nodes.into_iter().find(|node| holder.bound.all("Text").contains(node))?;
+                    // The badge's text comes after the button's own.
+                    let mut texts = nodes.into_iter().filter(|node| holder.bound.all("Text").contains(node));
+                    let text = if name.is_some() { texts.next() } else { texts.next_back() }?;
                     let text = holder.bound.node_text_child.get(&text).copied().unwrap_or(text);
                     Some((text, name, action))
                 })
@@ -1288,33 +1314,6 @@ fn spawn_ingame_hud(
         commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), holder, operates, keys));
     }
     commands.insert_resource(CraftUiCatalog { catalog, icons });
-}
-
-fn build_category_of(kind: BuildPieceKind) -> u8 {
-    match kind {
-        BuildPieceKind::Foundation
-        | BuildPieceKind::TriangleFoundation
-        | BuildPieceKind::Ramp => 0,
-        BuildPieceKind::Wall
-        | BuildPieceKind::HalfWall
-        | BuildPieceKind::WindowWall
-        | BuildPieceKind::Fence => 1,
-        BuildPieceKind::Roof
-        | BuildPieceKind::TriangleRoof
-        | BuildPieceKind::SlopedRoof
-        | BuildPieceKind::LStairs => 2,
-        BuildPieceKind::DoorFrame
-        | BuildPieceKind::Door
-        | BuildPieceKind::DoubleDoor => 3,
-        BuildPieceKind::Workbench
-        | BuildPieceKind::TerritoryCabinet
-        | BuildPieceKind::Furnace
-        | BuildPieceKind::RefiningDevice
-        | BuildPieceKind::Turret
-        | BuildPieceKind::ElectricTurret
-        | BuildPieceKind::Generator
-        | BuildPieceKind::Battery => 4,
-    }
 }
 
 fn build_piece_icon_and_short(kind: BuildPieceKind) -> (&'static str, &'static str) {
@@ -1372,6 +1371,144 @@ fn build_tile_label(short_lbl: &str, price: &PlacementStock) -> String {
     } else {
         format!("{short_lbl} ({} {})", price.need, price.item_name)
     }
+}
+
+/// The row of held devices, `scp_bagBuilds`.
+#[derive(Component)]
+struct DeviceRow {
+    /// Logical pixels of a canvas unit.
+    scale: f32,
+}
+
+/// The row as the prefab lays it out, in canvas units: it starts this far left of the middle,
+/// and its cells stand this far apart. It stands as high as the build bar, over the chat line
+/// [designed].
+const DEVICE_ROW_LEFT: f32 = 332.5;
+const DEVICE_CELL: f32 = 85.5;
+const DEVICE_CELL_GAP: f32 = 9.5;
+const DEVICE_ICON: f32 = 80.75;
+
+fn spawn_device_row(frame: &mut ChildSpawnerCommands, metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics) {
+    let scale = metrics.scale;
+    frame.spawn((
+        DeviceRow { scale },
+        Pickable::IGNORE,
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(metrics.frame_size.x * 0.5 - DEVICE_ROW_LEFT * scale),
+            bottom: Val::Px(build_sub_bar_bottom(metrics)),
+            display: Display::None,
+            flex_direction: FlexDirection::Row,
+            column_gap: Val::Px(DEVICE_CELL_GAP * scale),
+            ..default()
+        },
+    ));
+}
+
+/// What the row was last filled with: the row, the held items and the picked one.
+type DeviceRowShown = (Option<Entity>, Vec<(i32, i32)>, Option<i32>);
+
+/// One cell for each held device item, with its count. An item whose part the port cannot place
+/// is listed dimmed.
+#[allow(clippy::too_many_arguments)]
+fn update_device_row(
+    mut commands: Commands,
+    survival: Res<SurvivalSessionState>,
+    client: Res<NetClientState>,
+    configs: Res<GameConfigs>,
+    l10n: Res<LocalizationDb>,
+    craft_ui: Res<CraftUiCatalog>,
+    asset_server: Res<AssetServer>,
+    mut row_q: Query<(Entity, &DeviceRow, &mut Node)>,
+    mut shown: Local<DeviceRowShown>,
+) {
+    let Ok((row, &DeviceRow { scale }, mut node)) = row_q.single_mut() else {
+        return;
+    };
+    let open = survival.build_mode && survival.device_row;
+    let display = if open { Display::Flex } else { Display::None };
+    if node.display != display {
+        node.display = display;
+    }
+    if !open {
+        return;
+    }
+    let held = held_devices(&configs, &client.inventory);
+    if (shown.0, &shown.1, shown.2) == (Some(row), &held, survival.device_item) {
+        return;
+    }
+    *shown = (Some(row), held.clone(), survival.device_item);
+    let font = FontSource::sans_serif();
+    commands.entity(row).despawn_children().with_children(|row| {
+        for (item, num) in held {
+            let placeable = device_part(item).is_some();
+            let picked = survival.device_item == Some(item);
+            let tint = if placeable { 1.0 } else { 0.35 };
+            row.spawn((
+                Button,
+                Hovered::default(),
+                InGameHudAction::SelectDevice(item),
+                Node {
+                    width: Val::Px(DEVICE_CELL * scale),
+                    height: Val::Px(DEVICE_CELL * scale),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    border: UiRect::all(Val::Px(2.0 * scale)),
+                    ..default()
+                },
+                BackgroundColor(if picked {
+                    Color::srgba(0.72, 0.72, 0.72, 0.85)
+                } else {
+                    Color::srgba(0.0, 0.0, 0.0, 0.55)
+                }),
+                BorderColor::all(Color::srgba(0.45, 0.30, 0.20, 0.9)),
+                observe(on_ingame_hud_action),
+            ))
+            .with_children(|cell| {
+                let text = |value: String, size: f32| {
+                    (
+                        Pickable::IGNORE,
+                        Text::new(value),
+                        TextFont { font: font.clone(), font_size: FontSize::Px(size * scale), ..default() },
+                        TextColor(Color::srgba(1.0, 1.0, 1.0, if placeable { 1.0 } else { 0.8 })),
+                    )
+                };
+                match craft_ui.icons.get(&item) {
+                    Some(path) => {
+                        cell.spawn((
+                            Pickable::IGNORE,
+                            ImageNode::new(asset_server.load(path.clone())).with_color(Color::WHITE.with_alpha(tint)),
+                            AspectFitIcon::default(),
+                            Node {
+                                width: Val::Px(DEVICE_ICON * scale),
+                                height: Val::Px(DEVICE_ICON * scale),
+                                ..default()
+                            },
+                        ));
+                    }
+                    None => {
+                        cell.spawn(text(crate::builder_manager::item_name(item, &configs, &l10n), 14.0));
+                    }
+                }
+                if !placeable {
+                    cell.spawn((
+                        text("cannot be placed yet".to_owned(), 13.0),
+                        TextLayout::justify(Justify::Center),
+                        Node { position_type: PositionType::Absolute, top: Val::Px(2.0), ..default() },
+                    ));
+                }
+                cell.spawn((
+                    text(num.to_string(), 24.0),
+                    Node {
+                        position_type: PositionType::Absolute,
+                        right: Val::Px(5.0 * scale),
+                        bottom: Val::Px(1.0 * scale),
+                        ..default()
+                    },
+                ));
+            });
+        }
+    });
 }
 
 fn spawn_build_sub_bar(
@@ -1527,6 +1664,7 @@ struct HudActionCtx<'w> {
     map_state: Option<ResMut<'w, BattleMapState>>,
     next_state: ResMut<'w, NextState<AppState>>,
     configs: Res<'w, GameConfigs>,
+    l10n: Res<'w, LocalizationDb>,
     craft_catalog: Res<'w, CraftUiCatalog>,
     audio: Option<ResMut<'w, AudioManager>>,
     fx: Option<ResMut<'w, EffectMgr>>,
@@ -1594,9 +1732,9 @@ fn handle_native_battle_panel_clicks(
                     b.free_build_mode = !b.free_build_mode;
                 }
             }
-            "m_Item1" => select_slot(&mut ctx.survival, 0),
-            "m_Item2" => select_slot(&mut ctx.survival, 1),
-            "m_Item3" => select_slot(&mut ctx.survival, 2),
+            "m_Item1" => select_slot(&mut ctx.survival, 0, &ctx.configs),
+            "m_Item2" => select_slot(&mut ctx.survival, 1, &ctx.configs),
+            "m_Item3" => select_slot(&mut ctx.survival, 2, &ctx.configs),
             "m_Item4" | "m_Item5" | "m_Item6" | "m_Item7" => {
                 let idx = match click.node_name.as_str() {
                     "m_Item4" => 3,
@@ -1604,7 +1742,7 @@ fn handle_native_battle_panel_clicks(
                     "m_Item6" => 5,
                     _ => 6,
                 };
-                select_slot(&mut ctx.survival, idx);
+                select_slot(&mut ctx.survival, idx, &ctx.configs);
                 if let Some(ref mut bag) = ctx.bag
                     && let Some(outcome) = bag.use_quick_slot(idx, &ctx.configs, &ctx.craft_catalog.catalog)
                 {
@@ -1627,8 +1765,12 @@ fn handle_native_battle_panel_clicks(
             "btn_floor" => ctx.survival.enter_build_mode(BuildPieceKind::Roof),
             "btn_window" => ctx.survival.enter_build_mode(BuildPieceKind::Door),
             "btn_stair" => ctx.survival.enter_build_mode(BuildPieceKind::Ramp),
-            "btn_null" => {
-                ctx.survival.enter_build_mode(BuildPieceKind::Turret);
+            "btn_obstacle" => ctx.survival.enter_build_mode(BuildPieceKind::Fence),
+            "btn_null" => ctx.survival.toggle_device_row(),
+            // Blueprints are not ported.
+            "btn_lantu" => {
+                ctx.survival.status_banner = "Blueprints are not available yet".to_owned();
+                ctx.survival.status_banner_secs = 3.0;
             }
             "btn_opUp" => {
                 if let Some(sid) = ctx.survival.aimed_structure_id {
@@ -1718,9 +1860,10 @@ fn bridge_survival_banner_to_alert_box(
     }
 }
 
-fn select_slot(survival: &mut SurvivalSessionState, slot: usize) {
+fn select_slot(survival: &mut SurvivalSessionState, slot: usize, configs: &GameConfigs) {
     survival.exit_build_mode();
     survival.active_slot = slot % 7;
+    use_device_slot(survival, slot, configs);
 }
 
 fn on_ingame_hud_action(
@@ -1751,12 +1894,6 @@ fn on_ingame_hud_action(
         }
         InGameHudAction::DisconnectToLobby => {
             ctx.next_state.set_if_different(AppState::MainLobby);
-        }
-        InGameHudAction::SelectTurretBuild => {
-            ctx.survival.cycle_build_pair(BuildPieceKind::Turret, BuildPieceKind::ElectricTurret);
-        }
-        InGameHudAction::SelectGeneratorBuild => {
-            ctx.survival.cycle_build_pair(BuildPieceKind::Generator, BuildPieceKind::Battery);
         }
         InGameHudAction::SaveBaseNow => {
             if let Some(ref srv) = ctx.server_opt {
@@ -2077,6 +2214,15 @@ fn on_ingame_hud_action(
                 "All best gear/optics already equipped".to_owned()
             };
             ctx.survival.status_banner_secs = 3.0;
+        }
+        InGameHudAction::SelectDevice(item) => {
+            if let Some((kind, _)) = device_part(item) {
+                ctx.survival.pick_device(item, kind);
+            } else {
+                let name = crate::builder_manager::item_name(item, &ctx.configs, &ctx.l10n);
+                ctx.survival.status_banner = format!("{name} cannot be placed yet");
+                ctx.survival.status_banner_secs = 3.0;
+            }
         }
         InGameHudAction::SelectBuildPiece(kind) => {
             ctx.survival.enter_build_mode(kind);
@@ -2568,7 +2714,8 @@ fn update_ingame_survival_widgets(
     let show_build_bar = !show_scope_early
         && hud.survival.build_mode;
     if let Ok(mut sb_node) = scope_build_q.sub_bar_q.single_mut() {
-        sb_node.display = if show_build_bar {
+        // The Device category has its own row, of held items.
+        sb_node.display = if show_build_bar && hud.survival.active_build_cat != HotbarItem::DEVICE_CATEGORY {
             Display::Flex
         } else {
             Display::None
@@ -2578,9 +2725,9 @@ fn update_ingame_survival_widgets(
         HotbarItem::Build(k) => k,
         _ => hud.survival.ghost_kind,
     };
-    let active_build_cat = build_category_of(active_build_kind);
+    let category = HotbarItem::BUILD_CATEGORY_PIECES[hud.survival.active_build_cat];
     for (tile, mut tn, mut tbg, mut tborder) in &mut scope_build_q.sub_tile_q {
-        let vis_tile = show_build_bar && build_category_of(tile.kind) == active_build_cat;
+        let vis_tile = show_build_bar && category.contains(&tile.kind);
         tn.display = if vis_tile {
             Display::Flex
         } else {
@@ -2907,7 +3054,8 @@ fn close_up(buttons: &[Entity], node_q: &mut Query<&mut Node>) {
 }
 
 /// Names the bound key on each operate button while the key works, which is in
-/// build mode. Rotate has none: in build mode its key turns the piece in hand.
+/// build mode. Rotate has none: in build mode its key turns the piece in hand. The
+/// category buttons show theirs on their badge.
 fn update_operate_key_labels(
     panel_q: Query<&OperateKeyLabels>,
     survival: Res<SurvivalSessionState>,
@@ -2919,10 +3067,11 @@ fn update_operate_key_labels(
         return;
     };
     for &(entity, name, action) in &labels.0 {
-        let label = if survival.build_mode {
-            format!("{name} [{}]", crate::settings::action_label(&configs, &profile, action))
-        } else {
-            name.to_owned()
+        let key = || crate::settings::action_label(&configs, &profile, action);
+        let label = match name {
+            Some(name) if survival.build_mode => format!("{name} [{}]", key()),
+            Some(name) => name.to_owned(),
+            None => key(),
         };
         if let Ok(mut text) = text_q.get_mut(entity)
             && text.0 != label
@@ -3183,6 +3332,7 @@ mod crafting_tests {
             icons: BTreeMap::new(),
         })
         .insert_resource(configs)
+        .init_resource::<LocalizationDb>()
         .init_resource::<NetClientState>()
         .init_resource::<SurvivalSessionState>()
         .add_message::<OpenPortedAbout>()
@@ -3470,7 +3620,7 @@ mod crafting_tests {
         session.ghost_pos = Vec3::ONE;
         session.in_water = true;
         session.exit_build_mode();
-        session.cycle_build_pair(BuildPieceKind::Generator, BuildPieceKind::Battery);
+        session.enter_build_mode(BuildPieceKind::Generator);
         assert!(!session.build_mode && !session.ghost_valid && session.ghost_pos == Vec3::ZERO);
         assert_eq!(session.active_item(), HotbarItem::Empty);
         session.active_slot = 1;
@@ -3634,7 +3784,7 @@ mod prompt_tests {
             .init_resource::<SurvivalSessionState>()
             .add_systems(Update, update_operate_key_labels);
         let text = app.world_mut().spawn(Text::default()).id();
-        app.world_mut().spawn(OperateKeyLabels(vec![(text, "Demolish", 720)]));
+        app.world_mut().spawn(OperateKeyLabels(vec![(text, Some("Demolish"), 720)]));
         app.update();
         assert_eq!(app.world().get::<Text>(text).unwrap().0, "Demolish");
         app.world_mut().resource_mut::<SurvivalSessionState>().build_mode = true;

@@ -728,7 +728,18 @@ impl PlacementStock {
         l10n: &LocalizationDb,
         inventory: &BTreeMap<i32, i32>,
     ) -> Self {
-        let (item_id, need) = place_cost(&GameTables::shared(), kind).unwrap_or((0, i32::MAX));
+        Self::of_tier(kind, 1, configs, l10n, inventory)
+    }
+
+    /// The same for a shape placed at a tier, which only a device item is.
+    pub fn of_tier(
+        kind: BuildPieceKind,
+        tier: u8,
+        configs: &GameConfigs,
+        l10n: &LocalizationDb,
+        inventory: &BTreeMap<i32, i32>,
+    ) -> Self {
+        let (item_id, need) = place_cost(&GameTables::shared(), kind, tier).unwrap_or((0, i32::MAX));
         let item_name = item_name(item_id, configs, l10n);
         Self {
             short: configs.get_string(l10n, NOT_ENOUGH_STRING, &[&item_name]),
@@ -736,6 +747,48 @@ impl PlacementStock {
             need,
             have: inventory.get(&item_id).copied().unwrap_or(0),
         }
+    }
+}
+
+/// The `cfg.ItemCfg` types the Device row lists.
+const DEVICE_ROW_TYPES: [i32; 2] = [78, 126];
+/// The types a quick slot turns into a placement preview.
+const DEVICE_SLOT_TYPES: [i32; 2] = [78, 181];
+/// The item "Automatic Rifle Device" is a part of its own in the original. The port's gun turret
+/// is the part that costs one of it, so the item places that turret. [designed]
+const GUN_DEVICE_ITEM: i32 = 26038;
+
+/// The shape and tier that a device item places: a part of the port that costs one of the item
+/// itself. [designed] `None` for an item whose part has no shape here.
+pub(crate) fn device_part(item_id: i32) -> Option<(BuildPieceKind, u8)> {
+    if item_id == GUN_DEVICE_ITEM {
+        return Some((BuildPieceKind::Turret, 1));
+    }
+    let (kind, tier) = crate::sim::ids::part_from_id(item_id)?;
+    (place_cost(&GameTables::shared(), kind, tier)? == (item_id, 1)).then_some((kind, tier))
+}
+
+/// The held items of the Device row with their counts, by item id [designed].
+pub(crate) fn held_devices(configs: &GameConfigs, inventory: &BTreeMap<i32, i32>) -> Vec<(i32, i32)> {
+    inventory
+        .iter()
+        .filter(|&(&item, &num)| {
+            num > 0 && configs.item_cfgs.iter().any(|row| row.id == item && DEVICE_ROW_TYPES.contains(&row.item_type))
+        })
+        .map(|(&item, &num)| (item, num))
+        .collect()
+}
+
+/// Enters build mode with the preview of the device in a quick slot.
+pub(crate) fn use_device_slot(survival: &mut SurvivalSessionState, slot: usize, configs: &GameConfigs) {
+    let Some(item) = survival.quick_slot_items.get(slot).copied().flatten() else {
+        return;
+    };
+    let usable = configs.item_cfgs.iter().any(|row| row.id == item && DEVICE_SLOT_TYPES.contains(&row.item_type));
+    if let Some((kind, _)) = device_part(item).filter(|_| usable)
+        && survival.device_item != Some(item)
+    {
+        survival.pick_device(item, kind);
     }
 }
 
@@ -1172,6 +1225,55 @@ mod tests {
             let stock = PlacementStock::of(kind, &configs, &l10n, &inventory);
             assert_eq!((stock.need, stock.have), (need, have), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_device_item_places_the_part_that_costs_it() {
+        for (item, part) in [
+            (26024, Some((BuildPieceKind::Workbench, 1))),
+            (26025, Some((BuildPieceKind::Workbench, 2))),
+            (26006, Some((BuildPieceKind::TerritoryCabinet, 1))),
+            (26038, Some((BuildPieceKind::Turret, 1))),
+            (27650, Some((BuildPieceKind::ElectricTurret, 1))),
+            // A wall is built of wood, not of a wall; C4 has no shape.
+            (24012, None),
+            (24013, None),
+            (27631, None),
+        ] {
+            assert_eq!(device_part(item), part, "{item}");
+        }
+    }
+
+    #[test]
+    fn the_device_row_holds_the_held_items_of_its_two_types() {
+        let configs = crate::config::load_item_configs_for_tests();
+        // A workbench, the gun device, a C4 charge, wood and a cabinet that is used up.
+        let bag = BTreeMap::from([(26024, 2), (26038, 1), (27631, 3), (50001, 40), (26006, 0)]);
+        assert_eq!(held_devices(&configs, &bag), [(26024, 2), (26038, 1), (27631, 3)]);
+    }
+
+    #[test]
+    fn a_device_is_previewed_only_after_it_is_picked() {
+        let mut survival = SurvivalSessionState::default();
+        survival.toggle_device_row();
+        assert!(survival.build_mode && survival.device_row && survival.picking_device());
+        survival.pick_device(26024, BuildPieceKind::Workbench);
+        assert_eq!(survival.device_item, Some(26024));
+        assert!(survival.device_row && !survival.picking_device());
+        survival.pick_device(26024, BuildPieceKind::Workbench);
+        assert!(survival.picking_device(), "the same cell cancels");
+        survival.pick_device(26040, BuildPieceKind::Generator);
+        survival.toggle_device_row();
+        assert!(!survival.device_row && survival.picking_device(), "closing drops the preview");
+        survival.enter_build_mode(BuildPieceKind::Wall);
+        assert!(!survival.device_row && !survival.picking_device());
+
+        let configs = crate::config::load_item_configs_for_tests();
+        survival.exit_build_mode();
+        survival.quick_slot_items[0] = Some(26038);
+        use_device_slot(&mut survival, 0, &configs);
+        assert_eq!((survival.build_mode, survival.device_item), (true, Some(26038)));
+        assert_eq!(survival.active_build_piece, BuildPieceKind::Turret);
     }
 
     #[test]

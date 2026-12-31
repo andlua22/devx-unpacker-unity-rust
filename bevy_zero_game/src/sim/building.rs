@@ -25,11 +25,11 @@ pub(crate) fn part_hp(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Op
     Some(hp_from_u32(u32::try_from(info.hp).unwrap_or(0)))
 }
 
-/// The item and number that placing a shape takes. Demolish and pickup give back from the same.
-/// The cfg cost is `materialInfo` of the lv1 row, as [ARM64 MockServer.OnCBuildJiaju] charges it,
-/// for shapes placed before this rule too [designed].
-pub(crate) fn place_cost(tables: &GameTables, kind: BuildPieceKind) -> Option<(i32, i32)> {
-    let info = part_row(tables, kind, 1)?.material_info.as_ref()?;
+/// The item and number that placing a shape at a tier takes. The cfg cost is `materialInfo` of
+/// the placed row, as [ARM64 MockServer.OnCBuildJiaju] charges it. Demolish and pickup give back
+/// from that of lv1, for shapes placed before this rule too [designed].
+pub(crate) fn place_cost(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<(i32, i32)> {
+    let info = part_row(tables, kind, tier)?.material_info.as_ref()?;
     Some((info.item_id, info.need_num))
 }
 
@@ -224,23 +224,27 @@ impl ServerWorld {
         })
     }
 
-    /// `part` is the lv1 id of the shape to build, `yaw` its heading in degrees.
+    /// `part` is the lv1 id of the shape to build, or a higher one that is placed from an item
+    /// of its own (a workbench of level 2 or 3) [designed]; `yaw` its heading in degrees.
     pub(crate) fn op_place_build(&mut self, pid: u16, part: i32, yaw: u32, pos: [f32; 3]) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
         if p.hp == 0 || p.prone || !p.grounded || self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid) { return; }
-        let Some((kind, 1)) = part_from_id(part) else {
+        let Some((kind, tier)) = part_from_id(part) else {
             return;
         };
         if !yaw.is_multiple_of(90) {
             return;
         }
         let (Some(cost), Some(max_hp)) =
-            (place_cost(&self.tables, kind), part_hp(&self.tables, kind, 1))
+            (place_cost(&self.tables, kind, tier), part_hp(&self.tables, kind, tier))
         else {
             return;
         };
+        if tier != 1 && cost.0 != part {
+            return;
+        }
         let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
         let p_pos = Vec3::new(
             pos[0].clamp(min_b.x, max_b.x),
@@ -265,7 +269,7 @@ impl ServerWorld {
             id,
             owner_id: pid,
             kind,
-            tier: 1,
+            tier,
             pos: p_pos,
             rot_steps: rot_steps((yaw % 360) as u16),
             hp: max_hp,
@@ -375,7 +379,7 @@ impl ServerWorld {
             self.generator_active.remove(&removed.id);
             self.structure_skins.remove(&removed.id);
             // [designed] Half the placement cost, rounded down: a cost of one item gives nothing.
-            if let Some((item_id, num)) = place_cost(&self.tables, removed.kind)
+            if let Some((item_id, num)) = place_cost(&self.tables, removed.kind, 1)
                 && num / 2 > 0
                 && let Some(p_mut) = self.players.get_mut(&pid)
             {
@@ -470,7 +474,7 @@ impl ServerWorld {
             self.generator_active.remove(&removed.id);
             self.structure_skins.remove(&removed.id);
             // [designed] The whole placement cost.
-            if let Some(cost) = place_cost(&self.tables, removed.kind)
+            if let Some(cost) = place_cost(&self.tables, removed.kind, 1)
                 && let Some(p_mut) = self.players.get_mut(&pid)
             {
                 p_mut.grant(&self.craft_catalog, &[cost]);
