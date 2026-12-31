@@ -829,32 +829,6 @@ fn apply_deterministic_spread(dir: Vec3, spread_deg: f32, seed: u32) -> Vec3 {
     (d + (right * angle.cos() + up * angle.sin()) * pitch_r).normalize_or(d)
 }
 
-/// Solves the low-angle launch direction that intersects `target` under constant gravity.
-fn ballistic_launch_dir(origin: Vec3, target: Vec3, speed: f32, gravity: f32) -> Option<Vec3> {
-    let delta = target - origin;
-    let horizontal = Vec3::new(delta.x, 0.0, delta.z);
-    let distance = horizontal.length();
-    let speed = speed.max(1.0);
-    if !delta.is_finite() || distance <= 0.001 {
-        return None;
-    }
-    let horizontal_dir = horizontal / distance;
-    if gravity <= 0.01 {
-        let direct = horizontal_dir + Vec3::Y * (delta.y / distance);
-        return Some(direct.normalize_or(horizontal_dir));
-    }
-
-    let a = gravity * distance * distance / (2.0 * speed * speed);
-    let discriminant = distance * distance - 4.0 * a * (delta.y + a);
-    let tan_angle = if discriminant >= 0.0 {
-        (distance - discriminant.sqrt()) / (2.0 * a)
-    } else {
-        let flight_time = distance / speed;
-        delta.y / distance + 0.5 * gravity * flight_time / speed
-    };
-    Some((horizontal_dir + Vec3::Y * tan_angle).normalize_or(horizontal_dir))
-}
-
 fn init_weapons_from_configs(
     configs: Res<GameConfigs>,
     manifest: Res<AssetManifest>,
@@ -1132,13 +1106,8 @@ fn handle_weapon_and_gun_input_system(
             } else {
                 cam_tf.translation + cam_fwd * 120.0
             };
-            let aim_dir = ballistic_launch_dir(
-                muzzle,
-                aim_target,
-                preset.stats.bullet_speed,
-                preset.stats.drop_acceleration(),
-            )
-            .unwrap_or(cam_fwd);
+            // The original makes no drop compensation: `ZeroPointDistance` is 0 in every row.
+            let aim_dir = (aim_target - muzzle).normalize_or(cam_fwd);
             let spread_deg = if scoped {
                 preset.stats.spread_deg * 0.15
             } else {
@@ -2001,19 +1970,30 @@ mod tests {
     }
 
     #[test]
-    fn ballistic_launch_dir_compensates_gravity_to_aim_point() {
-        let origin = Vec3::new(1.0, 2.0, -3.0);
-        let target = Vec3::new(24.0, 7.5, 68.0);
-        let speed = 120.0;
-        let gravity = 9.81;
-        let dir = ballistic_launch_dir(origin, target, speed, gravity).unwrap();
-        let horizontal_dir = Vec3::new(dir.x, 0.0, dir.z);
-        let horizontal_distance = (target - origin).xz().length();
-        let flight_time = horizontal_distance / (speed * horizontal_dir.length());
-        let impact = origin
-            + dir * speed * flight_time
-            + Vec3::NEG_Y * (0.5 * gravity * flight_time * flight_time);
-        assert!((impact - target).length() < 0.02, "impact={impact:?}");
+    fn a_bullet_drops_by_its_gun_row_and_not_at_all_where_the_row_says_none() {
+        let guns = crate::gun_stats::GunStatsTable::load_from_config_dir(&resolve_assets_root().join("config")).unwrap();
+        // A silenced and a bolt rifle, two SMGs, and two rockets of which one falls.
+        for (id, drop) in [(52231, 0.0), (52241, 0.0), (52111, 5.0), (52101, 5.0), (52501, 0.0), (52919, 10.0)] {
+            let stats = guns.get(id).unwrap();
+            assert_eq!(stats.drop_acceleration(), drop, "gun {id}");
+            let mut bullet = BulletControl {
+                kind: BulletKind::Standard,
+                origin: Vec3::ZERO,
+                prev_pos: Vec3::ZERO,
+                vel: Vec3::Z * stats.bullet_speed,
+                gravity: stats.drop_acceleration(),
+                ttl: 3.0,
+                thickness: 1.0,
+                max_streak_len: 1.0,
+                from_local_player: true,
+            };
+            let mut pos = Vec3::ZERO;
+            for _ in 0..10 {
+                bullet.step_ballistic(&mut pos, 0.01);
+            }
+            let flight = pos.z / stats.bullet_speed;
+            assert!((pos.y + 0.5 * drop * flight * flight).abs() < 1e-4, "gun {id} at {pos:?}");
+        }
     }
 
     #[test]

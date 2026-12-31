@@ -186,12 +186,8 @@ impl GunStats {
                 .filter(|value| *value > 0.0)
                 .map(|value| (1000.0 / value).clamp(1.0, 100.0))
                 .unwrap_or(50.0),
-            gravity: if is_explosive {
-                gun.gravity.max(4.5)
-            } else {
-                gun.gravity
-            },
-            bullet_down: gun.bullet_down || is_explosive,
+            gravity: gun.gravity,
+            bullet_down: gun.bullet_down,
             use_in_water: gun.use_in_water,
             is_explosive,
             primary_bullet_id,
@@ -258,17 +254,11 @@ impl GunStats {
         ShotAmmo { item_id: RIFLE_AMMO_ITEM_ID, held: held(RIFLE_AMMO_ITEM_ID), ammo_id: first }
     }
 
-    /// The downward acceleration (m/s2) of this gun's projectile.
+    /// The downward acceleration (m/s2) of this gun's projectile: `GunCfg.gravity` for a
+    /// `bulletDown` gun and none for any other. `BulletControl.FixedUpdate` takes
+    /// `9.81 - gravity` back off Unity's own pull, rockets included.
     pub fn drop_acceleration(&self) -> f32 {
-        if self.is_explosive {
-            self.gravity.max(4.5)
-        } else if !self.bullet_down {
-            0.0
-        } else if self.gravity > 0.01 {
-            self.gravity
-        } else {
-            9.81
-        }
+        if self.bullet_down { self.gravity.max(0.0) } else { 0.0 }
     }
 }
 

@@ -310,7 +310,9 @@ fn throw_mounted(
         fire_interval: cooldown_secs.max(0.02),
         auto_fire_interval: cooldown_secs.max(0.02),
         is_explosive: true,
+        // [designed] A `ThrowCfg` row names no drop.
         bullet_down: true,
+        gravity: 4.5,
         primary_bullet_id: throw_id,
         ..GunStats::default()
     };
