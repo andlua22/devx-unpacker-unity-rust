@@ -2,11 +2,12 @@
 
 use bevy::prelude::*;
 
-use crate::net::protocol::{NOTICE_NO_WAY_OUT, NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
+use crate::config::SavedVehicle;
+use crate::net::protocol::{NOTICE_CANNOT_PLACE, NOTICE_NO_WAY_OUT, NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
 use crate::net::transport::ServerWorld;
 use crate::sim::{DamageKind, DamageSource, WOOD_ITEM_ID};
 use crate::world_physics::{
-    LootDropKind, PLAYER_RADIUS, ReplicatedVehicle, hand_origin, reach_is_clear, sample_surface_height,
+    LootDropKind, PLAYER_RADIUS, ReplicatedVehicle, WATER_SWIM_DEPTH, hand_origin, reach_is_clear, sample_surface_height,
 };
 
 impl ServerWorld {
@@ -152,6 +153,118 @@ impl ServerWorld {
         }
         self.vehicle_fire_ticks.insert(key, tick);
         Some(weapon.damage())
+    }
+
+    /// Puts the vehicle of an item of the bag before the player and takes the item, as the
+    /// original's `CPlaceVehicle`: the item's id is its `cfg.VehicleCfg` row. [designed] It goes
+    /// just ahead of a player on foot, a boat into water at least 0.8 m deep and anything else
+    /// onto dry ground, where the player sees it and no part or vehicle is in its way.
+    pub(crate) fn place_vehicle(&mut self, pid: u16, item_id: i32) {
+        let Some(player) = self.players.get(&pid).filter(|p| p.inventory.amount(item_id) > 0) else {
+            return;
+        };
+        let (yaw, account) = (player.yaw, player.account_name.clone());
+        let id = self.vehicles.iter().map(|v| v.id).max().unwrap_or(0).saturating_add(1);
+        let placed = self.builder_pos(pid).and_then(|feet| {
+            let mut vehicle = ReplicatedVehicle::spawn(&self.tables, id, item_id, feet, yaw)?;
+            vehicle.pos = self.room_for(&vehicle, feet)?;
+            Some(vehicle)
+        });
+        let Some(vehicle) = placed else {
+            self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
+            return;
+        };
+        if !self.players.get_mut(&pid).is_some_and(|p| p.spend(&[(item_id, 1)])) {
+            return;
+        }
+        let at = vehicle.pos.to_array();
+        self.pending_effects.push(NetEffectBroadcast { effect_id: 35, pos: at, yaw: 0.0, target_player_id: pid });
+        self.pending_sounds.push(NetSoundBroadcast { sound_id: 486, pos: at, target_player_id: pid, stop: false });
+        self.set_out_vehicles.insert(id, account);
+        self.vehicles.push(vehicle);
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// Where `vehicle` stands when a player at `feet` sets it out ahead of him, if it has room.
+    fn room_for(&self, vehicle: &ReplicatedVehicle, feet: Vec3) -> Option<Vec3> {
+        let half = vehicle.kind.half_extents();
+        let turn = Quat::from_rotation_y(vehicle.yaw);
+        let ahead = feet + turn * Vec3::Z * (half.z + 1.5);
+        let y = if vehicle.kind.is_watercraft() {
+            let surface = self.terrain.water_surface_y(ahead.xz());
+            if self.terrain.seafloor_y(ahead.x, ahead.z) > surface - 0.8 {
+                return None;
+            }
+            surface - 0.12
+        } else {
+            let floor = sample_surface_height(&self.terrain, &self.structures, ahead.x, ahead.z, feet.y + 1.5);
+            // Not into water, and not off a cliff.
+            if self.terrain.water_depth(ahead.with_y(floor)) > WATER_SWIM_DEPTH || (floor - feet.y).abs() > 2.5 {
+                return None;
+            }
+            floor
+        };
+        let pos = ahead.with_y(y);
+        let hand = hand_origin(feet, false, false);
+        // The player sees the middle of it, and from there each corner is open: no wall
+        // of a map building runs through it.
+        let middle = pos + Vec3::Y;
+        let open = reach_is_clear(&self.terrain, &self.structures, hand, pos)
+            && [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)].iter().all(|&(x, z)| {
+                let corner = pos + turn * Vec3::new(half.x * x, 0.0, half.z * z);
+                reach_is_clear(&self.terrain, &self.structures, middle, corner)
+            });
+        // Nor a part of a base, nor another vehicle.
+        let turned = (turn * half).abs().max((turn * half.with_x(-half.x)).abs());
+        let (min, max) = (pos - turned.with_y(-0.3), pos + turned.with_y(half.y * 2.0));
+        let taken = self.structures.iter().any(|part| {
+            let (part_min, part_max) = part.world_aabb();
+            min.cmplt(part_max).all() && part_min.cmplt(max).all()
+        }) || self.vehicles.iter().any(|other| other.pos.distance(pos) < half.z + other.kind.half_extents().z);
+        (open && !taken).then_some(pos)
+    }
+
+    /// The vehicles `account` set out that are not wrecked, as a save keeps them.
+    pub(crate) fn saved_vehicles(&self, account: &str) -> Vec<SavedVehicle> {
+        self.vehicles
+            .iter()
+            .filter(|v| v.hp > 0 && self.set_out_vehicles.get(&v.id).is_some_and(|owner| owner == account))
+            .map(|v| SavedVehicle {
+                cfg_id: v.cfg_id,
+                hp: v.hp,
+                fuel: v.fuel,
+                map_id: self.terrain.map_id,
+                x: v.pos.x,
+                y: v.pos.y,
+                z: v.pos.z,
+                yaw: v.yaw,
+            })
+            .collect()
+    }
+
+    /// Sets out again what of `saved` stood on this map, in place of what `account` has here
+    /// and nobody drives.
+    pub(crate) fn restore_vehicles(&mut self, account: &str, saved: &[SavedVehicle]) {
+        let mine = &self.set_out_vehicles;
+        self.vehicles.retain(|v| v.driver_id != 0 || mine.get(&v.id).is_none_or(|owner| owner != account));
+        let standing: Vec<u16> = self.vehicles.iter().map(|v| v.id).collect();
+        self.set_out_vehicles.retain(|id, _| standing.contains(id));
+        for entry in saved.iter().filter(|entry| entry.map_id == self.terrain.map_id) {
+            let pos = Vec3::new(entry.x, entry.y, entry.z);
+            let id = self.vehicles.iter().map(|v| v.id).max().unwrap_or(0).saturating_add(1);
+            if !pos.is_finite() || !entry.yaw.is_finite() {
+                continue;
+            }
+            let Some(mut vehicle) = ReplicatedVehicle::spawn(&self.tables, id, entry.cfg_id, pos, entry.yaw) else {
+                warn!("Base save: skipped a vehicle with the unknown row {}", entry.cfg_id);
+                continue;
+            };
+            vehicle.hp = entry.hp.clamp(1, vehicle.max_hp);
+            vehicle.fuel = entry.fuel.clamp(0.0, vehicle.max_fuel);
+            self.set_out_vehicles.insert(id, account.to_owned());
+            self.vehicles.push(vehicle);
+        }
+        self.world_rev = self.world_rev.wrapping_add(1);
     }
 
     /// [designed] Where a driver gets out of `vehicle`: beside it or behind it, with nothing

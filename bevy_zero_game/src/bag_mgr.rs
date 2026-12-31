@@ -771,7 +771,11 @@ impl BagMgr {
             });
         }
         let item_cfg = configs.item_cfgs.iter().find(|i| i.id == cur.item_id);
-        if item_cfg.and_then(crate::sim::planting::seed_row).is_some() || cur.item_id == crate::sim::SUPER_DETECTOR_ID {
+        // A vehicle item is set out; `childType` 143 is what `cfg.ItemCfg` calls one.
+        if item_cfg.is_some_and(|item| item.child_type == 143)
+            || item_cfg.and_then(crate::sim::planting::seed_row).is_some()
+            || cur.item_id == crate::sim::SUPER_DETECTOR_ID
+        {
             return Some(BagUseOutcome::UsedInWorld {
                 item_id: cur.item_id,
             });

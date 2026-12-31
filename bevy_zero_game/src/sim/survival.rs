@@ -200,6 +200,9 @@ impl ServerWorld {
         if self.tables.super_mines.iter().any(|row| row.explore_id == item_id) {
             return self.use_detector(pid, item_id);
         }
+        if self.tables.vehicles.iter().any(|row| row.id == item_id) {
+            return self.place_vehicle(pid, item_id);
+        }
         if let Some(wanted) = self.supply_wanted(pid, item_id) {
             let row = self.tables.use_items.iter().find(|row| row.id == item_id).copied();
             match row {

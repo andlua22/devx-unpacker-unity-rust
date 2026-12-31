@@ -120,6 +120,11 @@ const DEFIBRILLATOR_IDS: [i32; 2] = [8, 99];
 /// Nothing moves it from the account into a bag, and the reward is not built yet.
 const WIPE_MEDAL_ID: i32 = 4;
 
+/// [designed] A motorcycle, a car, a tank and a helicopter nobody has to learn: 86300, 86001,
+/// 86013 and 86202, at a level 3 workbench. cfg has every vehicle drawing rare, and of what can
+/// be found in a match here only the airdrop crate's motorcycle is a vehicle.
+const OWN_DEFAULT_DRAWINGS: [i32; 4] = [57290, 57279, 57557, 57288];
+
 /// The ItemCfg rows named 兑换券 that no type, depot or shop row marks: the vouchers
 /// of the lobby mall (82000, 83000) and of exchanges that give only account goods.
 /// Other ExchangeItemCfg prices stay, as matches harvest and spend some of them.
@@ -515,6 +520,9 @@ impl Default for CraftContext {
 
 impl CraftContext {
     pub fn is_default(&self, drawing: &DrawingCfgEntry) -> bool {
+        if OWN_DEFAULT_DRAWINGS.contains(&drawing.id) {
+            return true;
+        }
         match self.mode {
             CraftMode::Island => drawing.is_default,
             CraftMode::Civilization => drawing.is_civi_default,

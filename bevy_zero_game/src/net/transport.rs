@@ -291,6 +291,8 @@ pub struct ServerWorld {
     /// The shortest and longest time before a broken box stands again.
     pub(crate) node_respawn_secs: [f32; 2],
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
+    /// The vehicles that a player set out, by id, with the account they are saved for.
+    pub(crate) set_out_vehicles: HashMap<u16, String>,
     pub(crate) turret_cooldowns: HashMap<u32, f32>,
     pub(crate) vehicle_fire_ticks: HashMap<(u16, u8), u32>,
     pub generator_fuels: HashMap<u32, f32>,
@@ -410,6 +412,7 @@ impl ServerWorld {
             vehicles,
             turret_cooldowns: HashMap::new(),
             vehicle_fire_ticks: HashMap::new(),
+            set_out_vehicles: HashMap::new(),
             generator_fuels: HashMap::new(),
             generator_active: HashMap::new(),
             base_power_pct: 0,
@@ -791,6 +794,7 @@ impl ServerWorld {
             self.loot_drops = Vec::new();
             self.airdrop_in = AIRDROP_INTERVAL_SECS;
             self.vehicles = crate::world_physics::generate_default_vehicles(&self.terrain);
+            self.set_out_vehicles.clear();
             self.structures.clear();
             self.detached_building_owners.clear();
             self.base_owner = None;
@@ -6179,6 +6183,58 @@ mod tests {
         let (car, hp) = (world.vehicles[0].id, world.vehicles[0].hp);
         world.damage_vehicle(DamageSource::new(DamageKind::Wreck, pid), car, hp as u16);
         assert!(world.players[&pid].pos.x - at.x < -2.0, "{}", world.players[&pid].pos - at);
+    }
+
+    #[test]
+    fn a_crafted_vehicle_item_is_set_out_and_kept_in_the_save() {
+        use crate::net::protocol::{NOTICE_CANNOT_PLACE, OP_BAG_ACTION};
+        const MOTORCYCLE: i32 = 86300;
+        let (mut world, address, pid) = world_with_player();
+        // Its drawing needs no learning, and a workbench of level 3 makes it.
+        let drawing = world.craft_catalog.drawing(57290).unwrap().clone();
+        assert_eq!(drawing.target_item_id, MOTORCYCLE);
+        assert!(!world.players[&pid].craft_context.is_locked(&drawing));
+        assert!(!world.craft_catalog.makes_account_item(&drawing));
+        world.vehicles.clear();
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.grounded, player.yaw) = (true, 0.0);
+        let at = player.pos;
+        world.structures = vec![structure(7, pid, BuildPieceKind::Workbench, 3, at + Vec3::X * 2.0)];
+        for material in &drawing.material {
+            set_items(&mut world, pid, material.item_id, material.num);
+        }
+        assert!(accepted(world.apply_craft_request(&address, 1, drawing.id, 1, 7)));
+        world.step_and_build_snapshots(f32::from(u8::try_from(drawing.need_time).unwrap()) + 0.1);
+        assert_eq!(held(&world, pid, MOTORCYCLE), 1);
+        world.structures.clear();
+        set_items(&mut world, pid, MOTORCYCLE, 2);
+        let set_out = |world: &mut ServerWorld| {
+            world.pending_notices.clear();
+            world.apply_world_op(&address, OP_BAG_ACTION, MOTORCYCLE as u32, BagAction::Use as u8, 1, [0.0; 3]);
+            (world.vehicles.len(), held(world, pid, MOTORCYCLE))
+        };
+        // Not into a wall ahead, which is said.
+        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 2.0)];
+        assert_eq!(set_out(&mut world), (0, 2));
+        assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)]);
+        world.structures.clear();
+        assert_eq!(set_out(&mut world), (1, 1));
+        let bike = world.vehicles[0].clone();
+        assert_eq!((bike.cfg_id, bike.hp), (MOTORCYCLE, bike.max_hp));
+        assert!(bike.pos.z > at.z + 1.5 && (bike.pos.x - at.x).abs() < 1e-3, "{}", bike.pos - at);
+        // Not onto the first one.
+        assert_eq!(set_out(&mut world), (1, 1));
+        // The save has it, and restoring puts it back once.
+        world.vehicles[0].hp = 40;
+        let save = world.export_saved_base(pid);
+        assert_eq!(save.deployed_vehicles.len(), 1);
+        world.vehicles.clear();
+        world.import_saved_base(&save).unwrap();
+        world.import_saved_base(&save).unwrap();
+        assert_eq!(world.vehicles.iter().map(|v| (v.cfg_id, v.hp, v.pos)).collect::<Vec<_>>(), [(MOTORCYCLE, 40, bike.pos)]);
+        // A wreck is not kept.
+        world.vehicles[0].hp = 0;
+        assert!(world.export_saved_base(pid).deployed_vehicles.is_empty());
     }
 
     #[test]

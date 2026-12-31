@@ -249,7 +249,7 @@ impl ServerWorld {
 
     /// Where the player stands if it can build now: alive, on its feet and not in water or a
     /// vehicle.
-    fn builder_pos(&self, pid: u16) -> Option<Vec3> {
+    pub(crate) fn builder_pos(&self, pid: u16) -> Option<Vec3> {
         let p = self.players.get(&pid)?;
         let busy = p.hp == 0
             || p.prone
@@ -656,8 +656,7 @@ impl ServerWorld {
             craft_queue: p.map_or_else(CraftQueue::default, |player| player.craft_queue.clone()),
             learned_drawings: p.map_or_else(Default::default, |player| player.craft_context.learned_drawings.clone()),
             player: p.map_or_else(Default::default, |player| player.kept_now()),
-            // No session sets vehicles out yet.
-            deployed_vehicles: Vec::new(),
+            deployed_vehicles: p.map_or_else(Vec::new, |player| self.saved_vehicles(&player.account_name)),
             plants: p.map_or_else(Vec::new, |player| {
                 self.plants
                     .iter()
@@ -886,6 +885,7 @@ impl ServerWorld {
         }
         if let Some(owner) = &save.owner_key {
             self.restore_plants(&owner.account_name, &save.plants);
+            self.restore_vehicles(&owner.account_name, &save.deployed_vehicles);
         }
         self.restore_super_ores(&save.super_ores);
         if let Some(owner) = &save.owner_key {
