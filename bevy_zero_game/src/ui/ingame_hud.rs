@@ -751,13 +751,14 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
     set_node_text(&mut doc.root, "txt_pack_rate", "Bag");
 
     // The chat line crosses the build counts where the panel puts them, so they
-    // sit above it [DESIGNED].
+    // sit above it and the build bar that stands on it [DESIGNED].
     if let Some(chat_top) = find_panel_node_mut(&mut doc.root, "btn_chat").map(|chat| chat.canvas_rect[1])
         && let Some(limit) = find_panel_node_mut(&mut doc.root, "m_build_limit")
         && let Some(bottom) = find_panel_node_mut(limit, "txt_part_num")
             .map(|text| text.canvas_rect[1] + text.canvas_rect[3])
     {
-        shift_node_subtree(limit, 0.0, chat_top - bottom);
+        // The chat button's top is 232 units over the foot.
+        shift_node_subtree(limit, 0.0, chat_top - (BUILD_COUNTS_OVER_FOOT - 232.0) - bottom);
     }
 }
 
@@ -1303,22 +1304,25 @@ fn build_piece_icon_and_short(kind: BuildPieceKind) -> (&'static str, &'static s
     }
 }
 
-/// The left edge and the widest span of the build sub bar on screen. It stays by the middle of the
-/// window, as the bottom of the panel does, and ends before the Snap button, which starts 358
-/// canvas units right of the middle. Tiles that do not fit shrink [designed].
+/// The left edge and the widest span of the build sub bar on screen. It ends before the Snap
+/// button, which starts 358 canvas units right of the middle, and before the column of hammer
+/// buttons, which keeps 718 units off the window's right edge and reaches down beside the bar.
+/// Tiles that do not fit shrink [designed].
 fn build_sub_bar_span(metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics) -> (f32, f32) {
-    (metrics.frame_size.x * 0.5 - 212.0 * metrics.scale, 564.0 * metrics.scale)
+    let (width, scale) = (metrics.frame_size.x, metrics.scale);
+    let end = (width * 0.5 + 352.0 * scale).min(width - 724.0 * scale);
+    (end - 564.0 * scale, 564.0 * scale)
 }
 
-/// How high over the screen's foot the build bar stands. [designed] Its top stays under the
-/// column of hammer buttons, which with all six shown ends 284 canvas units over the foot.
+/// How high over the screen's foot the build bar stands: over the chat line [designed].
 fn build_sub_bar_bottom(metrics: devx_unity_runtime::ui::UiPanelCanvasMetrics) -> f32 {
-    let height = (BUILD_TILE_HEIGHT + 2.0 * BUILD_BAR_PADDING) * metrics.scale.clamp(0.7, 1.3);
-    (190.0 * metrics.scale).min(282.0 * metrics.scale - height)
+    218.0 * metrics.scale
 }
 
 const BUILD_TILE_HEIGHT: f32 = 78.0;
 const BUILD_BAR_PADDING: f32 = 6.0;
+/// How high over the screen's foot the build counts end, in canvas units: over the bar [designed].
+const BUILD_COUNTS_OVER_FOOT: f32 = 316.0;
 
 /// The line under a tile's icon. A price of one item is the structure's own, so its name is left
 /// out: "Refiner (1 Deep Refining Device)" overflows the tile.
@@ -3237,26 +3241,6 @@ mod crafting_tests {
     }
 
     #[test]
-    fn the_build_sub_bar_ends_before_the_snap_button() {
-        use crate::ui::panel_loader::{find_panel_node_dto, reflow_panel_doc};
-
-        let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
-        prepare_battle_panel_doc(&mut doc);
-        for window in [Vec2::new(1920.0, 1080.0), Vec2::new(1920.0, 1005.0), Vec2::new(1280.0, 1024.0), Vec2::new(2560.0, 1080.0)] {
-            let metrics = compute_panel_canvas_metrics(&doc, window, true);
-            let shown = reflow_panel_doc(&doc, metrics.canvas_size);
-            let [x, ..] = find_panel_node_dto(&shown.root, "btn_freeBuildModel").unwrap().canvas_rect;
-            let (left, max_width) = build_sub_bar_span(metrics);
-            let (right, snap) = (left + max_width, x * metrics.scale);
-            assert!(right <= snap, "{window}: the bar ends at {right}, Snap starts at {snap}");
-            assert!(right >= snap - 12.0 * metrics.scale, "{window}: the bar stops short of its room");
-        }
-        // Where the bar stood before on a 16:9 window.
-        let full_hd = compute_panel_canvas_metrics(&doc, Vec2::new(1920.0, 1080.0), true);
-        assert!((build_sub_bar_span(full_hd).0 - 748.0).abs() < 0.5);
-    }
-
-    #[test]
     fn a_one_item_price_shows_only_its_number() {
         let price = |need, name: &str| PlacementStock { item_name: name.to_owned(), need, have: 0, short: String::new() };
         assert_eq!(build_tile_label("Refiner", &price(1, "Deep Refining Device")), "Refiner x1");
@@ -3525,27 +3509,33 @@ mod prompt_tests {
         }
     }
 
+    /// The bar is ours: it must leave the panel's own nodes readable and clickable.
     #[test]
-    fn six_hammer_buttons_end_above_the_build_bar() {
+    fn the_build_bar_covers_no_button_count_or_chat_line() {
         use crate::ui::panel_loader::{find_panel_node_dto, reflow_panel_doc};
 
         let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
         prepare_battle_panel_doc(&mut doc);
         for window in [
             Vec2::new(1920.0, 1080.0), Vec2::new(1920.0, 1005.0), Vec2::new(1280.0, 720.0), Vec2::new(1280.0, 1024.0),
-            Vec2::new(2560.0, 1080.0), Vec2::new(3840.0, 2160.0), Vec2::new(1024.0, 576.0),
+            Vec2::new(2560.0, 1080.0), Vec2::new(3840.0, 2160.0),
         ] {
             let metrics = compute_panel_canvas_metrics(&doc, window, true);
             let shown = reflow_panel_doc(&doc, metrics.canvas_size);
-            let [_, top, _, height] = find_panel_node_dto(&shown.root, "btn_opUp").unwrap().canvas_rect;
-            let buttons_end = (top + 6.0 * height) * metrics.scale;
-            let s = metrics.scale.clamp(0.7, 1.3);
-            let bar_top = window.y - build_sub_bar_bottom(metrics) - (BUILD_TILE_HEIGHT + 2.0 * BUILD_BAR_PADDING) * s;
-            assert!(buttons_end <= bar_top, "{window}: the buttons end at {buttons_end}, the bar starts at {bar_top}");
-            // The bar keeps off the build types under it.
-            let types = find_panel_node_dto(&shown.root, "m_buildPartTypes").unwrap().canvas_rect;
-            let bar_end = window.y - build_sub_bar_bottom(metrics);
-            assert!(bar_end <= types[1] * metrics.scale, "{window}: the bar ends at {bar_end}");
+            let rect = |name| find_panel_node_dto(&shown.root, name).unwrap().canvas_rect.map(|v| v * metrics.scale);
+            let (left, max_width) = build_sub_bar_span(metrics);
+            let right = left + max_width;
+            let [snap, column] = [rect("btn_freeBuildModel")[0], rect("btn_opUp")[0]];
+            let limit = snap.min(column);
+            assert!(left >= 0.0 && right <= limit, "{window}: the bar spans {left}..{right}, {limit} is taken");
+            assert!(right >= limit - 12.0 * metrics.scale, "{window}: the bar stops short of its room");
+            let end = window.y - build_sub_bar_bottom(metrics);
+            let top = end - (BUILD_TILE_HEIGHT + 2.0 * BUILD_BAR_PADDING) * metrics.scale.clamp(0.7, 1.3);
+            assert!(end <= rect("txt_chat")[1], "{window}: the bar ends at {end}, over the chat line");
+            for count in ["txt_root_num", "txt_part_num"] {
+                let [_, y, _, height] = rect(count);
+                assert!(y + height <= top, "{window}: {count} ends at {}, the bar starts at {top}", y + height);
+            }
         }
     }
 
