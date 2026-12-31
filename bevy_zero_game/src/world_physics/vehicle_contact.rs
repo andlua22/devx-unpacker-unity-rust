@@ -206,10 +206,10 @@ pub(super) fn parking_site(terrain: &TerrainColliderGrid, kind: VehicleKind, pre
         let mut previous_y = height;
         let mut distance = -half.z;
         while distance <= half.z + 9.0 {
-            let mut probe = point + forward * distance;
+            let probe = point + forward * distance;
             let (floor, normal) = terrain.sample_height_and_normal(probe.x, probe.y)?;
             if floor < terrain.water_surface_y(probe) + 0.15 || normal.y < 0.74 || (floor - previous_y).abs() > 1.35 { return None; }
-            if terrain.resolve_static_circle_xz(&mut probe.x, &mut probe.y, clearance_r, floor + wheel_clear_y, floor + 2.0 * half.y)
+            if terrain.static_circle_blocked(probe, clearance_r, floor + wheel_clear_y, floor + 2.0 * half.y)
                 || terrain.sample_static_deck_y(probe.x, probe.y, floor + half.y * 2.0).is_some_and(|deck| deck > floor + wheel_clear_y) { return None; }
             previous_y = floor;
             distance += 1.5;

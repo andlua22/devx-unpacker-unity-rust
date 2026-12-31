@@ -192,7 +192,7 @@ impl MapSceneObjectsDb {
         self.instances.iter().filter(|instance| instance.flags != 0).filter_map(|instance| {
             let index = usize::from(instance.prefab_idx);
             let prefab = self.prefabs.get(index)?;
-            Some(SceneCollider::new(meshes[index].clone(), instance, prefab.local_min, prefab.local_max))
+            Some(SceneCollider::new(meshes[index].clone(), instance, prefab.local_min, prefab.local_max).with_prefab_name(&prefab.stem))
         }).collect()
     }
 }

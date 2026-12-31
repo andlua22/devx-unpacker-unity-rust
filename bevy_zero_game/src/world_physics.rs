@@ -1341,13 +1341,23 @@ impl TerrainColliderGrid {
     /// Samples the highest walkable static monument deck/pier/bridge/roof beneath `(x, z)`
     /// up to `max_step_y` so players & ground vehicles walk onto docks and platforms seamlessly.
     pub fn sample_static_deck_y(&self, x: f32, z: f32, max_step_y: f32) -> Option<f32> {
+        self.highest_static_floor(x, z, max_step_y, |_| true)
+    }
+
+    /// The same, of rocks alone.
+    fn sample_rock_floor_y(&self, x: f32, z: f32, max_step_y: f32) -> Option<f32> {
+        self.highest_static_floor(x, z, max_step_y, SceneCollider::is_rock)
+    }
+
+    fn highest_static_floor(&self, x: f32, z: f32, max_step_y: f32, counts: impl Fn(&SceneCollider) -> bool) -> Option<f32> {
         let gx = (x / TERRAIN_CELL_SIZE).floor() as i32;
         let gz = (z / TERRAIN_CELL_SIZE).floor() as i32;
         let indices = self.static_cells.get(&(gx, gz))?;
         let mut best: Option<f32> = None;
         for &idx in indices {
             let b = &self.static_colliders[idx];
-            if let Some(top_y) = b.top_walkable_y(x, z, max_step_y)
+            if counts(b)
+                && let Some(top_y) = b.top_walkable_y(x, z, max_step_y)
                 && best.is_none_or(|by| top_y > by)
             {
                 best = Some(top_y);
@@ -1356,7 +1366,8 @@ impl TerrainColliderGrid {
         best
     }
 
-    /// Pushes a horizontal circle `(px, pz, radius)` out of nearby solid monument walls & boulders.
+    /// Pushes a moving circle `(px, pz, radius)` out of nearby solid monument walls
+    /// & boulders. A rock pushes from outside only.
     pub fn resolve_static_circle_xz(
         &self,
         px: &mut f32,
@@ -1364,6 +1375,25 @@ impl TerrainColliderGrid {
         radius: f32,
         min_y: f32,
         max_y: f32,
+    ) -> bool {
+        self.push_static_circle(px, pz, radius, min_y, max_y, true)
+    }
+
+    /// Whether something stands where a thing is to be put. Every face counts from
+    /// both sides here, so a place inside a rock is taken.
+    pub fn static_circle_blocked(&self, mut point: Vec2, radius: f32, min_y: f32, max_y: f32) -> bool {
+        self.push_static_circle(&mut point.x, &mut point.y, radius, min_y, max_y, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_static_circle(
+        &self,
+        px: &mut f32,
+        pz: &mut f32,
+        radius: f32,
+        min_y: f32,
+        max_y: f32,
+        from_outside_only: bool,
     ) -> bool {
         if self.static_colliders.is_empty() {
             return false;
@@ -1379,7 +1409,7 @@ impl TerrainColliderGrid {
                 for &idx in indices {
                     if tested.contains(&idx) { continue; }
                     tested.push(idx);
-                    if self.static_colliders[idx].push_out_circle_xz(px, pz, radius, min_y, max_y) {
+                    if self.static_colliders[idx].push_out_circle_xz(px, pz, radius, min_y, max_y, from_outside_only) {
                         hit_any = true;
                     }
                 }
@@ -1770,14 +1800,25 @@ pub fn step_player_kinematics<'a>(
 
     let walk_distance = movement.length() * dt;
     let step_up = if *grounded { 0.4 + walk_distance } else { 0.02 };
+    // [designed] A player in the air finds a rock's face under him from as far below
+    // it as a walking one steps up: a rock pushes from outside only, so one whose face
+    // he passed would take him in. Terrain and buildings keep the lower reach.
+    let rock_reach = (!*grounded).then_some(start.y + 0.4 + walk_distance);
+    // The floor at a spot, how high it was looked for, and whether only the longer
+    // reach for rocks found it.
     let floor_at = |x, z| {
-        sample_surface_height(terrain, structures, x, z, start.y + step_up)
+        let reach = start.y + step_up;
+        let floor = sample_surface_height(terrain, structures, x, z, reach);
+        match rock_reach.and_then(|high| terrain.sample_rock_floor_y(x, z, high).map(|rock| (rock, high))) {
+            Some((rock, high)) if rock > floor.max(reach) => (rock, high, true),
+            _ => (floor, reach, false),
+        }
     };
-    let mut floor_y = floor_at(pos.x, pos.z);
-    if floor_y > start.y + step_up && floor_at(start.x, start.z) < floor_y {
+    let (mut floor_y, reach, mut rock_above) = floor_at(pos.x, pos.z);
+    if floor_y > reach && floor_at(start.x, start.z).0 < floor_y {
         pos.x = start.x;
         pos.z = start.z;
-        floor_y = floor_at(pos.x, pos.z);
+        (floor_y, _, rock_above) = floor_at(pos.x, pos.z);
     }
     let actual_motion = ((pos.xz() - start.xz()) / dt).clamp_length_max(movement.length());
     velocity.x = actual_motion.x;
@@ -1801,9 +1842,13 @@ pub fn step_player_kinematics<'a>(
     pos.y += (initial_vy + velocity.y) * 0.5 * dt;
 
     let step_down = *grounded && !jumping && start.y - floor_y <= (0.65 * walk_distance).min(0.18);
-    *grounded = pos.y <= floor_y || (step_down && velocity.y <= 0.0);
-    if *grounded {
+    let on_floor = pos.y <= floor_y || (step_down && velocity.y <= 0.0);
+    // A rock face that comes up under a rising player lifts him and does not end his jump.
+    *grounded = on_floor && !(rock_above && velocity.y > 0.0);
+    if on_floor {
         pos.y = floor_y;
+    }
+    if *grounded {
         velocity.y = 0.0;
     }
 }
@@ -2718,8 +2763,7 @@ fn boss_site(terrain: &TerrainColliderGrid, toward: Vec2, distance: f32, clear: 
     let dry_floor = |point: Vec2| {
         let (height, normal) = terrain.sample_height_and_normal(point.x, point.y)?;
         let dry = height > terrain.water_surface_y(point) + 0.4;
-        let mut pushed = point;
-        let blocked = terrain.resolve_static_circle_xz(&mut pushed.x, &mut pushed.y, 2.0, height + 0.5, height + 5.0)
+        let blocked = terrain.static_circle_blocked(point, 2.0, height + 0.5, height + 5.0)
             || terrain.sample_static_deck_y(point.x, point.y, height + 6.0).is_some_and(|deck| deck > height + 0.5);
         (dry && normal.y >= 0.76 && !blocked).then_some(height)
     };
@@ -5313,5 +5357,159 @@ mod tests {
             }
         }
         assert!(saw_impact, "ramming solid wall at 14 m/s must emit WallOrObstacle impact");
+    }
+
+    /// A closed convex rock between two rings of `sides` corners, its faces wound to
+    /// look outwards.
+    fn shell(sides: usize, (low_radius, low): (f32, f32), (high_radius, high): (f32, f32)) -> Vec<[Vec3; 3]> {
+        let ring = |radius: f32, y: f32, i: usize| {
+            let angle = (i as f32 + 0.5) * std::f32::consts::TAU / sides as f32;
+            Vec3::new(radius * angle.cos(), y, radius * angle.sin())
+        };
+        let mut faces = Vec::new();
+        for i in 0..sides {
+            let (a, b) = (ring(low_radius, low, i), ring(low_radius, low, i + 1));
+            let (c, d) = (ring(high_radius, high, i), ring(high_radius, high, i + 1));
+            faces.extend([[a, c, b], [b, c, d], [Vec3::Y * high, d, c], [Vec3::Y * low, a, b]]);
+        }
+        faces
+    }
+
+    fn within(shell: &[[Vec3; 3]], point: Vec3) -> bool {
+        shell.iter().all(|&[a, b, c]| (b - a).cross(c - a).dot(point - a) < -1e-3)
+    }
+
+    fn rock_world(colliders: Vec<SceneCollider>) -> TerrainColliderGrid {
+        let mut grid = TerrainColliderGrid::flat_for_tests(0.0);
+        // Dry land.
+        grid.sea_level_y = -100.0;
+        grid.set_static_colliders(colliders);
+        grid
+    }
+
+    fn solid(faces: Vec<[Vec3; 3]>, name: &str) -> SceneCollider {
+        SceneCollider::fixture(faces, Vec3::ZERO, Quat::IDENTITY, crate::scene_objects::SCENE_OBJ_FLAG_SOLID_WALL).with_prefab_name(name)
+    }
+
+    /// Walks a player from `from` along `heading`, jumping at the given tick and again
+    /// every 27 ticks, and hands each tick's feet and footing to `seen`.
+    fn wander(grid: &TerrainColliderGrid, from: Vec3, heading: Vec2, speed: f32, jump_at: Option<u32>, ticks: u32, mut seen: impl FnMut(Vec3, bool)) -> Vec3 {
+        let (mut pos, mut velocity, mut grounded) = (from, Vec3::ZERO, true);
+        for tick in 0..ticks {
+            let jump = jump_at.is_some_and(|first| tick % 27 == first);
+            step_player_kinematics(grid, &[], &[], &mut pos, heading, &mut velocity, &mut grounded, jump, false, speed, 1.0 / 30.0);
+            seen(pos, grounded);
+        }
+        pos
+    }
+
+    /// Every walk and jump at the rock from eight sides: how many ticks a standing
+    /// player had his chest or head in it, and the highest he stood.
+    fn assault(grid: &TerrainColliderGrid, rock: &[[Vec3; 3]]) -> (u32, f32) {
+        let (mut ticks_inside, mut highest) = (0, 0.0_f32);
+        for side in 0..8 {
+            let angle = side as f32 * std::f32::consts::TAU / 8.0 + 0.11;
+            let away = Vec2::from_angle(angle);
+            for speed in [5.0, 6.3] {
+                for jump_at in [None, Some(0), Some(4), Some(9), Some(14), Some(19)] {
+                    for aside in [0.0, 0.7] {
+                        let from = away * 6.0 + away.perp() * aside;
+                        wander(grid, Vec3::new(from.x, 0.0, from.y), -away, speed, jump_at, 75, |pos, grounded| {
+                            if !grounded { return; }
+                            highest = highest.max(pos.y);
+                            ticks_inside += u32::from(within(rock, pos + Vec3::Y) || within(rock, pos + Vec3::Y * 1.6));
+                        });
+                    }
+                }
+            }
+        }
+        (ticks_inside, highest)
+    }
+
+    #[test]
+    fn no_walk_or_jump_at_a_rock_ends_inside_it() {
+        // A 45 degree mound, a sheer boulder just too tall to jump from the ground,
+        // and a flank that begins above the chest.
+        let mound = shell(8, (4.0, -0.01), (1.0, 2.76));
+        let boulder = shell(4, (2.26, -0.5), (2.26, 1.45));
+        let flank = shell(8, (2.45, 1.5), (1.0, 4.0));
+        for (name, rock, top) in [("mound", mound, Some(2.76)), ("boulder", boulder, Some(1.45)), ("flank", flank, None)] {
+            let grid = rock_world(vec![solid(rock.clone(), "rock_test")]);
+            let (ticks_inside, highest) = assault(&grid, &rock);
+            assert_eq!(ticks_inside, 0, "{name}");
+            if let Some(top) = top {
+                assert!((highest - top).abs() < 0.01, "{name}: stood at most {highest} of {top}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_player_inside_a_rock_walks_out_of_it() {
+        let rock = shell(8, (3.0, -0.3), (2.0, 2.5));
+        let grid = rock_world(vec![solid(rock.clone(), "stone_test")]);
+        for side in 0..8 {
+            let heading = Vec2::from_angle(side as f32 * std::f32::consts::TAU / 8.0);
+            let end = wander(&grid, Vec3::ZERO, heading, 5.0, None, 60, |_, _| {});
+            assert!(end.xz().length() > 3.5 && !within(&rock, end + Vec3::Y), "side {side}: {end}");
+        }
+        // The same rock mirrored pushes from outside still.
+        let mirrored = SceneCollider::scaled_fixture(rock.clone(), Vec3::ZERO, Quat::IDENTITY,
+            Vec3::new(-1.0, 1.0, 1.0), crate::scene_objects::SCENE_OBJ_FLAG_SOLID_WALL).with_prefab_name("sg_rock_test");
+        let grid = rock_world(vec![mirrored]);
+        let stopped = wander(&grid, Vec3::new(-6.0, 0.0, 0.0), Vec2::X, 5.0, None, 60, |_, _| {});
+        assert!(stopped.x < -2.5, "walked into the mirrored rock: {stopped}");
+        let out = wander(&grid, Vec3::ZERO, Vec2::X, 5.0, None, 60, |_, _| {});
+        assert!(out.x > 3.5, "shut inside the mirrored rock: {out}");
+    }
+
+    #[test]
+    fn a_building_wall_blocks_from_both_sides_and_its_deck_is_no_easier_to_reach() {
+        use crate::scene_objects::SCENE_OBJ_FLAG_WALKABLE_DECK;
+        let wall = quad(Vec3::new(2.0, 0.0, -5.0), Vec3::Z * 10.0, Vec3::Y * 4.0).to_vec();
+        let grid = rock_world(vec![solid(wall, "building_test")]);
+        for (from, heading) in [(0.0, Vec2::X), (4.0, Vec2::NEG_X)] {
+            let end = wander(&grid, Vec3::new(from, 0.0, 0.0), heading, 5.0, Some(3), 60, |_, _| {});
+            assert!((end.x - 2.0) * (from - 2.0) > 0.0, "through the wall from {from}: {end}");
+        }
+        // A deck 1.6 m up is past a jump from under it; a rock's face there is not.
+        let deck = quad(Vec3::new(-2.0, 1.6, -2.0), Vec3::Z * 4.0, Vec3::X * 4.0).to_vec();
+        for (name, reached) in [("building_test", false), ("rock_test", true)] {
+            let grid = rock_world(vec![SceneCollider::fixture(deck.clone(), Vec3::ZERO, Quat::IDENTITY,
+                SCENE_OBJ_FLAG_WALKABLE_DECK).with_prefab_name(name)]);
+            let end = wander(&grid, Vec3::ZERO, Vec2::ZERO, 5.0, Some(0), 26, |_, _| {});
+            assert_eq!((end.y - 1.6).abs() < 0.01, reached, "{name}: {end}");
+        }
+    }
+
+    #[test]
+    fn a_vehicle_is_stopped_by_a_rock_and_drives_out_of_one() {
+        let (mut grid, car) = road_and_jeep();
+        let rock = shell(4, (4.24, -0.5), (4.24, 3.0));
+        grid.set_static_colliders(vec![SceneCollider::fixture(rock, car.pos + Vec3::Z * 9.0, Quat::IDENTITY,
+            crate::scene_objects::SCENE_OBJ_FLAG_SOLID_WALL).with_prefab_name("rock_test")]);
+        let drive = VehicleDriveInput { throttle: 1.0, ..default() };
+        let mut outside = car.clone();
+        for _ in 0..90 {
+            step_vehicle_kinematics(&grid, &[], &mut outside, drive, 1.0 / 30.0);
+        }
+        // The near face is 6 m ahead.
+        assert!(outside.pos.z < 6.0, "drove into the rock: {}", outside.pos);
+        let mut inside = car.clone();
+        inside.pos.z = 9.0;
+        for _ in 0..90 {
+            step_vehicle_kinematics(&grid, &[], &mut inside, drive, 1.0 / 30.0);
+        }
+        assert!(inside.pos.z > 14.0, "shut inside the rock: {}", inside.pos);
+    }
+
+    #[test]
+    fn a_place_inside_a_rock_is_still_taken() {
+        let grid = rock_world(vec![solid(shell(4, (4.24, -0.5), (4.24, 3.0)), "green rock_test")]);
+        let near_a_face = Vec2::new(2.5, 0.0);
+        let mut pushed = near_a_face;
+        assert!(!grid.resolve_static_circle_xz(&mut pushed.x, &mut pushed.y, 1.0, 0.4, 2.0), "held inside: {pushed}");
+        assert!(grid.static_circle_blocked(near_a_face, 1.0, 0.4, 2.0));
+        assert!(grid.static_circle_blocked(Vec2::new(3.5, 0.0), 1.0, 0.4, 2.0));
+        assert!(!grid.static_circle_blocked(Vec2::new(8.0, 0.0), 1.0, 0.4, 2.0));
     }
 }
