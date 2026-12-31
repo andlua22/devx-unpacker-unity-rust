@@ -86,7 +86,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was.
-pub const PROTOCOL_VERSION: u16 = 19;
+pub const PROTOCOL_VERSION: u16 = 20;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -378,6 +378,8 @@ pub const OP_HIT_PLANT: u8 = 30;
 pub const OP_DRINK: u8 = 31;
 /// Stops the item in use.
 pub const OP_CANCEL_USE: u8 = 32;
+/// The dodge roll.
+pub const OP_ROLL: u8 = 33;
 
 /// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
 pub const MAX_SYNC_EFFECTS: usize = 8;
@@ -521,6 +523,11 @@ pub const NOTICE_SUPER_ORE_MADE: u8 = 10;
 pub const NOTICE_NO_ORE_FOR_DETECTOR: u8 = 11;
 /// `Notice` code: an upgrade or a repair found too few materials in the bag.
 pub const NOTICE_NOT_ENOUGH_MATERIALS: u8 = 12;
+/// `Notice` codes of a refused roll: in the water; the skill is cooling down; too hungry, `arg`
+/// is the hunger one costs.
+pub const NOTICE_ROLL_UNDER_WATER: u8 = 13;
+pub const NOTICE_SKILL_COOLING: u8 = 14;
+pub const NOTICE_ROLL_NO_HUNGER: u8 = 15;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]
@@ -3191,7 +3198,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v19, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v20, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

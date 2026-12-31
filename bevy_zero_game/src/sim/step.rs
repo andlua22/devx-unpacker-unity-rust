@@ -88,6 +88,7 @@ impl ServerWorld {
             protocol::OP_HIT_PLANT => self.op_hit_plant(pid, target_id, pos),
             protocol::OP_DRINK => self.op_drink(pid),
             protocol::OP_CANCEL_USE => self.op_cancel_use(pid),
+            protocol::OP_ROLL => self.op_roll(pid),
             protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id, param_a),
             protocol::OP_REFUEL_OR_TOGGLE_POWER => self.op_refuel_or_toggle_power(pid, target_id),
             protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid, target_id),
@@ -122,6 +123,7 @@ impl ServerWorld {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
         self.step_uses(dt);
+        self.step_rolls(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
             rebind_smelting(
                 &self.craft_catalog,
@@ -163,6 +165,7 @@ impl ServerWorld {
             .iter()
             .filter_map(|v| (v.driver_id != 0).then_some(v.driver_id))
             .collect();
+        let (_, _, roll_speed) = crate::sim::roll::roll_numbers(&self.tables);
         let mut falls = Vec::new();
         for player in self.players.values_mut() {
             if player.is_bot {
@@ -219,6 +222,12 @@ impl ServerWorld {
                     PLAYER_MOVE_SPEED * stand_factor * aim
                 } * using.unwrap_or(1.0);
                 let jump = std::mem::take(&mut player.jump_pressed);
+                // `RollingState` sets the velocity outright, along the way the roll began.
+                let rolling = player.roll.rolling();
+                let (wish, speed) = if rolling { (player.roll.dir, roll_speed) } else { (player.wish_xz, speed) };
+                if rolling {
+                    (player.velocity.x, player.velocity.z) = (wish.x * speed, wish.y * speed);
+                }
                 // The fall goes on only if nothing else has moved the player since.
                 let fall_top = match player.fall.take() {
                     Some((at, top)) if at == player.pos => top,
@@ -229,14 +238,21 @@ impl ServerWorld {
                     &self.structures,
                     self.nodes.near(player.pos.xz(), 2.0),
                     &mut player.pos,
-                    player.wish_xz,
+                    wish,
                     &mut player.velocity,
                     &mut player.grounded,
-                    jump || (swimming && player.ascend_held),
-                    player.descend,
+                    !rolling && (jump || (swimming && player.ascend_held)),
+                    !rolling && player.descend,
                     speed,
                     dt,
                 );
+                if rolling {
+                    player.roll.left -= dt;
+                    // Half a tick of slack, so that the roll ends on its tick, where it stops.
+                    if player.roll.left <= dt * 0.5 {
+                        (player.roll.left, player.velocity.x, player.velocity.z) = (0.0, 0.0, 0.0);
+                    }
+                }
                 let depth = self.terrain.water_depth(player.pos);
                 let fall_top = fall_top.max(player.pos.y);
                 let held_by_water = depth >= FALL_SAFE_WATER_DEPTH

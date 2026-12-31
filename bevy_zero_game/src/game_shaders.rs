@@ -315,10 +315,10 @@ impl UiMaterial for ScopeLensUiMaterial {
     }
 }
 
-/// A ring picture that is filled around: the time left of an item in use.
+/// A picture that is filled around: the time left of an item in use or of a cooldown.
 #[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
 pub struct RadialFillUiMaterial {
-    /// `x` is the part shown.
+    /// `x` is the part shown, `y` the turn it starts at, from the top.
     #[uniform(0)]
     pub fill: Vec4,
     #[texture(1)]

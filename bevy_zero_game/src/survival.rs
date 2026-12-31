@@ -166,6 +166,11 @@ pub struct SurvivalSessionState {
     pub use_total: f32,
     /// The Cancel button was pressed.
     pub use_cancel_asked: bool,
+    /// Seconds until the next dodge roll, as the server says, and whether one is under way.
+    pub roll_cooldown: f32,
+    pub rolling: bool,
+    /// The skill button was pressed.
+    pub roll_asked: bool,
     /// The hunger warning was given and the player has not eaten since.
     pub told_hungry: bool,
     pub hp_seen: u16,
@@ -250,6 +255,9 @@ impl Default for SurvivalSessionState {
             use_left: 0.0,
             use_total: 0.0,
             use_cancel_asked: false,
+            roll_cooldown: 0.0,
+            rolling: false,
+            roll_asked: false,
             told_hungry: false,
             hp_seen: 0,
             hunger: 100.0,
@@ -278,7 +286,7 @@ impl SurvivalSessionState {
 
     /// The hands are taken up, so nothing is held in them.
     pub fn hands_busy(&self) -> bool {
-        self.drink_secs > 0.0 || self.using_item != 0
+        self.drink_secs > 0.0 || self.using_item != 0 || self.rolling
     }
 
     /// A screen is up that stops the player from moving, firing and building.

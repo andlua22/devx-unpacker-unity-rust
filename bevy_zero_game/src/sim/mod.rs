@@ -10,6 +10,7 @@ pub(crate) mod ids;
 pub(crate) mod loot;
 pub(crate) mod monsters;
 pub(crate) mod planting;
+pub(crate) mod roll;
 pub(crate) mod step;
 pub(crate) mod survival;
 pub(crate) mod tables;
@@ -236,6 +237,7 @@ impl ServerWorld {
         player.thirst = self.combat_consts.needs.thirst_start;
         player.vitals = survival::Vitals::default();
         player.using = None;
+        player.roll = roll::Roll::default();
         if reset_velocity {
             player.velocity = Vec3::ZERO;
         }

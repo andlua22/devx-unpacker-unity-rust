@@ -261,6 +261,7 @@ impl Plugin for InGameHudPlugin {
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
                     super::use_time::update,
+                    super::skill_button::update,
                     (
                         object_menu::open_and_shut_object_menu,
                         object_menu::click_object_menu,
@@ -484,6 +485,7 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
         "btn_freeBuildModel".to_owned(),
         "btn_kaijing".to_owned(),
         "btn_drinkWater".to_owned(),
+        "btn_skill".to_owned(),
         "m_reneng".to_owned(),
         "btn_setting".to_owned(),
         "m_Item1".to_owned(),
@@ -542,6 +544,38 @@ fn name_build_categories(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
     }
 }
 
+/// Hides everything under `node` that is not `keep`, a child of it or on the way to it; says
+/// whether `node` leads to it.
+fn keep_only(node: &mut UiPanelNodeDto, keep: &str) -> bool {
+    if node.name == keep {
+        return true;
+    }
+    let mut leads = false;
+    for child in &mut node.children {
+        if keep_only(child, keep) {
+            leads = true;
+        } else {
+            child.active_self = false;
+        }
+    }
+    leads
+}
+
+/// Puts the key of the roll under its button, in the words of its cooldown number.
+fn name_the_roll_key(button: &mut UiPanelNodeDto) {
+    let Some(mut key) = find_panel_node_mut(button, "txt_skillCD").map(|node| node.clone()) else {
+        return;
+    };
+    key.name = "txt_skillKey".into();
+    let [x, y, w, h] = button.canvas_rect;
+    key.canvas_rect = [x, y + h - 8.0, w, 28.0];
+    key.canvas_render_rect = Some(key.canvas_rect);
+    if let Some(UiPanelGraphicDto::Text { ref mut text, ref mut font_size, .. }) = key.graphic {
+        (*text, *font_size) = ("X".to_owned(), 24.0);
+    }
+    button.children.push(key);
+}
+
 /// Puts the words of the drink hint and of the warmth tooltip in the game's language, and the
 /// bound key where the prefab has a stand-in.
 fn name_needs_nodes(doc: &mut UiPanelDoc, l10n: &LocalizationDb, key: &str) {
@@ -578,13 +612,21 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
             button.widget_kind = Some("Button".into());
         }
     }
+    // Of the touch controls on the right, only the roll's button is for a mouse too.
+    if let Some(shoot) = find_panel_node_mut(&mut doc.root, "Shoot") {
+        keep_only(shoot, "btn_skill");
+    }
+    // [designed] The original has no key for it on a keyboard; ours is named under the button.
+    if let Some(button) = find_panel_node_mut(&mut doc.root, "btn_skill") {
+        name_the_roll_key(button);
+    }
     for hide_name in [
         "BlackBase",
         "m_TouchPad",
         "yaogan",
         "jing",
-        "Shoot",
         "btn_HelpOther",
+        "m_skillDuration",
         "m_swimPanel",
         "m_dolphinBtns",
         "m_qiuqian",
@@ -932,6 +974,7 @@ fn spawn_ingame_hud(
                             &font_source,
                             &opts,
                         );
+                        super::skill_button::bind(&mut frame.commands(), &bound, &asset_server);
 
                         if let Some(kedu) = bound.first("m_kedu")
                             && let Some(k_img) = bound.by_canvas_path("m_root/m_kedu/Image")
@@ -1770,6 +1813,7 @@ fn handle_native_battle_panel_clicks(
         }
         match click.node_name.as_str() {
             "btn_drinkWater" => ctx.survival.drink_asked = true,
+            "btn_skill" => ctx.survival.roll_asked = true,
             "btn_pack" => {
                 if ctx.survival.craft_menu_open && ctx.survival.bag_build_tab == BagBuildTab::Bag {
                     ctx.survival.craft_menu_open = false;
@@ -3574,7 +3618,7 @@ mod crafting_tests {
     fn battle_panel_prep_hides_black_base_and_mobile_touch_and_binds_hotbar_icons() {
         let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
         prepare_battle_panel_doc(&mut doc);
-        for hidden in ["BlackBase", "m_TouchPad", "yaogan", "Shoot", "m_swimPanel"] {
+        for hidden in ["BlackBase", "m_TouchPad", "yaogan", "btn_fire", "m_swimPanel"] {
             assert!(
                 !find_panel_node_dto(&doc.root, hidden).unwrap().active_self,
                 "{hidden} must be hidden for desktop HUD"

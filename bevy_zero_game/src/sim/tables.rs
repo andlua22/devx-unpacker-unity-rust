@@ -32,6 +32,16 @@ pub(crate) struct UseItemRow {
     pub walk_speed_rate: f32,
 }
 
+/// A skill's cooldown, cost and numbers, from `cfg.Skill`.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct SkillRow {
+    pub id: i32,
+    pub cd: i32,
+    pub cost_params: Vec<i32>,
+    pub task_params: Vec<String>,
+}
+
 /// The fresh water of a map, from `cfg.MapCfg`, in the axes of the original.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -71,6 +81,7 @@ pub(crate) struct GameTables {
     pub building_heat: Vec<BuildingHeatRow>,
     pub maps: Vec<MapRow>,
     pub use_items: Vec<UseItemRow>,
+    pub skills: Vec<SkillRow>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -127,6 +138,7 @@ impl GameTables {
             building_heat: rows(dir, "cfg.BuildingHeatCfg.json", &mut warnings),
             maps: rows(dir, "cfg.MapCfg.json", &mut warnings),
             use_items: rows(dir, "cfg.UseItemCfg.json", &mut warnings),
+            skills: rows(dir, "cfg.Skill.json", &mut warnings),
             warnings,
         }
     }

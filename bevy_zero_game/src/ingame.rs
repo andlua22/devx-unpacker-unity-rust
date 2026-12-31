@@ -38,7 +38,7 @@ use crate::config::{
 };
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
-    BTN_SPRINT, MAX_PLAYERS, OP_CANCEL_USE, OP_CONSUME_BANDAGE, OP_DRINK, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
+    BTN_SPRINT, MAX_PLAYERS, OP_CANCEL_USE, OP_CONSUME_BANDAGE, OP_DRINK, OP_ROLL, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
     BagAction, OP_HIT_VEHICLE, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
@@ -1138,7 +1138,10 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.oxygen = f32::from(progress.lung);
         ctx.survival.heat = progress.heat;
         let (item, left, total) = (progress.use_item, f32::from(progress.use_left_ms) / 1000.0, f32::from(progress.use_total_ms) / 1000.0);
+        ctx.survival.roll_cooldown = f32::from(progress.roll_cooldown_ms) / 1000.0;
         follow_item_use(&mut ctx, item, left, total);
+        let (cooldown, ..) = crate::sim::roll::roll_numbers(&GameTables::shared());
+        ctx.survival.rolling = ctx.survival.roll_cooldown > cooldown - crate::sim::roll::ROLL_SECS;
     }
     // The original warns once, when hunger starts to take HP [observed ARM64 `RoleMgr`].
     if ctx.survival.hunger >= 1.0 {
@@ -1160,7 +1163,7 @@ fn handle_ingame_hotkeys_and_actions(
         use crate::net::protocol::{
             NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
-            NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE,
+            NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1192,6 +1195,10 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_NO_ORE_FOR_DETECTOR => Some("Use the detector next to an ore".to_owned()),
             // cfg.MultiLanguageCfg: "Not enough materials!". The prompt names what is asked.
             NOTICE_NOT_ENOUGH_MATERIALS => Some(ctx.l10n.tr("材料不足！").to_string()),
+            // cfg.Strings 1786, 2681 and 2682.
+            NOTICE_ROLL_UNDER_WATER => Some(ctx.configs.get_string(&ctx.l10n, 1786, &[])),
+            NOTICE_SKILL_COOLING => Some(ctx.configs.get_string(&ctx.l10n, 2681, &[])),
+            NOTICE_ROLL_NO_HUNGER => Some(ctx.configs.get_string(&ctx.l10n, 2682, &[&arg.to_string()])),
             _ => None,
         };
         if let Some(line) = line {
@@ -1368,6 +1375,16 @@ fn handle_ingame_hotkeys_and_actions(
     let use_food = ctx.actions.down(803);
     let use_water = ctx.actions.down(804);
     let use_supply = !modal_open && ctx.client.hp > 0 && ctx.survival.supply_cooldown <= 0.;
+    // The skill button or, on a keyboard, X [designed: the original has the button alone].
+    // Not while building [observed ARM64 `RollingState`].
+    let roll = std::mem::take(&mut ctx.survival.roll_asked) || !modal_open && ctx.keys.just_pressed(KeyCode::KeyX);
+    if roll && ctx.client.hp > 0 && !ctx.survival.build_mode && ctx.survival.driving_vehicle_id == 0 {
+        ctx.client.send_world_op(OP_ROLL, 0, 0, 0, Vec3::ZERO);
+        // cfg.ActiveSkillCfg 101000, sound 4190.
+        if ctx.survival.roll_cooldown <= 0.0 && ctx.survival.hunger >= 3.0 && !ctx.survival.in_water {
+            ctx.audio.play_2d("zhudongjineng_fangun_1", 1.0);
+        }
+    }
     // The Cancel button, or the aim key [observed ARM64 `UseTimePanel`].
     let cancel = std::mem::take(&mut ctx.survival.use_cancel_asked) || !modal_open && ctx.actions.down(22);
     if cancel && ctx.survival.using_item != 0 {
@@ -1447,11 +1464,11 @@ fn handle_ingame_hotkeys_and_actions(
     if sprinting {
         buttons |= BTN_SPRINT;
     }
-    if pc_crouch || (ctx.survival.in_water && !modal_open && ctx.actions.held(7))
+    if pc_crouch || ctx.survival.rolling || (ctx.survival.in_water && !modal_open && ctx.actions.held(7))
     {
         buttons |= BTN_CROUCH;
     }
-    if pc_prone {
+    if pc_prone && !ctx.survival.rolling {
         buttons |= BTN_PRONE;
     }
     if pc_aiming && has_gun {

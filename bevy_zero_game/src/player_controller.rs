@@ -1216,13 +1216,17 @@ fn update_local_player_controller_system(
             .is_some_and(|g| g.reloading_secs > 0.0);
         pc.reloading = base.reloading;
         base.melee_attacking = pc.melee_flash_secs > 0.0;
+        // A roll is shown as a crouch until its clip is exported [designed].
+        if ctx.survival.rolling {
+            pc.prone_toggled = false;
+        }
         base.posture = if ctx.survival.underwater {
             PlayerPosture::Underwater
         } else if ctx.survival.in_water {
             PlayerPosture::Swim
         } else if pc.prone_toggled {
             PlayerPosture::Prone
-        } else if pc.crouch_toggled {
+        } else if pc.crouch_toggled || ctx.survival.rolling {
             PlayerPosture::Crouch
         } else {
             PlayerPosture::Stand

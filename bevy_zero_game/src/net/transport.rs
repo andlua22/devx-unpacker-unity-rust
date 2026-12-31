@@ -21,6 +21,7 @@ use crate::sim::ids::{MonsterRef, hp_from_u32, part_id, yaw_deg};
 use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
+use crate::sim::roll::Roll;
 use crate::sim::survival::{ItemUse, Vitals};
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
@@ -110,6 +111,7 @@ pub struct ServerPlayer {
     pub(crate) vitals: Vitals,
     /// The item in use, from the request to its end.
     pub(crate) using: Option<ItemUse>,
+    pub(crate) roll: Roll,
     pub battle_level: u8,
     pub battle_exp: u32,
     pub camera_state: u8,
@@ -689,6 +691,7 @@ impl ServerWorld {
                 thirst: needs.thirst_start,
                 vitals: Vitals::default(),
                 using: None,
+                roll: Roll::default(),
                 battle_level: 1,
                 battle_exp: 0,
                 camera_state: 0,
@@ -1024,6 +1027,7 @@ impl ServerWorld {
                     thirst: self.combat_consts.needs.thirst_start,
                     vitals: Vitals::default(),
                     using: None,
+                    roll: Roll::default(),
                     battle_level: 1,
                     battle_exp: 0,
                     camera_state: 0,
@@ -1061,6 +1065,10 @@ impl ServerWorld {
         p.crouch = (buttons & BTN_CROUCH) != 0;
         p.prone = (buttons & BTN_PRONE) != 0;
         p.descend = p.crouch;
+        // A roll is made in a crouch and cannot be lain down out of.
+        if p.roll.rolling() {
+            (p.crouch, p.prone) = (true, false);
+        }
         p.aiming = (buttons & BTN_AIM) != 0;
         let item_id = i32::from(held_item_id);
         let swimming = self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH;
@@ -1451,6 +1459,8 @@ impl ServerWorld {
                     use_item: viewer.using.map_or(0, |using| using.item_id),
                     use_left_ms: viewer.using.map_or(0, |using| (using.left.max(0.0) * 1000.0) as u16),
                     use_total_ms: viewer.using.map_or(0, |using| (using.total * 1000.0) as u16),
+                    // In tenths, so that it is not sent anew each tick.
+                    roll_cooldown_ms: (viewer.roll.cooldown * 10.0).ceil() as u16 * 100,
                     heat: viewer.vitals.heat,
                     next_airdrop_secs: self.next_airdrop_secs(),
                     next_heli_secs: self.next_heli_secs(),
@@ -3157,6 +3167,59 @@ mod tests {
         // Dying ends it.
         world.respawn(pid, 14.0, 100, true, false);
         assert!(world.players[&pid].using.is_none());
+    }
+
+    #[test]
+    fn a_roll_moves_12_m_costs_3_hunger_and_waits_15_s() {
+        use crate::net::protocol::{BTN_PRONE, NOTICE_ROLL_NO_HUNGER, NOTICE_SKILL_COOLING, OP_ROLL};
+        let (mut world, address, pid) = world_on_flat_ground();
+        let hz = TICK_HZ as u32;
+        let tick = |world: &mut ServerWorld, ticks: u32| {
+            for _ in 0..ticks {
+                world.apply_input(&address, [0.0; 2], 0.0, BTN_PRONE, 0);
+                world.step_sim(1.0 / TICK_HZ as f32);
+            }
+        };
+        // A lying player rolls the way the keys point, and comes up into the roll's crouch.
+        world.apply_input(&address, [1.0, 0.0], 0.0, BTN_PRONE, 0);
+        let from = world.players[&pid].pos;
+        world.apply_world_op(&address, OP_ROLL, 0, 0, 0, [0.0; 3]);
+        let player = &world.players[&pid];
+        assert_eq!((player.hunger, player.prone, player.crouch), (97.0, false, true));
+        tick(&mut world, 1);
+        assert!(!world.players[&pid].prone);
+        // Halfway it is at 12 m/s, and nothing is swung meanwhile.
+        tick(&mut world, hz / 2 - 1);
+        assert!((world.players[&pid].pos.x - from.x - 6.0).abs() < 0.05, "{}", world.players[&pid].pos);
+        world.resolve_melee(pid, 0, Vec3::Z);
+        assert_eq!(world.players[&pid].last_swing_tick, None);
+        tick(&mut world, hz / 2 + 3);
+        let player = &world.players[&pid];
+        assert!((player.pos.x - from.x - 12.0).abs() < 0.05 && (player.pos.z - from.z).abs() < 0.01, "{}", player.pos);
+        assert!(!player.roll.rolling() && player.prone);
+        // 15 s from the start to the next one; standing still it goes the way faced.
+        world.apply_world_op(&address, OP_ROLL, 0, 0, 0, [0.0; 3]);
+        assert_eq!(world.pending_notices.pop(), Some((pid, NOTICE_SKILL_COOLING, 0)));
+        tick(&mut world, hz * 14);
+        world.pending_notices.clear();
+        world.players.get_mut(&pid).unwrap().hunger = 2.0;
+        world.apply_world_op(&address, OP_ROLL, 0, 0, 0, [0.0; 3]);
+        assert_eq!(world.pending_notices.pop(), Some((pid, NOTICE_ROLL_NO_HUNGER, 3)));
+        world.players.get_mut(&pid).unwrap().hunger = 3.0;
+        let from = world.players[&pid].pos;
+        world.apply_world_op(&address, OP_ROLL, 0, 0, 0, [0.0; 3]);
+        tick(&mut world, hz + 1);
+        assert!((world.players[&pid].pos.z - from.z - 12.0).abs() < 0.05, "{}", world.players[&pid].pos);
+    }
+
+    #[test]
+    fn the_first_swing_within_3_s_of_a_roll_hits_15_percent_harder() {
+        let mut roll = crate::sim::roll::Roll { boost: crate::sim::roll::BOOST_SECS, ..Default::default() };
+        assert_eq!((roll.swing(100), roll.swing(100)), (115, 100));
+        let (mut world, _, pid) = world_on_flat_ground();
+        world.players.get_mut(&pid).unwrap().roll.boost = crate::sim::roll::BOOST_SECS;
+        world.step_rolls(3.0);
+        assert_eq!(world.players.get_mut(&pid).unwrap().roll.swing(100), 100);
     }
 
     /// A player at rest on an endless flat floor, well above the sea.

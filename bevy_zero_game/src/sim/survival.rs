@@ -153,7 +153,7 @@ impl ServerWorld {
         };
         // The original drinks standing, crouching or swimming [observed ARM64
         // `PlayerController.DrinkWater`].
-        if player.hp == 0 || player.prone || driving || player.using.is_some() || !near_water(&self.terrain, player.pos) {
+        if player.hp == 0 || player.prone || driving || player.using.is_some() || player.roll.rolling() || !near_water(&self.terrain, player.pos) {
             return;
         }
         player.thirst = if fresh_water(&self.tables, self.terrain.map_id, player.pos) {
@@ -269,7 +269,9 @@ impl ServerWorld {
     /// Whether the hands of `pid` are free for a use: alive, not at a wheel and, since nothing
     /// we have can be used under water, not dived [observed ARM64 `UseItemState`].
     fn may_use(&self, pid: u16) -> bool {
-        self.players.get(&pid).is_some_and(|p| p.hp > 0 && self.terrain.water_depth(p.pos) <= UNDER_WATER_DEPTH)
+        self.players
+            .get(&pid)
+            .is_some_and(|p| p.hp > 0 && !p.roll.rolling() && self.terrain.water_depth(p.pos) <= UNDER_WATER_DEPTH)
             && !self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
     }
 
