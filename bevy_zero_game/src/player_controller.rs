@@ -37,6 +37,8 @@ impl Plugin for PlayerControllerPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<crate::actor_rig::RoleAnimationBank>()
             .add_systems(Startup, preload_role_animation_bank_system)
+            // Wherever a gun is shown, in a hand or a preview.
+            .add_systems(Update, crate::optics::hide_aim_meshes)
             .add_systems(
                 Update,
                 (

@@ -1,8 +1,21 @@
+use bevy::prelude::*;
+
 use crate::config::ItemCfgEntry;
 use crate::survival::HotbarItem;
 
 /// The field of view of the original's world camera (`Gun.cs` line 19).
 pub const WORLD_FOV: f32 = 56.0;
+
+/// A gun with a built-in sight (VSS, AUG) carries a second mesh of it, named
+/// `*_miaozhun`, which `AcogInfo.ChangeModel` shows only in the sight view. Our
+/// sight view draws a flat picture with the gun hidden, so that mesh never shows.
+pub fn hide_aim_meshes(mut commands: Commands, added: Query<(Entity, &Name), Added<Name>>) {
+    for (entity, name) in &added {
+        if name.ends_with("_miaozhun") {
+            commands.entity(entity).insert(Visibility::Hidden);
+        }
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Optic { RedDot, Two, Four, Eight, Precision, Vss }
@@ -70,6 +83,28 @@ impl Optic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_aim_mesh_of_a_built_in_sight_is_hidden() {
+        // The node names of the two guns that have such a sight.
+        for gun in ["wq_vss_1_10001", "wq_aug_1_10001"] {
+            let glb = std::fs::read(crate::config::resolve_assets_root().join(format!("models/{gun}.glb"))).unwrap();
+            let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+            let json: serde_json::Value = serde_json::from_slice(&glb[20..20 + length]).unwrap();
+            let mut app = App::new();
+            app.add_systems(Update, hide_aim_meshes);
+            let nodes: Vec<(String, Entity)> = json["nodes"].as_array().unwrap().iter()
+                .filter_map(|node| node["name"].as_str())
+                .map(|name| (name.to_owned(), app.world_mut().spawn((Name::new(name.to_owned()), Visibility::Inherited)).id()))
+                .collect();
+            app.update();
+            let hidden: Vec<&str> = nodes.iter()
+                .filter(|(_, entity)| *app.world().get::<Visibility>(*entity).unwrap() == Visibility::Hidden)
+                .map(|(name, _)| name.as_str())
+                .collect();
+            assert_eq!(hidden, [format!("{gun}_miaoju_miaozhun")]);
+        }
+    }
 
     #[test]
     fn each_sight_zooms_and_turns_as_its_item_row_says() {
