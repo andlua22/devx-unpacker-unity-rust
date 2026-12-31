@@ -21,7 +21,7 @@ pub(crate) mod tables;
 mod vehicles;
 
 pub(crate) use combat::swing_reach;
-pub(crate) use gathering::node_tool;
+pub(crate) use gathering::{NodeHit, gathers, needed_tool};
 
 use bevy::prelude::*;
 

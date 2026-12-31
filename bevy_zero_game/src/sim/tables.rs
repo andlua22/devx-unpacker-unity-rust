@@ -11,7 +11,8 @@ use super::ids::{HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, MonsterRef, PORT_BOSS_
 use crate::config::{
     AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry, WorkbenchLevelUpCfgEntry,
     DecodedOcFile, DropItemCfgEntry, EquipCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
-    HeatEffectCfgEntry, MineCfgEntry, SuperMineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
+    HeatEffectCfgEntry, MineCfgEntry, SuperMineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, TreeCfgEntry,
+    VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
 };
 
@@ -75,6 +76,7 @@ pub(crate) struct GameTables {
     pub drop_items: Vec<DropItemCfgEntry>,
     pub drop_details: Vec<DropItemDetailCfgEntry>,
     pub mines: Vec<MineCfgEntry>,
+    pub trees: Vec<TreeCfgEntry>,
     pub super_mines: Vec<SuperMineCfgEntry>,
     pub cut_plants: Vec<CutPlantCfgEntry>,
     pub mode_blocks: Vec<ModeBlockDropCfgEntry>,
@@ -146,6 +148,7 @@ impl GameTables {
             drop_items: rows(dir, "cfg.DropItemCfg.json", &mut warnings),
             drop_details: rows(dir, "cfg.DropItemDetailCfg.json", &mut warnings),
             mines: rows(dir, "cfg.MineCfg.json", &mut warnings),
+            trees: rows(dir, "cfg.TreeCfg.json", &mut warnings),
             super_mines: rows(dir, "cfg.SuperMineCfg.json", &mut warnings),
             cut_plants: rows(dir, "cfg.CutPlantCfg.json", &mut warnings),
             mode_blocks: rows(dir, "cfg.ModeBlockDropCfg.json", &mut warnings),

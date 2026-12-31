@@ -1137,6 +1137,9 @@ fn handle_weapon_and_gun_input_system(
     {
         use crate::world_physics::ResourceNodeKind;
         let auto_harvest = ctx.survival.auto_gather && ctx.survival.gather_target.is_some_and(|kind| {
+            if !crate::sim::gathers(kind, crate::sim::NodeHit::of(active_item)) {
+                return false;
+            }
             // [designed] The boxes of the settings page: wood, stone, sulfur, iron ore,
             // cloth, then supplies and food.
             // A super ore is gathered as its plain ore is.

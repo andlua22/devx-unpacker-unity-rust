@@ -10,10 +10,12 @@ use crate::net::protocol::{
 };
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::roll_drop_table;
+use crate::sim::tables::GameTables;
 use crate::sim::{
-    COPPER_ORE_ITEM_ID, COPPER_PICK_ID, ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID, IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID,
+    COPPER_ORE_ITEM_ID, ENERGY_ORE_ITEM_ID, FUEL_ITEM_ID, IRON_ORE_ITEM_ID, REFINED_ORE_ITEM_ID,
     STONE_ITEM_ID, SULFUR_ORE_ITEM_ID, TITANIUM_ORE_ITEM_ID, WOOD_ITEM_ID,
 };
+use crate::survival::HotbarItem;
 use crate::world_physics::ResourceNodeKind;
 
 /// [observed Consts.GUIDE_ISLAND_*_ATTACK; only the tutorial's MockServer reads them] The
@@ -32,12 +34,11 @@ const NODE_TOTAL_OUTPUT: i32 = 400;
 const TITANIUM_NODE_YIELD: i32 = 40;
 /// [designed] The percent of an iron node's total that comes as refined ore.
 const REFINED_ORE_PERCENT: i32 = 10;
-/// The refined axe, the one tool of this port that takes titanium: `cfg.MineCfg` 10011 and
-/// 10018 list it and two tools that are not ported [observed]; that nothing else works is
-/// [designed], as what -1 and 0 in the list mean is unknown.
-const REFINED_AXE_ID: i32 = 55003;
-/// The energy ore collector, the tool `cfg.MineCfg` names for energy ore [observed].
-const COLLECTOR_ID: i32 = 55107;
+/// The bare hand in the tool lists of `cfg.MineCfg` and `cfg.TreeCfg` [observed `HandAttack`:
+/// its item id is -1].
+const HAND_TOOL_ID: i32 = -1;
+const HAMMER_ID: i32 = 51011;
+const KNIFE_ID: i32 = 51015;
 /// [designed] What a whole energy node and a whole copper node give; unknown in the original.
 const ENERGY_NODE_YIELD: i32 = 40;
 const COPPER_NODE_YIELD: i32 = 100;
@@ -49,14 +50,54 @@ pub(crate) const NODE_HIT_SLACK_M: f32 = 0.75;
 /// [designed] How far from a node's box the player may stand to use the detector on it.
 const DETECTOR_REACH_M: f32 = 3.0;
 
-/// The one tool that takes this node's ore, where only one does.
-pub(crate) fn node_tool(kind: ResourceNodeKind) -> Option<i32> {
-    match kind.base_ore() {
-        ResourceNodeKind::TitaniumOre => Some(REFINED_AXE_ID),
-        ResourceNodeKind::EnergyOre => Some(COLLECTOR_ID),
-        ResourceNodeKind::CopperOre => Some(COPPER_PICK_ID),
-        _ => None,
+/// The tools `cfg` lists for an ore, a tree or a cactus; `None` for a plant or a box, which
+/// no list names. The client takes every tree row together [observed `Battle.Awake`].
+fn listed_tools(kind: ResourceNodeKind) -> Option<Vec<i32>> {
+    let tables = GameTables::shared();
+    let tools: Vec<i32> = if let Some(row) = kind.mine_id() {
+        let mine = tables.mines.iter().find(|mine| mine.id == row)?;
+        mine.mine_tool_infos.iter().map(|tool| tool.tool_item_id).collect()
+    } else if kind.is_tree() {
+        tables.trees.iter().flat_map(|tree| &tree.cut_tree_tool_infos).map(|tool| tool.cut_tree_tool_item_id).collect()
+    } else {
+        return None;
+    };
+    Some(tools)
+}
+
+/// Whether `hit` takes anything from a node of `kind`. A close weapon that the node's list does
+/// not name takes nothing [observed `HandAttack`: it sends no `CMine` or `CCutTree`].
+pub(crate) fn gathers(kind: ResourceNodeKind, hit: NodeHit) -> bool {
+    // [designed] Coral is picked by the bare hand alone, so it takes a dive: no bullet,
+    // blast or weapon gets it from above the water.
+    if kind == ResourceNodeKind::Coral {
+        return hit == NodeHit::Hand;
     }
+    let Some(tools) = listed_tools(kind) else {
+        return true;
+    };
+    // [designed] Titanium, energy and copper ore take their tool: the lists hold the bare hand
+    // too, but the game's own words ask for the tool.
+    let locked = matches!(
+        kind.base_ore(),
+        ResourceNodeKind::TitaniumOre | ResourceNodeKind::EnergyOre | ResourceNodeKind::CopperOre
+    );
+    match hit {
+        NodeHit::Hand => !locked && tools.contains(&HAND_TOOL_ID),
+        // [designed] Bullets and blasts gather; the original server's rule is unknown.
+        NodeHit::Gun | NodeHit::Rocket => !locked,
+        NodeHit::Hammer => tools.contains(&HAMMER_ID),
+        NodeHit::Knife => tools.contains(&KNIFE_ID),
+        NodeHit::Tool(id) => tools.contains(&id),
+    }
+}
+
+/// The tool to name to one whose `hit` takes nothing from the node: the first its list names.
+pub(crate) fn needed_tool(kind: ResourceNodeKind, hit: NodeHit) -> Option<i32> {
+    if gathers(kind, hit) {
+        return None;
+    }
+    listed_tools(kind)?.into_iter().find(|&id| id > 0)
 }
 
 /// What hits a node.
@@ -73,6 +114,17 @@ pub(crate) enum NodeHit {
 }
 
 impl NodeHit {
+    /// The hit that the held item makes.
+    pub(crate) fn of(held: HotbarItem) -> Self {
+        match held {
+            HotbarItem::Hammer => Self::Hammer,
+            HotbarItem::Knife => Self::Knife,
+            HotbarItem::Tool(id) => Self::Tool(id),
+            HotbarItem::Firearm(_) => Self::Gun,
+            _ => Self::Hand,
+        }
+    }
+
     fn percent(self) -> u32 {
         match self {
             Self::Hand => HAND_PERCENT,
@@ -197,15 +249,9 @@ impl ServerWorld {
             return;
         };
         let (kind, pos, before, max_hp) = (node.kind, node.pos, node.hp, node.max_hp);
-        // [designed] Coral is picked by the bare hand alone, so it takes a dive: no bullet,
-        // blast or weapon gets it from above the water.
-        if kind == ResourceNodeKind::Coral && hit != NodeHit::Hand {
-            return;
-        }
         // A super ore takes the tool, the hits and the fuel of the ore it was made from.
         let base = kind.base_ore();
-        let tool = node_tool(kind);
-        if tool.is_some_and(|id| hit != NodeHit::Tool(id)) {
+        if !gathers(kind, hit) {
             // A swing says why; a bullet or a blast does nothing.
             if base == ResourceNodeKind::EnergyOre && !matches!(hit, NodeHit::Gun | NodeHit::Rocket) {
                 self.pending_notices.push((pid, NOTICE_NO_COLLECTOR, 0));

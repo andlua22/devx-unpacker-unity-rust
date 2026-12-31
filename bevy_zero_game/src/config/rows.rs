@@ -1390,6 +1390,15 @@ pub struct TreeCfgEntry {
     pub hp: i32,
     #[serde(default)]
     pub item_id: i32,
+    /// The tools that fell it: -1 the bare hand, 0 an empty slot.
+    #[serde(default)]
+    pub cut_tree_tool_infos: Vec<CutTreeToolRow>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CutTreeToolRow {
+    pub cut_tree_tool_item_id: i32,
 }
 
 /// Phase 3 100m cell index row decoded from `assets/config/scenecell.json`.
@@ -2822,6 +2831,15 @@ pub struct MineCfgEntry {
     pub name: String,
     #[serde(default)]
     pub hp: i32,
+    /// The tools that mine it: -1 the bare hand, 0 an empty slot.
+    #[serde(default, rename = "mineToolInfos")]
+    pub mine_tool_infos: Vec<MineToolRow>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct MineToolRow {
+    pub tool_item_id: i32,
 }
 
 /// What a detector makes of an ore, a row of `cfg.SuperMineCfg.json`; `id` is the

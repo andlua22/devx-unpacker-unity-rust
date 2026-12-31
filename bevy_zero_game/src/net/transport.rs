@@ -5287,11 +5287,59 @@ mod tests {
         world.battle_rules.gather_multiplier = 3;
         world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 1.8)].into();
         let before = held(&world, pid, STONE_ITEM_ID);
-        // The knife takes 45 of 300, so the seventh hit finds only 30 left.
-        for _ in 0..7 {
-            swing(&mut world, &address, pid, 2);
+        // The bare hand takes 30 of 300.
+        for _ in 0..10 {
+            swing(&mut world, &address, pid, 0);
         }
         assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - before), (0, 1200));
+    }
+
+    #[test]
+    fn a_knife_and_a_hammer_take_nothing_from_ore_trees_and_cacti() {
+        let kinds = [
+            ResourceNodeKind::StoneOre,
+            ResourceNodeKind::IronOre,
+            ResourceNodeKind::SulfurOre,
+            ResourceNodeKind::TitaniumOre,
+            ResourceNodeKind::EnergyOre,
+            ResourceNodeKind::CopperOre,
+            ResourceNodeKind::PineTree,
+            ResourceNodeKind::PalmTree,
+            ResourceNodeKind::MapTree(4, 40),
+            ResourceNodeKind::MapCactus(4, 20),
+        ];
+        for (kind, tool) in kinds.into_iter().flat_map(|kind| [(kind, 1), (kind, 2)]) {
+            let (mut world, address, pid) = gatherer();
+            world.nodes = vec![node_ahead(1, kind, 1.4)].into();
+            let bag = world.players[&pid].inventory.clone();
+            let needs = world.players[&pid].hunger;
+            swing(&mut world, &address, pid, tool);
+            assert_eq!(world.nodes[0].hp, world.nodes[0].max_hp, "{kind:?} by {tool}");
+            assert_eq!(world.players[&pid].inventory, bag, "{kind:?} by {tool}");
+            assert_eq!(world.players[&pid].hunger, needs, "{kind:?} by {tool}");
+        }
+    }
+
+    #[test]
+    fn a_tool_gathers_where_the_cfg_row_of_the_node_names_it() {
+        use crate::sim::{NodeHit, gathers};
+        let tables = crate::sim::tables::GameTables::shared();
+        assert!(!tables.mines.is_empty() && !tables.trees.is_empty());
+        let ores = tables.mines.iter().filter_map(|row| u16::try_from(row.id).ok()).map(ResourceNodeKind::SuperOre);
+        for kind in ores {
+            let row = tables.mines.iter().find(|row| Some(row.id) == kind.mine_id()).unwrap();
+            for id in [51001, 51011, 51015, 55001, 55002, 55003, 55004, 55005, 55006, 55007, 55008, 55009, 55107] {
+                let listed = row.mine_tool_infos.iter().any(|tool| tool.tool_item_id == id);
+                assert_eq!(gathers(kind, NodeHit::Tool(id)), listed, "{} by {id}", row.id);
+            }
+        }
+        // Trees: the axes and the chainsaw, and no pick or collector.
+        for (id, felled) in [(55001, true), (55004, true), (55007, true), (55005, false), (55006, false), (55107, false)] {
+            assert_eq!(gathers(ResourceNodeKind::PineTree, NodeHit::Tool(id)), felled, "{id}");
+        }
+        for kind in [ResourceNodeKind::TitaniumOre, ResourceNodeKind::EnergyOre, ResourceNodeKind::CopperOre] {
+            assert!(!gathers(kind, NodeHit::Hand) && !gathers(kind, NodeHit::Gun), "{kind:?}");
+        }
     }
 
     #[test]

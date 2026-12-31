@@ -51,7 +51,7 @@ use crate::ui::aim_info::{
     AIM_CAMERA_REACH, aim_info, dead_player_boxes, monster_name, structure_name, vehicle_name,
 };
 use crate::ui::alert_box::MessageBoxState;
-use crate::sim::{node_tool, swing_reach};
+use crate::sim::{NodeHit, needed_tool, swing_reach};
 use crate::weapons::swing_tool;
 use crate::sim::ids::part_id;
 use crate::sim::survival::{fresh_water, near_water};
@@ -2187,8 +2187,7 @@ fn handle_ingame_hotkeys_and_actions(
                             raycast_world(terrain, &structures, &nodes, &enemies, &peers, Ray3d::new(origin, aim), reach, local_id)
                                 .is_some_and(|hit| hit.target == WorldHitTarget::ResourceNode(nid))
                         });
-                        let missing = node.and_then(|n| node_tool(n.kind))
-                            .filter(|&tool| active_item != HotbarItem::Tool(tool))
+                        let missing = node.and_then(|n| needed_tool(n.kind, NodeHit::of(active_item)))
                             .map(|tool| item_name(tool, &ctx.configs, &ctx.l10n));
                         node_prompt(&kind_label, missing, active_item, meets, &key(21))
                     }
@@ -3942,8 +3941,13 @@ mod tests {
         assert_eq!(say(None, Empty, false), "Iron Mine - walk closer to harvest");
         assert_eq!(say(None, Firearm(52001), false), "[Mouse 1] Harvest Iron Mine");
         assert_eq!(say(Some("Refined Axe"), Firearm(52001), true), "Iron Mine - needs Refined Axe");
-        assert!(node_tool(crate::world_physics::ResourceNodeKind::TitaniumOre).is_some());
-        assert_eq!(node_tool(crate::world_physics::ResourceNodeKind::IronOre), None);
+        use crate::world_physics::ResourceNodeKind::{IronOre, PineTree, StoneOre, TitaniumOre};
+        // The tool named is the first the node's cfg list holds.
+        assert_eq!(needed_tool(TitaniumOre, NodeHit::Gun), Some(55003));
+        assert_eq!(needed_tool(StoneOre, NodeHit::Knife), Some(55001));
+        assert_eq!(needed_tool(PineTree, NodeHit::Hammer), Some(55001));
+        assert_eq!(needed_tool(IronOre, NodeHit::Hand), None);
+        assert_eq!(needed_tool(IronOre, NodeHit::Gun), None);
     }
 
     #[test]
