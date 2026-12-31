@@ -922,6 +922,12 @@ fn handle_weapon_and_gun_input_system(
         return;
     }
 
+    // [designed] Nothing is fired or swung while the hands hold something else.
+    if ctx.survival.hands_busy() {
+        ctx.hand.pending_hit_secs = 0.0;
+        return;
+    }
+
     let active_item = ctx.survival.active_item();
     // [designed] In the water only the bare hand works, and only on coral.
     let coral_dive = ctx.survival.in_water

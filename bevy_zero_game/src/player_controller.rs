@@ -357,7 +357,7 @@ impl BasePlayerController {
 
         let swimming = matches!(self.posture, PlayerPosture::Swim | PlayerPosture::Underwater);
         if let Some(clip) = self.hand_clip.filter(|_| !swimming) {
-            return (AnimState::Consumable, Some(clip.to_owned()), false);
+            return (AnimState::Consumable, Some(clip.to_owned()), !clip.ends_with("heshui"));
         }
         if self.consumable_secs > 0.0 && !swimming {
             let cclip = if self.posture == PlayerPosture::Prone {
@@ -1102,7 +1102,7 @@ fn update_local_player_controller_system(
                     pc.crouch_toggled = false;
                 }
             }
-            let has_rifle = matches!(ctx.survival.active_item(), HotbarItem::Firearm(_));
+            let has_rifle = matches!(ctx.survival.active_item(), HotbarItem::Firearm(_)) && !ctx.survival.hands_busy();
             if !has_rifle {
                 pc.aim_gesture = default();
                 pc.scope_toggled = false;
@@ -1172,10 +1172,16 @@ fn update_local_player_controller_system(
         }
         base.jump_up_secs = (base.jump_up_secs - dt).max(0.0);
         base.landing_secs = (base.landing_secs - dt).max(0.0);
-        base.consumable_secs = (base.consumable_secs - dt)
-            .max(0.0)
-            .max(ctx.survival.supply_cooldown);
-        base.hand_clip = (ctx.survival.drink_secs > 0.0).then_some("kongshou_zhan_heshui");
+        base.consumable_secs = (base.consumable_secs - dt).max(0.0);
+        base.hand_clip = if ctx.survival.drink_secs > 0.0 {
+            Some("kongshou_zhan_heshui")
+        } else {
+            (ctx.survival.using_item != 0).then_some(if pc.prone_toggled {
+                "kongshou_pa_dabengdai01"
+            } else {
+                "kongshou_zhan_dabengdai01"
+            })
+        };
         base.inspect_secs = (base.inspect_secs - dt).max(0.0);
         base.equip_secs = (base.equip_secs - dt).max(0.0);
         base.emote_secs = (base.emote_secs - dt).max(0.0);

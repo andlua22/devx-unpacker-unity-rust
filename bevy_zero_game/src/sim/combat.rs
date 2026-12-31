@@ -50,6 +50,7 @@ impl ServerWorld {
             return false;
         };
         if player.hp == 0
+            || player.using.is_some()
             || !player.has_gun
             || i32::from(player.held_item_id) != gun_id
             || player.reloading
@@ -263,7 +264,7 @@ impl ServerWorld {
         let Some(aim) = Dir3::new(direction).ok() else { return; };
         // [designed] In deep water only the bare hand works, and only on coral.
         let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH;
-        if player.hp == 0 || swimming && tool != 0
+        if player.hp == 0 || player.using.is_some() || swimming && tool != 0
             || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
             || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
         let held = i32::from(player.held_item_id);

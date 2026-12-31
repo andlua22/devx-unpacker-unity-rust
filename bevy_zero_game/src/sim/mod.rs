@@ -235,6 +235,7 @@ impl ServerWorld {
         player.hunger = self.combat_consts.needs.hunger_start;
         player.thirst = self.combat_consts.needs.thirst_start;
         player.vitals = survival::Vitals::default();
+        player.using = None;
         if reset_velocity {
             player.velocity = Vec3::ZERO;
         }

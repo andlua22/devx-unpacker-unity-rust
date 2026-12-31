@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::net::transport::ServerWorld;
 use crate::settings::{medicine_heal, nutrition};
+use crate::sim::tables::UseItemRow;
 use crate::sim::ids::part_id;
 use crate::sim::tables::GameTables;
 use crate::sim::{DamageKind, DamageSource};
@@ -19,6 +20,17 @@ const DRINK_REACH_M: f32 = 2.0;
 const HEAT_OF_A_SOURCE: u8 = 10;
 
 /// The clocks of a player's needs. Hunger and thirst themselves are on `ServerPlayer`.
+/// An item being used.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ItemUse {
+    pub item_id: i32,
+    /// Seconds to the end, and of the whole use.
+    pub left: f32,
+    pub total: f32,
+    /// What the walk is multiplied by meanwhile.
+    pub speed: f32,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Vitals {
     /// Air left, out of `MAX_LUNG_VOLUME`.
@@ -141,7 +153,7 @@ impl ServerWorld {
         };
         // The original drinks standing, crouching or swimming [observed ARM64
         // `PlayerController.DrinkWater`].
-        if player.hp == 0 || player.prone || driving || !near_water(&self.terrain, player.pos) {
+        if player.hp == 0 || player.prone || driving || player.using.is_some() || !near_water(&self.terrain, player.pos) {
             return;
         }
         player.thirst = if fresh_water(&self.tables, self.terrain.map_id, player.pos) {
@@ -183,31 +195,20 @@ impl ServerWorld {
         if self.tables.super_mines.iter().any(|row| row.explore_id == item_id) {
             return self.use_detector(pid, item_id);
         }
+        if let Some(wanted) = self.supply_wanted(pid, item_id) {
+            let row = self.tables.use_items.iter().find(|row| row.id == item_id).copied();
+            match row {
+                Some(row) if wanted => self.start_use(pid, row),
+                // A thing with no row in `cfg.UseItemCfg` takes no time.
+                None if wanted => self.apply_supply(pid, item_id),
+                _ => {}
+            }
+            return;
+        }
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        let item = self.craft_catalog.item(item_id);
-        if let Some(heal) = item.and_then(|item| medicine_heal(item, p.max_hp)) {
-            if p.hp < p.max_hp && p.spend(&[(item_id, 1)]) {
-                p.hp = p.hp.saturating_add(heal).min(p.max_hp);
-                self.world_rev = self.world_rev.wrapping_add(1);
-            }
-        } else if let Some(supply) = item.and_then(nutrition) {
-            let needs = self.combat_consts.needs;
-            let wanted = supply.hp > 0. && p.hp < p.max_hp
-                || supply.food > 0. && p.hunger < needs.hunger_max
-                || supply.water > 0. && p.thirst < needs.thirst_max;
-            // A dish that only takes away can be eaten at any time.
-            let harmful = supply.hp <= 0. && supply.food <= 0. && supply.water <= 0.;
-            if (wanted || harmful) && p.spend(&[(item_id, 1)]) {
-                p.hunger = (p.hunger + supply.food).clamp(0., needs.hunger_max);
-                p.thirst = (p.thirst + supply.water).clamp(0., needs.thirst_max);
-                // [DESIGNED] a bad dish never kills: at least 1 HP stays.
-                let hp = i32::from(p.hp) + supply.hp as i32;
-                p.hp = hp.clamp(1, i32::from(p.max_hp).max(1)) as u16;
-                self.world_rev = self.world_rev.wrapping_add(1);
-            }
-        } else if self.craft_catalog.drawing(item_id).is_some()
+        if self.craft_catalog.drawing(item_id).is_some()
             && !p.craft_context.learned_drawings.contains(&item_id)
             && p.inventory.amount(item_id) >= 1
             && p.spend(&[(item_id, 1)])
@@ -217,5 +218,106 @@ impl ServerWorld {
             self.world_rev = self.world_rev.wrapping_add(1);
         }
         // Anything else has no effect here yet, so the player keeps it.
+    }
+
+    /// Whether `pid` would gain or lose by the medicine or food `item_id`, or `None` for any
+    /// other thing.
+    fn supply_wanted(&self, pid: u16, item_id: i32) -> Option<bool> {
+        let p = self.players.get(&pid)?;
+        let item = self.craft_catalog.item(item_id)?;
+        if medicine_heal(item, p.max_hp).is_some() {
+            return Some(p.hp < p.max_hp);
+        }
+        let supply = nutrition(item)?;
+        let needs = self.combat_consts.needs;
+        // A dish that only takes away can be eaten at any time.
+        let harmful = supply.hp <= 0. && supply.food <= 0. && supply.water <= 0.;
+        Some(
+            harmful
+                || supply.hp > 0. && p.hp < p.max_hp
+                || supply.food > 0. && p.hunger < needs.hunger_max
+                || supply.water > 0. && p.thirst < needs.thirst_max,
+        )
+    }
+
+    /// Takes one `item_id` from the bag and gives what it gives.
+    fn apply_supply(&mut self, pid: u16, item_id: i32) {
+        let needs = self.combat_consts.needs;
+        let Some(p) = self.players.get_mut(&pid) else {
+            return;
+        };
+        let Some(item) = self.craft_catalog.item(item_id) else {
+            return;
+        };
+        if let Some(heal) = medicine_heal(item, p.max_hp) {
+            if p.spend(&[(item_id, 1)]) {
+                p.hp = p.hp.saturating_add(heal).min(p.max_hp);
+                self.world_rev = self.world_rev.wrapping_add(1);
+            }
+        } else if let Some(supply) = nutrition(item)
+            && p.spend(&[(item_id, 1)])
+        {
+            p.hunger = (p.hunger + supply.food).clamp(0., needs.hunger_max);
+            p.thirst = (p.thirst + supply.water).clamp(0., needs.thirst_max);
+            // [DESIGNED] a bad dish never kills: at least 1 HP stays.
+            let hp = i32::from(p.hp) + supply.hp as i32;
+            p.hp = hp.clamp(1, i32::from(p.max_hp).max(1)) as u16;
+            self.world_rev = self.world_rev.wrapping_add(1);
+        }
+    }
+
+    /// Whether the hands of `pid` are free for a use: alive, not at a wheel and, since nothing
+    /// we have can be used under water, not dived [observed ARM64 `UseItemState`].
+    fn may_use(&self, pid: u16) -> bool {
+        self.players.get(&pid).is_some_and(|p| p.hp > 0 && self.terrain.water_depth(p.pos) <= UNDER_WATER_DEPTH)
+            && !self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
+    }
+
+    /// Starts the use of an item. Asking again for the one in use changes nothing [observed
+    /// ARM64 `UseItemState`]; another one takes its place [designed].
+    fn start_use(&mut self, pid: u16, row: UseItemRow) {
+        if !self.may_use(pid) {
+            return;
+        }
+        let Some(p) = self.players.get_mut(&pid) else {
+            return;
+        };
+        if p.inventory.amount(row.id) < 1 || p.using.is_some_and(|using| using.item_id == row.id) {
+            return;
+        }
+        let secs = if p.prone { row.lie_use_time } else { row.stand_use_time };
+        p.using = Some(ItemUse { item_id: row.id, left: secs, total: secs, speed: row.walk_speed_rate });
+        // The hands leave the gun, and its reload with it.
+        (p.reloading, p.reload_timer) = (false, 0.0);
+    }
+
+    pub(crate) fn op_cancel_use(&mut self, pid: u16) {
+        if let Some(p) = self.players.get_mut(&pid) {
+            p.using = None;
+        }
+    }
+
+    /// Runs the uses down; the item is taken and gives its good only at the end.
+    pub(crate) fn step_uses(&mut self, dt: f32) {
+        let busy: Vec<u16> = self.players.values().filter(|p| p.using.is_some()).map(|p| p.player_id).collect();
+        for pid in busy {
+            let free = self.may_use(pid);
+            let Some(p) = self.players.get_mut(&pid) else {
+                continue;
+            };
+            let Some(mut using) = p.using.take() else {
+                continue;
+            };
+            using.left -= dt;
+            if !free || p.inventory.amount(using.item_id) < 1 {
+                continue;
+            }
+            // Half a tick of slack, so that sums of `dt` end on their tick.
+            if using.left > dt * 0.5 {
+                p.using = Some(using);
+            } else {
+                self.apply_supply(pid, using.item_id);
+            }
+        }
     }
 }

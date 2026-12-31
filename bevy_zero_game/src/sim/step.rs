@@ -87,6 +87,7 @@ impl ServerWorld {
             protocol::OP_DETONATE => self.op_detonate(pid, pos),
             protocol::OP_HIT_PLANT => self.op_hit_plant(pid, target_id, pos),
             protocol::OP_DRINK => self.op_drink(pid),
+            protocol::OP_CANCEL_USE => self.op_cancel_use(pid),
             protocol::OP_ENTER_EXIT_VEHICLE => self.op_enter_exit_vehicle(pid, target_id, param_a),
             protocol::OP_REFUEL_OR_TOGGLE_POWER => self.op_refuel_or_toggle_power(pid, target_id),
             protocol::OP_REPAIR_VEHICLE => self.op_repair_vehicle(pid, target_id),
@@ -120,6 +121,7 @@ impl ServerWorld {
     pub(crate) fn step_sim(&mut self, dt: f32) -> Vec<u16> {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
+        self.step_uses(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
             rebind_smelting(
                 &self.craft_catalog,
@@ -199,7 +201,9 @@ impl ServerWorld {
                     .map_or([1.0; 3], |gun| gun.move_speed_factors);
                 let shooting = player.attacking && player.has_gun
                     || player.last_fire.is_some_and(|(_, shot)| self.tick.wrapping_sub(shot) < SPRINT_SHOT_PAUSE_TICKS);
-                let running = player.sprint && !player.prone && !player.aiming && !shooting;
+                // A use slows the walk and stops the run.
+                let using = player.using.map(|using| using.speed);
+                let running = player.sprint && !player.prone && !player.aiming && !shooting && using.is_none();
                 let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH - 0.15;
                 let speed = if swimming {
                     PLAYER_SWIM_SPEED
@@ -213,7 +217,7 @@ impl ServerWorld {
                 } else {
                     let aim = if player.aiming { PLAYER_AIM_SPEED_FACTOR } else { 1.0 };
                     PLAYER_MOVE_SPEED * stand_factor * aim
-                };
+                } * using.unwrap_or(1.0);
                 let jump = std::mem::take(&mut player.jump_pressed);
                 // The fall goes on only if nothing else has moved the player since.
                 let fall_top = match player.fall.take() {

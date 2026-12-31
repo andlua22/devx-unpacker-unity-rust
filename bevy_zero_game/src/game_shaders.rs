@@ -38,6 +38,7 @@ pub struct GameShadersPlugin;
 impl Plugin for GameShadersPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "shaders/scope_lens.wesl");
+        bevy::asset::embedded_asset!(app, "shaders/radial_fill.wesl");
         register_urp_surface_extension(app);
         app.add_plugins((
             MaterialPlugin::<BuildHologramMaterial>::default(),
@@ -46,6 +47,7 @@ impl Plugin for GameShadersPlugin {
             MaterialPlugin::<FoliageWindMaterial>::default(),
             MaterialPlugin::<CharacterRimMaterial>::default(),
             UiMaterialPlugin::<ScopeLensUiMaterial>::default(),
+            UiMaterialPlugin::<RadialFillUiMaterial>::default(),
         ))
         .init_resource::<FoliageMaterialCache>()
         .init_resource::<CharacterRimCache>()
@@ -310,6 +312,23 @@ pub struct ScopeLensUiMaterial {
 impl UiMaterial for ScopeLensUiMaterial {
     fn fragment_shader() -> ShaderRef {
         "embedded://bevy_zero_game/shaders/scope_lens.wesl".into()
+    }
+}
+
+/// A ring picture that is filled around: the time left of an item in use.
+#[derive(Asset, AsBindGroup, TypePath, Clone, Debug)]
+pub struct RadialFillUiMaterial {
+    /// `x` is the part shown.
+    #[uniform(0)]
+    pub fill: Vec4,
+    #[texture(1)]
+    #[sampler(2)]
+    pub texture: Handle<Image>,
+}
+
+impl UiMaterial for RadialFillUiMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://bevy_zero_game/shaders/radial_fill.wesl".into()
     }
 }
 

@@ -86,7 +86,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was.
-pub const PROTOCOL_VERSION: u16 = 18;
+pub const PROTOCOL_VERSION: u16 = 19;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -376,6 +376,8 @@ pub const OP_DETONATE: u8 = 29;
 pub const OP_HIT_PLANT: u8 = 30;
 /// One drink from the water the player stands by.
 pub const OP_DRINK: u8 = 31;
+/// Stops the item in use.
+pub const OP_CANCEL_USE: u8 = 32;
 
 /// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
 pub const MAX_SYNC_EFFECTS: usize = 8;
@@ -3189,7 +3191,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v18, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v19, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

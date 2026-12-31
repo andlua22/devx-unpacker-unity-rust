@@ -21,7 +21,7 @@ use crate::sim::ids::{MonsterRef, hp_from_u32, part_id, yaw_deg};
 use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
-use crate::sim::survival::Vitals;
+use crate::sim::survival::{ItemUse, Vitals};
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
     BASE_MAP_ID, LootDropKind, NodeField, ReplicatedEnemy,
@@ -108,6 +108,8 @@ pub struct ServerPlayer {
     pub thirst: f32,
     /// Air, warmth and the clocks of the needs.
     pub(crate) vitals: Vitals,
+    /// The item in use, from the request to its end.
+    pub(crate) using: Option<ItemUse>,
     pub battle_level: u8,
     pub battle_exp: u32,
     pub camera_state: u8,
@@ -686,6 +688,7 @@ impl ServerWorld {
                 hunger: needs.hunger_start,
                 thirst: needs.thirst_start,
                 vitals: Vitals::default(),
+                using: None,
                 battle_level: 1,
                 battle_exp: 0,
                 camera_state: 0,
@@ -1020,6 +1023,7 @@ impl ServerWorld {
                     hunger: self.combat_consts.needs.hunger_start,
                     thirst: self.combat_consts.needs.thirst_start,
                     vitals: Vitals::default(),
+                    using: None,
                     battle_level: 1,
                     battle_exp: 0,
                     camera_state: 0,
@@ -1047,6 +1051,9 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&id) else {
             return;
         };
+        // Jumping and lying down or getting up end a use [observed ARM64 `UseItemState`].
+        let moved_on = (buttons & BTN_JUMP) != 0 && self.terrain.water_depth(p.pos) <= WATER_SWIM_DEPTH
+            || p.prone != ((buttons & BTN_PRONE) != 0);
         p.wish_xz = Vec2::from_array(move_xz).clamp(-Vec2::ONE, Vec2::ONE);
         p.yaw = yaw;
         p.sprint = (buttons & BTN_SPRINT) != 0;
@@ -1067,9 +1074,14 @@ impl ServerWorld {
             p.reloading = false;
             p.reload_timer = 0.0;
         }
+        // So does taking up anything but the thing in use.
+        if p.using.is_some_and(|using| moved_on || held != p.held_item_id && i32::from(held) != using.item_id) {
+            p.using = None;
+        }
         p.held_item_id = held;
         if (buttons & BTN_RELOAD) != 0
             && holding
+            && p.using.is_none()
             && !p.reloading
             && let Some(reload_secs) = reload_secs
         {
@@ -1436,6 +1448,9 @@ impl ServerWorld {
                         .collect(),
                     max_hp: viewer.max_hp,
                     lung: viewer.vitals.lung.ceil() as u8,
+                    use_item: viewer.using.map_or(0, |using| using.item_id),
+                    use_left_ms: viewer.using.map_or(0, |using| (using.left.max(0.0) * 1000.0) as u16),
+                    use_total_ms: viewer.using.map_or(0, |using| (using.total * 1000.0) as u16),
                     heat: viewer.vitals.heat,
                     next_airdrop_secs: self.next_airdrop_secs(),
                     next_heli_secs: self.next_heli_secs(),
@@ -3059,6 +3074,7 @@ mod tests {
         let (hp, kits) = (player.hp, player.inventory.amount(55102));
         let drops = world.loot_drops.len();
         world.apply_world_op(&address, OP_BAG_ACTION, 55102, BagAction::Use as u8, 1, [0.0; 3]);
+        world.step_uses(6.0);
         assert_eq!(world.players[&pid].hp, hp + 65);
         assert_eq!(world.players[&pid].inventory.amount(55102), kits - 1);
         assert_eq!(world.loot_drops.len(), drops);
@@ -3067,6 +3083,80 @@ mod tests {
         world.apply_world_op(&address, OP_BAG_ACTION, 55102, 2, 1, [0.0; 3]);
         assert_eq!(world.players[&pid].inventory, before);
         assert_eq!(world.loot_drops.len(), drops);
+    }
+
+    /// Ticks the uses alone for `secs` seconds.
+    fn using(world: &mut ServerWorld, secs: f32) {
+        for _ in 0..(secs * TICK_HZ as f32).round() as u32 {
+            world.step_uses(1.0 / TICK_HZ as f32);
+        }
+    }
+
+    /// Gives a bandage and a half-dead player who asks to use it.
+    fn bandaging(world: &mut ServerWorld, address: &SocketAddr, pid: u16) -> (u16, i32) {
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(55101, 1)]);
+        player.hp = 40;
+        let had = player.inventory.amount(55101);
+        world.apply_world_op(address, OP_BAG_ACTION, 55101, BagAction::Use as u8, 1, [0.0; 3]);
+        (40, had)
+    }
+
+    #[test]
+    fn a_bandage_lands_after_4_s_and_is_consumed_then() {
+        let (mut world, address, pid) = world_on_flat_ground();
+        let free = speed(&mut world, &address, pid, 0, 0);
+        let (hp, had) = bandaging(&mut world, &address, pid);
+        using(&mut world, 3.9);
+        let player = &world.players[&pid];
+        assert_eq!((player.hp, player.inventory.amount(55101)), (hp, had));
+        assert!(player.using.is_some());
+        // Asking again changes nothing.
+        world.apply_world_op(&address, OP_BAG_ACTION, 55101, BagAction::Use as u8, 1, [0.0; 3]);
+        using(&mut world, 0.1);
+        let player = &world.players[&pid];
+        assert_eq!((player.hp, player.inventory.amount(55101)), (hp + 20, had - 1));
+        assert!(player.using.is_none());
+        // The walk is at half meanwhile.
+        bandaging(&mut world, &address, pid);
+        let slowed = speed(&mut world, &address, pid, BTN_SPRINT, 0);
+        assert!((slowed - free * 0.5).abs() < 0.1, "{slowed} {free}");
+    }
+
+    #[test]
+    fn cancel_keeps_the_item_and_the_hp() {
+        use crate::net::protocol::{BTN_JUMP, BTN_PRONE, OP_CANCEL_USE};
+        let (mut world, address, pid) = world_on_flat_ground();
+        let kept = |world: &ServerWorld, had: i32| {
+            let player = &world.players[&pid];
+            assert_eq!((player.hp, player.inventory.amount(55101)), (40, had));
+            assert!(player.using.is_none());
+        };
+        // The Cancel button.
+        let (_, had) = bandaging(&mut world, &address, pid);
+        world.apply_world_op(&address, OP_CANCEL_USE, 0, 0, 0, [0.0; 3]);
+        using(&mut world, 5.0);
+        kept(&world, had);
+        // Jumping, lying down and taking up another thing.
+        for (buttons, held) in [(BTN_JUMP, 0), (BTN_PRONE, 0), (0, 52231)] {
+            world.apply_input(&address, [0.0; 2], 0.0, 0, 0);
+            let (_, had) = bandaging(&mut world, &address, pid);
+            world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(52231, 1)]);
+            world.apply_input(&address, [0.0; 2], 0.0, buttons, held);
+            using(&mut world, 5.0);
+            kept(&world, had);
+        }
+        // Taking the thing itself in hand does not.
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 0);
+        bandaging(&mut world, &address, pid);
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55101);
+        assert!(world.players[&pid].using.is_some());
+        // The hands are full: no swing.
+        world.resolve_melee(pid, 0, Vec3::Z);
+        assert_eq!(world.players[&pid].last_swing_tick, None);
+        // Dying ends it.
+        world.respawn(pid, 14.0, 100, true, false);
+        assert!(world.players[&pid].using.is_none());
     }
 
     /// A player at rest on an endless flat floor, well above the sea.
@@ -3378,6 +3468,7 @@ mod tests {
         let bandages = player.inventory.amount(55101);
         let bag = |world: &mut ServerWorld, item: u32| {
             world.apply_world_op(&address, OP_BAG_ACTION, item, BagAction::Use as u8, 1, [0.0; 3]);
+            using(world, 8.0);
             world.players[&pid].hp
         };
         let set_hp = |world: &mut ServerWorld, hp: u16, max_hp: u16| {
@@ -3387,6 +3478,7 @@ mod tests {
         // The bandage gives 20 from the quick key and from the bag.
         set_hp(&mut world, 1, 100);
         world.apply_world_op(&address, crate::net::protocol::OP_CONSUME_BANDAGE, 0, 0, 0, [0.0; 3]);
+        using(&mut world, 4.0);
         assert_eq!(world.players[&pid].hp, 21);
         assert_eq!(bag(&mut world, 55101), 41);
         assert_eq!(world.players[&pid].inventory.amount(55101), bandages - 2);
@@ -3408,6 +3500,7 @@ mod tests {
             let player = world.players.get_mut(&pid).unwrap();
             (player.hp, player.hunger, player.thirst) = (hp, hunger, thirst);
             world.apply_world_op(&address, OP_BAG_ACTION, item, BagAction::Use as u8, 1, [0.0; 3]);
+            using(&mut world, 3.0);
             let player = &world.players[&pid];
             (player.hp, player.hunger, player.thirst)
         };

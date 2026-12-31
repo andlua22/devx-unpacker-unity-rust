@@ -19,12 +19,6 @@
       ]
     },
     {
-      "reason": "Not loaded yet: memory/step10-plan.md names it in P-14.",
-      "panels": [
-        "UseTimePanel"
-      ]
-    },
-    {
       "reason": "No ShowView caller found in the recovered code, so memory/step10-plan.md P-15 does not port it.",
       "panels": [
         "DeathOutPanel"

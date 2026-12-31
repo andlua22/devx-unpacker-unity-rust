@@ -159,6 +159,13 @@ pub struct SurvivalSessionState {
     pub drink_asked: bool,
     /// What is left of the drinking motion.
     pub drink_secs: f32,
+    /// The item in use (0 for none), with the seconds left of it and of the whole, as the
+    /// server says.
+    pub using_item: i32,
+    pub use_left: f32,
+    pub use_total: f32,
+    /// The Cancel button was pressed.
+    pub use_cancel_asked: bool,
     /// The hunger warning was given and the player has not eaten since.
     pub told_hungry: bool,
     pub hp_seen: u16,
@@ -239,6 +246,10 @@ impl Default for SurvivalSessionState {
             drink_water: None,
             drink_asked: false,
             drink_secs: 0.0,
+            using_item: 0,
+            use_left: 0.0,
+            use_total: 0.0,
+            use_cancel_asked: false,
             told_hungry: false,
             hp_seen: 0,
             hunger: 100.0,
@@ -267,7 +278,7 @@ impl SurvivalSessionState {
 
     /// The hands are taken up, so nothing is held in them.
     pub fn hands_busy(&self) -> bool {
-        self.drink_secs > 0.0
+        self.drink_secs > 0.0 || self.using_item != 0
     }
 
     /// A screen is up that stops the player from moving, firing and building.

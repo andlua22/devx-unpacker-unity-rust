@@ -22,6 +22,16 @@ pub(crate) struct BuildingHeatRow {
     pub radius: f32,
 }
 
+/// How long an item takes and how fast one walks meanwhile, from `cfg.UseItemCfg`.
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct UseItemRow {
+    pub id: i32,
+    pub lie_use_time: f32,
+    pub stand_use_time: f32,
+    pub walk_speed_rate: f32,
+}
+
 /// The fresh water of a map, from `cfg.MapCfg`, in the axes of the original.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -60,6 +70,7 @@ pub(crate) struct GameTables {
     pub heat_effects: Vec<HeatEffectCfgEntry>,
     pub building_heat: Vec<BuildingHeatRow>,
     pub maps: Vec<MapRow>,
+    pub use_items: Vec<UseItemRow>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -115,6 +126,7 @@ impl GameTables {
             heat_effects: rows(dir, "cfg.HeatEffectCfg.json", &mut warnings),
             building_heat: rows(dir, "cfg.BuildingHeatCfg.json", &mut warnings),
             maps: rows(dir, "cfg.MapCfg.json", &mut warnings),
+            use_items: rows(dir, "cfg.UseItemCfg.json", &mut warnings),
             warnings,
         }
     }

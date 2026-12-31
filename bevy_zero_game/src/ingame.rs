@@ -38,7 +38,7 @@ use crate::config::{
 };
 use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
-    BTN_SPRINT, MAX_PLAYERS, OP_CONSUME_BANDAGE, OP_DRINK, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
+    BTN_SPRINT, MAX_PLAYERS, OP_CANCEL_USE, OP_CONSUME_BANDAGE, OP_DRINK, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
     BagAction, OP_HIT_VEHICLE, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
     OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
 };
@@ -1137,6 +1137,8 @@ fn handle_ingame_hotkeys_and_actions(
     if let Some(progress) = &ctx.client.progress {
         ctx.survival.oxygen = f32::from(progress.lung);
         ctx.survival.heat = progress.heat;
+        let (item, left, total) = (progress.use_item, f32::from(progress.use_left_ms) / 1000.0, f32::from(progress.use_total_ms) / 1000.0);
+        follow_item_use(&mut ctx, item, left, total);
     }
     // The original warns once, when hunger starts to take HP [observed ARM64 `RoleMgr`].
     if ctx.survival.hunger >= 1.0 {
@@ -1366,20 +1368,15 @@ fn handle_ingame_hotkeys_and_actions(
     let use_food = ctx.actions.down(803);
     let use_water = ctx.actions.down(804);
     let use_supply = !modal_open && ctx.client.hp > 0 && ctx.survival.supply_cooldown <= 0.;
+    // The Cancel button, or the aim key [observed ARM64 `UseTimePanel`].
+    let cancel = std::mem::take(&mut ctx.survival.use_cancel_asked) || !modal_open && ctx.actions.down(22);
+    if cancel && ctx.survival.using_item != 0 {
+        ctx.client.send_world_op(OP_CANCEL_USE, 0, 0, 0, Vec3::ZERO);
+    }
     if use_supply && ctx.client.bandages > 0 && ctx.client.hp < max_hp && ctx.actions.down(802) {
         ctx.survival.supply_cooldown = 1.5;
         ctx.client
             .send_world_op(OP_CONSUME_BANDAGE, 0, 0, 0, Vec3::ZERO);
-        if ctx.client.bandages > 0 && ctx.client.hp < max_hp {
-            ctx.audio.play_2d("bag_yaoping", 0.85);
-            let cur_p = ctx
-                .client
-                .local_player_state()
-                .map(|p| Vec3::from_array(p.pos))
-                .unwrap_or(Vec3::ZERO);
-            ctx.fx
-                .play_effect_at_world_pos(16, cur_p + Vec3::Y * 1.0, 0.0, Some(&ctx.configs));
-        }
     } else if use_supply && (use_food || use_water) {
         ctx.survival.supply_cooldown = 1.5;
         let supply = (use_water.then(|| crate::settings::quick_supply(&ctx.configs, &ctx.client.inventory, true)).flatten())
@@ -1444,7 +1441,7 @@ fn handle_ingame_hotkeys_and_actions(
     let has_gun = matches!(active_item, HotbarItem::Firearm(_));
     let is_melee = !ctx.survival.in_water && driving_v.is_none() && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) | HotbarItem::Empty);
     let mut buttons = 0_u16;
-    if (has_gun || is_melee) && ctx.actions.held(21) && !modal_open && !any_ui_hovered {
+    if (has_gun || is_melee) && ctx.survival.using_item == 0 && ctx.actions.held(21) && !modal_open && !any_ui_hovered {
         buttons |= BTN_ATTACK;
     }
     if sprinting {
@@ -3062,6 +3059,26 @@ pub(crate) fn sync_ingame_weapon_socket(
 const DRINK_SECS: f32 = 1.83;
 
 /// The drink button shows where one can drink; it and its key take one drink.
+/// Takes over what the server says about the item in use: its sound at the start and, for a
+/// medicine used to the end, the healing on the body.
+fn follow_item_use(ctx: &mut InGameInputCtx, item: i32, left: f32, total: f32) {
+    let (was, left_before) = (ctx.survival.using_item, ctx.survival.use_left);
+    (ctx.survival.using_item, ctx.survival.use_left, ctx.survival.use_total) = (item, left, total);
+    if item == was {
+        return;
+    }
+    let extra = |id: i32| ctx.configs.item_cfgs.iter().find(|row| row.id == id).map(|row| (row.item_type, row.extras.clone()));
+    if was != 0 && item == 0 && left_before < 0.2 && extra(was).is_some_and(|(kind, _)| kind == 32) {
+        let at = ctx.client.local_player_state().map_or(Vec3::ZERO, |p| Vec3::from_array(p.pos));
+        ctx.fx.play_effect_at_world_pos(16, at + Vec3::Y, 0.0, Some(&ctx.configs));
+    }
+    // `cfg.ItemCfg.extras[6]` names the sound of the use.
+    let sound = extra(item).and_then(|(_, extras)| extras.get(6).map(|&id| id as i32));
+    if let Some(row) = sound.and_then(|id| ctx.configs.sound_cfg(id)) {
+        ctx.audio.play_2d(&row.path.clone(), 1.0);
+    }
+}
+
 fn drink(ctx: &mut InGameInputCtx, avatar: Option<Vec3>, barred: bool, modal_open: bool) {
     let asked = std::mem::take(&mut ctx.survival.drink_asked) || !modal_open && ctx.actions.down(20);
     let pos = ctx.client.local_player_state().map(|state| Vec3::from_array(state.pos)).or(avatar);

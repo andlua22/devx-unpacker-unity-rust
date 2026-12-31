@@ -260,6 +260,7 @@ impl Plugin for InGameHudPlugin {
                     handle_ingame_message_box_results,
                     bridge_survival_banner_to_alert_box,
                     update_ingame_survival_widgets,
+                    super::use_time::update,
                     (
                         object_menu::open_and_shut_object_menu,
                         object_menu::click_object_menu,
@@ -1293,6 +1294,8 @@ fn spawn_ingame_hud(
                     });
             }
 
+            super::use_time::spawn(outer, &asset_server, &l10n, &font_source, win_size);
+
             // Contextual interaction hint docked cleanly above hotbar (hidden unless active).
             outer
                 .spawn((
@@ -1818,8 +1821,6 @@ fn handle_native_battle_panel_clicks(
                     match outcome {
                         BagUseOutcome::Healed { item_id } | BagUseOutcome::Consumed { item_id } => {
                             ctx.client.send_bag_action(item_id, BagAction::Use, 1);
-                            ctx.survival.status_banner = "Used quick-slot supply".to_owned();
-                            ctx.survival.status_banner_secs = 2.5;
                         }
                         // The server answers with a notice.
                         BagUseOutcome::UsedInWorld { item_id } => {
@@ -2142,24 +2143,18 @@ fn on_ingame_hud_action(
                 return;
             };
             match bag.use_selected(&ctx.configs, &ctx.craft_catalog.catalog) {
-                Some(BagUseOutcome::Healed { item_id }) => {
+                Some(
+                    BagUseOutcome::Healed { item_id }
+                    | BagUseOutcome::Consumed { item_id }
+                    | BagUseOutcome::UsedInWorld { item_id },
+                ) => {
                     ctx.client.send_bag_action(item_id, BagAction::Use, 1);
-                    ctx.survival.status_banner = "Used medical item".to_owned();
-                    ctx.survival.status_banner_secs = 3.0;
                 }
                 Some(BagUseOutcome::LearnedDrawing { drawing_id }) => {
                     ctx.client.send_learn_drawing(drawing_id);
                     ctx.survival.learned_drawings.insert(drawing_id);
                     ctx.survival.status_banner = format!("Learned blueprint #{drawing_id}");
                     ctx.survival.status_banner_secs = 3.5;
-                }
-                Some(BagUseOutcome::Consumed { item_id }) => {
-                    ctx.client.send_bag_action(item_id, BagAction::Use, 1);
-                    ctx.survival.status_banner = "Consumed survival supply".to_owned();
-                    ctx.survival.status_banner_secs = 3.0;
-                }
-                Some(BagUseOutcome::UsedInWorld { item_id }) => {
-                    ctx.client.send_bag_action(item_id, BagAction::Use, 1);
                 }
                 Some(BagUseOutcome::EquippedOptic { .. }) => {
                     ctx.survival.status_banner =
