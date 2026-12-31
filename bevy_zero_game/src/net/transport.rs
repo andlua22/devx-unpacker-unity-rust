@@ -44,7 +44,8 @@ use super::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, GsToBsHandoffDto, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
-    NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerSexDto, NetPlayerState, NetProgress,
+    MAX_PEER_INFO, NetEffectBroadcast, NetEnemyDto, NetLootDropDto, NetPeerInfo, NetPeerSexDto, NetPlayerState,
+    NetProgress, peer_name,
     NetSoundBroadcast, BagAction, OP_BAG_ACTION,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_PICKUP_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
@@ -223,6 +224,7 @@ pub struct ServerWorld {
     sent_destroyed_nodes: BTreeMap<u8, Vec<u8>>,
     /// The `FieldSync` rows each player was last sent, and the number of that batch.
     sent_field: HashMap<u16, Vec<super::protocol::NetStructureDto>>,
+    sent_peer_info: HashMap<u16, Vec<NetPeerInfo>>,
     field_batch: u32,
     sent_structures: super::structure_pages::StructureSender,
     pub(crate) detached_building_owners: HashMap<u32, String>,
@@ -339,6 +341,7 @@ impl ServerWorld {
             sent_progress: HashMap::new(),
             sent_destroyed_nodes: BTreeMap::new(),
             sent_field: HashMap::new(),
+            sent_peer_info: HashMap::new(),
             field_batch: 0,
             sent_structures: Default::default(),
             detached_building_owners: HashMap::new(),
@@ -808,9 +811,37 @@ impl ServerWorld {
             );
             self.sent_progress.remove(&id);
             self.sent_field.remove(&id);
+            self.sent_peer_info.remove(&id);
             self.sent_structures.forget(id);
             self.world_rev = self.world_rev.wrapping_add(1);
         }
+    }
+
+    /// Name and HP of the players a viewer could aim at, the nearest first.
+    fn peer_info(&self, viewer_id: u16) -> Vec<NetPeerInfo> {
+        let Some(viewer) = self.players.get(&viewer_id) else {
+            return Vec::new();
+        };
+        let mut near: Vec<(f32, &ServerPlayer)> = self
+            .players
+            .values()
+            .filter(|peer| peer.player_id != viewer_id)
+            .map(|peer| (peer.pos.distance_squared(viewer.pos), peer))
+            .filter(|&(distance, _)| distance <= PEER_INFO_RADIUS * PEER_INFO_RADIUS)
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.player_id.cmp(&b.1.player_id)));
+        near.into_iter()
+            .take(MAX_PEER_INFO)
+            .map(|(_, peer)| {
+                let name = if peer.role_name.is_empty() { &peer.account_name } else { &peer.role_name };
+                NetPeerInfo {
+                    player_id: peer.player_id,
+                    hp: peer.hp,
+                    max_hp: peer.max_hp,
+                    name: peer_name(name),
+                }
+            })
+            .collect()
     }
 
     /// Applies an idempotent production request. Retries return the original result.
@@ -1361,6 +1392,11 @@ impl ServerWorld {
                     addr,
                     PacketKind::EnemySync { world_rev: self.world_rev, enemies },
                 ));
+                let rows = self.peer_info(viewer_id);
+                if self.tick.is_multiple_of(60) || self.sent_peer_info.get(&viewer_id) != Some(&rows) {
+                    self.sent_peer_info.insert(viewer_id, rows.clone());
+                    out.push((addr, PacketKind::PeerInfo { rows }));
+                }
                 // On change, and every 2 s in case one was lost.
                 let progress = NetProgress {
                     learned_drawings: viewer
@@ -1674,6 +1710,9 @@ pub enum ClientLinkPhase {
 
 /// How long a client waits for the first reply of a server.
 const CONNECT_TIMEOUT_MS: u64 = 10_000;
+/// A player this near a viewer goes into its `PeerInfo`: further than the head panel reaches.
+/// [designed]
+const PEER_INFO_RADIUS: f32 = 20.0;
 /// A connected client pings twice a second. After this long without a word from it, a Hello for
 /// its account takes its player over. [designed]
 const SILENT_PLAYER_TICKS: u32 = 3 * TICK_HZ as u32;
@@ -1744,6 +1783,9 @@ pub struct NetClientState {
     pub chat_messages: Vec<(u8, u16, String, String)>,
     pub last_lobby_response: Option<(u8, i32, bool, String)>,
     pub peer_sex_male: HashMap<u16, bool>,
+    /// Name and HP of the players near this one, and the sequence number of that list.
+    pub peer_info: HashMap<u16, NetPeerInfo>,
+    peer_info_seq: Option<u32>,
     pub structure_skins: HashMap<u32, i32>,
     pub battle_status: NetBattleStatusSync,
     pub incoming_effects: Vec<NetEffectBroadcast>,
@@ -1810,6 +1852,8 @@ impl Default for NetClientState {
             chat_messages: Vec::new(),
             last_lobby_response: None,
             peer_sex_male: HashMap::new(),
+            peer_info: HashMap::new(),
+            peer_info_seq: None,
             structure_skins: HashMap::new(),
             battle_status: NetBattleStatusSync::default(),
             incoming_effects: Vec::new(),
@@ -1866,6 +1910,8 @@ impl NetClientState {
         self.progress_seq = None;
         self.base_power_pct = 0;
         self.peer_sex_male.clear();
+        self.peer_info.clear();
+        self.peer_info_seq = None;
         self.structure_skins.clear();
         self.battle_status = NetBattleStatusSync::default();
         self.incoming_effects.clear();
@@ -1930,6 +1976,8 @@ impl NetClientState {
         self.notice = None;
         self.progress_seq = None;
         self.peer_sex_male.clear();
+        self.peer_info.clear();
+        self.peer_info_seq = None;
         self.structure_skins.clear();
         self.incoming_effects.clear();
         self.incoming_sounds.clear();
@@ -2407,6 +2455,12 @@ impl NetClientState {
                 PacketKind::StructureSync { page, structures } => {
                     if self.structure_pages.receive(env.seq, page, structures, &mut self.structures) {
                         self.structures_rev = self.structures_rev.wrapping_add(1);
+                    }
+                }
+                PacketKind::PeerInfo { rows } => {
+                    if self.peer_info_seq.is_none_or(|last| super::inventory::revision_is_newer(env.seq, last)) {
+                        self.peer_info_seq = Some(env.seq);
+                        self.peer_info = rows.into_iter().map(|row| (row.player_id, row)).collect();
                     }
                 }
                 PacketKind::NodesDestroyed { page, bits } => {
@@ -6151,6 +6205,36 @@ mod tests {
         });
         let ids: Vec<u16> = enemies.expect("an enemy sync").iter().map(|enemy| enemy.id).collect();
         assert_eq!(ids, [500].into_iter().chain(1..=29).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_viewer_gets_the_names_and_hp_of_the_players_near_it() {
+        let (mut world, address, pid) = world_with_player();
+        world.set_stress_bots_enabled(true);
+        let at = world.players[&pid].pos;
+        let mut others: Vec<u16> = world.players.keys().copied().filter(|&id| id != pid).collect();
+        others.sort_unstable();
+        let (near, far) = (others[0], others[1]);
+        world.players.retain(|&id, _| id == pid || id == near || id == far);
+        // Bots walk a circle of their own; these stand where they are put.
+        let peer = world.players.get_mut(&near).unwrap();
+        (peer.pos, peer.hp, peer.role_name, peer.is_bot) = (at + Vec3::X * 2.0, 60, "Bob".to_owned(), false);
+        let peer = world.players.get_mut(&far).unwrap();
+        (peer.pos, peer.is_bot) = (at + Vec3::X * (PEER_INFO_RADIUS + 5.0), false);
+        let info = |sent: Vec<(SocketAddr, PacketKind)>| {
+            sent.into_iter().find_map(|(to, kind)| match kind {
+                PacketKind::PeerInfo { rows } if to == address => Some(rows),
+                _ => None,
+            })
+        };
+        world.world_rev += 1;
+        let rows = info(world.step_and_build_snapshots(0.0)).expect("sent with the first sync");
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!((rows[0].player_id, rows[0].hp, rows[0].max_hp, rows[0].name.as_str()), (near, 60, 100, "Bob"));
+        world.players.get_mut(&near).unwrap().hp = 30;
+        world.world_rev += 1;
+        let rows = info(world.step_and_build_snapshots(0.0)).expect("sent again on a change");
+        assert_eq!(rows[0].hp, 30);
     }
 
     #[test]

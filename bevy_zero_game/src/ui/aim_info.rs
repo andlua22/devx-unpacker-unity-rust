@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use crate::config::{GameConfigs, LocalizationDb, resolve_ui_icon_path};
+use crate::net::protocol::PLAYER_ANIM_DEAD;
 use crate::net::transport::NetClientState;
 use crate::sim::ids::{
     HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, MonsterRef, PORT_BOSS_MONSTER_TABLE, TANK_MONSTER_TABLE, part_id,
@@ -12,7 +13,7 @@ use crate::sim::tables::GameTables;
 use crate::ui::panel_loader::{BoundUiPanel, fit_text_font_px};
 use crate::ui::widgets::UiFilledBar;
 use crate::world_physics::{
-    ReplicatedResourceNode, ReplicatedStructure, ReplicatedVehicle, WorldHitTarget, WorldRayHit,
+    PlayerHitbox, ReplicatedResourceNode, ReplicatedStructure, ReplicatedVehicle, WorldHitTarget, WorldRayHit,
 };
 
 /// How far from the camera the original's sphere cast looks. [observed ARM64
@@ -83,6 +84,17 @@ fn within((level, up): (f32, f32), player: Vec3, point: Vec3) -> bool {
     (point.y - player.y).abs() <= up && point.xz().distance_squared(player.xz()) <= level * level
 }
 
+/// The bodies of the dead players. Shots pass through them, so the ray of the game leaves them
+/// out; the panel still names them. Their box is that of a player lying down. [designed]
+pub(crate) fn dead_player_boxes(client: &NetClientState) -> Vec<PlayerHitbox> {
+    client
+        .visible_peers
+        .values()
+        .filter(|peer| peer.anim_state == PLAYER_ANIM_DEAD)
+        .map(|peer| PlayerHitbox::new(peer.player_id, peer.pos.into(), peer.yaw, true, false, false))
+        .collect()
+}
+
 /// What the crosshair rests on, if the player at `player` can aim at it: nothing for terrain,
 /// plants and what is out of reach. Dropped bags and death boxes are not met by the ray.
 pub(crate) fn aim_info(
@@ -109,6 +121,18 @@ pub(crate) fn aim_info(
         WorldHitTarget::Vehicle(id) if within(OBJECT_REACH, player, hit.point) => {
             let vehicle = client.vehicles.get(&id)?;
             other(vehicle_name(vehicle, l10n), vehicle.hp, vehicle.max_hp)
+        }
+        WorldHitTarget::Player(id) if within(OBJECT_REACH, player, hit.point) => {
+            let peer = client.peer_info.get(&id)?;
+            let male = client.peer_sex_male.get(&id).copied().unwrap_or(true);
+            // A dead player keeps the panel, with an empty bar.
+            let dead = client.visible_peers.get(&id)?.anim_state == PLAYER_ANIM_DEAD;
+            Some(AimInfo {
+                name: peer.name.clone(),
+                hp: if dead { 0 } else { u32::from(peer.hp) },
+                max_hp: u32::from(peer.max_hp),
+                player_male: Some(male),
+            })
         }
         WorldHitTarget::Enemy(id) => {
             let enemy = client.enemies.get(&id).filter(|enemy| within(monster_reach(enemy.cfg), player, hit.point))?;
@@ -183,6 +207,7 @@ pub(crate) fn update_aim_panel(
     panel_q: Query<&AimPanel>,
     survival: Res<crate::survival::SurvivalSessionState>,
     asset_server: Res<AssetServer>,
+    mut commands: Commands,
     mut texts: Query<&mut Text>,
     mut fonts: Query<&mut TextFont>,
     mut images: Query<&mut ImageNode>,
@@ -231,14 +256,16 @@ pub(crate) fn update_aim_panel(
             (panel.head_bg, "head/head_ren_di_zd"),
             (panel.head_icon, if male { "head/head_1" } else { "head/head_2" }),
         ] {
-            if let Some(node) = node
-                && let Ok(mut image) = images.get_mut(node)
-                && let Some(path) = resolve_ui_icon_path(icon)
-            {
-                let handle = asset_server.load(path);
-                if image.image != handle {
-                    image.image = handle;
-                    image.color = Color::WHITE;
+            let Some((node, path)) = node.zip(resolve_ui_icon_path(icon)) else {
+                continue;
+            };
+            let handle = asset_server.load(path);
+            match images.get_mut(node) {
+                Ok(mut image) if image.image != handle => image.image = handle,
+                Ok(_) => {}
+                // The prefab gives these no sprite, so the panel spawned them bare.
+                Err(_) => {
+                    commands.entity(node).insert(ImageNode::new(handle).with_mode(NodeImageMode::Stretch));
                 }
             }
         }

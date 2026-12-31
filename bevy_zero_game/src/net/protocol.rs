@@ -85,7 +85,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked.
-pub const PROTOCOL_VERSION: u16 = 15;
+pub const PROTOCOL_VERSION: u16 = 16;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -375,6 +375,10 @@ pub const OP_HIT_PLANT: u8 = 30;
 pub const MAX_SYNC_EFFECTS: usize = 8;
 pub const MAX_SYNC_SOUNDS: usize = 8;
 pub const MAX_SYNC_PEER_SEX: usize = 32;
+/// Rows of one `PeerInfo`, and the bytes of a name in it [designed]: what keeps it under
+/// 1100 bytes.
+pub const MAX_PEER_INFO: usize = 32;
+pub const MAX_PEER_NAME: usize = 24;
 pub const MAX_SYNC_SKINS: usize = 16;
 
 /// Network broadcast requesting playback of one `cfg.EffectCfg.json` VFX.
@@ -422,6 +426,21 @@ pub struct NetSeatDto {
 pub struct NetPeerSexDto {
     pub player_id: u16,
     pub sex_male: bool,
+}
+
+/// The name and HP of a player near one viewer, for the panel over the crosshair.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetPeerInfo {
+    pub player_id: u16,
+    pub hp: u16,
+    pub max_hp: u16,
+    /// At most [`MAX_PEER_NAME`] bytes, see [`peer_name`].
+    pub name: String,
+}
+
+/// `name` cut to what `PeerInfo` carries, at a character boundary.
+pub fn peer_name(name: &str) -> String {
+    name[..name.floor_char_boundary(MAX_PEER_NAME)].to_owned()
 }
 
 /// What a `ContainerOpen` or `ContainerMove` is about.
@@ -885,6 +904,11 @@ pub enum PacketKind {
         page: u8,
         bits: Vec<u8>,
     },
+    /// Every player who stands near enough to one viewer to be aimed at. Sent on change and
+    /// every 2 s [designed].
+    PeerInfo {
+        rows: Vec<NetPeerInfo>,
+    },
     /// One page of what stands on the ground beside the buildings: every super ore of the map
     /// and the plants near one viewer. The pages of a `batch` are the whole list, also when it
     /// is empty. Sent on change and every 2 s [designed].
@@ -948,6 +972,7 @@ impl PacketKind {
             | Self::WorldStateSync { .. }
             | Self::NodesDestroyed { .. }
             | Self::FieldSync { .. }
+            | Self::PeerInfo { .. }
             | Self::InventorySnapshot { .. }
             | Self::CraftRequest { .. }
             | Self::CraftStateSync { .. }
@@ -1541,6 +1566,15 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
             out.extend_from_slice(&batch.to_le_bytes());
             out.extend_from_slice(&[*page, *pages]);
             write_list(&mut out, rows, MAX_FIELD_ROWS, write_structure);
+        }
+        PacketKind::PeerInfo { rows } => {
+            out.push(36);
+            write_list(&mut out, rows, MAX_PEER_INFO, |out, row| {
+                out.extend_from_slice(&row.player_id.to_le_bytes());
+                out.extend_from_slice(&row.hp.to_le_bytes());
+                out.extend_from_slice(&row.max_hp.to_le_bytes());
+                write_str(out, &peer_name(&row.name));
+            });
         }
     }
     out
@@ -2265,6 +2299,20 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             let rows = read_list(&mut cur, MAX_FIELD_ROWS, "field row", read_structure)?;
             PacketKind::FieldSync { batch, page, pages, rows }
         }
+        36 => PacketKind::PeerInfo {
+            rows: read_list(&mut cur, MAX_PEER_INFO, "peer info", |cur| {
+                let row = NetPeerInfo {
+                    player_id: read_u16(cur)?,
+                    hp: read_u16(cur)?,
+                    max_hp: read_u16(cur)?,
+                    name: read_str(cur)?,
+                };
+                if row.name.len() > MAX_PEER_NAME {
+                    return Err(format!("peer name of {} bytes", row.name.len()));
+                }
+                Ok(row)
+            })?,
+        },
         other => return Err(format!("unknown packet tag {other}")),
     };
 
@@ -2916,6 +2964,12 @@ mod tests {
             },
             PacketKind::NodesDestroyed { page: u8::MAX, bits: vec![u8::MAX; MAX_NODE_BITMAP_BYTES] },
             field_sync_at_capacity(),
+            PacketKind::PeerInfo {
+                rows: vec![
+                    NetPeerInfo { player_id: u16::MAX, hp: u16::MAX, max_hp: u16::MAX, name: "x".repeat(MAX_PEER_NAME) };
+                    MAX_PEER_INFO
+                ],
+            },
             PacketKind::EnemySync {
                 world_rev: u32::MAX,
                 enemies: (0..MAX_SYNC_ENEMIES as u16)
@@ -2933,6 +2987,14 @@ mod tests {
                     .collect(),
             },
         ]
+    }
+
+    #[test]
+    fn a_peer_name_is_cut_at_a_character() {
+        // 13 letters of 2 bytes: 24 bytes hold 12 of them.
+        assert_eq!(peer_name(&"я".repeat(13)), "я".repeat(12));
+        assert_eq!(peer_name(&format!("a{}", "я".repeat(13))), format!("a{}", "я".repeat(11)));
+        assert_eq!(peer_name("Bob"), "Bob");
     }
 
     #[test]
@@ -3115,7 +3177,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v15, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v16, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

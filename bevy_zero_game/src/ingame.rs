@@ -43,7 +43,7 @@ use crate::net::protocol::{
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::prop_anim::{PropClips, drive_prop_clips};
-use crate::ui::aim_info::{aim_info, monster_name, vehicle_name};
+use crate::ui::aim_info::{AIM_CAMERA_REACH, aim_info, dead_player_boxes, monster_name, vehicle_name};
 use crate::ui::alert_box::MessageBoxState;
 use crate::sim::building::next_tier;
 use crate::sim::{node_tool, swing_reach};
@@ -1681,8 +1681,14 @@ fn handle_ingame_hotkeys_and_actions(
         };
     }
     // The panel over the crosshair; hidden while driving.
-    if !modal_open && driving_v.is_none() && let Some(hit) = hit {
-        ctx.survival.aim_info = aim_info(&hit, player_pos, &ctx.client, &nodes, &ctx.configs, &ctx.l10n);
+    if !modal_open && driving_v.is_none() {
+        // A body nearer than what the ray met takes the panel.
+        let reached = hit.map_or(AIM_CAMERA_REACH, |hit| hit.dist);
+        let body = raycast_world(terrain, &[], [], &[], &dead_player_boxes(&ctx.client), look_ray, reached, local_id)
+            .filter(|body| matches!(body.target, WorldHitTarget::Player(_)));
+        if let Some(hit) = body.or(hit) {
+            ctx.survival.aim_info = aim_info(&hit, player_pos, &ctx.client, &nodes, &ctx.configs, &ctx.l10n);
+        }
     }
 
     ctx.survival.aimed_vehicle_id = match hit.map(|h| h.target) {
@@ -2094,7 +2100,8 @@ fn handle_ingame_hotkeys_and_actions(
                         }
                     }
                     Some((d, WorldHitTarget::Player(pid))) if d <= 80.0 && crate::settings::setting_value(&ctx.profile, "OpenNameKey") > 0.5 => {
-                        format!("[{}] Fire at Player #{pid} ({d:.0}m)", key(21))
+                        let name = ctx.client.peer_info.get(&pid).map_or_else(|| format!("Player #{pid}"), |peer| peer.name.clone());
+                        format!("[{}] Fire at {name} ({d:.0}m)", key(21))
                     }
                     _ => plant_line.unwrap_or_default(),
                 }
