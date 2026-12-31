@@ -6252,6 +6252,11 @@ mod tests {
         assert_eq!(set_out(&mut world), (0, 2));
         assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)]);
         world.structures.clear();
+        // Nor onto somebody who stands there.
+        let guest = world.accept_or_reject_client("127.0.0.1:31044".parse().unwrap(), "Guest".to_owned()).unwrap();
+        world.players.get_mut(&guest).unwrap().pos = at + Vec3::Z * 3.0;
+        assert_eq!(set_out(&mut world), (0, 2));
+        world.players.get_mut(&guest).unwrap().pos = at + Vec3::X * 40.0;
         assert_eq!(set_out(&mut world), (1, 1));
         let bike = world.vehicles[0].clone();
         assert_eq!((bike.cfg_id, bike.hp), (MOTORCYCLE, bike.max_hp));

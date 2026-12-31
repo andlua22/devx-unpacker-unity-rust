@@ -224,10 +224,15 @@ impl ServerWorld {
                 let corner = pos + turn * Vec3::new(half.x * x, 0.0, half.z * z);
                 reach_is_clear(&self.terrain, &self.structures, middle, corner)
             });
-        // Nor a part of a base, nor another vehicle.
+        // Nor anybody, standing or lying, nor a part of a base, nor another vehicle.
         let turned = (turn * half).abs().max((turn * half.with_x(-half.x)).abs());
         let (min, max) = (pos - turned.with_y(-0.3), pos + turned.with_y(half.y * 2.0));
-        let taken = self.structures.iter().any(|part| {
+        let players = self.players.values().map(|player| player.pos);
+        let somebody = players.chain(self.bodies.values().map(|body| body.pos)).any(|feet| {
+            let near = feet.clamp(min, max);
+            (feet.y - near.y).abs() < 1.8 && feet.xz().distance(near.xz()) < PLAYER_RADIUS
+        });
+        let taken = somebody || self.structures.iter().any(|part| {
             let (part_min, part_max) = part.world_aabb();
             min.cmplt(part_max).all() && part_min.cmplt(max).all()
         }) || self.vehicles.iter().any(|other| other.pos.distance(pos) < half.z + other.kind.half_extents().z);
