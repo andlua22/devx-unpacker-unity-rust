@@ -134,6 +134,8 @@ pub struct SurvivalSessionState {
     pub hint_target: bool,
     pub active_chunk: String,
     pub attack_cooldown: f32,
+    /// What is left of a close weapon's swing.
+    pub swing_secs: f32,
     pub hit_marker_secs: f32,
     pub ghost_valid: bool,
     pub ghost_pos: Vec3,
@@ -258,6 +260,7 @@ impl Default for SurvivalSessionState {
             aim_info: None,
             hint_target: false,
             attack_cooldown: 0.0,
+            swing_secs: 0.0,
             hit_marker_secs: 0.0,
             ghost_valid: false,
             ghost_pos: Vec3::ZERO,

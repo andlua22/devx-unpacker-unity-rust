@@ -21,6 +21,7 @@ use crate::net::protocol::{
     PLAYER_ANIM_WALK,
 };
 use crate::net::transport::NetClientState;
+use crate::sim::swing::{Pose, Swing};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState};
 use crate::weapons::{ActiveGunController, BulletMgr, WeaponState};
@@ -125,6 +126,8 @@ pub struct BasePlayerController {
     pub firing: bool,
     pub reloading: bool,
     pub melee_attacking: bool,
+    /// The local player's swing while `melee_attacking`; a peer's is read from what he holds.
+    pub swing: Option<Swing>,
     pub in_vehicle: bool,
     pub hp: u16,
     pub max_hp: u16,
@@ -159,6 +162,7 @@ impl Default for BasePlayerController {
             firing: false,
             reloading: false,
             melee_attacking: false,
+            swing: None,
             in_vehicle: false,
             hp: 100,
             max_hp: 100,
@@ -275,10 +279,7 @@ impl BasePlayerController {
         } else if self.stance.is_gun() {
             self.stance = WeaponStance::Unarmed;
         }
-        self.firing = matches!(
-            net.anim_state,
-            PLAYER_ANIM_SHOOT | PLAYER_ANIM_MELEE_ATTACK
-        );
+        self.firing = net.anim_state == PLAYER_ANIM_SHOOT;
         self.melee_attacking = net.anim_state == PLAYER_ANIM_MELEE_ATTACK;
         self.grounded = net.anim_state != PLAYER_ANIM_JUMP;
         self.downed = net.anim_state == PLAYER_ANIM_DOWNED;
@@ -308,6 +309,19 @@ impl BasePlayerController {
         } else {
             PlayerPosture::Stand
         };
+    }
+
+    /// The swing that shows with `close_opt` in hand.
+    pub(crate) fn shown_swing(&self, close_opt: Option<&CloseWeaponEntry>) -> Swing {
+        self.swing.unwrap_or_else(|| {
+            let pose = Pose {
+                crouched: self.posture == PlayerPosture::Crouch,
+                moving: self.move_xz.length_squared() > 0.04,
+                airborne: !self.grounded,
+                swimming: matches!(self.posture, PlayerPosture::Swim | PlayerPosture::Underwater),
+            };
+            crate::sim::swing::swing(close_opt.map_or(crate::sim::swing::HAND, |close| close.id), pose, 0)
+        })
     }
 
     /// Maps current posture, weapon stance, and active config entries into `(AnimState, preferred_clip, loop)`.
@@ -399,36 +413,11 @@ impl BasePlayerController {
                 return (AnimState::Reload, clip, true);
             }
         }
-        if self.melee_attacking {
-            if swimming {
-                let sclip = if close_opt.is_some_and(|c| c.id == 51015) {
-                    "tongyong@bishou_swim_attack01_1"
-                } else {
-                    "tongyong@jinzhan_swim_attack01"
-                };
-                return (AnimState::MeleeAttack, Some(sclip.to_owned()), false);
-            }
-            if !self.grounded {
-                return (
-                    AnimState::MeleeAttack,
-                    Some("kongshou_zhan_run_jump_attack01".to_owned()),
-                    false,
-                );
-            }
-            let clip = if self.posture == PlayerPosture::Crouch {
-                close_opt
-                    .and_then(|c| {
-                        (!c.crouch_attack_aim.is_empty()).then(|| c.crouch_attack_aim.clone())
-                    })
-                    .or_else(|| Some("shuangshouchui_dun_attack01".to_owned()))
-            } else {
-                close_opt
-                    .and_then(|c| {
-                        (!c.stand_attack_aim.is_empty()).then(|| c.stand_attack_aim.clone())
-                    })
-                    .or_else(|| Some("kongshou_zhan_attack01".to_owned()))
-            };
-            return (AnimState::MeleeAttack, clip, false);
+        // [designed] No clip swings from the ground, so one who lies stays lying.
+        if self.melee_attacking && self.posture != PlayerPosture::Prone {
+            let swing = self.shown_swing(close_opt);
+            // A peer's swings are not told apart, so his clip goes round while he attacks.
+            return (AnimState::MeleeAttack, Some(swing.clip.to_owned()), self.swing.is_none() || swing.repeats);
         }
         // Only a gun fires: a swing has ended when `melee_attacking` does.
         if self.firing && self.stance != WeaponStance::Melee {
@@ -960,6 +949,9 @@ pub struct PlayerController {
     pub recoil_pitch: f32,
     pub recoil_yaw: f32,
     pub melee_flash_secs: f32,
+    /// The latest swing, and how many there have been.
+    pub(crate) swing: Option<Swing>,
+    pub(crate) swings: u32,
     pub firing_hold_secs: f32,
     pub last_active_slot: usize,
     pub emote_cursor: usize,
@@ -1221,6 +1213,7 @@ fn update_local_player_controller_system(
             .is_some_and(|g| g.reloading_secs > 0.0);
         pc.reloading = base.reloading;
         base.melee_attacking = pc.melee_flash_secs > 0.0;
+        base.swing = pc.swing.filter(|_| base.melee_attacking);
         // A roll is shown as a crouch until its clip is exported [designed].
         if ctx.survival.rolling {
             pc.prone_toggled = false;
@@ -1307,6 +1300,8 @@ fn update_local_player_controller_system(
         driver.preferred_clip = pref_clip;
         driver.loop_clip = loop_clip;
         driver.sex_male = ctx.profile.sex_male;
+        driver.clip_speed = base.swing.map_or(1.0, |swing| swing.speed);
+        driver.restart = pc.swings;
         driver.has_weapon = !driving
             && matches!(
                 active_item,
@@ -1483,10 +1478,12 @@ fn sync_other_player_controllers_system(
             None
         };
 
-        let (state, pref, loop_clip) = base.resolve_preferred_clip_for_sex(peer_sex_male, None, None);
+        let close = ctx.configs.close_weapons.iter().find(|close| close.id == i32::from(net.held_item_id));
+        let (state, pref, loop_clip) = base.resolve_preferred_clip_for_sex(peer_sex_male, None, close);
         driver.state = state;
         driver.preferred_clip = pref;
         driver.loop_clip = loop_clip;
+        driver.clip_speed = base.shown_swing(close).speed;
         driver.sex_male = peer_sex_male;
         driver.has_weapon = !in_vehicle && base.stance.is_gun();
         driver.speed_norm = if base.sprinting { 1.3 } else { 0.85 };
@@ -1553,6 +1550,7 @@ fn sync_other_player_controllers_system(
             sex_male: peer_sex_male,
             preferred_clip: pref,
             loop_clip,
+            ..default()
         };
         let peer_comp = OtherPlayerController {
             player_id: net.player_id,

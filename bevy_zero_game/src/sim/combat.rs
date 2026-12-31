@@ -10,6 +10,7 @@ use crate::net::protocol::{
 };
 use crate::net::transport::{ServerPlayer, ServerShot, ServerWorld};
 use crate::sim::gathering::{NODE_HIT_SLACK_M, NodeHit};
+use crate::sim::swing::min_ticks;
 use crate::survival::GATHER_TOOL_IDS;
 use crate::world_physics::ResourceNodeKind;
 use crate::sim::{
@@ -274,8 +275,7 @@ impl ServerWorld {
         // [designed] In deep water only the bare hand works, and only on coral.
         let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH;
         if player.hp == 0 || player.using.is_some() || player.roll.rolling() || swimming && tool != 0
-            || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid)
-            || player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < 11) { return; }
+            || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid) { return; }
         let held = i32::from(player.held_item_id);
         let (reach, damage, weapon, node_hit) = match tool {
             0 => (swing_reach(tool), 12, 0, NodeHit::Hand),
@@ -293,7 +293,11 @@ impl ServerWorld {
             }
             _ => return,
         };
-        player.last_swing_tick = Some(self.tick);
+        // No sooner than the clip of the weapon lets it.
+        if player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < min_ticks(player.last_swing_item, weapon)) {
+            return;
+        }
+        (player.last_swing_tick, player.last_swing_item) = (Some(self.tick), weapon);
         let damage = player.roll.swing(damage);
         let origin = crate::world_physics::hand_origin(player.pos, player.prone, player.crouch);
         let peers: Vec<_> = self

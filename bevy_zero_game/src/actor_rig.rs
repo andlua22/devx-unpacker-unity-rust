@@ -111,6 +111,8 @@ pub struct BoundAnimationSet {
     pub sex_male: bool,
     pub nodes: Vec<(String, AnimationNodeIndex)>,
     pub last_played: Option<AnimationNodeIndex>,
+    /// The driver's `restart` as last played.
+    pub restart: u32,
 }
 
 /// Maps Unity `AnimatorController` state paths (including `cfg.ActionCfg.json` aliases) to clip names.
@@ -522,6 +524,7 @@ pub fn build_gltf_animation_set_with_sex(
             sex_male,
             nodes,
             last_played: Some(start_node),
+            restart: 0,
         },
     ))
 }
@@ -1446,6 +1449,7 @@ pub fn bind_native_character_animations(
                         sex_male,
                         nodes: bank.shared_nodes.clone(),
                         last_played: Some(start_node),
+                        restart: 0,
                     },
                 ));
             } else {
@@ -1462,6 +1466,7 @@ pub fn bind_native_character_animations(
                         sex_male,
                         nodes: bank.shared_nodes.clone(),
                         last_played: Some(start_node),
+                        restart: 0,
                     },
                 ));
             }
@@ -1634,9 +1639,13 @@ pub fn drive_native_character_animations(
         let playback_speed = match driver.state {
             AnimState::Run | AnimState::CrouchSprint => driver.speed_norm.max(1.05),
             AnimState::Aim if driver.speed_norm > 0.1 => 0.92,
+            AnimState::MeleeAttack => driver.clip_speed,
             _ => 1.0,
         };
-        if set.last_played != Some(clip)
+        let restart = set.restart != driver.restart;
+        set.restart = driver.restart;
+        if restart && driver.state == AnimState::MeleeAttack
+            || set.last_played != Some(clip)
             || transitions.get_main_animation() != Some(clip)
             || (driver.loop_clip && !player.is_playing_animation(clip))
         {
@@ -1793,6 +1802,10 @@ pub struct CharacterAnimDriver {
     pub sex_male: bool,
     pub preferred_clip: Option<String>,
     pub loop_clip: bool,
+    /// The speed of a swing's clip.
+    pub clip_speed: f32,
+    /// A change starts the clip anew, as one swing after another does.
+    pub restart: u32,
 }
 
 impl Default for CharacterAnimDriver {
@@ -1805,6 +1818,8 @@ impl Default for CharacterAnimDriver {
             sex_male: true,
             preferred_clip: None,
             loop_clip: true,
+            clip_speed: 1.0,
+            restart: 0,
         }
     }
 }

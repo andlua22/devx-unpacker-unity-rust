@@ -1090,6 +1090,7 @@ fn handle_ingame_hotkeys_and_actions(
     let mut interact = std::mem::take(&mut *ctx.interact);
     let dt = ctx.time.delta_secs();
     ctx.survival.attack_cooldown = (ctx.survival.attack_cooldown - dt).max(0.0);
+    ctx.survival.swing_secs = (ctx.survival.swing_secs - dt).max(0.0);
     ctx.survival.hit_marker_secs = (ctx.survival.hit_marker_secs - dt).max(0.0);
     if ctx.survival.status_banner_secs > 0.0 {
         ctx.survival.status_banner_secs = (ctx.survival.status_banner_secs - dt).max(0.0);
@@ -1446,7 +1447,9 @@ fn handle_ingame_hotkeys_and_actions(
     let has_gun = matches!(active_item, HotbarItem::Firearm(_));
     let is_melee = !ctx.survival.in_water && driving_v.is_none() && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) | HotbarItem::Empty);
     let mut buttons = 0_u16;
-    if (has_gun || is_melee) && ctx.survival.using_item == 0 && ctx.actions.held(21) && !modal_open && !any_ui_hovered {
+    // A swing shows to others for as long as it lasts, not only while the button is down.
+    let swinging = is_melee && ctx.survival.swing_secs > 0.0;
+    if (has_gun || is_melee) && ctx.survival.using_item == 0 && ctx.actions.held(21) && !modal_open && !any_ui_hovered || swinging {
         buttons |= BTN_ATTACK;
     }
     if sprinting {

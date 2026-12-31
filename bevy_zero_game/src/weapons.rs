@@ -17,7 +17,7 @@ use crate::net::protocol::{
     OP_DETONATE, OP_HARVEST_NODE, OP_HIT_ENEMY, OP_HIT_PLANT, OP_HIT_PLAYER, OP_HIT_VEHICLE, OP_RELOAD_WEAPON, OP_SPEND_AMMO,
 };
 use crate::net::transport::NetClientState;
-use crate::player_controller::{BasePlayerController, PlayerController};
+use crate::player_controller::{BasePlayerController, PlayerController, PlayerPosture};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState};
 use crate::world_physics::{
@@ -585,6 +585,8 @@ impl ActiveGunController {
 #[derive(Resource, Debug, Clone, Default)]
 pub struct HandAttackController {
     pub pending_hit_secs: f32,
+    /// The item of the last swing, as [`swing_item`] gives it.
+    pub item: i32,
     pub active_tool_code: u8,
     pub active_damage: u16,
     pub axe_damage: u16,
@@ -605,6 +607,7 @@ impl HandAttackController {
             .unwrap_or(36);
         Self {
             pending_hit_secs: 0.0,
+            item: crate::sim::swing::HAND,
             active_tool_code: 1,
             active_damage: axe_damage,
             axe_damage,
@@ -612,8 +615,9 @@ impl HandAttackController {
         }
     }
 
-    pub fn trigger_swing(&mut self, tool_code: u8) {
-        self.pending_hit_secs = 0.08;
+    /// Starts a swing whose blow lands after `hit_secs`.
+    pub fn trigger_swing(&mut self, tool_code: u8, hit_secs: f32) {
+        self.pending_hit_secs = hit_secs;
         self.active_tool_code = tool_code;
         self.active_damage = if tool_code == 0 { 12 } else if tool_code == 2 {
             self.knife_damage
@@ -935,7 +939,14 @@ fn handle_weapon_and_gun_input_system(
     let coral_dive = ctx.survival.in_water
         && ctx.survival.gather_target == Some(crate::world_physics::ResourceNodeKind::Coral);
     let tool_code = swing_tool(active_item, ctx.survival.in_water);
-    if ctx.survival.in_water && !coral_dive || ctx.hand.active_tool_code != tool_code || matches!(active_item, HotbarItem::Firearm(_) | HotbarItem::Build(_) | HotbarItem::QuickItem(_)) {
+    let item = swing_item(active_item, ctx.survival.in_water);
+    // Taking up something else ends the swing: its blow, its clip and the rest of its time.
+    if ctx.survival.swing_secs > 0.0 && item != ctx.hand.item {
+        ctx.survival.swing_secs = 0.0;
+        ctx.survival.attack_cooldown = ctx.survival.attack_cooldown.min(crate::sim::swing::SWITCH_SECS);
+        (pc.melee_flash_secs, ctx.hand.pending_hit_secs) = (0.0, 0.0);
+    }
+    if ctx.survival.in_water && !coral_dive {
         ctx.hand.pending_hit_secs = 0.0;
     }
     if matches!(active_item, HotbarItem::Firearm(_)) {
@@ -1161,13 +1172,25 @@ fn handle_weapon_and_gun_input_system(
             };
             crate::settings::setting_value(&ctx.profile, key) > 0.5
         });
-        if (ctx.actions.down(21) || auto_harvest)
+        // A machine tool works on while the button is held.
+        let held_on = pc.swing.is_some_and(|swing| swing.repeats) && item == ctx.hand.item && ctx.actions.held(21);
+        if (ctx.actions.down(21) || held_on || auto_harvest)
             && !any_ui_hovered
             && ctx.survival.attack_cooldown <= 0.0
         {
-            ctx.survival.attack_cooldown = 0.38;
-            pc.melee_flash_secs = 0.32;
-            ctx.hand.trigger_swing(tool_code);
+            let pose = crate::sim::swing::Pose {
+                crouched: base.posture == PlayerPosture::Crouch,
+                moving: base.move_xz.length_squared() > 0.04,
+                airborne: !base.grounded,
+                swimming: ctx.survival.in_water,
+            };
+            let swing = crate::sim::swing::swing(item, pose, pc.swings);
+            pc.swings = pc.swings.wrapping_add(1);
+            pc.swing = Some(swing);
+            pc.melee_flash_secs = swing.secs;
+            (ctx.survival.attack_cooldown, ctx.survival.swing_secs) = (swing.secs, swing.secs);
+            ctx.hand.item = item;
+            ctx.hand.trigger_swing(tool_code, swing.hit_secs);
             ctx.audio.play_2d("combat_kandao_kong1", 0.72);
         }
 
@@ -1701,6 +1724,16 @@ fn update_aim_laser_and_muzzle_vfx_system(
     }
 }
 
+/// The item a swing with `held` in hand is made with: -1 for what is not swung.
+pub(crate) fn swing_item(held: HotbarItem, in_water: bool) -> i32 {
+    match held {
+        HotbarItem::Empty => crate::sim::swing::HAND,
+        _ if in_water => crate::sim::swing::HAND,
+        HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) => i32::from(held.held_id()),
+        _ => -1,
+    }
+}
+
 /// The tool code a swing with `held` in hand sends: in the water only the bare hand works.
 pub(crate) fn swing_tool(held: HotbarItem, in_water: bool) -> u8 {
     match held {
@@ -1848,10 +1881,10 @@ mod tests {
         )
         .unwrap();
         let mut ha = HandAttackController::from_close_weapons(&close.records);
-        ha.trigger_swing(2);
+        ha.trigger_swing(2, 0.3);
         assert_eq!(ha.active_tool_code, 2);
         assert_eq!(ha.active_damage, 120);
-        ha.trigger_swing(1);
+        ha.trigger_swing(1, 0.6);
         assert_eq!(ha.active_tool_code, 1);
         assert_eq!(ha.active_damage, 20);
     }

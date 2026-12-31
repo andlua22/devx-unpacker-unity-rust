@@ -122,6 +122,7 @@ pub struct ServerPlayer {
     pub last_heard_tick: u32,
     last_input_seq: Option<u32>,
     pub(crate) last_swing_tick: Option<u32>,
+    pub(crate) last_swing_item: i32,
     pub gun_magazines: HashMap<i32, u16>,
     /// Gun and tick of the latest shot, for the fire interval.
     pub(crate) last_fire: Option<(i32, u32)>,
@@ -731,6 +732,7 @@ impl ServerWorld {
                 last_heard_tick: self.tick,
                 last_input_seq: None,
                 last_swing_tick: None,
+                last_swing_item: 0,
                 gun_magazines: HashMap::new(),
                 last_fire: None,
                 shots: VecDeque::new(),
@@ -1116,6 +1118,7 @@ impl ServerWorld {
                     last_heard_tick: self.tick,
                     last_input_seq: None,
                     last_swing_tick: None,
+                    last_swing_item: 0,
                     gun_magazines: HashMap::new(),
                     last_fire: None,
                     shots: VecDeque::new(),
@@ -3875,8 +3878,9 @@ mod tests {
         lone_enemy(&mut world, EnemyKind::Infected, feet + Vec3::X * 200.0, 200);
         world.players.get_mut(&pid).unwrap().pos = feet;
         world.players.get_mut(&victim_id).unwrap().pos = feet + Vec3::Z * 1.5;
+        // Longer than the slowest weapon's swing.
         let swing = |world: &mut ServerWorld, tool: u8, direction: Vec3| {
-            world.tick += 16;
+            world.tick += 45;
             world.apply_world_op(&address, OP_MELEE_SWING, 0, tool, 0, direction.to_array());
         };
         let victim_hp = |world: &mut ServerWorld, tool: u8, direction: Vec3| {
@@ -5293,6 +5297,24 @@ mod tests {
             swing(&mut world, &address, pid, 0);
         }
         assert_eq!((world.nodes[0].hp, held(&world, pid, STONE_ITEM_ID) - before), (0, 1200));
+    }
+
+    #[test]
+    fn a_swing_before_the_last_one_has_run_its_clip_is_refused() {
+        use crate::net::protocol::MELEE_HELD_TOOL;
+        let (mut world, address, pid) = gatherer();
+        world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 2.0)].into();
+        world.apply_input(&address, [0.0; 2], 0.0, 0, 55001);
+        let again = |world: &mut ServerWorld, ticks: u32| {
+            world.tick += ticks;
+            world.apply_world_op(&address, crate::net::protocol::OP_MELEE_SWING, 0, MELEE_HELD_TOOL, 0, [0.0, -0.6, 0.8]);
+            world.nodes[0].hp
+        };
+        swing(&mut world, &address, pid, MELEE_HELD_TOOL);
+        assert_eq!(world.nodes[0].hp, 225);
+        // The axe's blows are no closer than 0.81 s, 24 ticks.
+        assert_eq!(again(&mut world, 23), 225);
+        assert_eq!(again(&mut world, 1), 150);
     }
 
     #[test]

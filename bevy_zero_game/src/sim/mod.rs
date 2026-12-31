@@ -17,6 +17,7 @@ pub(crate) mod planting;
 pub(crate) mod roll;
 pub(crate) mod step;
 pub(crate) mod survival;
+pub(crate) mod swing;
 pub(crate) mod tables;
 mod vehicles;
 
