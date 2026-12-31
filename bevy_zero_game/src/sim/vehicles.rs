@@ -3,12 +3,17 @@
 use bevy::prelude::*;
 
 use crate::config::SavedVehicle;
-use crate::net::protocol::{NOTICE_CANNOT_PLACE, NOTICE_NO_WAY_OUT, NetEffectBroadcast, NetSoundBroadcast, TICK_HZ};
+use crate::net::protocol::{
+    NOTICE_CANNOT_PLACE, NOTICE_NO_WAY_OUT, NOTICE_VEHICLE_LIMIT, NetEffectBroadcast, NetSoundBroadcast, TICK_HZ,
+};
 use crate::net::transport::ServerWorld;
 use crate::sim::{DamageKind, DamageSource, WOOD_ITEM_ID};
 use crate::world_physics::{
     LootDropKind, PLAYER_RADIUS, ReplicatedVehicle, WATER_SWIM_DEPTH, hand_origin, reach_is_clear, sample_surface_height,
 };
+
+/// The most vehicles of one's own that stand at once, as every vehicle item's line says.
+const MAX_SET_OUT_VEHICLES: usize = 4;
 
 impl ServerWorld {
     pub(crate) fn step_vehicles(&mut self, dt: f32) {
@@ -164,6 +169,11 @@ impl ServerWorld {
             return;
         };
         let (yaw, account) = (player.yaw, player.account_name.clone());
+        // Every vehicle item says one has no more than this many out at once (`cfg.Strings` 580).
+        if self.saved_vehicles(&account).len() >= MAX_SET_OUT_VEHICLES {
+            self.pending_notices.push((pid, NOTICE_VEHICLE_LIMIT, MAX_SET_OUT_VEHICLES as i32));
+            return;
+        }
         let id = self.vehicles.iter().map(|v| v.id).max().unwrap_or(0).saturating_add(1);
         let placed = self.builder_pos(pid).and_then(|feet| {
             let mut vehicle = ReplicatedVehicle::spawn(&self.tables, id, item_id, feet, yaw)?;

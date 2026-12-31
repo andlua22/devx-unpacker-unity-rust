@@ -561,6 +561,8 @@ pub const NOTICE_NO_PRIVILEGES: u8 = 22;
 pub const NOTICE_NO_WAY_OUT: u8 = 23;
 /// [designed] `Notice` code: somebody stands where a door would shut.
 pub const NOTICE_DOORWAY_TAKEN: u8 = 24;
+/// `Notice` code: as many of one's vehicles stand as the number sent allows.
+pub const NOTICE_VEHICLE_LIMIT: u8 = 25;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

@@ -6269,6 +6269,24 @@ mod tests {
         // A wreck is not kept.
         world.vehicles[0].hp = 0;
         assert!(world.export_saved_base(pid).deployed_vehicles.is_empty());
+
+        // No more than four stand at once; a wreck makes room.
+        use crate::net::protocol::NOTICE_VEHICLE_LIMIT;
+        world.vehicles.clear();
+        set_items(&mut world, pid, MOTORCYCLE, 6);
+        let turn = |world: &mut ServerWorld, quarter: u8| {
+            world.players.get_mut(&pid).unwrap().yaw = f32::from(quarter) * std::f32::consts::FRAC_PI_2;
+            set_out(world)
+        };
+        for quarter in 0..4 {
+            assert_eq!(turn(&mut world, quarter).0, usize::from(quarter) + 1);
+        }
+        let bag = held(&world, pid, MOTORCYCLE);
+        assert_eq!(turn(&mut world, 0), (4, bag));
+        assert_eq!(world.pending_notices, [(pid, NOTICE_VEHICLE_LIMIT, 4)]);
+        world.vehicles[0].hp = 0;
+        world.vehicles[0].pos += Vec3::Y * 100.0;
+        assert_eq!(turn(&mut world, 0), (5, bag - 1));
     }
 
     #[test]
