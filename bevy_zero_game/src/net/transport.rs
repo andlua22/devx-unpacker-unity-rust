@@ -6371,6 +6371,40 @@ mod tests {
     }
 
     #[test]
+    fn a_device_that_runs_into_a_wall_is_not_worked_from_outside_its_room() {
+        let (mut world, _, pid) = bare_world();
+        for item in [WOOD_ITEM_ID, STONE_ITEM_ID, IRON_ITEM_ID] {
+            set_items(&mut world, pid, item, 2000);
+        }
+        // A closed room on a foundation, and in it a workbench whose box runs into two walls.
+        let centre = world.players[&pid].pos;
+        let deck = centre + Vec3::Y * 2.0;
+        let mut bench = structure(1, pid, BuildPieceKind::Workbench, 1, deck + Vec3::new(1.0, 0.0, 1.0));
+        bench.hp = 10;
+        world.structures = closed_room(deck);
+        world.structures.push(structure(800, 999, BuildPieceKind::Foundation, 1, centre));
+        world.structures.push(bench);
+        let repaired_from = |world: &mut ServerWorld, feet: Vec3| {
+            world.players.get_mut(&pid).unwrap().pos = feet;
+            world.op_repair_build(pid, 1);
+            let bench = world.structures.iter_mut().find(|s| s.id == 1).unwrap();
+            std::mem::replace(&mut bench.hp, 10) > 10
+        };
+        // From the ground all round the foundation, clear of the walls.
+        for x in -28..=28_i8 {
+            for z in -28..=28_i8 {
+                let off = Vec3::new(f32::from(x) * 0.25, -2.0, f32::from(z) * 0.25);
+                if off.x.abs() < 2.7 && off.z.abs() < 2.7 {
+                    continue;
+                }
+                assert!(!repaired_from(&mut world, centre + off), "from {off}");
+            }
+        }
+        // In the room it is.
+        assert!(repaired_from(&mut world, deck - Vec3::new(1.0, 0.0, 1.0)));
+    }
+
+    #[test]
     fn the_server_puts_a_wall_door_or_ceiling_into_a_socket_only() {
         use crate::net::protocol::{NOTICE_CANNOT_PLACE, OP_PLACE_BUILD};
         let (mut world, address, pid) = bare_world();

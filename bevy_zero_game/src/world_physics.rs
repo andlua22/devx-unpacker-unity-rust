@@ -516,6 +516,22 @@ impl ReplicatedStructure {
             && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < PLAYER_RADIUS * PLAYER_RADIUS
     }
 
+    /// Whether `point` is inside what is solid of the part: not an open door, nor the way
+    /// through a doorframe, nor the steps, stairs and sloped roof that one stands within.
+    fn fills(&self, point: Vec3) -> bool {
+        let (min, max) = self.world_aabb();
+        point.clamp(min, max) == point
+            && match self.kind {
+                BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
+                BuildPieceKind::DoorFrame => {
+                    let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+                    (point[across] - self.pos[across]).abs() > DOORWAY_HALF
+                }
+                BuildPieceKind::Ramp | BuildPieceKind::LStairs | BuildPieceKind::SlopedRoof => false,
+                _ => true,
+            }
+    }
+
     /// Where a ray from `origin` along `dir` first meets what is solid of the part: nothing of
     /// an open door, and of a doorframe its two sides.
     pub fn ray_hit(&self, origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
@@ -1879,7 +1895,8 @@ pub fn reach_is_clear<'a>(
 
 /// [designed] Whether one who stands at `feet` gets at `part`, built or about to be: it is
 /// within `reach`, and his hand sees some place of it with no terrain, map building or other
-/// part in between.
+/// part in between. A place of it that runs into another part is not one to see: what a wall
+/// holds of a device is no way into the room behind the wall.
 pub fn hand_gets_at(
     terrain: &TerrainColliderGrid,
     structures: &[ReplicatedStructure],
@@ -1906,9 +1923,9 @@ pub fn hand_gets_at(
         // Short of the end by more for the ground, which a part may be flush with.
         let far = hand.distance(to);
         terrain.raycast(hand, to - hand, far - 0.2).is_none()
-            && !structures
-                .iter()
-                .any(|other| other.id != part.id && !holds_hand(other) && other.screens(hand, to, far - 0.05))
+            && !structures.iter().any(|other| {
+                other.id != part.id && !holds_hand(other) && (other.fills(to) || other.screens(hand, to, far - 0.05))
+            })
     };
     // The nearest place of the part, then its middle, faces, edges and corners.
     let ends = [min, center, max];
