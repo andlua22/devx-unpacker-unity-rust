@@ -22,6 +22,7 @@ use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
 use crate::sim::roll::Roll;
+use crate::sim::downed::{DEFIBRILLATOR_ID, Downed, RESCUE_SECS, SELF_REVIVE_SECS};
 use crate::sim::survival::{ItemUse, Vitals};
 use crate::sim::tables::GameTables;
 use crate::world_physics::{
@@ -51,7 +52,7 @@ use super::protocol::{NetItemRow, NetDeathInfo, NetKill, MAX_DEATH_ROWS, MAX_SYN
     NetSoundBroadcast, BagAction, OP_BAG_ACTION,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_MOVE_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
-    PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE,
+    PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_DOWNED, PLAYER_ANIM_IDLE, USE_RESCUE,
     ContainerKind,
     PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
     PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
@@ -112,6 +113,8 @@ pub struct ServerPlayer {
     /// The item in use, from the request to its end.
     pub(crate) using: Option<ItemUse>,
     pub(crate) roll: Roll,
+    /// Set while the player lies waiting for help.
+    pub(crate) downed: Option<Downed>,
     pub battle_level: u8,
     pub battle_exp: u32,
     pub camera_state: u8,
@@ -173,6 +176,8 @@ impl ServerPlayer {
         let moving = self.velocity.xz().length_squared() > 0.04;
         if self.hp == 0 {
             PLAYER_ANIM_DEAD
+        } else if self.downed.is_some() {
+            PLAYER_ANIM_DOWNED
         } else if depth > WATER_SWIM_DEPTH + 0.55 {
             PLAYER_ANIM_UNDERWATER_SWIM
         } else if depth > WATER_SWIM_DEPTH {
@@ -697,6 +702,7 @@ impl ServerWorld {
                 vitals: Vitals::default(),
                 using: None,
                 roll: Roll::default(),
+                downed: None,
                 battle_level: 1,
                 battle_exp: 0,
                 camera_state: 0,
@@ -824,6 +830,9 @@ impl ServerWorld {
     }
 
     pub fn remove_addr(&mut self, addr: &SocketAddr) {
+        if let Some(&id) = self.addr_to_id.get(addr) {
+            self.abandon(id);
+        }
         if let Some(id) = self.addr_to_id.remove(addr)
             && let Some(player) = self.players.remove(&id)
         {
@@ -902,6 +911,9 @@ impl ServerWorld {
         else {
             return result(false, "Connect before requesting production".to_owned());
         };
+        if player.downed.is_some() {
+            return result(false, "You are down".to_owned());
+        }
         let request = CraftRequest {
             drawing_id,
             create_num,
@@ -1033,6 +1045,7 @@ impl ServerWorld {
                     vitals: Vitals::default(),
                     using: None,
                     roll: Roll::default(),
+                    downed: None,
                     battle_level: 1,
                     battle_exp: 0,
                     camera_state: 0,
@@ -1060,6 +1073,8 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&id) else {
             return;
         };
+        // One who is down only crawls.
+        let (buttons, held_item_id) = if p.downed.is_some() { (BTN_PRONE, 0) } else { (buttons, held_item_id) };
         // Jumping and lying down or getting up end a use [observed ARM64 `UseItemState`].
         let moved_on = (buttons & BTN_JUMP) != 0 && self.terrain.water_depth(p.pos) <= WATER_SWIM_DEPTH
             || p.prone != ((buttons & BTN_PRONE) != 0);
@@ -1287,6 +1302,7 @@ impl ServerWorld {
         };
 
         for (&addr, &viewer_id) in &self.addr_to_id {
+            let revival = self.revival_of(viewer_id);
             let Some(viewer) = self.players.get(&viewer_id) else {
                 continue;
             };
@@ -1483,9 +1499,23 @@ impl ServerWorld {
                         .collect(),
                     max_hp: viewer.max_hp,
                     lung: viewer.vitals.lung.ceil() as u8,
-                    use_item: viewer.using.map_or(0, |using| using.item_id),
-                    use_left_ms: viewer.using.map_or(0, |using| (using.left.max(0.0) * 1000.0) as u16),
-                    use_total_ms: viewer.using.map_or(0, |using| (using.total * 1000.0) as u16),
+                    // A rescue shows on the same bar as a use.
+                    use_item: match revival {
+                        Some(revival) if revival.by.is_none() => DEFIBRILLATOR_ID,
+                        Some(_) => USE_RESCUE,
+                        None => viewer.using.map_or(0, |using| using.item_id),
+                    },
+                    use_left_ms: revival
+                        .map(|revival| revival.left)
+                        .or_else(|| viewer.using.map(|using| using.left))
+                        .map_or(0, |left| (left.max(0.0) * 1000.0) as u16),
+                    use_total_ms: match revival {
+                        Some(revival) if revival.by.is_none() => (SELF_REVIVE_SECS * 1000.0) as u16,
+                        Some(_) => (RESCUE_SECS * 1000.0) as u16,
+                        None => viewer.using.map_or(0, |using| (using.total * 1000.0) as u16),
+                    },
+                    // In tenths, as below.
+                    downed_left_ms: viewer.downed.map_or(0, |downed| (downed.left.max(0.0) * 10.0).ceil() as u16 * 100),
                     // In tenths, so that it is not sent anew each tick.
                     roll_cooldown_ms: (viewer.roll.cooldown * 10.0).ceil() as u16 * 100,
                     heat: viewer.vitals.heat,
@@ -3759,8 +3789,12 @@ mod tests {
         assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, 0.35, 1.2)), 82);
         assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, -0.95, 1.2)), 92);
         assert_eq!(world.players[&pid].ammo(), ammo);
-        // The knife's 120 kills: the victim is back with full health.
-        assert_eq!(victim_hp(&mut world, 2, Vec3::Z), world.players[&victim_id].max_hp);
+        // The knife's 120 brings him down; the next cut finishes him, and he is back with
+        // full health.
+        assert_eq!(victim_hp(&mut world, 2, Vec3::Z), crate::sim::downed::DOWNED_HP);
+        swing(&mut world, 2, Vec3::new(0.0, -0.95, 1.2));
+        assert!(world.players[&victim_id].downed.is_none());
+        assert_eq!(world.players[&victim_id].hp, world.players[&victim_id].max_hp);
 
         world.battle_rules.pvp_enabled = false;
         world.players.get_mut(&victim_id).unwrap().pos = feet + Vec3::Z * 1.5;
@@ -5568,6 +5602,8 @@ mod tests {
         let victim_address: SocketAddr = "127.0.0.1:31043".parse().unwrap();
         let victim = world.accept_or_reject_client(victim_address, "Account_B".to_owned()).unwrap();
         let source = DamageSource { weapon: 52001, ..DamageSource::new(DamageKind::Gun, pid) };
+        // Down, then dead.
+        world.damage_player(source, victim, 10_000);
         world.damage_player(source, victim, 10_000);
         let packets = world.step_and_build_snapshots(1.0 / 30.0);
         let told: Vec<SocketAddr> = packets
@@ -5609,8 +5645,12 @@ mod tests {
             victim.pos = victim_pos;
             victim.velocity = Vec3::new(1.0, 2.0, 3.0);
             victim.max_hp = 130;
-            victim.hp = 1;
         }
+        // He lies downed with the last of his health; the shot finishes him.
+        world.go_down(DamageSource::new(DamageKind::Gun, pid), victim_id);
+        let victim = world.players.get_mut(&victim_id).unwrap();
+        victim.velocity = Vec3::new(1.0, 2.0, 3.0);
+        victim.hp = 1;
         let car = world.vehicles.iter_mut().find(|v| v.kind.exposes_driver_visual()).unwrap();
         car.driver_id = victim_id;
         let car_id = car.id;

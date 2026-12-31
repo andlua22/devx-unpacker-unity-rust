@@ -86,7 +86,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was.
-pub const PROTOCOL_VERSION: u16 = 20;
+pub const PROTOCOL_VERSION: u16 = 21;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -182,8 +182,7 @@ pub const PLAYER_ANIM_AIM_IDLE: u8 = 12;
 pub const PLAYER_ANIM_RELOAD: u8 = 13;
 pub const PLAYER_ANIM_MELEE_ATTACK: u8 = 14;
 pub const PLAYER_ANIM_DEAD: u8 = 15;
-/// Downed and waiting for help. Not sent yet.
-#[allow(dead_code)]
+/// Downed and waiting for help.
 pub const PLAYER_ANIM_DOWNED: u8 = 16;
 /// The body of a player who quit. Not sent yet.
 #[allow(dead_code)]
@@ -390,6 +389,12 @@ pub const OP_DRINK: u8 = 31;
 pub const OP_CANCEL_USE: u8 = 32;
 /// The dodge roll.
 pub const OP_ROLL: u8 = 33;
+/// Downed: `param_a` 0 gives up, 1 uses a pacemaker, 2 the self-rescue defibrillator.
+pub const OP_SELF_RESCUE: u8 = 34;
+/// Stand up the downed player `target_id`.
+pub const OP_RESCUE: u8 = 35;
+/// `NetProgress::use_item` while a rescue runs, for the rescuer and the rescued.
+pub const USE_RESCUE: i32 = -1;
 
 /// Maximum per-datagram BattleEvents bounds (keeps datagram strictly under Ethernet MTU).
 pub const MAX_SYNC_EFFECTS: usize = 8;
@@ -540,6 +545,11 @@ pub const NOTICE_SKILL_COOLING: u8 = 14;
 pub const NOTICE_ROLL_NO_HUNGER: u8 = 15;
 /// Nothing of what was to be taken fits the bag.
 pub const NOTICE_BAG_FULL: u8 = 16;
+/// `Notice` codes of the downed: at work on one's own defibrillator; no pacemaker; no
+/// defibrillator.
+pub const NOTICE_SELF_RESCUING: u8 = 17;
+pub const NOTICE_NO_PACEMAKER: u8 = 18;
+pub const NOTICE_NO_DEFIBRILLATOR: u8 = 19;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]
@@ -3221,7 +3231,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v20, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v21, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

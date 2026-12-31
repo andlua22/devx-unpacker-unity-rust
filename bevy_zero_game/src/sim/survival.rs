@@ -115,7 +115,10 @@ impl ServerWorld {
                 && let Some(row) = row
             {
                 let hp = u16::try_from(row.restore_hp).unwrap_or(0);
-                player.hp = player.hp.saturating_add(hp).min(player.max_hp.max(player.hp));
+                // Warmth does not mend one who is down.
+                if player.downed.is_none() {
+                    player.hp = player.hp.saturating_add(hp).min(player.max_hp.max(player.hp));
+                }
                 player.hunger = (player.hunger + row.restore_hunger as f32).min(needs.hunger_max);
             }
             if damage > 0 {
@@ -299,6 +302,8 @@ impl ServerWorld {
         if let Some(p) = self.players.get_mut(&pid) {
             p.using = None;
         }
+        // A rescue, and one's own defibrillator, end the same way.
+        self.cancel_revival_by(pid);
     }
 
     /// Runs the uses down; the item is taken and gives its good only at the end.

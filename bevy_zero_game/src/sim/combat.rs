@@ -417,9 +417,16 @@ impl ServerWorld {
         let Some(victim) = self.players.get_mut(&victim_id) else {
             return;
         };
-        victim.hp = victim.hp.saturating_sub(dmg);
+        // [designed] These kill outright, a downed one too.
+        let outright = matches!(source.kind, DamageKind::Fall | DamageKind::Drown | DamageKind::Needs | DamageKind::Wreck);
+        let downed = victim.downed.is_some();
+        victim.hp = if downed && outright { 0 } else { victim.hp.saturating_sub(dmg) };
         if victim.hp == 0 {
-            self.kill_player(source, victim_id);
+            if !outright && !downed && self.can_be_saved(victim_id) {
+                self.go_down(source, victim_id);
+            } else {
+                self.kill_player(source, victim_id);
+            }
         }
         self.world_rev = self.world_rev.wrapping_add(1);
     }

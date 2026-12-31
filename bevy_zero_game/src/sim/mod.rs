@@ -5,6 +5,7 @@ pub(crate) mod building;
 mod combat;
 mod containers;
 pub(crate) mod death;
+pub(crate) mod downed;
 mod electricity;
 pub(crate) mod gathering;
 pub(crate) mod gear;

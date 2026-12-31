@@ -18,6 +18,7 @@ pub mod panel_report;
 pub mod reward_panel;
 pub(crate) mod use_time;
 pub(crate) mod pick_list;
+pub(crate) mod save_self;
 pub(crate) mod skill_button;
 pub mod vehicle_hud;
 pub mod wallet;

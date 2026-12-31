@@ -57,7 +57,8 @@ impl ServerWorld {
         let human_targets: Vec<(u16, Vec3)> = self
             .players
             .values()
-            .filter(|p| !p.is_bot && p.hp > 0)
+            // Monsters leave the downed alone.
+            .filter(|p| !p.is_bot && p.hp > 0 && p.downed.is_none())
             .map(|p| (p.player_id, p.pos))
             .collect();
         let mut player_damage: Vec<(u16, u16, MonsterRef)> = Vec::new();

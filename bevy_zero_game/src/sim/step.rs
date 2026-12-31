@@ -69,7 +69,18 @@ impl ServerWorld {
         if !self.players.contains_key(&pid) {
             return;
         }
+        // One who is down can only save himself or give up, and keep his own looks and sounds.
+        if self.players[&pid].downed.is_some()
+            && !matches!(
+                op,
+                protocol::OP_SELF_RESCUE | protocol::OP_CANCEL_USE | OP_CHANGE_CAMERA_STATE | OP_SYNC_PLAYER_SEX | OP_SYNC_EFFECT | OP_SYNC_SOUND
+            )
+        {
+            return;
+        }
         match op {
+            protocol::OP_SELF_RESCUE => self.op_self_rescue(pid, param_a),
+            protocol::OP_RESCUE => self.op_rescue(pid, target_id as u16),
             protocol::OP_MELEE_SWING => self.resolve_melee(pid, param_a, Vec3::from_array(pos)),
             protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, pos),
             protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, pos),
@@ -126,6 +137,7 @@ impl ServerWorld {
     pub(crate) fn step_sim(&mut self, dt: f32) -> Vec<u16> {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
+        self.step_downed(dt);
         self.step_uses(dt);
         self.step_rolls(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
@@ -213,7 +225,10 @@ impl ServerWorld {
                 let using = player.using.map(|using| using.speed);
                 let running = player.sprint && !player.prone && !player.aiming && !shooting && using.is_none();
                 let swimming = self.terrain.water_depth(player.pos) > WATER_SWIM_DEPTH - 0.15;
-                let speed = if swimming {
+                let downed = player.downed.is_some();
+                let speed = if downed {
+                    crate::sim::downed::DOWNED_SPEED
+                } else if swimming {
                     PLAYER_SWIM_SPEED
                 } else if player.prone {
                     PLAYER_PRONE_SPEED * prone_factor
@@ -246,7 +261,7 @@ impl ServerWorld {
                     wish,
                     &mut player.velocity,
                     &mut player.grounded,
-                    !rolling && (jump || (swimming && player.ascend_held)),
+                    !rolling && !downed && (jump || (swimming && player.ascend_held)),
                     !rolling && player.descend,
                     speed,
                     dt,

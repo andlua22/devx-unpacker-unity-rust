@@ -170,6 +170,10 @@ pub struct SurvivalSessionState {
     /// Seconds until the next dodge roll, as the server says, and whether one is under way.
     pub roll_cooldown: f32,
     pub rolling: bool,
+    /// While downed, the seconds left.
+    pub downed_secs: f32,
+    /// The downed player in reach, whom the interact key stands up.
+    pub rescue_target: Option<u16>,
     /// The skill button was pressed.
     pub roll_asked: bool,
     /// The hunger warning was given and the player has not eaten since.
@@ -254,6 +258,8 @@ impl Default for SurvivalSessionState {
             aimed_structure_id: None,
             aimed_loot_drop_id: None,
             pick: PickList::default(),
+            downed_secs: 0.0,
+            rescue_target: None,
             aimed_vehicle_id: None,
             near_vehicle_id: None,
             driving_vehicle_id: 0,
@@ -417,7 +423,7 @@ impl SurvivalSessionState {
     }
 
     pub fn active_item(&self) -> HotbarItem {
-        if self.driving_vehicle_id != 0 { return HotbarItem::Empty; }
+        if self.driving_vehicle_id != 0 || self.downed_secs > 0.0 { return HotbarItem::Empty; }
         if self.in_water {
             return match self.quick_slot_items.get(self.active_slot).copied().flatten() {
                 Some(crate::weapons::HARPOON_ID) => HotbarItem::Firearm(crate::weapons::HARPOON_ID),

@@ -40,8 +40,9 @@ use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, MAX_PLAYERS, OP_CANCEL_USE, OP_CONSUME_BANDAGE, OP_DRINK, OP_ROLL, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
     BagAction, OP_HIT_VEHICLE, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
-    OP_TOGGLE_DOOR, OP_UPGRADE_BUILD,
+    OP_TOGGLE_DOOR, OP_UPGRADE_BUILD, OP_RESCUE, PLAYER_ANIM_DOWNED, USE_RESCUE,
 };
+use crate::sim::downed::RESCUE_REACH;
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::prop_anim::{PropClips, drive_prop_clips};
@@ -1138,6 +1139,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.oxygen = f32::from(progress.lung);
         ctx.survival.heat = progress.heat;
         let (item, left, total) = (progress.use_item, f32::from(progress.use_left_ms) / 1000.0, f32::from(progress.use_total_ms) / 1000.0);
+        ctx.survival.downed_secs = f32::from(progress.downed_left_ms) / 1000.0;
         ctx.survival.roll_cooldown = f32::from(progress.roll_cooldown_ms) / 1000.0;
         follow_item_use(&mut ctx, item, left, total);
         let (cooldown, ..) = crate::sim::roll::roll_numbers(&GameTables::shared());
@@ -1164,6 +1166,7 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
             NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE, NOTICE_BAG_FULL,
+            NOTICE_SELF_RESCUING, NOTICE_NO_PACEMAKER, NOTICE_NO_DEFIBRILLATOR,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1201,6 +1204,10 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_ROLL_NO_HUNGER => Some(ctx.configs.get_string(&ctx.l10n, 2682, &[&arg.to_string()])),
             // `cfg.Strings` 26, as the original's alert on a pick with a full bag.
             NOTICE_BAG_FULL => Some(ctx.configs.get_string(&ctx.l10n, 26, &[])),
+            // `cfg.Strings` 2281, 284 and 2280.
+            NOTICE_SELF_RESCUING => Some(ctx.configs.get_string(&ctx.l10n, 2281, &[])),
+            NOTICE_NO_PACEMAKER => Some(ctx.configs.get_string(&ctx.l10n, 284, &[])),
+            NOTICE_NO_DEFIBRILLATOR => Some(ctx.configs.get_string(&ctx.l10n, 2280, &[])),
             _ => None,
         };
         if let Some(line) = line {
@@ -1783,9 +1790,31 @@ fn handle_ingame_hotkeys_and_actions(
         }
     }
 
+    // A downed player beside takes the interact key before anything else [DESIGNED]. A
+    // press begins the rescue; moving or doing something else breaks it off.
+    let downed = ctx.survival.downed_secs > 0.0;
+    ctx.survival.rescue_target = (!downed && driving_v.is_none())
+        .then(|| {
+            ctx.client
+                .visible_peers
+                .values()
+                .filter(|peer| Some(peer.player_id) != ctx.client.local_player_id && peer.anim_state == PLAYER_ANIM_DOWNED)
+                .map(|peer| (peer.player_id, Vec3::from_array(peer.pos).distance_squared(player_pos)))
+                .filter(|&(_, far)| far <= RESCUE_REACH * RESCUE_REACH)
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(id, _)| id)
+        })
+        .flatten();
+    if let Some(target) = ctx.survival.rescue_target
+        && !modal_open
+        && ctx.actions.down(11)
+    {
+        ctx.client.send_world_op(OP_RESCUE, u32::from(target), 0, 0, Vec3::ZERO);
+    }
+
     // The interact key: a tap acts when the key is let go, a hold opens the
     // aimed structure's menu. What comes first wins. [DESIGNED]
-    if !modal_open && !ctx.survival.build_mode {
+    if !modal_open && !ctx.survival.build_mode && !downed && ctx.survival.rescue_target.is_none() {
         let someone_first = driving_v.is_some() || near_vehicle.is_some() || near_drop.is_some();
         let menu = ctx.survival.aimed_structure_id.filter(|_| !someone_first);
         // What the drop holds is listed in `PickPanel`: a tap takes its marked row, a hold
@@ -2214,6 +2243,16 @@ fn handle_ingame_hotkeys_and_actions(
             };
             ctx.survival.action_prompt = action;
         }
+    }
+    if let Some(target) = ctx.survival.rescue_target
+        && ctx.survival.using_item != USE_RESCUE
+    {
+        let name = ctx.client.peer_info.get(&target).map_or_else(|| format!("Player #{target}"), |peer| peer.name.clone());
+        let key = crate::settings::action_label(&ctx.configs, &ctx.profile, 11);
+        ctx.survival.hovered_prompt = format!("[{key}] Rescue {name}");
+        ctx.survival.action_prompt = true;
+    } else if downed || ctx.survival.rescue_target.is_some() {
+        ctx.survival.hovered_prompt.clear();
     }
 }
 

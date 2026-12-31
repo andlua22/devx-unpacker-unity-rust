@@ -51,6 +51,7 @@ impl ServerWorld {
         let Some(victim) = self.players.get_mut(&victim_id) else {
             return;
         };
+        victim.downed = None;
         victim.gun_magazines.clear();
         victim.shots.clear();
         (victim.reloading, victim.reload_timer) = (false, 0.0);
@@ -119,7 +120,9 @@ impl ServerWorld {
             }
             _ => match other {
                 Some(other) => (KILLER_PLAYER, other.role_name.clone()),
-                None => (KILLER_SELF, String::new()),
+                None if source.attacker == victim_id => (KILLER_SELF, String::new()),
+                // One who has left since he downed the victim.
+                None => (0, String::new()),
             },
         };
         let weapon_item = if killer_kind == KILLER_PLAYER { source.weapon } else { 0 };
@@ -260,6 +263,8 @@ mod tests {
         let other = world.accept_or_reject_client("127.0.0.1:31062".parse().unwrap(), "Killer".to_owned()).unwrap();
         world.players.get_mut(&other).unwrap().role_name = "Hunter".to_owned();
         let source = DamageSource { weapon: 52001, ..DamageSource::new(DamageKind::Gun, other) };
+        // Down, then dead.
+        world.damage_player(source, pid, 10_000);
         world.damage_player(source, pid, 10_000);
         let (told, info) = world.pending_deaths.pop().unwrap();
         assert_eq!(told, pid);

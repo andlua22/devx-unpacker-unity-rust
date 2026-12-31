@@ -31,6 +31,20 @@ const TOOLBOX_ID: i32 = 20003;
 /// [designed] No drop table of this port, recipe or get-way row gives the copper pick, so
 /// a toolbox rolls it.
 const COPPER_PICK_PERCENT: u64 = 2;
+/// [designed] Neither rescue item has a recipe we know of, so a senior ammo crate and an
+/// airdrop may hold each.
+const RESCUE_ITEM_PERCENT: u64 = 10;
+/// The tables of the airdrop crates, `cfg.AirDropBoxCfg` 2 and 20.
+pub(crate) const AIRDROP_TABLES: [i32; 2] = [2510, 120002];
+
+pub(crate) fn add_rescue_items(stacks: &mut Vec<(i32, i32)>, rng: &mut LootRng) {
+    for item_id in [crate::sim::downed::PACEMAKER_ID, crate::sim::downed::DEFIBRILLATOR_ID] {
+        if rng.below(100) < RESCUE_ITEM_PERCENT {
+            stacks.push((item_id, 1));
+        }
+    }
+}
+
 /// The senior ammo crate of `cfg.BoxCfg`.
 const SENIOR_AMMO_BOX_ID: i32 = 20007;
 /// The drawings of the auto turret, the generator, the battery and the electric turret.
@@ -311,6 +325,9 @@ impl ServerWorld {
         if spec.box_id == SENIOR_AMMO_BOX_ID && self.loot_rng.below(100) < SUPER_DETECTOR_PERCENT {
             stacks.push((crate::sim::SUPER_DETECTOR_ID, 1));
         }
+        if spec.box_id == SENIOR_AMMO_BOX_ID {
+            add_rescue_items(&mut stacks, &mut self.loot_rng);
+        }
         self.push_loot_drop(ReplicatedLootDrop {
             stacks: piles(&self.craft_catalog, &stacks),
             box_pile: true,
@@ -460,7 +477,7 @@ mod tests {
             tables.air_drop_boxes.iter().find(|row| row.id == box_id).unwrap().drop_id
         };
         let airdrops = [table_of(SUPER_AIRDROP_BOX), table_of(FLARE_LOW_SUPPLY_BOX)];
-        assert_eq!(airdrops, [2510, 120002]);
+        assert_eq!(airdrops, super::AIRDROP_TABLES);
         LOOT_BOXES.iter().map(|spec| spec.drop_id).chain(airdrops).collect()
     }
 
@@ -660,6 +677,17 @@ mod tests {
         assert!(found.iter().all(|&num| num >= 25), "{found:?}");
         let total: u32 = found.iter().sum();
         assert!((150..300).contains(&total), "{found:?}");
+        // The rescue items, each in one crate in ten.
+        let mut rescue = [0_u32; 2];
+        for _ in 0..2000 {
+            world.loot_drops.clear();
+            world.break_loot_box(pid, senior, pos);
+            for &(item_id, _) in world.loot_drops.iter().flat_map(|drop| &drop.stacks) {
+                rescue[0] += u32::from(item_id == crate::sim::downed::PACEMAKER_ID);
+                rescue[1] += u32::from(item_id == crate::sim::downed::DEFIBRILLATOR_ID);
+            }
+        }
+        assert!(rescue.iter().all(|num| (150..260).contains(num)), "{rescue:?}");
         // The super ore detector, one crate in twenty.
         assert!((60..150).contains(&detectors), "{detectors}");
         let mut bag = crate::crafting::ItemInventory::default();

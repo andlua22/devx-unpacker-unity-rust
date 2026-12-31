@@ -15,7 +15,7 @@ use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs, GunCfgEntry};
 use crate::ingame::{ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
     NetPlayerState, PLAYER_ANIM_AIM_IDLE, PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE,
-    PLAYER_ANIM_DEAD, PLAYER_ANIM_IDLE, PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK,
+    PLAYER_ANIM_DEAD, PLAYER_ANIM_DOWNED, PLAYER_ANIM_IDLE, PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK,
     PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE, PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN,
     PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE, PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM,
     PLAYER_ANIM_WALK,
@@ -115,6 +115,8 @@ impl WeaponStance {
 pub struct BasePlayerController {
     pub player_id: u16,
     pub posture: PlayerPosture,
+    /// Lying, waiting for help.
+    pub downed: bool,
     pub stance: WeaponStance,
     pub move_xz: Vec2,
     pub sprinting: bool,
@@ -148,6 +150,7 @@ impl Default for BasePlayerController {
         Self {
             player_id: 0,
             posture: PlayerPosture::Stand,
+            downed: false,
             stance: WeaponStance::Unarmed,
             move_xz: Vec2::ZERO,
             sprinting: false,
@@ -192,6 +195,8 @@ impl BasePlayerController {
         let moving = self.move_xz.length_squared() > 0.04;
         if self.hp == 0 {
             PLAYER_ANIM_DEAD
+        } else if self.downed {
+            PLAYER_ANIM_DOWNED
         } else if self.posture == PlayerPosture::Underwater { PLAYER_ANIM_UNDERWATER_SWIM
         } else if self.posture == PlayerPosture::Swim { if moving { PLAYER_ANIM_SWIM_MOVE } else { PLAYER_ANIM_SWIM_IDLE }
         } else if self.firing {
@@ -278,12 +283,15 @@ impl BasePlayerController {
         );
         self.melee_attacking = net.anim_state == PLAYER_ANIM_MELEE_ATTACK;
         self.grounded = net.anim_state != PLAYER_ANIM_JUMP;
+        self.downed = net.anim_state == PLAYER_ANIM_DOWNED;
         self.hp = if net.anim_state == PLAYER_ANIM_DEAD {
             0
         } else {
             100
         };
-        self.posture = if net.anim_state == PLAYER_ANIM_UNDERWATER_SWIM {
+        self.posture = if self.downed {
+            PlayerPosture::Prone
+        } else if net.anim_state == PLAYER_ANIM_UNDERWATER_SWIM {
             PlayerPosture::Underwater
         } else if matches!(net.anim_state, PLAYER_ANIM_SWIM_IDLE | PLAYER_ANIM_SWIM_MOVE) {
             PlayerPosture::Swim
@@ -508,7 +516,7 @@ impl BasePlayerController {
                 }
             }
             PlayerPosture::Prone => {
-                if self.hp <= 15 {
+                if self.downed {
                     let clip = if moving {
                         "kongshou_pa_shoushang_walk01"
                     } else {
@@ -1173,7 +1181,10 @@ fn update_local_player_controller_system(
         base.jump_up_secs = (base.jump_up_secs - dt).max(0.0);
         base.landing_secs = (base.landing_secs - dt).max(0.0);
         base.consumable_secs = (base.consumable_secs - dt).max(0.0);
-        base.hand_clip = if ctx.survival.drink_secs > 0.0 {
+        base.hand_clip = if ctx.survival.downed_secs > 0.0 {
+            // The crawl stays on one who works his own defibrillator.
+            None
+        } else if ctx.survival.drink_secs > 0.0 {
             Some("kongshou_zhan_heshui")
         } else {
             (ctx.survival.using_item != 0).then_some(if pc.prone_toggled {
@@ -1220,7 +1231,10 @@ fn update_local_player_controller_system(
         if ctx.survival.rolling {
             pc.prone_toggled = false;
         }
-        base.posture = if ctx.survival.underwater {
+        base.downed = ctx.survival.downed_secs > 0.0;
+        base.posture = if base.downed {
+            PlayerPosture::Prone
+        } else if ctx.survival.underwater {
             PlayerPosture::Underwater
         } else if ctx.survival.in_water {
             PlayerPosture::Swim

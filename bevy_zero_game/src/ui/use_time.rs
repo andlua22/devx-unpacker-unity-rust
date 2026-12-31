@@ -8,6 +8,8 @@ use super::panel_loader::{
 };
 use crate::config::{GameConfigs, LocalizationDb};
 use crate::game_shaders::RadialFillUiMaterial;
+use crate::net::protocol::USE_RESCUE;
+use crate::sim::downed::DEFIBRILLATOR_ID;
 use crate::survival::SurvivalSessionState;
 
 const PANEL: &str = "UseTimePanel";
@@ -99,8 +101,14 @@ pub(crate) fn update(
     if let Some(configs) = configs.as_deref() {
         let item = configs.item_cfgs.iter().find(|row| row.id == survival.using_item);
         let item = item.map_or("", |row| l10n.tr(&row.name));
-        // `cfg.Strings` 232, "Using {0}".
-        write(view.name, configs.get_string(&l10n, 232, &[item]));
+        let words = match survival.using_item {
+            // `cfg.Strings` 228, a rescue, and 2282, one's own defibrillator.
+            USE_RESCUE => configs.get_string(&l10n, 228, &[]),
+            DEFIBRILLATOR_ID => configs.get_string(&l10n, 2282, &[]),
+            // `cfg.Strings` 232, "Using {0}".
+            _ => configs.get_string(&l10n, 232, &[item]),
+        };
+        write(view.name, words);
     }
     write(view.secs, format!("{:.1}", survival.use_left.max(0.0)));
     let left = (survival.use_left / survival.use_total.max(0.001)).clamp(0.0, 1.0);

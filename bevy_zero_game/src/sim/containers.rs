@@ -3,7 +3,7 @@
 
 use std::net::SocketAddr;
 
-use super::loot::{piles, roll_drop_table};
+use super::loot::{AIRDROP_TABLES, add_rescue_items, piles, roll_drop_table};
 use crate::crafting::ItemAmount;
 use crate::net::protocol::{
     ContainerKind, MAX_CONTAINER_ROWS, NOTICE_BAG_FULL, NOTICE_CRATE_LOCKED, NetItemRow, PacketKind,
@@ -27,7 +27,7 @@ impl ServerWorld {
             return None;
         }
         let pid = *self.addr_to_id.get(addr)?;
-        let at = self.players.get(&pid).filter(|p| p.hp > 0)?.pos;
+        let at = self.players.get(&pid).filter(|p| p.hp > 0 && p.downed.is_none())?.pos;
         let idx = self
             .loot_drops
             .iter()
@@ -38,8 +38,11 @@ impl ServerWorld {
             return None;
         }
         if drop.table_id != 0 {
-            let rolled =
+            let mut rolled =
                 roll_drop_table(&self.tables, &self.craft_catalog, drop.table_id, &mut self.loot_rng);
+            if AIRDROP_TABLES.contains(&drop.table_id) {
+                add_rescue_items(&mut rolled, &mut self.loot_rng);
+            }
             drop.stacks = piles(&self.craft_catalog, &rolled);
             drop.table_id = 0;
         }
