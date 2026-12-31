@@ -203,6 +203,15 @@ pub const TERRAIN_CELL_SIZE: f32 = 8.0;
 /// in the original stick 0.1 m into the neighbour.
 pub const BUILD_GRID_SIZE: f32 = 4.0;
 
+/// The foundation steps (`dijitaijie_lv1`) stand with their centre this far from the middle of
+/// their foundation, at its height [observed socket table of `diji_lv1`].
+pub const STEPS_FROM_CENTRE: f32 = 4.55;
+/// Half their length, outward from the edge [observed model, z ±2.54].
+const STEPS_HALF_LENGTH: f32 = 2.55;
+/// How much their treads drop in a metre: 30 degrees [observed model: the treads, and the
+/// `step_box` node turned by as much].
+const STEPS_DROP: f32 = 0.57735;
+
 /// Vertical height of one building story (`qiangbi_lv1` wall height = 4.0m).
 pub const BUILD_STORY_HEIGHT: f32 = 4.0;
 
@@ -412,7 +421,8 @@ impl BuildPieceKind {
             Self::DoubleDoor => Vec3::new(1.5, 1.95, 0.18),
             Self::Roof | Self::TriangleRoof => Vec3::new(2.1, 0.24, 2.1),
             Self::SlopedRoof => Vec3::new(2.1, 1.4, 2.1),
-            Self::Ramp | Self::LStairs => Vec3::new(2.0, 2.0, 2.0),
+            Self::Ramp => Vec3::new(2.0, 2.0, STEPS_HALF_LENGTH),
+            Self::LStairs => Vec3::new(2.0, 2.0, 2.0),
             Self::Workbench => Vec3::new(1.05, 0.70, 0.55),
             Self::Turret => Vec3::new(0.85, 0.95, 0.85),
             Self::Generator => Vec3::new(0.85, 0.85, 0.95),
@@ -460,14 +470,19 @@ impl ReplicatedStructure {
     /// [designed] Whether the two cannot both stand: two parts that fill one place at one spot,
     /// or two devices whose boxes run into each other.
     pub fn overlaps(&self, other: &Self) -> bool {
+        // Boxes that only touch do not count.
+        let boxes_meet = || {
+            let ((min, max), (other_min, other_max)) = (self.world_aabb(), other.world_aabb());
+            let slack = Vec3::splat(0.05);
+            (min + slack).cmplt(other_max).all() && (other_min + slack).cmplt(max).all()
+        };
         match (self.kind.place(), other.kind.place()) {
+            // Steps take the ground beside their foundation, so no foundation or other steps
+            // go there.
+            (Some(PartPlace::Steps), Some(PartPlace::Steps | PartPlace::Ground))
+            | (Some(PartPlace::Ground), Some(PartPlace::Steps))
+            | (None, None) => boxes_meet(),
             (Some(a), Some(b)) => a == b && self.pos.distance_squared(other.pos) < 0.36,
-            (None, None) => {
-                let ((min, max), (other_min, other_max)) = (self.world_aabb(), other.world_aabb());
-                // Devices that only touch do not.
-                let slack = Vec3::splat(0.05);
-                (min + slack).cmplt(other_max).all() && (other_min + slack).cmplt(max).all()
-            }
             _ => false,
         }
     }
@@ -576,7 +591,12 @@ impl ReplicatedStructure {
                 Some(self.pos.y + 2.0)
             }
             BuildPieceKind::Roof | BuildPieceKind::TriangleRoof => Some(self.pos.y + 0.18),
-            BuildPieceKind::Ramp | BuildPieceKind::LStairs => {
+            BuildPieceKind::Ramp => {
+                // From the deck of the foundation at local -z down and outward.
+                let run = (local.z + STEPS_HALF_LENGTH).clamp(0.0, 2.0 * STEPS_HALF_LENGTH);
+                Some(self.pos.y + 2.0 - run * STEPS_DROP)
+            }
+            BuildPieceKind::LStairs => {
                 // Smoothly slopes up from y + 0.0 at z = -2.0 to y + 4.0 at z = +2.0.
                 let t = ((local.z + 2.0) / 4.0).clamp(0.0, 1.0);
                 Some(self.pos.y + t * BUILD_STORY_HEIGHT)
@@ -607,9 +627,9 @@ impl ReplicatedStructure {
             BuildPieceKind::Foundation
             | BuildPieceKind::TriangleFoundation
             | BuildPieceKind::Roof
-            | BuildPieceKind::TriangleRoof => self.pos,
-            BuildPieceKind::Ramp
-            | BuildPieceKind::LStairs
+            | BuildPieceKind::TriangleRoof
+            | BuildPieceKind::Ramp => self.pos,
+            BuildPieceKind::LStairs
             | BuildPieceKind::SlopedRoof
             | BuildPieceKind::Workbench
             | BuildPieceKind::Turret
@@ -2180,7 +2200,8 @@ pub fn compute_build_snap(
     let gz = (hit_point.z / BUILD_GRID_SIZE).round() * BUILD_GRID_SIZE;
     let gy = terrain.ground_y(gx, gz);
     let pos = match kind {
-        BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
+        // Steps with no foundation by them show where they would stand beside one.
+        BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation | BuildPieceKind::Ramp => {
             Vec3::new(gx, gy - 1.25, gz)
         }
         BuildPieceKind::Workbench
@@ -2226,20 +2247,22 @@ fn snap_relative_to_structure(
             (Vec3::new(nx, ny, nz), rot_steps & 3)
         }
         BuildPieceKind::Ramp => {
+            // Outward from the edge that the aim is nearest to.
             let base_y = if matches!(
                 parent.kind,
                 BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
             ) {
-                p.y + 2.0
+                p.y
             } else {
-                terrain.ground_y(p.x, p.z)
+                terrain.ground_y(p.x, p.z) - 1.25
             };
-            let step = if delta.x.abs() >= delta.z.abs() {
-                Vec3::new(delta.x.signum() * BUILD_GRID_SIZE, 0.0, 0.0)
+            let (out, steps) = if delta.x.abs() >= delta.z.abs() {
+                (Vec3::X * delta.x.signum(), if delta.x >= 0.0 { 1 } else { 3 })
             } else {
-                Vec3::new(0.0, 0.0, delta.z.signum() * BUILD_GRID_SIZE)
+                (Vec3::Z * delta.z.signum(), if delta.z >= 0.0 { 0 } else { 2 })
             };
-            (Vec3::new(p.x + step.x, base_y, p.z + step.z), rot_steps & 3)
+            let at = p + out * STEPS_FROM_CENTRE;
+            (Vec3::new(at.x, base_y, at.z), steps)
         }
         BuildPieceKind::Wall
         | BuildPieceKind::HalfWall
@@ -4719,7 +4742,8 @@ mod tests {
     #[test]
     fn ground_vehicle_carries_ramp_momentum_until_it_lands() {
         let (terrain, parked) = road_and_jeep();
-        let ramp = [road_piece(BuildPieceKind::Ramp, parked.pos.y)];
+        // The house stairs are the part that rises 4 m along +z.
+        let ramp = [road_piece(BuildPieceKind::LStairs, parked.pos.y)];
         for dt in [1.0 / 30.0, 1.0 / 60.0] {
             let mut car = parked.clone();
             car.pos.z = -2.1;
@@ -4900,6 +4924,37 @@ mod tests {
         let bench = at(BuildPieceKind::Workbench, 0.0, 2.0, 0.0);
         assert!(bench.overlaps(&at(BuildPieceKind::Furnace, 1.0, 2.0, 0.0)));
         assert!(!bench.overlaps(&at(BuildPieceKind::Furnace, 3.0, 2.0, 0.0)));
+    }
+
+    /// The steps meet the deck of their foundation and fall away from it, as their treads do,
+    /// and no foundation goes where they stand.
+    #[test]
+    fn steps_go_down_and_outward_from_the_deck() {
+        let ground = ReplicatedStructure::shape(BuildPieceKind::Foundation, Vec3::new(3.0, 10.0, 5.0), 0);
+        let steps = ReplicatedStructure::shape(BuildPieceKind::Ramp, ground.pos - Vec3::X * STEPS_FROM_CENTRE, 3);
+        let deck = ground.top_walkable_y(3.0, 5.0).unwrap();
+        assert!((steps.top_walkable_y(1.0, 5.0).unwrap() - deck).abs() < 0.01);
+        let outer = steps.top_walkable_y(1.0 - 5.1, 5.0).unwrap();
+        assert!((deck - outer - 2.944).abs() < 0.01, "{outer}");
+        assert!(!steps.overlaps(&ground));
+        let beside = ReplicatedStructure::shape(BuildPieceKind::Foundation, ground.pos - Vec3::X * BUILD_GRID_SIZE, 0);
+        assert!(steps.overlaps(&beside) && beside.overlaps(&steps));
+    }
+
+    /// One walks up the steps from the ground onto the deck.
+    #[test]
+    fn steps_are_walked_up_onto_the_deck() {
+        let (terrain, parked) = road_and_jeep();
+        let found_y = parked.pos.y - 1.25;
+        let parts = [
+            ReplicatedStructure::shape(BuildPieceKind::Foundation, Vec3::new(0.0, found_y, STEPS_FROM_CENTRE), 0),
+            ReplicatedStructure::shape(BuildPieceKind::Ramp, Vec3::new(0.0, found_y, 0.0), 2),
+        ];
+        let (mut pos, mut velocity, mut grounded) = (Vec3::new(0.0, parked.pos.y, -4.0), Vec3::ZERO, true);
+        for _ in 0..60 {
+            step_player_kinematics(&terrain, &parts, &[], &mut pos, Vec2::Y, &mut velocity, &mut grounded, false, false, 4.0, 1.0 / 30.0);
+        }
+        assert!(pos.z > 2.6 && (pos.y - (found_y + 2.0)).abs() < 0.01, "{pos}");
     }
 
     #[test]

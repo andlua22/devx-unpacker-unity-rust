@@ -200,10 +200,11 @@ impl ServerWorld {
                 );
             }
         }
+        // The steps go down and outward, to the west.
         push_piece(
             BuildPieceKind::Ramp,
-            Vec3::new(base_x - step, ground_y, base_z),
-            1,
+            Vec3::new(base_x - crate::world_physics::STEPS_FROM_CENTRE, found_y, base_z),
+            3,
         );
         push_piece(
             BuildPieceKind::Workbench,

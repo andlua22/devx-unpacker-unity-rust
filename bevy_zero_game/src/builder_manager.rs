@@ -169,7 +169,7 @@ impl BuildManager {
                     });
                     offsets.push(PartOffset {
                         part_type: BuildPieceKind::Ramp,
-                        position: adj_off + Vec3::new(0.0, 2.0, 0.0),
+                        position: adj_off.normalize() * crate::world_physics::STEPS_FROM_CENTRE,
                         rotation_steps: i as u8,
                         scale: Vec3::ONE,
                     });
@@ -849,10 +849,6 @@ fn find_best_socket_snap(
                 if dist > max_snap_radius {
                     continue;
                 }
-                let candidate = ReplicatedStructure::shape(kind, cand_pos, 0);
-                if structures.iter().any(|existing| candidate.overlaps(existing)) {
-                    continue;
-                }
                 let cand_rot = if is_door {
                     parent.rot_steps & 3
                 } else if matches!(
@@ -868,6 +864,10 @@ fn find_best_socket_snap(
                 } else {
                     (parent.rot_steps + po.rotation_steps) & 3
                 };
+                let candidate = ReplicatedStructure::shape(kind, cand_pos, cand_rot);
+                if structures.iter().any(|existing| candidate.overlaps(existing)) {
+                    continue;
+                }
                 let parent_stab = match parent.kind {
                     BuildPieceKind::Foundation
                     | BuildPieceKind::TriangleFoundation
@@ -994,7 +994,6 @@ pub fn evaluate_build_placement(
         let supported = match kind {
             BuildPieceKind::Foundation
             | BuildPieceKind::TriangleFoundation
-            | BuildPieceKind::Ramp
             | BuildPieceKind::Workbench
             | BuildPieceKind::Turret
             | BuildPieceKind::Generator
@@ -1003,6 +1002,14 @@ pub fn evaluate_build_placement(
             | BuildPieceKind::TerritoryCabinet
             | BuildPieceKind::Furnace
             | BuildPieceKind::RefiningDevice => true,
+            // The steps hang on a socket of their foundation [observed `RequireSockets` 1].
+            BuildPieceKind::Ramp => structures.iter().any(|s| {
+                matches!(
+                    s.kind,
+                    BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation
+                ) && (s.pos.y - pos.y).abs() < 0.5
+                    && s.pos.xz().distance(pos.xz()) <= crate::world_physics::STEPS_FROM_CENTRE + 0.15
+            }),
             BuildPieceKind::Wall
             | BuildPieceKind::HalfWall
             | BuildPieceKind::WindowWall
@@ -1457,6 +1464,35 @@ mod tests {
         };
         assert!(snapped(BuildPieceKind::Foundation, Vec3::new(3.5, 1.0, 0.0)).abs_diff_eq(Vec3::new(4.0, 0.0, 0.0), 1e-4));
         assert!(snapped(BuildPieceKind::Wall, Vec3::new(0.0, 2.0, 1.8)).abs_diff_eq(Vec3::new(0.0, 2.0, 2.0), 1e-4));
+    }
+
+    /// The steps snap to the edge of a foundation at its height, turned outward, and stand
+    /// nowhere without one.
+    #[test]
+    fn steps_snap_to_a_foundation_edge() {
+        let terrain = TerrainColliderGrid::load_default();
+        let parent = ReplicatedStructure {
+            id: 1,
+            owner_id: 1,
+            ..ReplicatedStructure::shape(BuildPieceKind::Foundation, Vec3::new(10.3, 40.0, 7.7), 0)
+        };
+        let stock = PlacementStock { item_name: "Wood".to_owned(), need: 0, have: 0, short: String::new() };
+        let place = |structures: &[ReplicatedStructure], hit_off: Vec3| {
+            let hit = WorldRayHit {
+                dist: 4.0,
+                point: parent.pos + hit_off,
+                normal: Vec3::Y,
+                target: WorldHitTarget::Terrain,
+            };
+            evaluate_build_placement(&terrain, structures, parent.pos, &hit, BuildPieceKind::Ramp, 0, false, &stock)
+        };
+        for (aim, out, steps) in [(Vec3::X, Vec3::X, 1), (Vec3::NEG_X, Vec3::NEG_X, 3), (Vec3::Z, Vec3::Z, 0), (Vec3::NEG_Z, Vec3::NEG_Z, 2)] {
+            let eval = place(std::slice::from_ref(&parent), aim * 4.0 + Vec3::Y);
+            assert!(eval.valid, "{aim}: {}", eval.reason);
+            assert!((eval.pos - parent.pos).abs_diff_eq(out * 4.55, 1e-3), "{aim}: {}", eval.pos - parent.pos);
+            assert_eq!(eval.rot_steps, steps);
+        }
+        assert!(!place(&[], Vec3::X * 4.0).valid);
     }
 
     #[test]
