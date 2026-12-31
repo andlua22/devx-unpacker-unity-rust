@@ -1822,8 +1822,9 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
         },
         6 => PacketKind::InputCmd {
             tick: read_u32(&mut cur)?,
-            move_xz: [read_f32(&mut cur)?, read_f32(&mut cur)?],
-            yaw: read_f32(&mut cur)?,
+            // A NaN here would end in the player's own position, for good.
+            move_xz: [read_finite(&mut cur)?, read_finite(&mut cur)?],
+            yaw: read_finite(&mut cur)?,
             buttons: read_u16(&mut cur)?,
             held_item_id: read_u16(&mut cur)?,
         },
@@ -3044,6 +3045,14 @@ mod tests {
         for bad in [f32::NAN, f32::INFINITY] {
             let op = PacketKind::WorldOp { op: OP_MOVE_BUILDING, target_id: 1, param_a: 0, param_b: 0, arg: 0, pos: [0.0, bad, 0.0] };
             assert!(decode_packet(&encode_packet(&PacketEnvelope { seq: 1, kind: op })).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn an_input_that_is_not_a_number_is_dropped() {
+        for (move_xz, yaw) in [([f32::NAN, 0.0], 0.0), ([0.0, f32::INFINITY], 0.0), ([0.0, 1.0], f32::NAN)] {
+            let input = PacketKind::InputCmd { tick: 1, move_xz, yaw, buttons: 0, held_item_id: 0 };
+            assert!(decode_packet(&encode_packet(&PacketEnvelope { seq: 1, kind: input })).is_err(), "{move_xz:?} {yaw}");
         }
     }
 
