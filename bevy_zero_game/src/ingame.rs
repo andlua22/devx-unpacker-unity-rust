@@ -367,7 +367,7 @@ impl Plugin for InGamePlugin {
             .add_systems(OnEnter(AppState::InGame), start_battle_play)
             .add_systems(OnExit(AppState::InGame), exit_ingame_arena)
             .add_systems(Update, autosave_on_timer.run_if(in_state(AppState::InGame)))
-            .add_systems(Last, autosave_on_app_exit.run_if(on_message::<AppExit>))
+            .add_systems(Last, (autosave_on_app_exit, disconnect_on_app_exit).chain().run_if(on_message::<AppExit>))
             .add_systems(OnEnter(AppState::MainLobby), (
                 crate::states::despawn_roots_with::<InGameRoot>, cleanup_arena_resources,
             ))
@@ -875,6 +875,14 @@ fn autosave_on_app_exit(mut server: Option<ResMut<NetServerHandle>>, client: Opt
     save_on_leaving(server.as_deref_mut(), client.as_deref());
 }
 
+/// A closed window leaves the server like the exit to the lobby does, so that the character
+/// is put away at once.
+fn disconnect_on_app_exit(client: Option<ResMut<NetClientState>>) {
+    if let Some(mut client) = client {
+        client.disconnect();
+    }
+}
+
 fn exit_ingame_arena(
     commands: Commands,
     mut server: Option<ResMut<NetServerHandle>>,
@@ -1152,6 +1160,12 @@ fn handle_ingame_hotkeys_and_actions(
         follow_item_use(&mut ctx, item, left, total);
         let (cooldown, ..) = crate::sim::roll::roll_numbers(&GameTables::shared());
         ctx.survival.rolling = ctx.survival.roll_cooldown > cooldown - crate::sim::roll::ROLL_SECS;
+    }
+    // cfg.MultiLanguageCfg "Server disconnected": the server has put this player away, or
+    // refused him.
+    if matches!(ctx.client.phase, crate::net::transport::ClientLinkPhase::Failed(_)) {
+        ctx.survival.status_banner = ctx.l10n.tr("与服务器断开连接").to_string();
+        ctx.survival.status_banner_secs = 3.5;
     }
     // The original warns once, when hunger starts to take HP [observed ARM64 `RoleMgr`].
     if ctx.survival.hunger >= 1.0 {
@@ -3984,6 +3998,31 @@ mod tests {
         assert_eq!(plant_prompt("Wheat", 0, Hammer, true, "Mouse 1"), "[Mouse 1] Harvest Wheat");
         assert_eq!(plant_prompt("Wheat", 0, Hammer, false, "Mouse 1"), "Wheat - walk closer to harvest");
         assert_eq!(plant_prompt("Wheat", 0, Firearm(52001), true, "Mouse 1"), "Wheat - ripe, harvest it with a swing");
+    }
+
+    #[test]
+    fn closing_the_window_leaves_the_server() {
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Window").unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr(), "3.14.0.0", "Account_A", 8).unwrap();
+        let step = |server: &mut NetServerHandle| {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            server.poll_and_step(0.0);
+        };
+        assert!((0..200).any(|_| {
+            step(&mut server);
+            client.poll_receive("Account_A", "3.14.0.0", 8);
+            client.local_player_id.is_some()
+        }));
+        let mut app = App::new();
+        app.insert_resource(client).add_systems(Last, disconnect_on_app_exit.run_if(on_message::<AppExit>));
+        app.world_mut().write_message(AppExit::Success);
+        app.update();
+        assert!((0..200).any(|_| {
+            step(&mut server);
+            server.world.players.is_empty()
+        }));
+        assert_eq!(server.world.bodies.len(), 1);
     }
 
     #[test]

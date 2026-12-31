@@ -861,6 +861,19 @@ impl ServerWorld {
         None
     }
 
+    /// The clients that have said nothing for [`CLIENT_TIMEOUT_TICKS`].
+    fn silent_clients(&self) -> Vec<SocketAddr> {
+        self.addr_to_id
+            .iter()
+            .filter(|(_, id)| {
+                self.players.get(id).is_some_and(|player| {
+                    !player.is_bot && self.tick.wrapping_sub(player.last_heard_tick) >= CLIENT_TIMEOUT_TICKS
+                })
+            })
+            .map(|(&addr, _)| addr)
+            .collect()
+    }
+
     pub fn remove_addr(&mut self, addr: &SocketAddr) {
         // One who was down has died of it and leaves no body.
         let died = self.addr_to_id.get(addr).copied().is_some_and(|id| self.abandon(id));
@@ -1787,7 +1800,12 @@ impl NetServerHandle {
                     self.send_to(src, reply);
                 }
                 PacketKind::Ping { client_time_ms } => {
-                    if let Some(player) = self.world.addr_to_id.get(&src).and_then(|id| self.world.players.get_mut(id)) {
+                    // Only one who was welcomed pings. He was put away since, and is told.
+                    let Some(&id) = self.world.addr_to_id.get(&src) else {
+                        self.send_to(src, PacketKind::Reject { reason: "timed_out".to_owned() });
+                        continue;
+                    };
+                    if let Some(player) = self.world.players.get_mut(&id) {
                         player.last_heard_tick = self.world.tick;
                     }
                     let pong = PacketKind::Pong {
@@ -1862,6 +1880,10 @@ impl NetServerHandle {
             }
         }
 
+        for addr in self.world.silent_clients() {
+            self.world.remove_addr(&addr);
+        }
+
         let outgoing = self.world.step_and_build_snapshots(dt);
         for (addr, kind) in outgoing {
             self.send_to(addr, kind);
@@ -1896,6 +1918,10 @@ const PEER_INFO_RADIUS: f32 = 20.0;
 /// A connected client pings twice a second. After this long without a word from it, a Hello for
 /// its account takes its player over. [designed]
 const SILENT_PLAYER_TICKS: u32 = 3 * TICK_HZ as u32;
+
+/// [designed] A client that says nothing for this long has crashed or lost its connection, and
+/// its player is put away as one who leaves. A client pings twice a second, in every screen.
+const CLIENT_TIMEOUT_TICKS: u32 = 30 * TICK_HZ as u32;
 
 pub(crate) fn accept_sequence(previous: &mut Option<u32>, next: u32) -> bool {
     if previous.is_some_and(|last| !super::inventory::revision_is_newer(next, last)) { return false; }
@@ -4862,6 +4888,34 @@ mod tests {
         let player = &server.world.players[&client.local_player_id.unwrap()];
         assert!(player.craft_context.learned_drawings.contains(&57008));
         assert_eq!(player.kept, kept);
+    }
+
+    #[test]
+    fn a_client_that_falls_silent_is_put_away_after_30_s() {
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Silent").unwrap();
+        let mut client = NetClientState::default();
+        client.connect(server.local_addr(), "3.14.0.0", "Account_A", 8).unwrap();
+        let step = |server: &mut NetServerHandle| server.poll_and_step(0.0);
+        assert!((0..200).any(|_| {
+            step(&mut server);
+            std::thread::sleep(Duration::from_millis(1));
+            client.poll_receive("Account_A", "3.14.0.0", 8);
+            client.local_player_id.is_some()
+        }));
+        for _ in 0..CLIENT_TIMEOUT_TICKS - 210 {
+            step(&mut server);
+        }
+        assert_eq!((server.world.players.len(), server.world.bodies.len()), (1, 0));
+        for _ in 0..420 {
+            step(&mut server);
+        }        assert_eq!((server.world.players.len(), server.world.bodies.len()), (0, 1));
+        // One who was only stalled is told when he pings again.
+        assert!((0..2000).any(|_| {
+            std::thread::sleep(Duration::from_millis(1));
+            step(&mut server);
+            client.poll_receive("Account_A", "3.14.0.0", 8);
+            client.phase == ClientLinkPhase::Failed("timed_out".to_owned())
+        }));
     }
 
     #[test]
