@@ -1605,7 +1605,8 @@ impl TerrainColliderGrid {
             return None;
         }
         let steps = (max_dist / (TERRAIN_CELL_SIZE * 0.5)).ceil().max(1.0) as i32;
-        let mut tested = Vec::new();
+        // A set: a cell of a built-up place holds thousands of triangles.
+        let mut tested = std::collections::HashSet::new();
         let mut best: Option<(f32, Vec3, Vec3)> = None;
 
         for s in 0..=steps {
@@ -1616,11 +1617,9 @@ impl TerrainColliderGrid {
                 for dz in -1..=1 {
                     if let Some(sindices) = self.static_cells.get(&(gx + dx, gz + dz)) {
                         for &sidx in sindices {
-                            let tag = usize::MAX - sidx;
-                            if tested.contains(&tag) {
+                            if !tested.insert(usize::MAX - sidx) {
                                 continue;
                             }
-                            tested.push(tag);
                             let sc = &self.static_colliders[sidx];
                             if let Some((t, normal)) = sc.raycast(origin, dir_n, max_dist)
                                 && best.is_none_or(|(bt, _, _)| t < bt)
@@ -1633,10 +1632,9 @@ impl TerrainColliderGrid {
                         continue;
                     };
                     for &idx in indices {
-                        if tested.contains(&idx) {
+                        if !tested.insert(idx) {
                             continue;
                         }
-                        tested.push(idx);
                         let tri = &self.triangles[idx];
                         if let Some(t) = ray_triangle_intersect(origin, dir_n, tri.a, tri.b, tri.c)
                             && t > 0.05
