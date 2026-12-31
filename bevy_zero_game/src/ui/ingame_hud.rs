@@ -149,6 +149,7 @@ struct NativeBattlePanelHolder {
     heli_has_icon: Option<Entity>,
     underwater_root: Option<Entity>,
     oxygen_fill: Option<Entity>,
+    oxygen_text: Option<Entity>,
     water_depth_text: Option<Entity>,
     boss_root: Option<Entity>,
     boss_name_text: Option<Entity>,
@@ -186,6 +187,7 @@ struct NativeBattlePanelHolder {
     drink_fresh: Option<Entity>,
     drink_sea: Option<Entity>,
     heat_root: Option<Entity>,
+    heat_desc: Option<Entity>,
     heat_values: Vec<Entity>,
     heat_detail: Option<Entity>,
 }
@@ -480,6 +482,8 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
         "btn_changeButton".to_owned(),
         "btn_freeBuildModel".to_owned(),
         "btn_kaijing".to_owned(),
+        "btn_drinkWater".to_owned(),
+        "m_reneng".to_owned(),
         "btn_setting".to_owned(),
         "m_Item1".to_owned(),
         "m_Item2".to_owned(),
@@ -537,12 +541,27 @@ fn name_build_categories(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
     }
 }
 
-/// Writes the key on the hint beside the drink button, where the prefab has a stand-in.
-fn label_drink_key(doc: &mut UiPanelDoc, key: &str) {
+/// Puts the words of the drink hint and of the warmth tooltip in the game's language, and the
+/// bound key where the prefab has a stand-in.
+fn name_needs_nodes(doc: &mut UiPanelDoc, l10n: &LocalizationDb, key: &str) {
+    fn translate(node: &mut UiPanelNodeDto, l10n: &LocalizationDb) {
+        if let Some(UiPanelGraphicDto::Text { ref mut text, .. }) = node.graphic {
+            *text = l10n.tr(text).to_owned();
+        }
+        for child in &mut node.children {
+            translate(child, l10n);
+        }
+    }
+    if let Some(desc) = find_panel_node_mut(&mut doc.root, "m_heat_desc") {
+        translate(desc, l10n);
+    }
     if let Some(button) = find_panel_node_mut(&mut doc.root, "btn_drinkWater")
         && let Some(hint) = find_panel_node_mut(button, "pc")
     {
         set_node_text(hint, "txt", key);
+        translate(hint, l10n);
+        // [designed] Under the button: the prefab's place covers the drop of water.
+        move_down(hint, 62.0);
     }
 }
 
@@ -552,7 +571,7 @@ fn label_drink_key(doc: &mut UiPanelDoc, key: &str) {
 pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
     // These take their click on a child image, which the whitelist does not name. The Skin
     // button is also written as not interactable.
-    for name in ["btn_setting", "btn_quckChat", "btn_opChangeSkin", "btn_opMove"] {
+    for name in ["btn_setting", "btn_quckChat", "btn_opChangeSkin", "btn_opMove", "m_reneng"] {
         if let Some(button) = find_panel_node_mut(&mut doc.root, name) {
             button.is_interactive = true;
             button.widget_kind = Some("Button".into());
@@ -886,7 +905,7 @@ fn spawn_ingame_hud(
             if let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattlePanel.json") {
                 prepare_battle_panel_doc(&mut doc);
                 name_build_categories(&mut doc, &l10n);
-                label_drink_key(&mut doc, &crate::settings::action_label(&configs, &profile, 20));
+                name_needs_nodes(&mut doc, &l10n, &crate::settings::action_label(&configs, &profile, 20));
                 let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
                 let opts = battle_panel_options(win_size, metrics.scale);
                 canvas_size = Some(metrics.canvas_size);
@@ -1099,6 +1118,11 @@ fn spawn_ingame_hud(
                                 "m_root/m_zhu/m_shuixia/Image/m_swim_oxygen/Fill Area/Fill",
                             )
                         });
+                        let oxygen_text = bound
+                            .by_canvas_path(
+                                "m_root/m_zhu/m_shuixia/Image/m_swim_oxygen/Fill Area/GameObject/Text",
+                            )
+                            .and_then(|e| bound.node_text_child.get(&e).copied());
                         let water_depth_text = bound
                             .first("txt_waterDepth")
                             .and_then(|e| bound.node_text_child.get(&e).copied());
@@ -1194,6 +1218,7 @@ fn spawn_ingame_hud(
                         let drink_fresh = bound.first("m_danshui");
                         let drink_sea = bound.first("m_haishui");
                         let heat_root = bound.first("m_reneng");
+                        let heat_desc = bound.first("m_heat_desc");
                         let heat_values = bound
                             .all("txt_heat_value")
                             .iter()
@@ -1225,6 +1250,7 @@ fn spawn_ingame_hud(
                             heli_has_icon,
                             underwater_root,
                             oxygen_fill,
+                            oxygen_text,
                             water_depth_text,
                             boss_root,
                             boss_name_text,
@@ -1260,6 +1286,7 @@ fn spawn_ingame_hud(
                             drink_fresh,
                             drink_sea,
                             heat_root,
+                            heat_desc,
                             heat_values,
                             heat_detail,
                         });
@@ -2364,6 +2391,8 @@ struct HudSurvivalStateCtx<'w> {
 #[derive(SystemParam)]
 #[allow(clippy::type_complexity)]
 struct ScopeAndBuildQueries<'w, 's> {
+    /// The panel buttons under a held press.
+    held: Query<'w, 's, &'static crate::ui::panel_loader::BoundNodeButtonMeta, With<bevy::ui::Pressed>>,
     scope_overlay_q: Query<
         'w,
         's,
@@ -2638,10 +2667,15 @@ fn update_ingame_survival_widgets(
             BoundUiPanel::set_entity_active(e, shown, &mut all_vis, &mut all_nodes);
         }
     }
-    // The warmth, and what it gives.
+    // The warmth, and what it gives while the flame is held [observed ARM64
+    // `BattlePanel.<AttachNonCombatBtnEvent>`].
     let heat = i32::from(hud.survival.heat);
     if let Some(e) = h.heat_root {
         BoundUiPanel::set_entity_active(e, heat > 0, &mut all_vis, &mut all_nodes);
+    }
+    let held = scope_build_q.held.iter().any(|button| button.node_name == "m_reneng");
+    if let Some(e) = h.heat_desc {
+        BoundUiPanel::set_entity_active(e, heat > 0 && held, &mut all_vis, &mut all_nodes);
     }
     if heat > 0
         && let Some(configs) = hud.configs.as_deref()
@@ -2698,6 +2732,11 @@ fn update_ingame_survival_widgets(
         && let Ok(mut n) = all_nodes.get_mut(o2_e)
     {
         n.height = Val::Px(149.0 * s * (hud.survival.oxygen / 100.0).clamp(0.0, 1.0));
+    }
+    if let Some(o2_e) = h.oxygen_text
+        && let Ok(mut t) = all_texts.get_mut(o2_e)
+    {
+        t.0 = format!("{:.0}", hud.survival.oxygen.clamp(0.0, 100.0));
     }
     if let Some(wt_e) = h.water_depth_text
         && let Ok(mut t) = all_texts.get_mut(wt_e)
