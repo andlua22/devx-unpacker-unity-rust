@@ -186,6 +186,8 @@ pub(crate) struct SpawnedEnemyVisual {
     pub(crate) kind: EnemyKind,
     was_dead: bool,
     was_attacking: bool,
+    /// Seconds since the monster was seen to die; infinite for one first seen dead.
+    dead_secs: f32,
     vfx_cd: f32,
     /// `None` for a vehicle boss.
     gltf_handle: Option<Handle<Gltf>>,
@@ -2792,6 +2794,16 @@ fn spin_heli_rotors_recursive(
     }
 }
 
+/// How long the body of a dead monster lies: `disappearTime` of its `cfg.MonsterCfg` row. A
+/// boss has no such row and its body goes at once.
+fn corpse_secs(monster: crate::sim::ids::MonsterRef) -> f32 {
+    if monster.table != crate::sim::ids::MONSTER_TABLE {
+        return 0.0;
+    }
+    let tables = crate::sim::tables::GameTables::shared();
+    tables.monsters.iter().find(|row| row.id == monster.id).map_or(0.0, |row| row.disappear_time)
+}
+
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn sync_replicated_enemies_system(
     mut commands: Commands,
@@ -2820,6 +2832,12 @@ fn sync_replicated_enemies_system(
         };
         present.insert(meta.id, entity);
         let dead = rep.hp == 0;
+        // One who comes back stands at home again, and is not slid there from where he fell.
+        if meta.was_dead && !dead {
+            (tf.translation, meta.dead_secs) = (rep.pos, 0.0);
+        } else if dead && meta.was_dead {
+            meta.dead_secs += dt;
+        }
         if !meta.was_dead && dead {
             let die_sfx = match meta.kind {
                 EnemyKind::BossHelicopter => "vehicle_wzzhishengji_zhuihui",
@@ -2845,7 +2863,7 @@ fn sync_replicated_enemies_system(
             }
         }
 
-        *vis = if dead && !rep.crashed {
+        *vis = if dead && !rep.crashed && meta.dead_secs >= corpse_secs(rep.cfg) {
             Visibility::Hidden
         } else {
             Visibility::Inherited
@@ -2854,7 +2872,9 @@ fn sync_replicated_enemies_system(
         tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(rep.yaw), alpha);
         driver.has_weapon = false;
         driver.speed_norm = if rep.is_moving { 0.9 } else { 0.0 };
-        driver.state = if rep.is_attacking {
+        driver.state = if dead {
+            AnimState::Dead
+        } else if rep.is_attacking {
             AnimState::Attack
         } else if rep.is_moving {
             AnimState::Walk
@@ -2890,6 +2910,7 @@ fn sync_replicated_enemies_system(
                 kind: rep.kind,
                 was_dead: rep.hp == 0,
                 was_attacking: rep.is_attacking,
+                dead_secs: if rep.hp == 0 { f32::INFINITY } else { 0.0 },
                 vfx_cd: 0.0,
                 gltf_handle: gltf_h.clone(),
                 anim_bound: false,
@@ -2966,8 +2987,9 @@ fn bind_and_drive_enemy_anims_system(
                     && transitions.get_main_animation() != Some(clip_node)
                 {
                     let active = transitions.play(&mut player, clip_node, std::time::Duration::from_millis(180));
-                    // A swing is made once; the rest go round.
-                    if driver.state == AnimState::Attack && !meta.kind.is_world_boss() {
+                    // A swing and a death are played once, and the last pose of a death stays; the
+                    // rest go round.
+                    if matches!(driver.state, AnimState::Attack | AnimState::Dead) && !meta.kind.is_world_boss() {
                         active.replay();
                     } else {
                         active.repeat();
@@ -3951,6 +3973,29 @@ mod tests {
         assert_eq!(needed_tool(PineTree, NodeHit::Hammer), Some(55001));
         assert_eq!(needed_tool(IronOre, NodeHit::Hand), None);
         assert_eq!(needed_tool(IronOre, NodeHit::Gun), None);
+    }
+
+    #[test]
+    fn a_dead_monster_lies_for_its_disappear_time_and_has_a_clip_to_die_by() {
+        use crate::sim::ids::monster_ref;
+        for kind in [EnemyKind::Infected, EnemyKind::ArmoredInfected] {
+            assert_eq!(corpse_secs(monster_ref(kind)), 10.0, "{kind:?}");
+            let path = crate::config::resolve_assets_root().join(format!("models/{}.glb", kind.glb_stem()));
+            let glb = std::fs::read(path).unwrap();
+            let size = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+            let json: serde_json::Value = serde_json::from_slice(&glb[20..20 + size]).unwrap();
+            let clips: Vec<_> = json["animations"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|clip| (clip["name"].as_str().unwrap().to_owned(), AnimationNodeIndex::new(0)))
+                .collect();
+            for (state, clip) in [(AnimState::Dead, "_die01"), (AnimState::Attack, "_attack01")] {
+                let picked = crate::actor_rig::pick_clip_for_state(state, &clips).unwrap().0;
+                assert!(clips[picked].0.ends_with(clip), "{kind:?} {state:?}: {}", clips[picked].0);
+            }
+        }
+        assert_eq!(corpse_secs(monster_ref(EnemyKind::PortBossMech)), 0.0);
     }
 
     #[test]

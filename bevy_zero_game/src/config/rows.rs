@@ -1470,6 +1470,9 @@ pub struct MonsterCfgEntry {
     pub can_move: bool,
     #[serde(default)]
     pub can_attack_player_building: bool,
+    /// How many seconds the body lies after death.
+    #[serde(default)]
+    pub disappear_time: f32,
     #[serde(default)]
     pub can_boom: bool,
     #[serde(default)]
