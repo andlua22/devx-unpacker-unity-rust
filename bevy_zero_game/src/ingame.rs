@@ -50,7 +50,7 @@ use crate::sim::ids::part_id;
 use crate::sim::tables::GameTables;
 use crate::scene_objects::{MapSceneObjectsDb, StreamedSceneObject};
 use crate::states::{AppState, InGameRoot};
-use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose};
+use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose, swing_doors};
 use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
     LootDropKind,
@@ -394,6 +394,10 @@ impl Plugin for InGamePlugin {
                 )
                     .chain()
                     .run_if(in_state(AppState::InGame)),
+            )
+            .add_systems(
+                Update,
+                swing_doors.run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 Update,
@@ -1761,9 +1765,9 @@ fn handle_ingame_hotkeys_and_actions(
                     ctx.client.send_take_all(drop.id);
                     ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
                 } else if let Some(sid) = door {
+                    // Its sound plays when the door turns, for whoever turned it.
                     ctx.client
                         .send_world_op(OP_TOGGLE_DOOR, sid, 0, 0, Vec3::ZERO);
-                    ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.75);
                 } else if let Some((id, _)) = aimed_generator {
                     ctx.client
                         .send_world_op(OP_REFUEL_OR_TOGGLE_POWER, id, 0, 0, Vec3::ZERO);
@@ -2355,13 +2359,29 @@ fn sync_replicated_structures_system(
         ) && has_children
             && (!vis_meta.synced || vis_meta.tier != rep.tier || vis_meta.is_open != rep.is_open)
         {
+            // A door seen to change turns there with its sound; one first seen open
+            // stands open. [DoorInfo: cfg.SoundCfg 307 common_kaimen, 308 common_guanmen]
+            let turns = matches!(rep.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor)
+                && vis_meta.synced
+                && vis_meta.is_open != rep.is_open;
+            if turns {
+                ctx.audio.play_at_pos(if rep.is_open { 307 } else { 308 }, rep.pos, Some(&ctx.configs));
+            }
+            let quarter_secs = ctx
+                .configs
+                .native_consts_bs
+                .get("TIME_DOOR_ACTION")
+                .and_then(serde_json::Value::as_f64)
+                .map_or(0.65, |secs| secs as f32);
             vis_meta.tier = rep.tier;
             vis_meta.is_open = rep.is_open;
             vis_meta.synced = true;
             apply_structure_tier_and_door_pose(
+                &mut commands,
                 entity,
                 rep.tier,
                 rep.is_open,
+                turns.then_some(quarter_secs),
                 &children_q,
                 &names_q,
                 &mut vis_q,
@@ -3946,9 +3966,31 @@ mod tests {
         assert_eq!(line, "[F] Start/Refuel Generator (Grid 0%) | Hold [F] Menu");
     }
 
+    /// A socket the client of `app` takes for its server, to read what it asks of it.
+    fn wire(app: &mut App) -> std::net::UdpSocket {
+        let server = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        server.set_nonblocking(true).unwrap();
+        let mut client = app.world_mut().resource_mut::<NetClientState>();
+        client.connect(server.local_addr().unwrap(), "test", "tester", 0).unwrap();
+        client.phase = crate::net::transport::ClientLinkPhase::Connected;
+        server
+    }
+
+    /// How many times the server has been asked to work a door since the last call.
+    fn door_asks(server: &std::net::UdpSocket) -> usize {
+        let mut bytes = [0; 2048];
+        std::iter::from_fn(|| server.recv(&mut bytes).ok().map(|len| crate::net::protocol::decode_packet(&bytes[..len])))
+            .filter(|packet| {
+                matches!(packet, Ok(envelope)
+                    if matches!(envelope.kind, crate::net::protocol::PacketKind::WorldOp { op: OP_TOGGLE_DOOR, .. }))
+            })
+            .count()
+    }
+
     #[test]
     fn a_tap_and_a_hold_do_different_things() {
         let mut app = modal_app();
+        let server = wire(&mut app);
         app.insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
             std::time::Duration::from_millis(100),
         ));
@@ -3974,10 +4016,10 @@ mod tests {
         let taps = |app: &App| app.world().resource::<SurvivalSessionState>().tap_structure_id;
         assert_eq!(taps(&app), Some(7));
 
-        // What the frames since the last call did: sounds played, menus asked.
+        // What the frames since the last call did: doors asked and sounds played, menus asked.
         let done = |app: &mut App| {
             let audio = &mut app.world_mut().resource_mut::<crate::audio_mgr::AudioManager>();
-            let sounds: Vec<_> = audio
+            let mut sounds: Vec<_> = audio
                 .pending
                 .drain(..)
                 .filter_map(|command| match command {
@@ -3985,6 +4027,7 @@ mod tests {
                     _ => None,
                 })
                 .collect();
+            sounds.extend(std::iter::repeat_n("toggle door".to_owned(), door_asks(&server)));
             let asked: Vec<_> = app
                 .world_mut()
                 .resource_mut::<Messages<ObjectMenuAsked>>()
@@ -3993,7 +4036,7 @@ mod tests {
             (sounds, asked)
         };
         done(&mut app);
-        let toggled = vec!["sheshi_chuwuxiang_kai".to_owned()];
+        let toggled = vec!["toggle door".to_owned()];
 
         // The interact key is F. [cfg.PCKeyCodeCfg]
         frame(&mut app, &[KeyCode::KeyF], &[]);
@@ -4035,7 +4078,7 @@ mod tests {
         let (sounds, _) = done(&mut app);
         assert!(sounds.contains(&"vehicle_common_shang".to_owned()), "{sounds:?}");
         assert!(
-            !sounds.iter().any(|sound| sound == "sheshi_chuwuxiang_kai"),
+            !sounds.iter().any(|sound| sound == "toggle door"),
             "{sounds:?}"
         );
     }
@@ -4079,6 +4122,7 @@ mod tests {
     #[test]
     fn a_press_that_was_not_read_is_forgotten() {
         let mut app = modal_app();
+        let server = wire(&mut app);
         let mut client = app.world_mut().resource_mut::<NetClientState>();
         client.vehicles.clear();
         client.structures.insert(
@@ -4096,16 +4140,7 @@ mod tests {
             },
         );
         frame(&mut app, &[], &[]);
-        let toggled = |app: &mut App| {
-            app.world_mut()
-                .resource_mut::<crate::audio_mgr::AudioManager>()
-                .pending
-                .drain(..)
-                .any(|command| {
-                    matches!(command, crate::audio_mgr::AudioCommand::Play2d { clip_name, .. }
-                        if clip_name == "sheshi_chuwuxiang_kai")
-                })
-        };
+        let toggled = |_: &mut App| door_asks(&server) > 0;
         let settings = |app: &mut App, open: bool| {
             app.world_mut()
                 .resource_mut::<SurvivalSessionState>()

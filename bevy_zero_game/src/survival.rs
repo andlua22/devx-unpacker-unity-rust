@@ -1,6 +1,8 @@
 //! Phase 3 in-game survival hotbar, crafting recipes, building placement/upgrade helpers,
 //! and APK building-part upgrade tier visibility (`lv1..lv5`) + hinged door toggle logic.
 
+use std::f32::consts::FRAC_PI_2;
+
 use bevy::prelude::*;
 
 use crate::crafting::{CraftContext, CraftMode};
@@ -334,13 +336,56 @@ const PREFAB_ROOT_NAMES: &[&str] = &[
     "diancipao_01",
 ];
 
+/// A door leaf on its way to `to`. `DoorInfo.OpenRealityDoorAnim` turns it with a DOTween
+/// `DOLocalRotate` of `TIME_DOOR_ACTION` seconds for a quarter turn, at DOTween's default ease
+/// (OutQuad; the app's own DOTween settings were not read).
+#[derive(Component)]
+pub struct DoorSwing {
+    from: f32,
+    to: f32,
+    secs: f32,
+    elapsed: f32,
+}
+
+impl DoorSwing {
+    fn new(from: f32, to: f32, quarter_secs: f32) -> Self {
+        let secs = quarter_secs * (to - from).abs() / FRAC_PI_2;
+        Self { from, to, secs, elapsed: 0.0 }
+    }
+
+    /// The leaf's yaw after `elapsed` seconds.
+    fn yaw(&self) -> f32 {
+        let t = if self.secs > 0.0 { (self.elapsed / self.secs).clamp(0.0, 1.0) } else { 1.0 };
+        self.from + (self.to - self.from) * t * (2.0 - t)
+    }
+}
+
+pub fn swing_doors(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut leaves: Query<(Entity, &mut DoorSwing, &mut Transform)>,
+) {
+    for (leaf, mut swing, mut tf) in &mut leaves {
+        swing.elapsed += time.delta_secs();
+        tf.rotation = Quat::from_rotation_y(swing.yaw());
+        if swing.elapsed >= swing.secs {
+            commands.entity(leaf).try_remove::<DoorSwing>();
+        }
+    }
+}
+
 /// Applies the authoritative upgrade tier (`1..=5`) and open-door hinge state directly across
 /// child meshes inside exported APK `assets/models/*_lv1.glb` building prefabs, keeping prefab
 /// root nodes visible while hiding collider debug meshes (`Cube`, `collider_*`, `*_LOD2`).
+/// With `swing` the door leaves turn there over that many seconds a quarter turn; without it
+/// they stand there at once.
+#[allow(clippy::too_many_arguments)]
 pub fn apply_structure_tier_and_door_pose(
+    commands: &mut Commands,
     root: Entity,
     tier: u8,
     is_open: bool,
+    swing: Option<f32>,
     children_q: &Query<&Children>,
     names_q: &Query<&Name>,
     vis_q: &mut Query<&mut Visibility>,
@@ -397,8 +442,17 @@ pub fn apply_structure_tier_and_door_pose(
                         if is_door_leaf
                             && let Ok(mut tf) = tf_q.get_mut(e)
                         {
-                            let swing = if low.contains("youmen") { -1.38 } else { 1.38 };
-                            tf.rotation = Quat::from_rotation_y(if is_open { swing } else { 0.0 });
+                            // A quarter turn, as `DoorInfo`. The original takes its side
+                            // from the server's state; ours is fixed by the leaf [designed].
+                            let open = if low.contains("youmen") { -FRAC_PI_2 } else { FRAC_PI_2 };
+                            let yaw = if is_open { open } else { 0.0 };
+                            if let Some(secs) = swing {
+                                let from = tf.rotation.to_euler(EulerRot::YXZ).0;
+                                commands.entity(e).try_insert(DoorSwing::new(from, yaw, secs));
+                            } else {
+                                commands.entity(e).try_remove::<DoorSwing>();
+                                tf.rotation = Quat::from_rotation_y(yaw);
+                            }
                         }
                     }
                 }
@@ -409,5 +463,58 @@ pub fn apply_structure_tier_and_door_pose(
                 stack.push(child);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+    use bevy::time::TimeUpdateStrategy;
+
+    #[test]
+    fn a_door_leaf_takes_its_time_over_a_quarter_turn() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(65)))
+            .add_systems(Update, swing_doors);
+        app.update();
+        let root = app.world_mut().spawn(Visibility::default()).id();
+        let leaf = app
+            .world_mut()
+            .spawn((Name::new("danshanmen_men_lv1"), Transform::default(), Visibility::default(), ChildOf(root)))
+            .id();
+        let pose = |app: &mut App, open: bool, swing: Option<f32>| {
+            app.world_mut()
+                .run_system_once(
+                    move |mut commands: Commands,
+                          children: Query<&Children>,
+                          names: Query<&Name>,
+                          mut vis: Query<&mut Visibility>,
+                          mut tf: Query<&mut Transform>| {
+                        apply_structure_tier_and_door_pose(
+                            &mut commands, root, 1, open, swing, &children, &names, &mut vis, &mut tf,
+                        );
+                    },
+                )
+                .unwrap();
+        };
+        let yaw = |app: &App| app.world().get::<Transform>(leaf).unwrap().rotation.to_euler(EulerRot::YXZ).0;
+
+        pose(&mut app, true, None);
+        assert!((yaw(&app) - FRAC_PI_2).abs() < 1e-4, "a door first seen open stands open");
+
+        pose(&mut app, false, Some(0.65));
+        assert!((yaw(&app) - FRAC_PI_2).abs() < 1e-4, "it has not moved yet");
+        for _ in 0..5 {
+            app.update();
+        }
+        // Half the time, three quarters of the way.
+        assert!((yaw(&app) - FRAC_PI_2 * 0.25).abs() < 1e-3, "{}", yaw(&app));
+        for _ in 0..6 {
+            app.update();
+        }
+        assert!(yaw(&app).abs() < 1e-4);
+        assert!(app.world().get::<DoorSwing>(leaf).is_none());
     }
 }
