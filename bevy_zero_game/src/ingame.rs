@@ -950,7 +950,6 @@ struct InGameInputCtx<'w> {
     profile: Res<'w, PlayerProfileSave>,
     audio: ResMut<'w, crate::audio_mgr::AudioManager>,
     fx: ResMut<'w, crate::effect_mgr::EffectMgr>,
-    build_mgr_opt: Option<Res<'w, crate::builder_manager::BuildManager>>,
     survival: ResMut<'w, SurvivalSessionState>,
     builder_opt: Option<ResMut<'w, BuilderManagerState>>,
     catalog_opt: Option<Res<'w, BuildPartCatalog>>,
@@ -2039,26 +2038,14 @@ fn handle_ingame_hotkeys_and_actions(
                 free_build,
                 &stock,
             );
-            let detect_overlap = !free_build
-                && eval.valid
-                && ctx.build_mgr_opt.as_deref().is_some_and(|bm| {
-                    bm.check_detect_overlap(
-                        part_id(kind, 1),
-                        eval.pos,
-                        kind,
-                        &structures,
-                    )
-                });
             // The server refuses a part that would stand into anybody.
             let part = crate::world_physics::ReplicatedStructure::shape(kind, eval.pos, eval.rot_steps);
             let somebody = eval.valid
                 && ctx.client.visible_peers.values().any(|peer| part.pushes_player(Vec3::from_array(peer.pos)));
-            let can_place = eval.valid && !detect_overlap && !somebody;
+            let can_place = eval.valid && !somebody;
             let snap_pos = eval.pos;
             let snap_rot = eval.rot_steps;
-            let reason = if detect_overlap {
-                format!("{} overlaps restricted build zone", kind.label())
-            } else if somebody {
+            let reason = if somebody {
                 "Cannot place in this location".to_owned()
             } else {
                 eval.reason

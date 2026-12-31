@@ -290,15 +290,11 @@ impl ServerWorld {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }
-        // Prevent duplicate overlapping placements at the exact same grid socket.
-        let duplicate = self
-            .structures
-            .iter()
-            .any(|s| s.kind == kind && s.pos.distance_squared(p_pos) < 0.25);
-        if duplicate {
+        let shape = ReplicatedStructure::shape(kind, p_pos, rot_steps((yaw % 360) as u16));
+        if self.structures.iter().any(|s| shape.overlaps(s)) {
             return;
         }
-        if self.stands_into_somebody(&ReplicatedStructure::shape(kind, p_pos, rot_steps((yaw % 360) as u16))) {
+        if self.stands_into_somebody(&shape) {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }
@@ -573,13 +569,14 @@ impl ServerWorld {
         };
         let (kind, tier) = (self.structures[index].kind, self.structures[index].tier);
         let movable = part_row(&self.tables, kind, tier).is_some_and(|row| row.btns.contains(&BTN_MOVE));
-        let taken = self.structures.iter().any(|s| s.id != target_id && s.kind == kind && s.pos.distance_squared(pos) < 0.25);
+        let shape = ReplicatedStructure::shape(kind, pos, rot & 3);
+        let taken = self.structures.iter().any(|s| s.id != target_id && shape.overlaps(s));
         // Written so that a place that is not a number is out of reach.
         let in_reach = pos.distance(p_pos) <= PLACE_REACH;
         if !movable || taken || !in_reach {
             return;
         }
-        if self.stands_into_somebody(&ReplicatedStructure::shape(kind, pos, rot & 3)) {
+        if self.stands_into_somebody(&shape) {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }

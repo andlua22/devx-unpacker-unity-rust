@@ -348,6 +348,27 @@ impl BuildPieceKind {
         }
     }
 
+    /// The place on a base that a shape fills, one part to a place; `None` for a device, which
+    /// stands anywhere it has room.
+    fn place(self) -> Option<PartPlace> {
+        Some(match self {
+            Self::Foundation | Self::TriangleFoundation => PartPlace::Ground,
+            Self::Wall | Self::HalfWall | Self::WindowWall | Self::DoorFrame | Self::Fence => PartPlace::Edge,
+            Self::Door | Self::DoubleDoor => PartPlace::Doorway,
+            Self::Roof | Self::TriangleRoof | Self::SlopedRoof => PartPlace::Ceiling,
+            Self::Ramp => PartPlace::Steps,
+            Self::LStairs => PartPlace::Stairs,
+            Self::Workbench
+            | Self::Turret
+            | Self::Generator
+            | Self::Battery
+            | Self::ElectricTurret
+            | Self::TerritoryCabinet
+            | Self::Furnace
+            | Self::RefiningDevice => return None,
+        })
+    }
+
     pub fn glb_stem(self) -> &'static str {
         match self {
             Self::Foundation => "diji_lv1",
@@ -401,6 +422,17 @@ impl BuildPieceKind {
     }
 }
 
+/// What one part of a base stands in the way of.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PartPlace {
+    Ground,
+    Edge,
+    Doorway,
+    Ceiling,
+    Steps,
+    Stairs,
+}
+
 /// Authoritative placed structure state replicated across clients.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReplicatedStructure {
@@ -419,6 +451,21 @@ impl ReplicatedStructure {
     /// A closed part of this shape that is not yet built, to ask where it would stand.
     pub fn shape(kind: BuildPieceKind, pos: Vec3, rot_steps: u8) -> Self {
         Self { id: 0, owner_id: 0, kind, tier: 1, pos, rot_steps, hp: 1, max_hp: 1, is_open: false }
+    }
+
+    /// [designed] Whether the two cannot both stand: two parts that fill one place at one spot,
+    /// or two devices whose boxes run into each other.
+    pub fn overlaps(&self, other: &Self) -> bool {
+        match (self.kind.place(), other.kind.place()) {
+            (Some(a), Some(b)) => a == b && self.pos.distance_squared(other.pos) < 0.36,
+            (None, None) => {
+                let ((min, max), (other_min, other_max)) = (self.world_aabb(), other.world_aabb());
+                // Devices that only touch do not.
+                let slack = Vec3::splat(0.05);
+                (min + slack).cmplt(other_max).all() && (other_min + slack).cmplt(max).all()
+            }
+            _ => false,
+        }
     }
 
     /// Whether the part's sides push out a player whose feet are at `feet`. The push takes
@@ -4823,6 +4870,32 @@ mod tests {
                 assert_eq!(car.fuel_pct(), pct, "{pct}% of {max_fuel}");
             }
         }
+    }
+
+    /// One part to a place: the ceilings of a room stand side by side, and no second wall of any
+    /// kind goes onto a taken edge.
+    #[test]
+    fn one_part_fills_a_place() {
+        let at = |kind, x, y, z| ReplicatedStructure::shape(kind, Vec3::new(x, y, z), 0);
+        let ceiling = at(BuildPieceKind::Roof, 0.0, 6.0, 0.0);
+        assert!(!ceiling.overlaps(&at(BuildPieceKind::Roof, BUILD_GRID_SIZE, 6.0, 0.0)));
+        assert!(ceiling.overlaps(&at(BuildPieceKind::SlopedRoof, 0.0, 6.0, 0.0)));
+
+        let wall = at(BuildPieceKind::Wall, 0.0, 2.0, 2.0);
+        for kind in [BuildPieceKind::Wall, BuildPieceKind::HalfWall, BuildPieceKind::WindowWall, BuildPieceKind::DoorFrame, BuildPieceKind::Fence] {
+            assert!(wall.overlaps(&at(kind, 0.0, 2.0, 2.0)), "{kind:?}");
+        }
+        assert!(!wall.overlaps(&at(BuildPieceKind::Wall, 0.0, 6.0, 2.0)), "the story above");
+        // A door goes into its frame.
+        assert!(!at(BuildPieceKind::DoorFrame, 0.0, 2.0, 2.0).overlaps(&at(BuildPieceKind::Door, 0.0, 2.0, 2.0)));
+
+        let ground = at(BuildPieceKind::Foundation, 0.0, 0.0, 0.0);
+        assert!(ground.overlaps(&at(BuildPieceKind::TriangleFoundation, 0.0, 0.0, 0.0)));
+        assert!(!ground.overlaps(&at(BuildPieceKind::Workbench, 0.0, 2.0, 0.0)));
+
+        let bench = at(BuildPieceKind::Workbench, 0.0, 2.0, 0.0);
+        assert!(bench.overlaps(&at(BuildPieceKind::Furnace, 1.0, 2.0, 0.0)));
+        assert!(!bench.overlaps(&at(BuildPieceKind::Furnace, 3.0, 2.0, 0.0)));
     }
 
     #[test]

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 
 use crate::audio_mgr::AudioManager;
 use crate::config::{
-    BuildPartDetectCfgEntry, BuildPartEntry, BuildSkinCfgEntry, DecodedOcFile, GameConfigs,
+    BuildPartEntry, BuildSkinCfgEntry, DecodedOcFile, GameConfigs,
     LocalizationDb, resolve_assets_root,
 };
 use crate::effect_mgr::EffectMgr;
@@ -91,12 +91,11 @@ pub enum CantBuildReason {
 }
 
 /// Authoritative client-side `BuildManager` holding all `622` `BuildPart.json` entries,
-/// `BuildPartDetectCfg` collision rules, `BuildSkinCfg` variants, and the live `part_dic`.
+/// `BuildSkinCfg` variants, and the live `part_dic`.
 #[derive(Resource, Default)]
 pub struct BuildManager {
     pub by_id: HashMap<i32, BuildPartEntry>,
     pub part_dic: HashMap<u32, PartBehaviour>,
-    pub detect_cfgs: Vec<BuildPartDetectCfgEntry>,
     pub skins_by_build_id: HashMap<i32, Vec<BuildSkinCfgEntry>>,
     pub synced: bool,
 }
@@ -111,7 +110,6 @@ impl BuildManager {
             .iter()
             .map(|e| (e.id, e.clone()))
             .collect();
-        self.detect_cfgs = configs.build_part_detect_cfgs.clone();
         self.skins_by_build_id.clear();
         for skin in &configs.build_skin_cfgs {
             self.skins_by_build_id
@@ -343,81 +341,6 @@ impl BuildManager {
             _ => {}
         }
         out
-    }
-
-    /// Evaluates `cfg.BuildPartDetectCfg.json` 6-axis overlap extents (`±X, ±Y, ±Z`),
-    /// respecting `ignorePartId` and `includePartType`.
-    pub fn check_detect_overlap(
-        &self,
-        candidate_part_id: i32,
-        candidate_pos: Vec3,
-        candidate_kind: BuildPieceKind,
-        structures: &[ReplicatedStructure],
-    ) -> bool {
-        let Some(rule) = self.detect_cfgs.iter().find(|r| r.id_or_type == candidate_part_id)
-        else {
-            return false;
-        };
-        let d = &rule.detect_length_list;
-        let pad_pos = Vec3::new(
-            *d.first().unwrap_or(&0.0),
-            *d.get(2).unwrap_or(&0.0),
-            *d.get(4).unwrap_or(&0.0),
-        );
-        let pad_neg = Vec3::new(
-            *d.get(1).unwrap_or(&0.0),
-            *d.get(3).unwrap_or(&0.0),
-            *d.get(5).unwrap_or(&0.0),
-        );
-        let half = candidate_kind.local_half_extents();
-        let cand_min = candidate_pos - Vec3::new(half.x + pad_neg.x, pad_neg.y, half.z + pad_neg.z);
-        let cand_max =
-            candidate_pos + Vec3::new(half.x + pad_pos.x, half.y * 2.0 + pad_pos.y, half.z + pad_pos.z);
-
-        for existing in structures {
-            let ex_part_id = part_id(existing.kind, existing.tier);
-            if rule.ignore_part_id.contains(&ex_part_id) {
-                continue;
-            }
-            if !rule.include_part_type.is_empty() {
-                let ex_type = self
-                    .by_id
-                    .get(&ex_part_id)
-                    .map(|e| e.part_type)
-                    .unwrap_or_else(|| Self::default_part_type(existing.kind));
-                if !rule.include_part_type.contains(&ex_type) {
-                    continue;
-                }
-            }
-            let eh = existing.kind.local_half_extents();
-            let ex_min = existing.pos - Vec3::new(eh.x, 0.0, eh.z);
-            let ex_max = existing.pos + Vec3::new(eh.x, eh.y * 2.0, eh.z);
-            if cand_min.x < ex_max.x
-                && cand_max.x > ex_min.x
-                && cand_min.y < ex_max.y
-                && cand_max.y > ex_min.y
-                && cand_min.z < ex_max.z
-                && cand_max.z > ex_min.z
-            {
-                return true;
-            }
-        }
-        false
-    }
-
-    fn default_part_type(kind: BuildPieceKind) -> i32 {
-        match kind {
-            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => 2,
-            BuildPieceKind::Wall
-            | BuildPieceKind::HalfWall
-            | BuildPieceKind::WindowWall
-            | BuildPieceKind::Fence => 3,
-            BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => 8,
-            BuildPieceKind::LStairs => 4,
-            BuildPieceKind::DoorFrame => 6,
-            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => 5,
-            _ => 9,
-        }
     }
 
     /// Rebuilds `part_dic`, updates socket occupancy, runs structural stability BFS starting from
@@ -926,10 +849,8 @@ fn find_best_socket_snap(
                 if dist > max_snap_radius {
                     continue;
                 }
-                let occupied = structures.iter().any(|existing| {
-                    existing.kind == kind && existing.pos.distance_squared(cand_pos) < 0.36
-                });
-                if occupied {
+                let candidate = ReplicatedStructure::shape(kind, cand_pos, 0);
+                if structures.iter().any(|existing| candidate.overlaps(existing)) {
                     continue;
                 }
                 let cand_rot = if is_door {
@@ -1055,11 +976,9 @@ pub fn evaluate_build_placement(
         };
     }
 
-    // Reject duplicate identical pieces occupying the exact same socket position.
-    if structures
-        .iter()
-        .any(|s| s.kind == kind && s.pos.distance_squared(pos) < 0.36)
-    {
+    // No two parts in one place.
+    let candidate = ReplicatedStructure::shape(kind, pos, snapped_rot);
+    if structures.iter().any(|s| candidate.overlaps(s)) {
         return BuildPlacementEval {
             valid: false,
             pos,
@@ -1611,25 +1530,6 @@ mod tests {
         };
 
         let mut mgr = BuildManager::default();
-        mgr.detect_cfgs.push(BuildPartDetectCfgEntry {
-            id_or_type: 24036,
-            detect_length_list: vec![0.3, 0.3, 0.0, 0.0, 0.0, 0.0],
-            ignore_part_id: Vec::new(),
-            include_part_type: vec![8],
-        });
-        assert!(mgr.check_detect_overlap(
-            24036,
-            Vec3::new(40.1, 12.0, 40.0),
-            BuildPieceKind::Roof,
-            std::slice::from_ref(&floating_roof),
-        ));
-        assert!(!mgr.check_detect_overlap(
-            24036,
-            Vec3::new(10.0, 0.0, 10.0),
-            BuildPieceKind::Roof,
-            std::slice::from_ref(&floating_roof),
-        ));
-
         let unsupported = mgr.recompute_stability(
             &[foundation, supported_wall, floating_roof],
             &HashMap::new(),
