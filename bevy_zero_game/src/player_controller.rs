@@ -199,12 +199,10 @@ impl BasePlayerController {
             PLAYER_ANIM_DOWNED
         } else if self.posture == PlayerPosture::Underwater { PLAYER_ANIM_UNDERWATER_SWIM
         } else if self.posture == PlayerPosture::Swim { if moving { PLAYER_ANIM_SWIM_MOVE } else { PLAYER_ANIM_SWIM_IDLE }
+        } else if self.melee_attacking {
+            PLAYER_ANIM_MELEE_ATTACK
         } else if self.firing {
-            if self.melee_attacking || self.stance == WeaponStance::Melee {
-                PLAYER_ANIM_MELEE_ATTACK
-            } else {
-                PLAYER_ANIM_SHOOT
-            }
+            PLAYER_ANIM_SHOOT
         } else if self.reloading {
             PLAYER_ANIM_RELOAD
         } else {
@@ -432,19 +430,13 @@ impl BasePlayerController {
             };
             return (AnimState::MeleeAttack, clip, false);
         }
-        if self.firing {
+        // Only a gun fires: a swing has ended when `melee_attacking` does.
+        if self.firing && self.stance != WeaponStance::Melee {
             if self.posture == PlayerPosture::Underwater {
                 let uclip = resolve_underwater_shoot_clip(gun_opt, self.stance);
                 return (AnimState::Attack, Some(uclip.to_owned()), true);
             }
             if !swimming {
-                if self.stance == WeaponStance::Melee {
-                    return (
-                        AnimState::MeleeAttack,
-                        Some("shuangshouchui_zhan_attack01".to_owned()),
-                        true,
-                    );
-                }
                 let clip = gun_opt
                     .and_then(|g| {
                         let s = match self.posture {
@@ -1287,12 +1279,11 @@ fn update_local_player_controller_system(
                 WeaponStance::Unarmed
             }
         };
-        let firing_now = base.melee_attacking
-            || (matches!(active_item, HotbarItem::Firearm(_))
-                && ctx.actions.held(21)
-                && !modal_open
-                && !base.reloading
-                && !driving);
+        let firing_now = matches!(active_item, HotbarItem::Firearm(_))
+            && ctx.actions.held(21)
+            && !modal_open
+            && !base.reloading
+            && !driving;
         if firing_now {
             pc.firing_hold_secs = 0.20;
         } else {
@@ -1704,6 +1695,13 @@ mod tests {
         let (ast, aclip, _) = remote.resolve_preferred_clip(None, None);
         assert_eq!(ast, AnimState::Aim);
         assert_eq!(aclip.as_deref(), Some("jujiqiang_pa_miaozhun_stand01"));
+    }
+
+    #[test]
+    fn a_held_weapon_shows_no_swing_once_its_swing_has_ended() {
+        // The fire button is still down, or was a moment ago with a gun in hand.
+        let base = BasePlayerController { stance: WeaponStance::Melee, firing: true, grounded: true, hp: 100, ..default() };
+        assert_eq!(base.resolve_preferred_clip(None, None).0, AnimState::Idle);
     }
 
     #[test]
