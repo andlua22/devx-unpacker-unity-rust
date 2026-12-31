@@ -37,7 +37,7 @@ use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
 use crate::survival::{BagBuildTab, HotbarItem, SurvivalSessionState};
 use crate::ui::aim_info::{AimPanel, update_aim_panel};
-use crate::ui::battle_map::{BattleMapState, active_compass_marker_bearing};
+use crate::ui::battle_map::BattleMapState;
 use crate::ui::panel_loader::{
     AspectFitIcon, BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelDoc, UiPanelGraphicDto,
     UiPanelNodeDto, UiRetainedOptions, apply_panel_default_view_rules, compute_panel_canvas_metrics,
@@ -48,6 +48,8 @@ use crate::ui::panel_loader::{
 use crate::ui::widgets::UiFilledBar;
 use crate::world_physics::{BuildPieceKind, EnemyKind, VehicleKind};
 
+#[path = "minimap.rs"]
+mod minimap;
 #[path = "native_bag.rs"]
 mod native_bag;
 #[path = "native_crafting.rs"]
@@ -82,11 +84,6 @@ struct CraftUiCatalog {
 #[derive(Component)]
 struct CrosshairHintPill;
 
-#[derive(Component, Clone, Copy)]
-struct MinimapBlip(usize);
-
-#[derive(Component)]
-struct MinimapPlayerArrow;
 
 #[derive(Component)]
 struct MinimapViewport;
@@ -134,9 +131,10 @@ struct NativeBattlePanelHolder {
     frame_scale: f32,
     frame_aspect: f32,
     scope_lens_mat: Handle<crate::game_shaders::ScopeLensUiMaterial>,
-    compass_strip: Option<Entity>,
+    /// The strip and its second copy, for the window near south.
+    compass_strips: [Option<Entity>; 2],
     compass_marker_root: Option<Entity>,
-    compass_marker_bg: Option<Entity>,
+    compass_marker_text: Option<Entity>,
     compass_marker_icon: Option<Entity>,
     hp_fill: Option<Entity>,
     hp_text: Option<Entity>,
@@ -280,8 +278,10 @@ impl Plugin for InGameHudPlugin {
                         .chain(),
                     update_operate_key_labels,
                     sync_battle_live_hud_visibility,
+                    radar::paint_out_captions,
                     radar::update_background,
-                    update_battle_minimap_blips,
+                    minimap::update_icons,
+                    minimap::update_place,
                     update_crafting_quantity_input,
                     update_crafting_panel,
                     native_bag::update_bag_panel,
@@ -606,6 +606,15 @@ fn keep_only(node: &mut UiPanelNodeDto, keep: &str) -> bool {
     leads
 }
 
+/// Leaves of the minimap's preview only the coordinates, the height and their backing.
+fn keep_place_texts(view: &mut UiPanelNodeDto) {
+    view.children.retain(|child| child.name == "lefttop");
+    for lefttop in &mut view.children {
+        // The rest are the original's empty map and icon layers; ours are spawned instead.
+        lefttop.children.retain(|child| matches!(child.name.as_str(), "Image" | "txt_coordinate" | "txt_posYInMap"));
+    }
+}
+
 /// Puts the key of the roll under its button, in the words of its cooldown number.
 fn name_the_roll_key(button: &mut UiPanelNodeDto) {
     let Some(mut key) = find_panel_node_mut(button, "txt_skillCD").map(|node| node.clone()) else {
@@ -781,7 +790,24 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
 
     if let Some(map) = find_panel_node_mut(&mut doc.root, "m_map") {
         hide_all_named(map, "m_StencilMask");
-        if let Some(view) = find_panel_node_mut(map, "ditu") { view.children.clear(); }
+        if let Some(view) = find_panel_node_mut(map, "ditu") {
+            keep_place_texts(view);
+        }
+    }
+
+    // One strip is narrower than a turn needs; its copy fills the other side.
+    if let Some(window) = find_panel_node_mut(&mut doc.root, "m_kedu")
+        && let Some(image) = find_panel_node_mut(window, "Image")
+        && let Some(mut copy) = image.children.iter().find(|c| c.name == "m_compassImage").cloned()
+    {
+        copy.name = "m_compassImage_wrap".into();
+        image.children.push(copy);
+    }
+    // Team mates' marks: there are no teams, so only one is used, for the player's own.
+    if let Some(marks) = find_panel_node_mut(&mut doc.root, "m_marks") {
+        for name in ["user2", "user3", "user4"] {
+            hide_all_named(marks, name);
+        }
     }
 
     // Remove duplicate shortcut badge node inside `m_buildBaseBtns` (`pc`) and keep crisp text labels.
@@ -1039,50 +1065,11 @@ fn spawn_ingame_hud(
                                 frame.commands().spawn((ChildOf(ditu_e), super::battle_map::MapView::Radar,
                                     radar::RadarBackground, Pickable::IGNORE, ImageNode::new(art.clone()),
                                     Visibility::Hidden, Node { position_type: PositionType::Absolute, ..default() }));
-                                super::battle_map::landmarks::spawn_layer(&mut frame.commands(), ditu_e,
-                                    super::battle_map::MapView::Radar, &map.landmarks, &asset_server);
                             } else {
                                 frame.commands().spawn((ChildOf(ditu_e), super::battle_map::MapView::Radar,
                                     super::battle_map::missing_art_notice(&l10n, metrics.scale)));
                             }
-                            // Pooled blips (Enemies, Bosses, Vehicles, Structures, Loot, Custom Markers)
-                            for i in 0..24 {
-                                frame.commands().spawn((
-                                    ChildOf(ditu_e),
-                                    MinimapBlip(i),
-                                    Pickable::IGNORE,
-                                    Node {
-                                        position_type: PositionType::Absolute,
-                                        display: Display::None,
-                                        left: Val::Px(0.0),
-                                        top: Val::Px(0.0),
-                                        width: Val::Px(6.0),
-                                        height: Val::Px(6.0),
-                                        border_radius: BorderRadius::all(Val::Px(3.0)),
-                                        ..default()
-                                    },
-                                    BackgroundColor(Color::srgb(0.95, 0.25, 0.25)),
-                                ));
-                            }
-                            // Centered directional player arrow (`1BattlePanel_map_xiaojianjiao.png`)
-                            frame.commands().spawn((
-                                ChildOf(ditu_e),
-                                MinimapPlayerArrow,
-                                Pickable::IGNORE,
-                                ImageNode::new(
-                                    asset_server
-                                        .load("ui/affine_2026_11_17/1BattlePanel_map_xiaojianjiao.png"),
-                                ),
-                                Node {
-                                    position_type: PositionType::Absolute,
-                                    left: percent(50),
-                                    top: percent(50),
-                                    margin: UiRect::all(px(-8)),
-                                    width: Val::Px(16.0),
-                                    height: Val::Px(16.0),
-                                    ..default()
-                                },
-                            ));
+                            minimap::spawn(&mut frame.commands(), ditu_e, &asset_server, metrics.scale);
                             // Transparent click overlay on minimap to open `BattleMapPanel`
                             frame.commands().spawn((
                                 ChildOf(ditu_e),
@@ -1180,9 +1167,23 @@ fn spawn_ingame_hud(
                                 });
                             });
 
-                        let compass_strip = bound.first("m_compassImage");
+                        let compass_strips = ["m_compassImage", "m_compassImage_wrap"].map(|name| bound.first(name));
                         let compass_marker_root = bound.first("m_marks");
-                        let compass_marker_bg = bound.first("markBg");
+                        let compass_marker_text = bound
+                            .by_canvas_path("m_root/m_kedu/biaoji/m_marks/user1/Image/Text")
+                            .and_then(|e| bound.node_text_child.get(&e).copied());
+                        for (name, kind) in [
+                            ("txt_coordinate", minimap::PlaceText::Coordinate),
+                            ("txt_posYInMap", minimap::PlaceText::Height),
+                        ] {
+                            if let Some(&text) = bound.first(name).and_then(|e| bound.node_text_child.get(&e)) {
+                                frame.commands().entity(text).insert(kind);
+                            }
+                        }
+                        // The coordinates lie over the art and the icons, which are spawned after them.
+                        if let Some(lefttop) = bound.first("lefttop") {
+                            frame.commands().entity(lefttop).insert(ZIndex(1));
+                        }
                         let compass_marker_icon = bound.first("markIcon");
                         let hp_fill = bound.first("m_mybloodFillImage");
                         let hp_text = bound
@@ -1329,9 +1330,9 @@ fn spawn_ingame_hud(
                             frame_aspect: (metrics.frame_size.x / metrics.frame_size.y.max(1.0))
                                 .max(0.5),
                             scope_lens_mat: lens_mat_handle,
-                            compass_strip,
+                            compass_strips,
                             compass_marker_root,
-                            compass_marker_bg,
+                            compass_marker_text,
                             compass_marker_icon,
                             hp_fill,
                             hp_text,
@@ -2736,38 +2737,47 @@ fn update_ingame_survival_widgets(
     };
     let s = h.frame_scale;
 
-    // 1. Compass strip (`m_kedu/Image/m_compassImage`) + custom tactical marker bearing (`biaoji/m_marks`)
+    // 1. Compass strip (`m_kedu/Image/m_compassImage`) and the latest mark (`biaoji/m_marks`).
     let cam_yaw = cam_q.iter().next().map_or(0.0, |(_, c)| c.yaw);
-    if let Some(strip_e) = h.compass_strip
-        && let Ok(mut node) = all_nodes.get_mut(strip_e)
-    {
-        let norm_yaw = (-cam_yaw).rem_euclid(std::f32::consts::TAU) / std::f32::consts::TAU;
-        let left_px = (-320.0 - norm_yaw * 824.0) * s;
-        node.left = Val::Px(left_px);
+    let player_xz = hud
+        .client
+        .local_player_state()
+        .map_or(Vec2::ZERO, |p| Vec2::new(p.pos[0], p.pos[2]));
+    if let Some(map) = hud.map_opt.as_deref() {
+        let heading = minimap::heading_deg(map, player_xz, minimap::camera_way(cam_yaw));
+        for (strip, left) in h.compass_strips.into_iter().zip(minimap::strip_lefts(heading)) {
+            if let Some(mut node) = strip.and_then(|strip| all_nodes.get_mut(strip).ok()) {
+                node.left = Val::Px(left * s);
+            }
+        }
     }
     if let Some(m_root) = h.compass_marker_root {
-        let player_xz = hud
-            .client
-            .local_player_state()
-            .map_or(Vec2::ZERO, |p| Vec2::new(p.pos[0], p.pos[2]));
-        let bearing = hud
-            .map_opt
-            .as_deref()
-            .and_then(|m| active_compass_marker_bearing(player_xz, cam_yaw, &m.markers));
-        if let Some((offset_norm, kind)) = bearing {
+        let mark = hud.map_opt.as_deref().and_then(|map| {
+            let pin = map.markers.last()?;
+            let heading = minimap::heading_deg(map, player_xz, minimap::camera_way(cam_yaw));
+            let away = pin.world_xz.distance(player_xz);
+            let bearing = if away < 1.0 {
+                heading
+            } else {
+                minimap::heading_deg(map, player_xz, pin.world_xz - player_xz)
+            };
+            Some((minimap::mark_offset(heading, bearing), away, pin.kind))
+        });
+        if let Some((offset, away, kind)) = mark {
             BoundUiPanel::set_entity_active(m_root, true, &mut all_vis, &mut all_nodes);
             if let Ok(mut n) = all_nodes.get_mut(m_root) {
-                n.left = Val::Px((300.0 + offset_norm * 270.0) * s);
-            }
-            if let Some(bg) = h.compass_marker_bg
-                && let Ok(mut img) = all_imgs.get_mut(bg)
-            {
-                img.color = kind.tint();
+                n.left = Val::Px((300.0 + offset) * s);
             }
             if let Some(ic) = h.compass_marker_icon
                 && let Ok(mut img) = all_imgs.get_mut(ic)
             {
                 img.image = hud.asset_server.load(kind.icon_path());
+            }
+            if let Some(mut text) = h.compass_marker_text.and_then(|e| all_texts.get_mut(e).ok()) {
+                let next = hud.l10n.tr("{0}米").replace("{0}", &format!("{away:.0}"));
+                if text.0 != next {
+                    text.0 = next;
+                }
             }
         } else {
             BoundUiPanel::set_entity_active(m_root, false, &mut all_vis, &mut all_nodes);
@@ -3388,104 +3398,6 @@ fn sync_battle_live_hud_visibility(
             node.display = Display::None;
         } else {
             *vis = Visibility::Inherited;
-        }
-    }
-}
-
-#[allow(clippy::type_complexity, clippy::too_many_arguments)]
-fn update_battle_minimap_blips(
-    client: Res<NetClientState>,
-    viewport: Query<&ComputedNode, With<MinimapViewport>>,
-    map_opt: Option<Res<BattleMapState>>,
-    freighter_opt: Option<Res<crate::boss_vehicles::CoastalFreighterState>>,
-    avatar: Query<&Transform, With<crate::ingame::LocalArenaAvatar>>,
-    mut arrow_q: Query<&mut UiTransform, With<MinimapPlayerArrow>>,
-    mut blip_q: Query<(&MinimapBlip, &mut Node, &mut BackgroundColor)>,
-) {
-    let Some(local) = client.local_player_state() else {
-        return;
-    };
-    let Ok(view) = viewport.single() else { return; };
-    let half = view.size() * (view.inverse_scale_factor() * 0.5);
-    if half.min_element() <= 0.0 { return; }
-    let Some(map) = map_opt.as_deref() else { return; };
-    let (origin, forward) = avatar.single().map_or_else(
-        |_| (Vec2::new(local.pos[0], local.pos[2]), Vec2::new(local.yaw.sin(), local.yaw.cos())),
-        |pose| (pose.translation.xz(), (pose.rotation * Vec3::Z).xz()));
-
-    if let Ok(mut arrow_tf) = arrow_q.single_mut() {
-        arrow_tf.rotation = map.radar_heading(origin, forward);
-    }
-
-    let mut blips = Vec::new();
-    let mut push_world = |w_xz: Vec2, sz: f32, col: Color| {
-        let offset = map.radar_offset(origin, w_xz, 1.0) * half;
-        if (offset.abs() + sz * 0.5).cmple(half).all() {
-            blips.push((offset, sz, col));
-        }
-    };
-
-    if let Some(map_state) = map_opt.as_deref() {
-        for m in &map_state.markers {
-            push_world(m.world_xz, 8.0, m.kind.tint());
-        }
-    }
-    for peer in client.visible_peers.values().filter(|peer| peer.player_id != local.player_id) {
-        push_world(Vec2::new(peer.pos[0], peer.pos[2]), 5.0, Color::srgb(0.95, 0.52, 0.73));
-    }
-    for e in client.enemies.values() {
-        if e.hp == 0 {
-            continue;
-        }
-        let (col, sz) = match e.kind {
-            EnemyKind::BossHelicopter => (Color::srgb(1.0, 0.48, 0.14), 9.5),
-            EnemyKind::BossTank => (Color::srgb(0.95, 0.14, 0.28), 9.5),
-            EnemyKind::PortBossMech => (Color::srgb(1.0, 0.18, 0.22), 9.0),
-            _ => (Color::srgb(0.95, 0.32, 0.30), 5.5),
-        };
-        push_world(Vec2::new(e.pos.x, e.pos.z), sz, col);
-    }
-    for v in client.vehicles.values().filter(|vehicle| vehicle.driver_id != local.player_id) {
-        let col = match v.kind {
-            VehicleKind::CustomShopTank => Color::srgb(1.0, 0.72, 0.24),
-            VehicleKind::HuracanSportsCar => Color::srgb(1.0, 0.38, 0.42),
-            k if k.is_watercraft() => Color::srgb(0.32, 0.94, 0.96),
-            _ => Color::srgb(0.96, 0.98, 1.0),
-        };
-        push_world(Vec2::new(v.pos.x, v.pos.z), 7.0, col);
-    }
-    if let Some(fr) = freighter_opt.as_deref().filter(|f| f.active) {
-        push_world(
-            Vec2::new(fr.pos.x, fr.pos.z),
-            8.0,
-            Color::srgb(0.45, 0.78, 1.0),
-        );
-    }
-    for d in client.loot_drops.values() {
-        push_world(Vec2::new(d.pos.x, d.pos.z), 5.5, Color::srgb(0.28, 0.90, 0.95));
-    }
-    for st in client.structures.values().filter(|_| map.show_structures) {
-        let col = match st.kind {
-            BuildPieceKind::Turret => Color::srgb(0.35, 0.88, 0.55),
-            BuildPieceKind::ElectricTurret => Color::srgb(0.25, 0.85, 1.0),
-            BuildPieceKind::Generator | BuildPieceKind::Battery => Color::srgb(0.98, 0.90, 0.25),
-            _ => Color::srgb(0.96, 0.68, 0.24),
-        };
-        push_world(Vec2::new(st.pos.x, st.pos.z), 4.5, col);
-    }
-
-    blips.sort_by(|left, right| left.0.length_squared().total_cmp(&right.0.length_squared()).then(left.0.x.total_cmp(&right.0.x)));
-    for (tag, mut node, mut bg) in &mut blip_q {
-        if let Some(&(offset, sz, col)) = blips.get(tag.0) {
-            let Vec2 { x: bx, y: by } = offset + half - sz * 0.5;
-            node.display = Display::Flex;
-            node.left = Val::Px(bx);
-            node.top = Val::Px(by);
-            node.width = Val::Px(sz);
-            node.height = Val::Px(sz);
-            *bg = BackgroundColor(col);
-        } else {
-            node.display = Display::None;
         }
     }
 }

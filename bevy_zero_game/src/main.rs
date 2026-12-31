@@ -831,13 +831,16 @@ fn smoke_capture_driver(
             exit.write(AppExit::error());
             return;
         }
+        // Names lie on the big map only.
         let labels_ready = |target| match map.map_id {
+            _ if target == MapView::Radar => !ctx.map_landmarks.iter().any(|(layer, ..)| layer.0 == target),
             1 | 2 | 5 => ctx.map_landmarks.iter().any(|(layer, marks, visible)| layer.0 == target && !marks.is_empty() && visible.get()),
             _ => ctx.map_landmarks.is_empty(),
         };
         let ready = |target: MapView| labels_ready(target) && ctx.map_views.iter().any(|(view, image, visible)| {
             *view == target && visible.get() && match (&map.artwork, image) {
-                (Some(handle), Some(image)) => image.image == *handle && asset_server.is_loaded_with_dependencies(handle.id())
+                // The base map's minimap shows a copy with the captions painted out.
+                (Some(handle), Some(image)) => (image.image == *handle || target == MapView::Radar && map.map_id == 3) && asset_server.is_loaded_with_dependencies(handle.id())
                     && (target == MapView::Tactical || image.rect.is_some()),
                 (None, None) => map.map_id == crate::world_physics::BEGINNER_ISLAND_MAP_ID && ctx.missing_art.iter().count() == 2,
                 _ => false,

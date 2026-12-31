@@ -5,13 +5,10 @@ use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource, FontStyle, FontWeight};
 use bevy::ui::Val2;
 
-use super::{BattleMapState, MapView, RADAR_VIEW_FRACTION};
+use super::{BattleMapState, MapView};
 use crate::config::{DecodedOcFile, LocalizationDb, MapIconCfgEntry};
 
 const NATIVE_CANVAS: f32 = 8640.0;
-const RADAR_WIDTH: f32 = 260.0 / RADAR_VIEW_FRACTION;
-const RADAR_LABEL_CAP: f32 = 18.0;
-const RADAR_SPRITE_CAP: f32 = 24.0;
 
 #[derive(serde::Deserialize)]
 pub(super) struct LandmarkSource {
@@ -71,9 +68,6 @@ impl Landmark {
 }
 
 #[derive(Component)]
-pub(in crate::ui) struct RadarLandmarkLayer;
-
-#[derive(Component)]
 pub(crate) struct LandmarkLayer(pub(crate) MapView);
 
 #[derive(Component)]
@@ -82,21 +76,17 @@ pub(super) struct MapPoi {
     font_size: f32,
 }
 
-fn design_scale(view: MapView, zoom: f32) -> f32 {
-    match view {
-        MapView::Tactical => 1080.0 * zoom / NATIVE_CANVAS,
-        MapView::Radar => RADAR_WIDTH / NATIVE_CANVAS,
-    }
+fn design_scale(zoom: f32) -> f32 {
+    1080.0 * zoom / NATIVE_CANVAS
 }
 
-pub(in crate::ui) fn spawn_layer(commands: &mut Commands, parent: Entity, view: MapView, marks: &[Landmark], assets: &AssetServer) {
+/// The names and icons of the big map. The original draws none on the minimap.
+pub(in crate::ui) fn spawn_layer(commands: &mut Commands, parent: Entity, marks: &[Landmark], assets: &AssetServer) {
     if marks.is_empty() { return; }
-    let extent = if view == MapView::Radar { 100.0 / RADAR_VIEW_FRACTION } else { 100.0 };
-    let mut layer = commands.spawn((ChildOf(parent), LandmarkLayer(view), Pickable::IGNORE, Node {
-        position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(extent),
-        height: percent(extent), overflow: Overflow::clip(), ..default()
+    let mut layer = commands.spawn((ChildOf(parent), LandmarkLayer(MapView::Tactical), Pickable::IGNORE, Node {
+        position_type: PositionType::Absolute, left: px(0), top: px(0), width: percent(100),
+        height: percent(100), overflow: Overflow::clip(), ..default()
     }));
-    if view == MapView::Radar { layer.insert((RadarLandmarkLayer, Visibility::Hidden)); }
     layer.with_children(|children| {
         for mark in marks {
             let node = Node {
@@ -115,10 +105,7 @@ pub(in crate::ui) fn spawn_layer(commands: &mut Commands, parent: Entity, view: 
                             style: if matches!(style, 3 | 4) { FontStyle::Italic } else { FontStyle::Normal }, ..default() }));
                 }
                 Graphic::Sprite { path, size } => {
-                    let mut extent = *size * (100.0 / NATIVE_CANVAS);
-                    if view == MapView::Radar {
-                        extent *= (RADAR_SPRITE_CAP / (size.max_element() * design_scale(view, 1.0))).min(1.0);
-                    }
+                    let extent = *size * (100.0 / NATIVE_CANVAS);
                     children.spawn((poi, Pickable::IGNORE, centered, ImageNode::new(assets.load(path.clone())),
                         Node { width: percent(extent.x), height: percent(extent.y), ..node }));
                 }
@@ -129,20 +116,18 @@ pub(in crate::ui) fn spawn_layer(commands: &mut Commands, parent: Entity, view: 
 
 pub(super) fn sync_landmarks(
     map: Res<BattleMapState>,
-    layers: Query<(&LandmarkLayer, &ComputedNode)>,
+    layers: Query<&ComputedNode, With<LandmarkLayer>>,
     mut marks: Query<(&MapPoi, &ChildOf, &mut Node, Option<&mut TextFont>)>,
 ) {
+    if !map.open { return; }
     for (poi, parent, mut node, font) in &mut marks {
-        let Ok((layer, canvas)) = layers.get(parent.parent()) else { continue; };
-        if layer.0 == MapView::Tactical && !map.open { continue; }
-        let factor = design_scale(layer.0, map.zoom);
+        let Ok(canvas) = layers.get(parent.parent()) else { continue; };
+        let factor = design_scale(map.zoom);
         let display = if (poi.range[0]..=poi.range[1]).contains(&factor) { Display::Flex } else { Display::None };
         if node.display != display { node.display = display; }
         if display == Display::Flex && let Some(mut font) = font && !canvas.is_empty() {
             let width = canvas.size().x * canvas.inverse_scale_factor();
-            let mut pixels = width * poi.font_size / NATIVE_CANVAS;
-            if layer.0 == MapView::Radar { pixels = pixels.min(width * RADAR_LABEL_CAP / RADAR_WIDTH); }
-            let size = FontSize::Px(pixels.round().max(8.0));
+            let size = FontSize::Px((width * poi.font_size / NATIVE_CANVAS).round().max(8.0));
             if font.font_size != size { font.font_size = size; }
         }
     }
@@ -204,16 +189,13 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(BattleMapState { open: true, ..default() }).add_systems(Update, sync_landmarks);
         let layer = app.world_mut().spawn((LandmarkLayer(MapView::Tactical), Node::default())).id();
-        let radar = app.world_mut().spawn((LandmarkLayer(MapView::Radar), Node::default())).id();
         let mut add = |parent| app.world_mut().spawn((ChildOf(parent), Node::default(),
             MapPoi { range: [0.5, 1.01], font_size: 0.0 })).id();
         let detail = add(layer);
-        let radar_detail = add(radar);
         app.update();
         assert_eq!(app.world().get::<Node>(detail).unwrap().display, Display::None);
         app.world_mut().resource_mut::<BattleMapState>().zoom = 4.0;
         app.update();
         assert_eq!(app.world().get::<Node>(detail).unwrap().display, Display::Flex);
-        assert_eq!(app.world().get::<Node>(radar_detail).unwrap().display, Display::None);
     }
 }

@@ -95,6 +95,8 @@ pub struct BattleMapState {
     pub settings_panel_open: bool,
     pub coord_x_text: String,
     pub coord_z_text: String,
+    /// `MapCfg.offset`, added to the world's metres in the coordinates a player reads.
+    pub coordinate_offset: f32,
     pub markers: Vec<CustomMapMarker>,
     pub map_id: i32,
     pub map_center_xz: Vec2,
@@ -134,8 +136,9 @@ impl BattleMapState {
             flip_z: spec.map_flip_z,
             artwork: None,
             landmarks: Vec::new(),
-            coord_x_text: format!("{:.0}", spec.spawn_xz.x),
-            coord_z_text: format!("{:.0}", spec.spawn_xz.y),
+            coord_x_text: format!("{}", (-spec.spawn_xz.x) as i32),
+            coord_z_text: format!("{}", spec.spawn_xz.y as i32),
+            coordinate_offset: 0.0,
         }
     }
 
@@ -145,9 +148,18 @@ impl BattleMapState {
         if map.id != self.map_id || map_world_spec(map.id).is_beginner_island || length <= 0.0 {
             return;
         }
+        let spawn = map_world_spec(map.id).spawn_xz;
+        self.coordinate_offset = map.offset;
+        self.coord_x_text = format!("{}", (-spawn.x) as i32 + map.offset as i32);
+        self.coord_z_text = format!("{}", spawn.y as i32 + map.offset as i32);
         let center = (length * 0.5).trunc() - offset;
         self.map_center_xz = Vec2::new(-center, center);
         self.world_half_extent = 0.5 * size.max(length);
+    }
+
+    /// The world point of the minimap's `(x,z)`, whose east is our `-x`.
+    pub fn point_of_coordinates(&self, x: f32, z: f32) -> Vec2 {
+        Vec2::new(self.coordinate_offset - x, z - self.coordinate_offset)
     }
 
     /// Converts Bevy world `(x, z)` into `[0, 1]` UV coordinates on this map's texture.
@@ -305,27 +317,6 @@ const SETTING_NOT_OPEN: [&str; 33] = [
     "d1",
     "d2",
 ];
-
-/// Returns signed normalized compass offset `[-1, 1]` (or `None` when no marker exists) plus kind
-/// for the latest custom marker relative to camera forward.
-pub fn active_compass_marker_bearing(
-    player_xz: Vec2,
-    cam_yaw: f32,
-    markers: &[CustomMapMarker],
-) -> Option<(f32, MapMarkerKind)> {
-    let marker = markers.last()?;
-    let delta = marker.world_xz - player_xz;
-    if delta.length_squared() < 1.0 {
-        return Some((0.0, marker.kind));
-    }
-    let dir = delta.normalize();
-    let cam_fwd = Vec2::new(-cam_yaw.sin(), -cam_yaw.cos());
-    let cam_right = Vec2::new(-cam_fwd.y, cam_fwd.x);
-    let side = dir.dot(cam_right);
-    let forward = dir.dot(cam_fwd);
-    let angle = side.atan2(forward);
-    Some(((angle / std::f32::consts::FRAC_PI_2).clamp(-1.0, 1.0), marker.kind))
-}
 
 #[derive(Component)]
 struct BattleMapOverlayRoot {
@@ -694,7 +685,7 @@ fn spawn_battle_map_overlay(
                         frame.commands().entity(map_e).insert(MapView::Tactical);
                         if let Some(handle) = map_state.artwork.as_ref() {
                             frame.commands().entity(map_e).insert(ImageNode::new(handle.clone()));
-                            landmarks::spawn_layer(&mut frame.commands(), map_e, MapView::Tactical, &map_state.landmarks, &asset_server);
+                            landmarks::spawn_layer(&mut frame.commands(), map_e, &map_state.landmarks, &asset_server);
                         } else {
                             frame.commands().entity(map_e).insert(BackgroundColor(MAP_BACKDROP));
                         }
@@ -1011,7 +1002,8 @@ fn handle_battle_map_inputs(
                 let wx = map_state.coord_x_text.trim().parse::<f32>().unwrap_or(0.0);
                 let wz = map_state.coord_z_text.trim().parse::<f32>().unwrap_or(0.0);
                 let kind = map_state.selected_mark_kind;
-                map_state.add_marker(Vec2::new(wx, wz), kind);
+                let point = map_state.point_of_coordinates(wx, wz);
+                map_state.add_marker(point, kind);
             }
             _ if CHECK_BOXES.contains(&name) => not_open |= !map_state.press_check_box(name),
             _ => not_open |= MAP_NOT_OPEN.contains(&name),
@@ -1352,15 +1344,11 @@ mod tests {
     }
 
     #[test]
-    fn battle_map_marker_add_delete_clear_and_compass_bearing() {
+    fn battle_map_marker_add_delete_clear() {
         let mut st = BattleMapState::default();
         st.add_marker(Vec2::new(30.0, -40.0), MapMarkerKind::Attack);
         assert_eq!(st.markers.len(), 1);
         assert_eq!(st.markers[0].world_xz, Vec2::new(30.0, -40.0));
-
-        let bearing = active_compass_marker_bearing(Vec2::ZERO, 0.0, &st.markers).unwrap();
-        assert_eq!(bearing.1, MapMarkerKind::Attack);
-        assert!(bearing.0 > 0.2, "eastward target (+X) should point right on compass");
 
         assert!(st.delete_last_marker());
         assert!(st.markers.is_empty());
