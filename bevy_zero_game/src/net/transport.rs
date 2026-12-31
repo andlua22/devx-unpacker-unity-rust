@@ -996,19 +996,27 @@ impl ServerWorld {
         p.prone = (buttons & BTN_PRONE) != 0;
         p.descend = p.crouch;
         p.aiming = (buttons & BTN_AIM) != 0;
+        let item_id = i32::from(held_item_id);
+        let swimming = self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH;
+        let holding = (!swimming || item_id == crate::weapons::HARPOON_ID)
+            && !self.vehicles.iter().any(|vehicle| vehicle.driver_id == id)
+            && (held_item_id == crate::survival::HotbarItem::BUILD_TOOL || p.inventory.amount(item_id) > 0);
+        let held = if holding { held_item_id } else { 0 };
+        // Putting a thing away leaves its reload undone (`HuanzidanState.DoBeforeLeaving`
+        // sends `CCancelLoadBullet`), so it never fills what is taken up next.
+        if p.reloading && held != p.held_item_id {
+            p.reloading = false;
+            p.reload_timer = 0.0;
+        }
+        p.held_item_id = held;
         if (buttons & BTN_RELOAD) != 0
+            && holding
             && !p.reloading
             && let Some(reload_secs) = reload_secs
         {
             p.reloading = true;
             p.reload_timer = reload_secs;
         }
-        let item_id = i32::from(held_item_id);
-        let swimming = self.terrain.water_depth(p.pos) > WATER_SWIM_DEPTH;
-        let holding = (!swimming || item_id == crate::weapons::HARPOON_ID)
-            && !self.vehicles.iter().any(|vehicle| vehicle.driver_id == id)
-            && (held_item_id == crate::survival::HotbarItem::BUILD_TOOL || p.inventory.amount(item_id) > 0);
-        p.held_item_id = if holding { held_item_id } else { 0 };
         p.has_gun = holding
             && buttons & BTN_HAS_GUN != 0
             && self
@@ -3351,6 +3359,41 @@ mod tests {
         world.step_and_build_snapshots(stats.reload_secs + 0.1);
         assert!(!world.players[&pid].reloading);
         assert_eq!(world.players[&pid].gun_magazines[&52211], 30);
+    }
+
+    #[test]
+    fn taking_another_thing_in_hand_cancels_a_reload_and_fills_neither_gun() {
+        let (mut world, address, pid) = world_with_player();
+        {
+            use crate::sim::RIFLE_AMMO_ITEM_ID;
+            for item in [52211, 52001] {
+                set_items(&mut world, pid, item, 1);
+                world.players.get_mut(&pid).unwrap().gun_magazines.insert(item, 3);
+            }
+            set_items(&mut world, pid, RIFLE_AMMO_ITEM_ID, 90);
+        }
+        let hold = |world: &mut ServerWorld, item: u16, buttons: u16| {
+            world.apply_input(&address, [0.0; 2], 0.0, buttons | BTN_HAS_GUN, item);
+        };
+        hold(&mut world, 52211, 0);
+        for reload_by in [BTN_RELOAD, 0] {
+            hold(&mut world, 52211, reload_by);
+            if reload_by == 0 {
+                world.apply_world_op(&address, super::super::protocol::OP_RELOAD_WEAPON, 0, 0, 0, [0.0; 3]);
+            }
+            assert!(world.players[&pid].reloading);
+            // The same gun held on keeps the reload going.
+            hold(&mut world, 52211, 0);
+            world.step_and_build_snapshots(0.1);
+            assert!(world.players[&pid].reloading);
+
+            hold(&mut world, 52001, 0);
+            world.step_and_build_snapshots(10.0);
+            let player = &world.players[&pid];
+            assert!(!player.reloading);
+            assert_eq!((player.gun_magazines[&52211], player.gun_magazines[&52001]), (3, 3));
+            hold(&mut world, 52211, 0);
+        }
     }
 
     #[test]
