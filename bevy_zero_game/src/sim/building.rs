@@ -687,6 +687,14 @@ impl ServerWorld {
         }
     }
 
+    /// The autosave of a player who is leaving the game. One who is down dies of it first, as
+    /// he does when the server puts him away, so that the file does not keep what the death
+    /// takes.
+    pub(crate) fn autosave_leaving(&mut self, owner_id: u16) {
+        self.abandon(owner_id);
+        self.autosave(owner_id);
+    }
+
     pub fn saved_base_path(&self, owner_id: u16) -> std::path::PathBuf {
         self.account_save_path(
             self.players

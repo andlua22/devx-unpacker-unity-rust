@@ -864,20 +864,27 @@ fn autosave_on_timer(
     }
 }
 
-fn autosave_on_app_exit(server: Option<Res<NetServerHandle>>, client: Option<Res<NetClientState>>) {
-    autosave_local_session(server.as_deref(), client.as_deref());
+/// [`autosave_local_session`] for a player who is leaving.
+fn save_on_leaving(server: Option<&mut NetServerHandle>, client: Option<&NetClientState>) {
+    if let (Some(server), Some(owner)) = (server, client.and_then(|client| client.local_player_id)) {
+        server.world.autosave_leaving(owner);
+    }
+}
+
+fn autosave_on_app_exit(mut server: Option<ResMut<NetServerHandle>>, client: Option<Res<NetClientState>>) {
+    save_on_leaving(server.as_deref_mut(), client.as_deref());
 }
 
 fn exit_ingame_arena(
     commands: Commands,
-    server: Option<Res<NetServerHandle>>,
+    mut server: Option<ResMut<NetServerHandle>>,
     mut client: ResMut<NetClientState>,
     mut session: ResMut<SurvivalSessionState>,
 ) {
     session.settings_open = false;
     session.settings_input_guard = false;
     // Before the server hears that the player left, which takes the player out of its world.
-    autosave_local_session(server.as_deref(), Some(&client));
+    save_on_leaving(server.as_deref_mut(), Some(&client));
     client.disconnect();
     cleanup_arena_resources(commands);
 }
@@ -3977,6 +3984,50 @@ mod tests {
         assert_eq!(plant_prompt("Wheat", 0, Hammer, true, "Mouse 1"), "[Mouse 1] Harvest Wheat");
         assert_eq!(plant_prompt("Wheat", 0, Hammer, false, "Mouse 1"), "Wheat - walk closer to harvest");
         assert_eq!(plant_prompt("Wheat", 0, Firearm(52001), true, "Mouse 1"), "Wheat - ripe, harvest it with a swing");
+    }
+
+    #[test]
+    fn quitting_while_downed_saves_the_death() {
+        use crate::sim::{DamageKind, DamageSource, WOOD_ITEM_ID};
+        for closes_the_app in [true, false] {
+            let dir = std::env::temp_dir().join(format!("bevy_zero_game_downed_exit_{}_{closes_the_app}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            let mut server = NetServerHandle::bind("127.0.0.1:0", "Downed exit").unwrap();
+            server.world.data_dir = dir.clone();
+            let address = "127.0.0.1:31045".parse().unwrap();
+            let pid = server.world.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+            let player = server.world.players.get_mut(&pid).unwrap();
+            // A defibrillator to be saved by, so that he goes down and does not die at once.
+            player.grant(&server.world.craft_catalog, &[(crate::sim::downed::DEFIBRILLATOR_ID, 1)]);
+            server.world.damage_player(DamageSource::new(DamageKind::Gun, 0), pid, 10_000);
+            assert!(server.world.players[&pid].downed.is_some());
+            assert!(server.world.players[&pid].inventory.amount(WOOD_ITEM_ID) > 0);
+            let path = server.world.saved_base_path(pid);
+            let mut client = NetClientState::default();
+            client.local_player_id = Some(pid);
+            let mut app = App::new();
+            app.insert_resource(server).insert_resource(client).init_resource::<SurvivalSessionState>();
+            if closes_the_app {
+                app.add_systems(Last, autosave_on_app_exit.run_if(on_message::<AppExit>));
+                app.world_mut().write_message(AppExit::Success);
+            } else {
+                app.add_systems(PreUpdate, exit_ingame_arena);
+            }
+            app.update();
+            assert!(path.exists());
+
+            // The next session.
+            let mut next = NetServerHandle::bind("127.0.0.1:0", "Downed exit").unwrap();
+            next.world.data_dir = dir.clone();
+            next.world.restore_saved_base("Account_A", 1);
+            let pid = next.world.accept_or_reject_client(address, "Account_A".to_owned()).unwrap();
+            let player = &next.world.players[&pid];
+            assert_eq!(player.inventory.amount(WOOD_ITEM_ID), 0, "closes the app: {closes_the_app}");
+            assert!(player.downed.is_none());
+            let boxed = next.world.loot_drops.iter().filter(|drop| drop.owner.as_deref() == Some("Account_A"));
+            assert!(boxed.flat_map(|drop| &drop.stacks).any(|&(item, _)| item == WOOD_ITEM_ID));
+            let _ = std::fs::remove_dir_all(&dir);
+        }
     }
 
     #[test]
