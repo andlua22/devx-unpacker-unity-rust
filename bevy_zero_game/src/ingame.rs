@@ -2963,15 +2963,15 @@ fn bind_and_drive_enemy_anims_system(
                     }
                 } else if let (Some(bound), Some(mut transitions)) = (bound_opt, trans_opt)
                     && let Some((_, clip_node)) = pick_clip_for_state(driver.state, &bound.nodes)
-                    && !player.is_playing_animation(clip_node)
+                    && transitions.get_main_animation() != Some(clip_node)
                 {
-                    transitions
-                        .play(
-                            &mut player,
-                            clip_node,
-                            std::time::Duration::from_millis(180),
-                        )
-                        .repeat();
+                    let active = transitions.play(&mut player, clip_node, std::time::Duration::from_millis(180));
+                    // A swing is made once; the rest go round.
+                    if driver.state == AnimState::Attack && !meta.kind.is_world_boss() {
+                        active.replay();
+                    } else {
+                        active.repeat();
+                    }
                 }
             }
             if let Ok(ch) = children_q.get(e) {

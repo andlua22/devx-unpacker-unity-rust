@@ -5172,6 +5172,25 @@ mod tests {
     }
 
     #[test]
+    fn a_monster_stands_and_shows_its_attack_for_the_whole_clip() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        lone_enemy(&mut world, EnemyKind::Infected, at + Vec3::X, 240);
+        world.step_enemies(0.0, 0.0);
+        // The player steps out of reach: the swing goes on for the 1.333 s of its clip.
+        world.players.get_mut(&pid).unwrap().pos = at - Vec3::X * 8.0;
+        let stood = world.enemies[0].pos;
+        for _ in 0..39 {
+            world.step_enemies(1.0 / 30.0, 0.0);
+            let enemy = &world.enemies[0];
+            assert!(enemy.is_attacking && !enemy.is_moving && enemy.pos == stood);
+        }
+        world.step_enemies(1.0 / 30.0, 0.0);
+        world.step_enemies(1.0 / 30.0, 0.0);
+        assert!(!world.enemies[0].is_attacking && world.enemies[0].is_moving);
+    }
+
+    #[test]
     fn a_map_switch_keeps_the_boss_hp() {
         let mut world = ServerWorld::new("Boss HP");
         let bosses = |world: &ServerWorld| {

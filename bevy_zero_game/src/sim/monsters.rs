@@ -101,7 +101,8 @@ impl ServerWorld {
             enemy.machine_gun_salvo =
                 enemy.attack_flash > 0.0 && enemy.kind.is_world_boss();
             enemy.rocket_salvo = enemy.bazooka_flash > 0.0;
-            enemy.is_attacking = enemy.machine_gun_salvo || enemy.rocket_salvo;
+            let swinging = enemy.kind.attack_clip_secs().is_some() && enemy.attack_flash > 0.0;
+            enemy.is_attacking = swinging || enemy.machine_gun_salvo || enemy.rocket_salvo;
 
             let max_hp = enemy.max_hp.max(1);
             if enemy.kind.is_world_boss() {
@@ -119,6 +120,12 @@ impl ServerWorld {
                         player_damage.push((pid, 8, enemy.cfg));
                     }
                 }
+            }
+
+            // [designed] A monster stands where it is until its swing is over.
+            if swinging {
+                enemy.is_moving = false;
+                continue;
             }
 
             let Some(spec) = self.monster_specs.spec(enemy.cfg) else {
@@ -206,7 +213,7 @@ impl ServerWorld {
                         }
                     } else if enemy.attack_cooldown <= 0.0 {
                         enemy.is_attacking = true;
-                        enemy.attack_flash = 0.30;
+                        enemy.attack_flash = enemy.kind.attack_clip_secs().unwrap_or(0.30);
                         enemy.attack_cooldown = spec.attack_cooldown_secs;
                         player_damage.push((pid, spec.damage, enemy.cfg));
                     }

@@ -995,6 +995,16 @@ impl EnemyKind {
         matches!(self, Self::BossHelicopter)
     }
 
+    /// How long a swing of the monster's body lasts: its `attack01` clip [observed
+    /// `npc_js_1.ab`, `npc_js_6.ab`]. A boss fires instead, which shows as a flash.
+    pub fn attack_clip_secs(self) -> Option<f32> {
+        match self {
+            Self::Infected => Some(1.333),
+            Self::ArmoredInfected => Some(1.4),
+            Self::PortBossMech | Self::BossHelicopter | Self::BossTank => None,
+        }
+    }
+
     /// [designed] The boxes that shots, blows and blasts meet.
     pub fn collider_radius(self) -> f32 {
         match self {
