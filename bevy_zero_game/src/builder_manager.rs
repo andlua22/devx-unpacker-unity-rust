@@ -1147,6 +1147,18 @@ pub fn evaluate_build_placement(
         }
     }
 
+    // The server refuses it too.
+    if ReplicatedStructure::shape(kind, pos, snapped_rot).pushes_player(player_pos) {
+        return BuildPlacementEval {
+            valid: false,
+            pos,
+            rot_steps: snapped_rot,
+            snapped_to_socket,
+            stability_pct,
+            reason: "Cannot place in this location".to_owned(),
+        };
+    }
+
     let snap_tag = if free_build_mode {
         "Free"
     } else if snapped_to_socket {
@@ -1240,6 +1252,20 @@ mod tests {
 
     fn stock(have: i32) -> PlacementStock {
         PlacementStock { item_name: "Wood".to_owned(), need: 50, have, short: "Not enough Wood".to_owned() }
+    }
+
+    #[test]
+    fn a_preview_at_the_players_own_feet_is_refused() {
+        let terrain = TerrainColliderGrid::default();
+        let spot = Vec3::Y * (terrain.sea_level_y + 1.0);
+        let ground = WorldRayHit { dist: 2.0, point: spot, normal: Vec3::Y, target: WorldHitTarget::Terrain };
+        for (beside, valid) in [(0.0, false), (1.2, false), (2.0, true)] {
+            let player = spot + Vec3::X * beside;
+            let eval = evaluate_build_placement(
+                &terrain, &[], player, &ground, BuildPieceKind::ElectricTurret, 0, true, &stock(50),
+            );
+            assert_eq!(eval.valid, valid, "{player}: {}", eval.reason);
+        }
     }
 
     #[test]
@@ -1746,7 +1772,7 @@ mod tests {
         let tc_eval = evaluate_build_placement(
             &terrain,
             std::slice::from_ref(&found),
-            Vec3::new(0.0, 17.0, 0.0),
+            Vec3::new(0.0, 17.0, 2.5),
             &WorldRayHit {
                 dist: 2.0,
                 point: Vec3::new(0.5, 17.0, 0.5),

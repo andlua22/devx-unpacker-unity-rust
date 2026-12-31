@@ -416,6 +416,42 @@ pub struct ReplicatedStructure {
 }
 
 impl ReplicatedStructure {
+    /// A closed part of this shape that is not yet built, to ask where it would stand.
+    pub fn shape(kind: BuildPieceKind, pos: Vec3, rot_steps: u8) -> Self {
+        Self { id: 0, owner_id: 0, kind, tier: 1, pos, rot_steps, hp: 1, max_hp: 1, is_open: false }
+    }
+
+    /// Whether the part's sides push out a player whose feet are at `feet`. The push takes
+    /// him to the nearest face, which for one against a wall can be beyond the wall, so no
+    /// part is put where it would push somebody.
+    pub fn pushes_player(&self, feet: Vec3) -> bool {
+        let blocks = match self.kind {
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
+            BuildPieceKind::DoorFrame => {
+                // Keep side pillars solid while allowing center doorway passage.
+                let inv = Quat::from_rotation_y(-self.yaw_radians());
+                let local = inv * (Vec3::new(feet.x, 0.0, feet.z) - Vec3::new(self.pos.x, 0.0, self.pos.z));
+                local.x.abs() > 0.72
+            }
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence
+            | BuildPieceKind::Workbench
+            | BuildPieceKind::Turret
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice => true,
+            _ => false,
+        };
+        let (min, max) = self.world_aabb();
+        blocks
+            && feet.y + 1.65 >= min.y
+            && feet.y <= max.y - 0.15
+            && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < PLAYER_RADIUS * PLAYER_RADIUS
+    }
+
     pub fn yaw_radians(&self) -> f32 {
         f32::from(self.rot_steps & 3) * std::f32::consts::FRAC_PI_2
     }
@@ -1707,6 +1743,7 @@ pub fn sample_surface_height<'a>(
 
 // A player's jump and fall, and his speed in water (m/s, m/s2): the original's
 // client (CrouchState, FallState, SwimState) and its Unity gravity.
+pub const PLAYER_RADIUS: f32 = 0.42;
 pub const PLAYER_JUMP_SPEED: f32 = 5.0;
 pub const PLAYER_GRAVITY: f32 = 9.81;
 /// [DESIGNED] from FallState's "gravity x40": the pull a falling player gets on top of gravity.
@@ -1777,7 +1814,7 @@ fn step_player_part<'a>(
     move_speed: f32,
     dt: f32,
 ) {
-    let radius = 0.42;
+    let radius = PLAYER_RADIUS;
     let start = *pos;
     let swimming = terrain.water_depth(start) > WATER_SWIM_DEPTH - 0.15;
     let target = wish_xz.clamp_length_max(1.0) * if swimming { move_speed.min(PLAYER_SWIM_SPEED) } else { move_speed };
@@ -1791,34 +1828,10 @@ fn step_player_part<'a>(
     let feet_y = pos.y;
     terrain.resolve_static_circle_xz(&mut pos.x, &mut pos.z, radius, feet_y + 0.35, feet_y + 1.68);
     for st in structures {
-        let blocks = match st.kind {
-            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !st.is_open,
-            BuildPieceKind::DoorFrame => {
-                // Keep side pillars solid while allowing center doorway passage.
-                let inv = Quat::from_rotation_y(-st.yaw_radians());
-                let local = inv * (Vec3::new(pos.x, 0.0, pos.z) - Vec3::new(st.pos.x, 0.0, st.pos.z));
-                local.x.abs() > 0.72
-            }
-            BuildPieceKind::Wall
-            | BuildPieceKind::HalfWall
-            | BuildPieceKind::WindowWall
-            | BuildPieceKind::Fence
-            | BuildPieceKind::Workbench
-            | BuildPieceKind::Turret
-            | BuildPieceKind::ElectricTurret
-            | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace
-            | BuildPieceKind::RefiningDevice => true,
-            _ => false,
-        };
-        if !blocks {
-            continue;
+        if st.pushes_player(*pos) {
+            let (bmin, bmax) = st.world_aabb();
+            push_circle_out_of_aabb(&mut pos.x, &mut pos.z, radius, bmin, bmax);
         }
-        let (bmin, bmax) = st.world_aabb();
-        if feet_y + 1.65 < bmin.y || feet_y > bmax.y - 0.15 {
-            continue;
-        }
-        push_circle_out_of_aabb(&mut pos.x, &mut pos.z, radius, bmin, bmax);
     }
 
     for node in nodes {

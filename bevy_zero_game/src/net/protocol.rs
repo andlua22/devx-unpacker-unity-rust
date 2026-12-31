@@ -549,6 +549,9 @@ pub const NOTICE_BAG_FULL: u8 = 16;
 pub const NOTICE_SELF_RESCUING: u8 = 17;
 pub const NOTICE_NO_PACEMAKER: u8 = 18;
 pub const NOTICE_NO_DEFIBRILLATOR: u8 = 19;
+/// Somebody stands where a part would be put, or would turn.
+pub const NOTICE_CANNOT_PLACE: u8 = 20;
+pub const NOTICE_CANNOT_ROTATE: u8 = 21;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

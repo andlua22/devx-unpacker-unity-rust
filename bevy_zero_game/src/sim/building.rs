@@ -7,7 +7,9 @@ use crate::crafting::{
     CraftCatalog, CraftQueue, CraftQueueEntry, FURNACE_FACILITY_KIND, ItemInventory,
     REFINER_FACILITY_KIND,
 };
-use crate::net::protocol::{NOTICE_NOT_ENOUGH_MATERIALS, NetEffectBroadcast, NetSoundBroadcast};
+use crate::net::protocol::{
+    NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_NOT_ENOUGH_MATERIALS, NetEffectBroadcast, NetSoundBroadcast,
+};
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
@@ -283,6 +285,10 @@ impl ServerWorld {
         if duplicate {
             return;
         }
+        if self.stands_into_somebody(&ReplicatedStructure::shape(kind, p_pos, rot_steps((yaw % 360) as u16))) {
+            self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
+            return;
+        }
         if !self.players.get_mut(&pid).is_some_and(|p| p.spend(&[cost])) {
             return;
         }
@@ -435,13 +441,29 @@ impl ServerWorld {
             return;
         };
         let p_pos = p.pos;
-        if let Some(st) = self.structures.iter_mut().find(|s| {
+        let Some(index) = self.structures.iter().position(|s| {
             s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
-        }) && turns_after_build(&self.tables, st.kind, st.tier)
-        {
-            st.rot_steps = (st.rot_steps + 1) & 3;
-            self.world_rev = self.world_rev.wrapping_add(1);
+        }) else {
+            return;
+        };
+        let mut turned = self.structures[index].clone();
+        if !turns_after_build(&self.tables, turned.kind, turned.tier) {
+            return;
         }
+        turned.rot_steps = (turned.rot_steps + 1) & 3;
+        if self.stands_into_somebody(&turned) {
+            self.pending_notices.push((pid, NOTICE_CANNOT_ROTATE, 0));
+            return;
+        }
+        self.structures[index] = turned;
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// [designed] Whether `part` would stand into a player or a sleeper, whom its push could
+    /// put through a wall.
+    fn stands_into_somebody(&self, part: &ReplicatedStructure) -> bool {
+        let players = self.players.values().map(|player| player.pos);
+        players.chain(self.bodies.values().map(|body| body.pos)).any(|feet| part.pushes_player(feet))
     }
 
     pub(crate) fn op_repair_build(&mut self, pid: u16, target_id: u32) {
@@ -512,6 +534,10 @@ impl ServerWorld {
         // Written so that a place that is not a number is out of reach.
         let in_reach = pos.distance(p_pos) <= MOVE_REACH;
         if !movable || taken || !in_reach {
+            return;
+        }
+        if self.stands_into_somebody(&ReplicatedStructure::shape(kind, pos, rot & 3)) {
+            self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }
         let part = &mut self.structures[index];

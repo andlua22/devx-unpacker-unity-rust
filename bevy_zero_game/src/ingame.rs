@@ -1167,7 +1167,8 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_CANNOT_PLANT_HERE, NOTICE_CANNOT_PLANT_NOW, NOTICE_CRATE_LOCKED, NOTICE_NO_COLLECTOR, NOTICE_NO_FUEL,
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
             NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE, NOTICE_BAG_FULL,
-            NOTICE_SELF_RESCUING, NOTICE_NO_PACEMAKER, NOTICE_NO_DEFIBRILLATOR,
+            NOTICE_SELF_RESCUING, NOTICE_NO_PACEMAKER, NOTICE_NO_DEFIBRILLATOR, NOTICE_CANNOT_PLACE,
+            NOTICE_CANNOT_ROTATE,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1209,6 +1210,9 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_SELF_RESCUING => Some(ctx.configs.get_string(&ctx.l10n, 2281, &[])),
             NOTICE_NO_PACEMAKER => Some(ctx.configs.get_string(&ctx.l10n, 284, &[])),
             NOTICE_NO_DEFIBRILLATOR => Some(ctx.configs.get_string(&ctx.l10n, 2280, &[])),
+            // cfg.MultiLanguageCfg: "Cannot place in this location" and "Unable to rotate".
+            NOTICE_CANNOT_PLACE => Some(ctx.l10n.tr("无法放置到此位置").to_string()),
+            NOTICE_CANNOT_ROTATE => Some(ctx.l10n.tr("无法旋转").to_string()),
             _ => None,
         };
         if let Some(line) = line {
@@ -2064,11 +2068,17 @@ fn handle_ingame_hotkeys_and_actions(
                         &structures,
                     )
                 });
-            let can_place = eval.valid && !detect_overlap;
+            // The server refuses a part that would stand into anybody.
+            let part = crate::world_physics::ReplicatedStructure::shape(kind, eval.pos, eval.rot_steps);
+            let somebody = eval.valid
+                && ctx.client.visible_peers.values().any(|peer| part.pushes_player(Vec3::from_array(peer.pos)));
+            let can_place = eval.valid && !detect_overlap && !somebody;
             let snap_pos = eval.pos;
             let snap_rot = eval.rot_steps;
             let reason = if detect_overlap {
                 format!("{} overlaps restricted build zone", kind.label())
+            } else if somebody {
+                "Cannot place in this location".to_owned()
             } else {
                 eval.reason
             };
