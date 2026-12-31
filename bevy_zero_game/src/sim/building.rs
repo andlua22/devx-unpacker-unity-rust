@@ -14,7 +14,7 @@ use crate::net::protocol::{
 use crate::net::transport::{SavedPlayer, ServerWorld};
 use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
 use crate::sim::tables::GameTables;
-use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH, hand_origin};
+use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH, hand_gets_at};
 
 /// The cfg.BuildPart row of a shape at a tier.
 pub(crate) fn part_row(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<&BuildPartEntry> {
@@ -29,7 +29,7 @@ pub(crate) const BTN_ROTATE: i32 = 5;
 pub(crate) const BTN_REPAIR: i32 = 6;
 /// [designed] How far from the player a part may be put down: the client lets a preview stand up
 /// to 22 m off, and the rest is room for the lag.
-const PLACE_REACH: f32 = 24.0;
+pub(crate) const PLACE_REACH: f32 = 24.0;
 /// [designed] How far from the player a part is upgraded, repaired or demolished.
 const PART_REACH: f32 = 14.0;
 /// [designed] How far from the player a door is worked: the client names a part from 6 m, and
@@ -295,7 +295,9 @@ impl ServerWorld {
         if self.structures.iter().any(|s| shape.overlaps(s)) {
             return;
         }
-        if self.stands_into_somebody(&shape) {
+        // Not where the builder cannot see it go, such as inside a closed room, nor into
+        // somebody.
+        if !self.gets_at(builder, &shape, PLACE_REACH) || self.stands_into_somebody(&shape) {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }
@@ -407,35 +409,8 @@ impl ServerWorld {
         self.gets_at(feet, &self.structures[index], reach).then_some(index)
     }
 
-    /// [designed] Whether one who stands at `feet` gets at `part`: it is within `reach`, and his
-    /// hand sees some place of it with no terrain, map building or other part in between.
     fn gets_at(&self, feet: Vec3, part: &ReplicatedStructure, reach: f32) -> bool {
-        if feet.distance(part.pos) > reach {
-            return false;
-        }
-        let hand = hand_origin(feet, false, false);
-        let (min, max) = part.world_aabb();
-        let center = (min + max) * 0.5;
-        // A part whose box the hand is in, as one stands in a generator, hides nothing.
-        let holds_hand = |other: &ReplicatedStructure| {
-            let (min, max) = other.world_aabb();
-            other.kind != BuildPieceKind::DoorFrame && hand.clamp(min, max) == hand
-        };
-        let seen = |point: Vec3| {
-            // Just inside the part, off the edges it shares with its neighbours.
-            let to = point.clamp(min + Vec3::splat(0.05), max - Vec3::splat(0.05));
-            // Short of the end by more for the ground, which a part may be flush with.
-            let far = hand.distance(to);
-            self.terrain.raycast(hand, to - hand, far - 0.2).is_none()
-                && !self
-                    .structures
-                    .iter()
-                    .any(|other| other.id != part.id && !holds_hand(other) && other.screens(hand, to, far - 0.05))
-        };
-        // The nearest place of the part, then its middle, faces, edges and corners.
-        let ends = [min, center, max];
-        seen(hand.clamp(min, max))
-            || (0..27).any(|n| seen(Vec3::new(ends[n / 9].x, ends[n / 3 % 3].y, ends[n % 3].z)))
+        hand_gets_at(&self.terrain, &self.structures, feet, part, reach)
     }
 
     /// Whether players may demolish each other's buildings under the rules of this server.
@@ -477,13 +452,10 @@ impl ServerWorld {
     }
 
     pub(crate) fn op_rotate_build(&mut self, pid: u16, target_id: u32) {
-        let Some(p) = self.players.get_mut(&pid) else {
-            return;
-        };
-        let p_pos = p.pos;
-        let Some(index) = self.structures.iter().position(|s| {
-            s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
-        }) else {
+        let Some(index) = self
+            .part_at_hand(pid, target_id, PART_REACH)
+            .filter(|&index| self.structures[index].owner_id == pid)
+        else {
             return;
         };
         let mut turned = self.structures[index].clone();
@@ -535,14 +507,11 @@ impl ServerWorld {
     }
 
     pub(crate) fn op_change_building_skin(&mut self, pid: u16, target_id: u32, skin_id: i32) {
-        let Some(p) = self.players.get_mut(&pid) else {
-            return;
-        };
-        let p_pos = p.pos;
-        if let Some(st) = self.structures.iter().find(|s| {
-            s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
-        }) {
-            let st_pos = st.pos;
+        if let Some(index) = self
+            .part_at_hand(pid, target_id, PART_REACH)
+            .filter(|&index| self.structures[index].owner_id == pid)
+        {
+            let st_pos = self.structures[index].pos;
             self.structure_skins.insert(target_id, skin_id);
             self.pending_sounds.push(NetSoundBroadcast {
                 sound_id: 486,
@@ -563,21 +532,24 @@ impl ServerWorld {
             return;
         };
         let pos = self.clamp_to_map(pos);
-        let Some(index) = self.structures.iter().position(|s| {
-            s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
-        }) else {
+        let Some(index) = self
+            .part_at_hand(pid, target_id, PART_REACH)
+            .filter(|&index| self.structures[index].owner_id == pid)
+        else {
             return;
         };
         let (kind, tier) = (self.structures[index].kind, self.structures[index].tier);
         let movable = part_row(&self.tables, kind, tier).is_some_and(|row| row.btns.contains(&BTN_MOVE));
-        let shape = ReplicatedStructure::shape(kind, pos, rot & 3);
+        let mut shape = ReplicatedStructure::shape(kind, pos, rot & 3);
+        // It does not hide its own new place from the hand.
+        shape.id = target_id;
         let taken = self.structures.iter().any(|s| s.id != target_id && shape.overlaps(s));
         // Written so that a place that is not a number is out of reach.
         let in_reach = pos.distance(p_pos) <= PLACE_REACH;
         if !movable || taken || !in_reach {
             return;
         }
-        if self.stands_into_somebody(&shape) {
+        if !self.gets_at(p_pos, &shape, PLACE_REACH) || self.stands_into_somebody(&shape) {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }

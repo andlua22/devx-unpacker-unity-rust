@@ -23,8 +23,9 @@ use crate::sim::tables::GameTables;
 use crate::states::AppState;
 use crate::survival::{HotbarItem, SurvivalSessionState};
 use crate::ui::panel_loader::strip_rich_text_tags;
+use crate::sim::building::PLACE_REACH;
 use crate::world_physics::{
-    BuildPieceKind, ReplicatedStructure, TerrainColliderGrid, WorldRayHit, compute_build_snap,
+    BuildPieceKind, ReplicatedStructure, TerrainColliderGrid, WorldRayHit, compute_build_snap, hand_gets_at,
 };
 
 /// How far apart two pieces may stand and still hold each other up.
@@ -1090,8 +1091,9 @@ pub fn evaluate_build_placement(
         }
     }
 
-    // The server refuses it too.
-    if ReplicatedStructure::shape(kind, pos, snapped_rot).pushes_player(player_pos) {
+    // The server refuses it too: out of the builder's sight, or into him.
+    let shape = ReplicatedStructure::shape(kind, pos, snapped_rot);
+    if !hand_gets_at(terrain, structures, player_pos, &shape, PLACE_REACH) || shape.pushes_player(player_pos) {
         return BuildPlacementEval {
             valid: false,
             pos,
@@ -1510,6 +1512,23 @@ mod tests {
             assert_eq!(eval.rot_steps, steps);
         }
         assert!(!place(&[], Vec3::X * 4.0).valid);
+    }
+
+    #[test]
+    fn the_preview_refuses_what_the_builder_cannot_see() {
+        let terrain = TerrainColliderGrid::default();
+        let stock = PlacementStock::free();
+        let feet = Vec3::Y * 40.0;
+        let wall = ReplicatedStructure::shape(BuildPieceKind::Wall, feet + Vec3::Z * 3.0, 0);
+        let spot = feet + Vec3::Z * 6.0;
+        let hit = WorldRayHit { dist: 6.0, point: spot, normal: Vec3::Y, target: WorldHitTarget::Terrain };
+        let eval = |parts: &[ReplicatedStructure]| {
+            evaluate_build_placement(&terrain, parts, feet, &hit, BuildPieceKind::Furnace, 0, true, &stock)
+        };
+        assert!(eval(&[]).valid);
+        let mut screen = wall;
+        screen.id = 1;
+        assert!(!eval(std::slice::from_ref(&screen)).valid);
     }
 
     /// A ceiling or wall aimed past every socket is refused: before, it went to the grid cell

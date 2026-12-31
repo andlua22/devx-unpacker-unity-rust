@@ -5473,10 +5473,11 @@ mod tests {
         let (from, to) = (at + Vec3::X * 3.0, at + Vec3::Z * 5.0);
         let held_before = world.players[&pid].inventory.counts().clone();
         // A bench of the player, a wall of the player and a bench of another.
+        let (walled, others) = (at - Vec3::X * 3.0, at - Vec3::Z * 5.0);
         world.structures = vec![
             structure(901, pid, BuildPieceKind::Workbench, 2, from),
-            structure(902, pid, BuildPieceKind::Wall, 1, from),
-            structure(903, 999, BuildPieceKind::Workbench, 1, from),
+            structure(902, pid, BuildPieceKind::Wall, 1, walled),
+            structure(903, 999, BuildPieceKind::Workbench, 1, others),
         ];
         world.structures[0].hp = 7;
         for id in [901, 902, 903] {
@@ -5484,7 +5485,8 @@ mod tests {
         }
         let moved = &world.structures[0];
         assert_eq!((moved.id, moved.pos, moved.rot_steps, moved.hp, moved.tier), (901, to, 3, 7, 2));
-        assert!(world.structures[1..].iter().all(|s| s.pos == from && s.rot_steps == 0));
+        let rest: Vec<_> = world.structures[1..].iter().map(|s| (s.pos, s.rot_steps)).collect();
+        assert_eq!(rest, [(walled, 0), (others, 0)]);
         assert_eq!(*world.players[&pid].inventory.counts(), held_before);
         // Not past the reach of a preview, and not from a part that is out of reach.
         for (stands, goes) in [(to, at + Vec3::X * 30.0), (at + Vec3::X * 20.0, at + Vec3::X * 4.0)] {
@@ -6365,6 +6367,76 @@ mod tests {
         }
         world.players.get_mut(&pid).unwrap().hp = 0;
         assert!(!switched(&mut world, vec![generator(1, pid, 4.0)], 1), "the dead");
+    }
+
+    /// A room of another player: four walls round `centre` and a ceiling on them.
+    fn closed_room(centre: Vec3) -> Vec<ReplicatedStructure> {
+        let part = |id, kind, offset: Vec3, rot| {
+            let mut part = structure(id, 999, kind, 1, centre + offset);
+            part.rot_steps = rot;
+            part
+        };
+        vec![
+            part(801, BuildPieceKind::Wall, Vec3::Z * 2.0, 0),
+            part(802, BuildPieceKind::Wall, Vec3::NEG_Z * 2.0, 0),
+            part(803, BuildPieceKind::Wall, Vec3::X * 2.0, 1),
+            part(804, BuildPieceKind::Wall, Vec3::NEG_X * 2.0, 1),
+            part(805, BuildPieceKind::Roof, Vec3::Y * 4.0, 0),
+        ]
+    }
+
+    #[test]
+    fn nothing_is_put_moved_turned_or_painted_in_a_room_one_cannot_see_into() {
+        use crate::net::protocol::{
+            NOTICE_CANNOT_PLACE, OP_CHANGE_BUILDING_SKIN, OP_MOVE_BUILDING, OP_PLACE_BUILD, OP_ROTATE_BUILD,
+        };
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        set_items(&mut world, pid, WOOD_ITEM_ID, 500);
+        set_items(&mut world, pid, STONE_ITEM_ID, 500);
+        set_items(&mut world, pid, IRON_ITEM_ID, 500);
+        let inside = at + Vec3::X * 8.0;
+        let outside = at + Vec3::X * 2.0;
+        // The player's own workbench beside him, and a wall of his that a turn takes.
+        let mut room = closed_room(inside);
+        room.push(structure(901, pid, BuildPieceKind::Workbench, 1, at + Vec3::Z * 3.0));
+        world.structures = room.clone();
+        let furnace = part_id(BuildPieceKind::Furnace, 1);
+        let (item, num) = crate::sim::building::place_cost(&world.tables, BuildPieceKind::Furnace, 1).unwrap();
+        set_items(&mut world, pid, item, num);
+        let place = |world: &mut ServerWorld, pos: Vec3| {
+            world.pending_notices.clear();
+            let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: furnace, pos: pos.to_array() };
+            world.apply_world_request(&address, request);
+            world.structures.len()
+        };
+        assert_eq!(place(&mut world, inside), room.len());
+        assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)]);
+        assert_eq!(held(&world, pid, item), num);
+        world.pending_notices.clear();
+        world.apply_world_op(&address, OP_MOVE_BUILDING, 901, 0, 0, inside.to_array());
+        assert_eq!(world.structures[5].pos, at + Vec3::Z * 3.0);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)]);
+        // In the open both are done.
+        world.apply_world_op(&address, OP_MOVE_BUILDING, 901, 0, 0, outside.to_array());
+        assert_eq!(world.structures[5].pos, outside);
+        assert_eq!(place(&mut world, at + Vec3::Z * 6.0), room.len() + 1);
+        // An own part inside is not turned, painted or carried out through a wall.
+        let mut own = structure(902, pid, BuildPieceKind::Wall, 1, inside);
+        own.rot_steps = 1;
+        world.structures = closed_room(inside);
+        world.structures.push(own);
+        let worked = |world: &mut ServerWorld| {
+            world.apply_world_op(&address, OP_ROTATE_BUILD, 902, 0, 0, [0.0; 3]);
+            world.apply_world_op(&address, OP_CHANGE_BUILDING_SKIN, 902, 0, 7, [0.0; 3]);
+            (world.structures.iter().find(|s| s.id == 902).unwrap().rot_steps, world.structure_skins.get(&902).copied())
+        };
+        assert_eq!(worked(&mut world), (1, None));
+        world.apply_world_op(&address, OP_MOVE_BUILDING, 902, 1, 0, outside.to_array());
+        assert_eq!(world.structures.iter().find(|s| s.id == 902).unwrap().pos, inside);
+        // From inside they are.
+        world.players.get_mut(&pid).unwrap().pos = inside - Vec3::X * 1.2;
+        assert_ne!(worked(&mut world), (1, None));
     }
 
     #[test]

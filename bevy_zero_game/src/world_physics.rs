@@ -1877,6 +1877,45 @@ pub fn reach_is_clear<'a>(
     })
 }
 
+/// [designed] Whether one who stands at `feet` gets at `part`, built or about to be: it is
+/// within `reach`, and his hand sees some place of it with no terrain, map building or other
+/// part in between.
+pub fn hand_gets_at(
+    terrain: &TerrainColliderGrid,
+    structures: &[ReplicatedStructure],
+    feet: Vec3,
+    part: &ReplicatedStructure,
+    reach: f32,
+) -> bool {
+    // Written so that a place that is not a number is out of reach.
+    let in_reach = feet.distance(part.pos) <= reach;
+    if !in_reach {
+        return false;
+    }
+    let hand = hand_origin(feet, false, false);
+    let (min, max) = part.world_aabb();
+    let center = (min + max) * 0.5;
+    // A part whose box the hand is in, as one stands in a generator, hides nothing.
+    let holds_hand = |other: &ReplicatedStructure| {
+        let (min, max) = other.world_aabb();
+        other.kind != BuildPieceKind::DoorFrame && hand.clamp(min, max) == hand
+    };
+    let seen = |point: Vec3| {
+        // Just inside the part, off the edges it shares with its neighbours.
+        let to = point.clamp(min + Vec3::splat(0.05), max - Vec3::splat(0.05));
+        // Short of the end by more for the ground, which a part may be flush with.
+        let far = hand.distance(to);
+        terrain.raycast(hand, to - hand, far - 0.2).is_none()
+            && !structures
+                .iter()
+                .any(|other| other.id != part.id && !holds_hand(other) && other.screens(hand, to, far - 0.05))
+    };
+    // The nearest place of the part, then its middle, faces, edges and corners.
+    let ends = [min, center, max];
+    seen(hand.clamp(min, max))
+        || (0..27).any(|n| seen(Vec3::new(ends[n / 9].x, ends[n / 3 % 3].y, ends[n % 3].z)))
+}
+
 // A player's jump and fall, and his speed in water (m/s, m/s2): the original's
 // client (CrouchState, FallState, SwimState) and its Unity gravity.
 pub const PLAYER_RADIUS: f32 = 0.42;
