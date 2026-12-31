@@ -870,7 +870,6 @@ struct WeaponInputCtx<'w> {
     bullet_mgr: ResMut<'w, BulletMgr>,
     terrain_opt: Option<Res<'w, TerrainColliderGrid>>,
     shared_opt: Option<Res<'w, ArenaSharedAssets>>,
-    bag: Res<'w, crate::bag_mgr::BagMgr>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -1037,7 +1036,6 @@ fn handle_weapon_and_gun_input_system(
             cam_rig.keep_kick(kept);
             (pc.recoil_pitch, pc.recoil_yaw) = (0.0, 0.0);
 
-            let scoped = pc.scope_toggled && pc.ads_blend > 0.55;
             let muzzle = WeaponState::resolve_equipped_gun_muzzle_pos(
                 avatar_e,
                 av_tf,
@@ -1088,9 +1086,8 @@ fn handle_weapon_and_gun_input_system(
             };
             // Each round goes to what lies behind its own point of the circle, with no drop
             // compensation: `ZeroPointDistance` is 0 in every row.
-            let sighted = (pc.aiming || scoped)
-                && crate::optics::Optic::equipped(active_item, ctx.bag.equipped_optic_id).is_some();
-            let share = if sighted { handling.sight_spread } else { handling.hip_spread };
+            // Only the sight view takes `factors[76]`; hip and third-person aim do not.
+            let share = if pc.sight.is_some() { handling.sight_spread } else { handling.hip_spread };
             let radius = ctx.gun.aim.radius() * share;
             let dirs: Vec<Vec3> = ctx
                 .gun
@@ -1658,7 +1655,7 @@ fn update_aim_laser_and_muzzle_vfx_system(
             mount_entities.push(mount_e);
         }
         if (pc.aiming || pc.ads_blend >= 0.25)
-            && !(pc.scope_toggled && pc.ads_blend > 0.55)
+            && pc.sight.is_none()
             && matches!(ctx.survival.active_item(), HotbarItem::Firearm(_))
             && !driving
             && !modal_open

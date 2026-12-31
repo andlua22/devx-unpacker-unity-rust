@@ -1128,7 +1128,8 @@ fn spawn_ingame_hud(
                         frame
                             .spawn((
                                 ScopeReticleOverlay,
-                                GlobalZIndex(60),
+                                // Behind the panel: the sight darkens the world, never the HUD.
+                                GlobalZIndex(-1),
                                 Pickable::IGNORE,
                                 MaterialNode(lens_mat),
                                 Node {
@@ -1157,7 +1158,7 @@ fn spawn_ingame_hud(
                                     Pickable::IGNORE,
                                     Node {
                                         position_type: PositionType::Absolute,
-                                        top: Val::Percent(89.5),
+                                        top: Val::Percent(84.0),
                                         padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
                                         border_radius: BorderRadius::all(Val::Px(5.0)),
                                         ..default()
@@ -1168,7 +1169,7 @@ fn spawn_ingame_hud(
                                     badge.spawn((
                                         ScopeRangeText,
                                         Pickable::IGNORE,
-                                        Text::new("4x OPTIC | ---m | [MMB] Exit Scope"),
+                                        Text::new(""),
                                         TextFont {
                                             font: font_source.clone(),
                                             font_size: FontSize::Px(13.0),
@@ -1871,8 +1872,13 @@ fn handle_native_battle_panel_clicks(
         &mut crate::player_controller::PlayerController,
         With<crate::ingame::LocalArenaAvatar>,
     >,
+    held: Query<&crate::ui::panel_loader::BoundNodeButtonMeta, With<bevy::ui::Pressed>>,
     mut ctx: HudActionCtx,
 ) {
+    // The aim button is held or not, as a key is, under the aiming mode of the settings.
+    if let Ok(mut pc) = local_pc_q.single_mut() {
+        pc.aim_button = held.iter().any(|button| button.node_name == "btn_kaijing");
+    }
     // Nor a click meant for a modal screen over the HUD.
     if ctx.survival.settings_blocks_input() || ctx.survival.modal_cursor { clicks.clear(); return; }
     let Ok(holder) = holder_q.single() else {
@@ -1911,8 +1917,7 @@ fn handle_native_battle_panel_clicks(
             }
             "btn_kaijing" => {
                 if let Ok(mut pc) = local_pc_q.single_mut() {
-                    pc.scope_toggled = !pc.scope_toggled;
-                    pc.aiming = pc.scope_toggled;
+                    pc.aim_button_clicked = true;
                 }
             }
             "btn_changeButton" => {
@@ -2699,7 +2704,7 @@ fn update_ingame_survival_widgets(
     let h_scale = holder_q.single().map_or(1.0, |h| h.frame_scale);
     let show_scope_early = local_ctrl_q
         .single()
-        .is_ok_and(|(_, pc)| pc.aiming && pc.scope_toggled && pc.ads_blend > 0.55)
+        .is_ok_and(|(_, pc)| pc.sight.is_some())
         && !hud.survival.craft_menu_open
         && !hud.survival.map_open
         && hud
@@ -3145,14 +3150,8 @@ fn update_ingame_survival_widgets(
     }
 
     // 8. Dynamic crosshair spread, hit marker flash (`m_shanghaizhunxing`), and ADS Scope Reticle overlay
-    let (aiming, ads_blend, scope_toggled) = local_ctrl_q
-        .single()
-        .map(|(_, pc)| (pc.aiming, pc.ads_blend, pc.scope_toggled))
-        .unwrap_or((false, 0.0, false));
-    let optic = crate::optics::Optic::equipped(hud.survival.active_item(), hud.bag.equipped_optic_id);
-    let show_scope = optic.is_some() && aiming
-        && scope_toggled
-        && ads_blend > 0.55
+    let optic = local_ctrl_q.single().ok().and_then(|(_, pc)| pc.sight);
+    let show_scope = optic.is_some()
         && !hud.survival.craft_menu_open
         && !hud.survival.map_open
         && active_gun.is_some();
@@ -3208,10 +3207,7 @@ fn update_ingame_survival_widgets(
                 } else {
                     "---m".to_owned()
                 };
-                rt.0 = format!(
-                    "{} | Range {dist_str} | [Scroll] Zoom | [MMB] Exit Scope",
-                    optic.label()
-                );
+                rt.0 = format!("{} | Range {dist_str}", optic.label());
             }
         }
     }

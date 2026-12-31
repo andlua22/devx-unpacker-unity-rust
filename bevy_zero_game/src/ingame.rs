@@ -3406,7 +3406,7 @@ fn reconcile_local_avatar_system(
         };
         tf.rotation = tf.rotation.slerp(Quat::from_rotation_y(desired_yaw), alpha);
     }
-    let first_person_scoped = pc_opt.is_some_and(|pc| pc.scope_toggled && pc.ads_blend > 0.55);
+    let first_person_scoped = pc_opt.is_some_and(|pc| pc.sight.is_some());
     let hide_in_enclosed_hull = seated_vehicle_kind.is_some_and(|k| !k.exposes_driver_visual());
     let want_vis = if first_person_scoped || hide_in_enclosed_hull {
         Visibility::Hidden
@@ -3431,7 +3431,6 @@ struct CamInputCtx<'w, 's> {
     survival: Res<'w, SurvivalSessionState>,
     client: ResMut<'w, NetClientState>,
     terrain_opt: Option<Res<'w, TerrainColliderGrid>>,
-    bag_opt: Option<Res<'w, crate::bag_mgr::BagMgr>>,
     gm_panel_opt: Option<Res<'w, crate::ui::gm_panel::GmPanelState>>,
     windows: Query<'w, 's, &'static Window>,
     cursor_q: Query<
@@ -3498,15 +3497,15 @@ fn arena_camera_controller_system(
     }
 
     use crate::third_person_camera::CameraStateKind;
+    let sight = avatar_q.single().ok().and_then(|(_, _, pc)| pc?.sight);
     let look_sens = ArenaFollowCamera::fov_scaled_look_sensitivity(0.0055, rig.current_state.fov_deg);
     if !modal_open {
         let orbit = ctx.actions.held(10) || ctx.mouse_btn.pressed(MouseButton::Middle);
         let free_look = *cursor_locked || ctx.actions.held(22) || orbit;
         if free_look {
-            let optic = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag_opt.as_deref().and_then(|bag| bag.equipped_optic_id));
-            let slider = (rig.current_state_kind == CameraStateKind::Scope)
-                .then(|| optic?.sensitivity_key(&ctx.configs.item_cfgs))
-                .flatten();
+            let slider = sight
+                .filter(|_| rig.current_state_kind == CameraStateKind::Scope)
+                .and_then(|sight| sight.sensitivity_key(&ctx.configs.item_cfgs));
             let gain = crate::settings::look_gain(&ctx.profile, orbit, slider);
             rig.yaw -= ctx.motion.delta.x * look_sens * gain.x;
             rig.pitch = (rig.pitch + ctx.motion.delta.y * look_sens * gain.y)
@@ -3547,7 +3546,6 @@ fn arena_camera_controller_system(
         sprinting,
         crouching,
         prone,
-        scope_toggled,
         ads_blend,
         recoil_pitch,
         recoil_yaw,
@@ -3558,16 +3556,14 @@ fn arena_camera_controller_system(
             base_opt.is_some_and(|b| b.sprinting),
             pc_opt.is_some_and(|p| p.crouch_toggled),
             pc_opt.is_some_and(|p| p.prone_toggled),
-            pc_opt.is_some_and(|p| p.scope_toggled),
             pc_opt.map_or(0.0, |p| p.ads_blend),
             pc_opt.map_or(0.0, |p| p.recoil_pitch),
             pc_opt.map_or(0.0, |p| p.recoil_yaw),
         ),
-        Err(_) => (Vec3::ZERO, false, false, false, false, false, 0.0, 0.0, 0.0),
+        Err(_) => (Vec3::ZERO, false, false, false, false, 0.0, 0.0, 0.0),
     };
 
-    let optic_fov = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag_opt.as_deref().and_then(|bag| bag.equipped_optic_id))
-        .map_or(crate::optics::WORLD_FOV, |optic| optic.fov(&ctx.configs.item_cfgs));
+    let optic_fov = sight.map_or(crate::optics::WORLD_FOV, |sight| sight.fov(&ctx.configs.item_cfgs));
     let scope_height = if prone {
         0.50
     } else if crouching {
@@ -3593,7 +3589,7 @@ fn arena_camera_controller_system(
         CameraStateKind::Swim
     } else if matches!(ctx.survival.active_item(), HotbarItem::Build(_)) {
         CameraStateKind::Build
-    } else if ads_blend > 0.35 && scope_toggled {
+    } else if sight.is_some() {
         CameraStateKind::Scope
     } else if ads_blend > 0.35 {
         CameraStateKind::Aim

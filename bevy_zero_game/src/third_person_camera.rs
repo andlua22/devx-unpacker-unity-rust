@@ -435,8 +435,14 @@ impl VThirdPersonCamera {
         if self.current_state_kind == next {
             return false;
         }
+        // The sight opens and shuts at once, with no blend from or to the other cameras.
+        let sight = [self.current_state_kind, next].contains(&CameraStateKind::Scope);
         self.current_state_kind = next;
         self.current_state = self.list_data.get(next).clone();
+        if sight {
+            self.lerp_state = self.current_state.clone();
+            self.smoothed_height = self.current_state.height;
+        }
         true
     }
 

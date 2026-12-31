@@ -21,6 +21,7 @@ use crate::net::protocol::{
     PLAYER_ANIM_WALK,
 };
 use crate::net::transport::NetClientState;
+use crate::optics::Optic;
 use crate::sim::swing::{Pose, Swing};
 use crate::states::{AppState, InGameRoot};
 use crate::survival::{HotbarItem, SurvivalSessionState};
@@ -941,9 +942,15 @@ pub struct PlayerController {
     pub crouch_toggled: bool,
     pub prone_toggled: bool,
     pub aiming: bool,
-    pub scope_toggled: bool,
-    pub prev_aiming: bool,
+    /// The sight looked through: a gun with one is aimed through it and in no other way.
+    pub sight: Option<Optic>,
+    /// `btn_kaijing` is held down, or has been clicked since the last frame.
+    pub(crate) aim_button: bool,
+    pub(crate) aim_button_clicked: bool,
+    aim_button_was: bool,
     aim_gesture: crate::settings::AimGesture,
+    /// The slot and item the aim was last decided for.
+    aimed_with: Option<(usize, HotbarItem)>,
     pub reloading: bool,
     pub ads_blend: f32,
     pub recoil_pitch: f32,
@@ -956,10 +963,46 @@ pub struct PlayerController {
     pub last_active_slot: usize,
     pub emote_cursor: usize,
     pub was_grounded: bool,
-    pub smoke_aim_override: Option<(bool, bool)>,
+    pub smoke_aim_override: Option<bool>,
 }
 
 impl PlayerController {
+    /// Decides the aim from its one control, right mouse or `btn_kaijing`, and
+    /// the sight it looks through. A reload, a roll or other use of the hands,
+    /// another slot, water, a vehicle and a screen shut it.
+    #[allow(clippy::too_many_arguments)]
+    fn update_aim(
+        &mut self,
+        survival: &SurvivalSessionState,
+        attached: Option<i32>,
+        cannot: bool,
+        mode: u8,
+        key_held: bool,
+        key_pressed: bool,
+        dt: f32,
+    ) {
+        let in_hand = (survival.active_slot, survival.active_item());
+        // [DESIGNED] every reload shuts it; the original keeps it through a bolt or shell reload.
+        let may = matches!(in_hand.1, HotbarItem::Firearm(_))
+            && !cannot
+            && !survival.hands_busy()
+            && !survival.in_water
+            && survival.downed_secs <= 0.0
+            && survival.driving_vehicle_id == 0
+            && !survival.screen_blocks_input()
+            && !survival.modal_cursor;
+        if !may || self.aimed_with != Some(in_hand) {
+            self.aim_gesture = default();
+        }
+        self.aimed_with = Some(in_hand);
+        let button_pressed = !self.aim_button_was && (self.aim_button || self.aim_button_clicked);
+        self.aim_button_was = self.aim_button;
+        self.aim_button_clicked = false;
+        self.aiming = may
+            && self.aim_gesture.update(mode, key_held || self.aim_button, key_pressed || button_pressed, dt);
+        self.sight = self.aiming.then(|| Optic::equipped(in_hand.1, attached)).flatten();
+    }
+
     #[allow(dead_code)]
     pub fn posture_label(&self, base: &BasePlayerController) -> &'static str {
         if base.reloading {
@@ -1047,7 +1090,6 @@ struct LocalPlayerCtrlCtx<'w> {
     time: Res<'w, Time>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     actions: Res<'w, crate::settings::GameActions>,
-    mouse_btn: Res<'w, ButtonInput<MouseButton>>,
     configs: Res<'w, GameConfigs>,
     profile: Res<'w, crate::config::PlayerProfileSave>,
     survival: ResMut<'w, SurvivalSessionState>,
@@ -1074,15 +1116,9 @@ fn update_local_player_controller_system(
         pc.melee_flash_secs = (pc.melee_flash_secs - dt).max(0.0);
 
         if driving || ctx.survival.in_water {
-            pc.aim_gesture = default();
             pc.crouch_toggled = false;
             pc.prone_toggled = false;
-            pc.aiming = false;
-            pc.scope_toggled = false;
-        } else if let Some((ovr_aim, ovr_scope)) = pc.smoke_aim_override {
-            pc.aiming = ovr_aim;
-            pc.scope_toggled = ovr_scope;
-        } else if !modal_open {
+        } else if !modal_open && pc.smoke_aim_override.is_none() {
             if ctx.actions.down(7) {
                 pc.crouch_toggled = !pc.crouch_toggled;
                 if pc.crouch_toggled {
@@ -1095,49 +1131,35 @@ fn update_local_player_controller_system(
                     pc.crouch_toggled = false;
                 }
             }
-            let has_rifle = matches!(ctx.survival.active_item(), HotbarItem::Firearm(_)) && !ctx.survival.hands_busy();
-            if !has_rifle {
-                pc.aim_gesture = default();
-                pc.scope_toggled = false;
-                pc.aiming = false;
-            } else {
-                let optic = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag.equipped_optic_id);
-                if optic.is_none() { pc.scope_toggled = false; }
-                if optic.is_some() && ctx.mouse_btn.just_pressed(MouseButton::Middle) {
-                    pc.scope_toggled = !pc.scope_toggled;
-                    if let Some(ref mut au) = ctx.audio_opt {
-                        au.play_2d("GunLoad_akm_lataotong", 0.42);
-                    }
-                }
-                let aim = pc.aim_gesture.update(crate::settings::setting_value(&ctx.profile, "OptionsKaijingMode") as u8,
-                    ctx.actions.held(22), ctx.actions.down(22), dt);
-                if pc.scope_toggled {
-                    pc.aiming = true;
-                } else {
-                    pc.aiming = aim;
-                    if pc.aiming
-                        && !pc.prev_aiming
-                        && let Some(ref mut au) = ctx.audio_opt
-                    {
-                        au.play_2d("GunLoad_akm_lataotong", 0.35);
-                    }
-                }
-            }
-        } else {
-            pc.aim_gesture = default();
-            pc.aiming = false;
-            pc.scope_toggled = false;
         }
-        pc.prev_aiming = pc.aiming;
-
-        let target_ads = if (pc.aiming || pc.scope_toggled)
-            && matches!(ctx.survival.active_item(), HotbarItem::Firearm(_))
-        {
-            1.0
+        let reloading = ctx.gun_opt.as_deref().is_some_and(|g| g.reloading_secs > 0.0);
+        let (was_aiming, was_sighted) = (pc.aiming, pc.sight.is_some());
+        if let Some(aim) = pc.smoke_aim_override {
+            let item = ctx.survival.active_item();
+            pc.aiming = aim && matches!(item, HotbarItem::Firearm(_));
+            pc.sight = pc.aiming.then(|| Optic::equipped(item, ctx.bag.equipped_optic_id)).flatten();
         } else {
-            0.0
-        };
-        if pc.smoke_aim_override.is_some() {
+            let dead = ctx.client.local_player_state().is_some() && ctx.client.hp == 0;
+            pc.update_aim(
+                &ctx.survival,
+                ctx.bag.equipped_optic_id,
+                reloading || dead,
+                crate::settings::setting_value(&ctx.profile, "OptionsKaijingMode") as u8,
+                ctx.actions.held(22),
+                ctx.actions.down(22),
+                dt,
+            );
+            // `Gun.OpenJiMiao` and its closing, cfg.SoundCfg 155 and 154.
+            if pc.aiming != was_aiming
+                && let Some(ref mut au) = ctx.audio_opt
+            {
+                au.play_2d(if pc.aiming { "8bei_kai" } else { "8bei_guan" }, 0.6);
+            }
+        }
+
+        let target_ads = if pc.aiming { 1.0 } else { 0.0 };
+        // The sight opens and shuts at once, as the original's camera does.
+        if pc.smoke_aim_override.is_some() || pc.sight.is_some() || was_sighted {
             pc.ads_blend = target_ads;
         } else {
             pc.ads_blend += (target_ads - pc.ads_blend) * (dt * 14.0).clamp(0.0, 1.0);
@@ -1207,10 +1229,7 @@ fn update_local_player_controller_system(
             }
         }
         base.aiming = pc.aiming;
-        base.reloading = ctx
-            .gun_opt
-            .as_deref()
-            .is_some_and(|g| g.reloading_secs > 0.0);
+        base.reloading = reloading;
         pc.reloading = base.reloading;
         base.melee_attacking = pc.melee_flash_secs > 0.0;
         base.swing = pc.swing.filter(|_| base.melee_attacking);
@@ -1657,6 +1676,41 @@ fn sync_other_player_weapons_system(
 mod tests {
     use super::*;
     use crate::net::protocol::{PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_PRONE_IDLE};
+
+    #[test]
+    fn one_aim_goes_into_the_sight_and_what_takes_the_hands_shuts_it() {
+        let mut survival = SurvivalSessionState {
+            quick_slot_items: [Some(52001), Some(52321), None, None, None, None, None],
+            active_slot: 0,
+            ..default()
+        };
+        let mut pc = PlayerController::default();
+        // One frame with right mouse pressed (`press`) or nothing, in the click mode.
+        let step = |pc: &mut PlayerController, survival: &SurvivalSessionState, attached, cannot, press| {
+            pc.update_aim(survival, attached, cannot, 0, press, press, 0.1);
+            (pc.aiming, pc.sight)
+        };
+        assert_eq!(survival.active_item(), HotbarItem::Firearm(52001));
+        assert_eq!(step(&mut pc, &survival, Some(53602), false, true), (true, Some(Optic::Four)));
+        // A reload shuts it, and it stays shut after the reload.
+        assert_eq!(step(&mut pc, &survival, Some(53602), true, false), (false, None));
+        assert_eq!(step(&mut pc, &survival, Some(53602), false, false), (false, None));
+        // So does a roll.
+        assert!(step(&mut pc, &survival, Some(53602), false, true).0);
+        survival.rolling = true;
+        assert_eq!(step(&mut pc, &survival, Some(53602), false, false), (false, None));
+        survival.rolling = false;
+        // And another gun in the hand; a new press then goes into its own sight.
+        assert!(step(&mut pc, &survival, None, false, true).0);
+        survival.active_slot = 1;
+        assert_eq!(step(&mut pc, &survival, None, false, false), (false, None));
+        assert_eq!(step(&mut pc, &survival, None, false, true), (true, Some(Optic::Vss)));
+        // The button aims a gun with no sight, which has no sight view.
+        survival.active_slot = 0;
+        step(&mut pc, &survival, None, false, false);
+        pc.aim_button_clicked = true;
+        assert_eq!(step(&mut pc, &survival, None, false, false), (true, None));
+    }
 
     #[test]
     fn base_player_controller_selects_posture_strafe_and_weapon_clips() {

@@ -76,16 +76,27 @@ pub struct AimGesture { latched: bool, held_secs: Option<f32> }
 impl AimGesture {
     pub fn update(&mut self, mode: u8, held: bool, pressed: bool, delta: f32) -> bool {
         match mode {
-            0 => { if pressed { self.latched = !self.latched; } self.latched }
-            1 => held,
+            0 => if pressed { self.latched = !self.latched; },
+            // Only a press opens it, so that what shut it keeps it shut.
+            1 => self.latched = (self.latched || pressed) && held,
+            // `HandlerKaijingType`: a press while aimed shuts at once; else it opens,
+            // and a release 0.3 s or more later shuts.
             _ => {
-                if pressed { self.held_secs = Some(0.); }
-                if held {
-                    if let Some(time) = &mut self.held_secs { *time += delta; }
-                } else if let Some(time) = self.held_secs.take() { self.latched = time < 0.23 && !self.latched; }
-                self.latched || held
+                if pressed {
+                    self.latched = !self.latched;
+                    self.held_secs = self.latched.then_some(0.);
+                }
+                if let Some(time) = &mut self.held_secs {
+                    if held {
+                        *time += delta;
+                    } else {
+                        self.latched = *time < 0.3;
+                        self.held_secs = None;
+                    }
+                }
             }
         }
+        self.latched
     }
 }
 
@@ -267,6 +278,35 @@ mod tests {
         bind_chord(&mut profile, &configs, 24, 0, vec![]).unwrap();
         assert!(chord_for(&profile, cfg, 0).is_empty());
         assert_eq!(chord_for(&profile, cfg, 1), chord);
+    }
+
+    #[test]
+    fn each_aiming_mode_opens_and_shuts_as_the_original() {
+        let step = |gesture: &mut AimGesture, mode, held, pressed| gesture.update(mode, held, pressed, 0.1);
+        // Click toggles.
+        let mut gesture = AimGesture::default();
+        assert!(step(&mut gesture, 0, true, true));
+        assert!(step(&mut gesture, 0, false, false));
+        assert!(!step(&mut gesture, 0, true, true));
+        // Hold, and a key held since before the press was lost does not open.
+        let mut gesture = AimGesture::default();
+        assert!(!step(&mut gesture, 1, true, false));
+        assert!(step(&mut gesture, 1, true, true));
+        assert!(step(&mut gesture, 1, true, false));
+        assert!(!step(&mut gesture, 1, false, false));
+        // Mixed: a short press stays open and the next press shuts at once.
+        let mut gesture = AimGesture::default();
+        assert!(step(&mut gesture, 2, true, true));
+        assert!(step(&mut gesture, 2, false, false));
+        assert!(step(&mut gesture, 2, false, false));
+        assert!(!step(&mut gesture, 2, true, true));
+        assert!(!step(&mut gesture, 2, true, false));
+        assert!(!step(&mut gesture, 2, false, false));
+        // A long press shuts on release.
+        assert!(step(&mut gesture, 2, true, true));
+        assert!(step(&mut gesture, 2, true, false));
+        assert!(step(&mut gesture, 2, true, false));
+        assert!(!step(&mut gesture, 2, false, false));
     }
 
     #[test]

@@ -1930,6 +1930,8 @@ fn smoke_capture_driver(
             if cfg.captured_combat_peers && !cfg.started_ads_aiming && cfg.wait_frames >= 12 =>
         {
             cfg.started_ads_aiming = true;
+            // The third-person aim is that of a gun with no sight.
+            bag.equipped_optic_id = None;
             cfg.wait_frames = 0;
             for mut cam_tf in &mut cam_q {
                 cam_tf.smoke_override = false;
@@ -1940,10 +1942,7 @@ fn smoke_capture_driver(
             ctx.survival.active_slot = 0;
             ctx.survival.hit_marker_secs = 0.9;
             for mut pc in &mut pc_q {
-                pc.smoke_aim_override = Some((true, false));
-                pc.aiming = true;
-                pc.ads_blend = 1.0;
-                pc.scope_toggled = false;
+                pc.smoke_aim_override = Some(true);
             }
         }
         AppState::InGame
@@ -1968,10 +1967,7 @@ fn smoke_capture_driver(
                 cam_tf.smoke_override = false;
             }
             for mut pc in &mut pc_q {
-                pc.smoke_aim_override = Some((true, true));
-                pc.aiming = true;
-                pc.ads_blend = 1.0;
-                pc.scope_toggled = true;
+                pc.smoke_aim_override = Some(true);
             }
         }
         AppState::InGame
@@ -1994,8 +1990,8 @@ fn smoke_capture_driver(
             for mut pc in &mut pc_q {
                 pc.smoke_aim_override = None;
                 pc.aiming = false;
+                pc.sight = None;
                 pc.ads_blend = 0.0;
-                pc.scope_toggled = false;
             }
             let base_p = ctx
                 .client
@@ -2076,8 +2072,8 @@ fn smoke_capture_driver(
             for mut pc in &mut pc_q {
                 pc.smoke_aim_override = None;
                 pc.aiming = false;
+                pc.sight = None;
                 pc.ads_blend = 0.0;
-                pc.scope_toggled = false;
             }
             for mut cam_tf in &mut cam_q {
                 cam_tf.smoke_override = false;
