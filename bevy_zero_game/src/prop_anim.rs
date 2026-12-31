@@ -37,11 +37,6 @@ impl PropClips {
         self.repeat = repeat;
         self.starts = self.starts.wrapping_add(1);
     }
-
-    /// The clip asked for.
-    pub fn clip(&self) -> &'static str {
-        self.clip
-    }
 }
 
 /// Starts what each [`PropClips`] asks for, once its model is in the world. A clip that does
@@ -102,7 +97,7 @@ mod tests {
     fn the_models_carry_the_clips_asked_of_them() {
         let models = crate::config::resolve_assets_root().join("models");
         for (model, names) in [
-            ("fadianji", &["idle", "open", "open_idle", "close"][..]),
+            ("fadianji", &["open", "close"][..]),
             ("jiqiangpaotai_10001", &["idle", "fire"]),
             ("project_wuzixiang_xiao", &["idle", "open"]),
         ] {

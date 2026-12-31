@@ -2292,12 +2292,8 @@ fn sync_replicated_structures_system(
         if rep.kind == BuildPieceKind::Generator
             && let Some(clips) = clips.as_deref_mut()
         {
-            let running = matches!(clips.clip(), "open" | "open_idle");
-            if rep.is_open && !running {
-                clips.show("open", false);
-            } else if !rep.is_open && running {
-                clips.show("close", false);
-            }
+            let (clip, repeat) = generator_clip(rep.is_open);
+            clips.show(clip, repeat);
         }
 
         // Trigger Phase 4 Auto-Turret & Phase 5 Tesla-Turret muzzle flash, tracer/lightning, and spatial SFX.
@@ -2440,12 +2436,12 @@ fn sync_replicated_structures_system(
                 .with_rotation(Quat::from_rotation_y(rep.yaw_radians())),
         ));
         let first_clip = match rep.kind {
-            BuildPieceKind::Generator if rep.is_open => Some("open_idle"),
-            BuildPieceKind::Generator | BuildPieceKind::Turret => Some("idle"),
+            BuildPieceKind::Generator => Some(generator_clip(rep.is_open)),
+            BuildPieceKind::Turret => Some(("idle", false)),
             _ => None,
         };
-        if let Some(clip) = first_clip {
-            spawned.insert(PropClips::new(ctx.asset_server.load(asset_path), clip, false));
+        if let Some((clip, repeat)) = first_clip {
+            spawned.insert(PropClips::new(ctx.asset_server.load(asset_path), clip, repeat));
         }
     }
 }
@@ -2873,6 +2869,12 @@ fn sync_replicated_loot_drops_system(
             spawned.insert(PropClips::new(asset_server.load(asset_path), clip, repeat));
         }
     }
+}
+
+/// `animctrl/fadianji.controller` has two states: `CloseIdle` shows `close`, and `Open` loops
+/// `open`, the running engine. The model's other clips are in neither.
+fn generator_clip(running: bool) -> (&'static str, bool) {
+    if running { ("open", true) } else { ("close", false) }
 }
 
 /// A locked crate idles; one that can be opened shows its lid up. `AirdropItem` plays
