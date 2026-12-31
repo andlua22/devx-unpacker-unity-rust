@@ -18,7 +18,9 @@ use crate::states::AppState;
 pub const DEFAULT_BAG_CAPACITY: usize = 36;
 pub const DEFAULT_COFFER_CAPACITY: usize = 6;
 pub const QUICK_USE_COUNT: usize = 7;
-pub const STARTER_HAND_ITEMS: [i32; 3] = [52001, 51011, 51015];
+pub const STARTER_HAND_ITEMS: [i32; 4] = [52001, 51011, 51015, STONE_AXE_ID];
+/// Every new player has a stone axe, and so does one who comes back from death, in every mode.
+pub const STONE_AXE_ID: i32 = 55001;
 pub const EQUIP_SLOT_COUNT: usize = 9;
 /// `cfg.Strings`: "the safe box is full" and "{0} cannot be put into the safe box".
 pub const SAFE_FULL_STRING: i32 = 1969;

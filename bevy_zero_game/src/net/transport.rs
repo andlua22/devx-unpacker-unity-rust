@@ -4539,8 +4539,9 @@ mod tests {
             70
         );
         restored.step_and_build_snapshots(5.0);
-        assert_eq!(restored.players[&original_id].inventory.amount(55001), 1);
-        assert_eq!(restored.players[&other_id].inventory.amount(55001), 0);
+        // The starter's stone axe and the crafted one.
+        assert_eq!(restored.players[&original_id].inventory.amount(55001), 2);
+        assert_eq!(restored.players[&other_id].inventory.amount(55001), 1);
         assert_ne!(
             restored.saved_base_path(original_id),
             restored.saved_base_path(other_id)
@@ -4576,7 +4577,7 @@ mod tests {
             5.0
         );
         world.step_and_build_snapshots(5.0);
-        assert_eq!(world.players[&restored_id].inventory.amount(55001), 1);
+        assert_eq!(world.players[&restored_id].inventory.amount(55001), 2);
     }
 
     #[test]
@@ -5373,6 +5374,7 @@ mod tests {
         let (mut world, address, pid) = gatherer();
         world.nodes = vec![node_ahead(1, ResourceNodeKind::StoneOre, 2.6)].into();
         // Without the axe there is no swing, whatever the client claims.
+        set_items(&mut world, pid, 55001, 0);
         world.apply_input(&address, [0.0; 2], 0.0, 0, 55001);
         swing(&mut world, &address, pid, MELEE_HELD_TOOL);
         assert_eq!(world.nodes[0].hp, 300);

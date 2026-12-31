@@ -190,7 +190,9 @@ impl ServerWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bag_mgr::STONE_AXE_ID;
     use crate::net::protocol::ContainerKind;
+    use crate::net::gs::BattleModeRules;
     use crate::sim::{BANDAGE_ITEM_ID, RIFLE_AMMO_ITEM_ID, STARTER_HIDE_HELMET_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
     use crate::world_physics::{BuildPieceKind, LootDropKind, ReplicatedStructure};
 
@@ -223,7 +225,7 @@ mod tests {
 
         // Worn armour, one of each hand item and the safe box stay.
         let left: Vec<(i32, i32)> = world.players[&pid].inventory.counts().iter().map(|(&id, &num)| (id, num)).collect();
-        assert_eq!(left, [(51011, 1), (51015, 1), (52001, 1), (STARTER_HIDE_HELMET_ID, 1)]);
+        assert_eq!(left, [(51011, 1), (51015, 1), (52001, 1), (STARTER_HIDE_HELMET_ID, 1), (55001, 1)]);
         assert_eq!(world.players[&pid].kept.safe_box[0].amount, 1);
         assert_eq!(world.players[&pid].hp, world.players[&pid].max_hp);
         assert_eq!(world.players[&pid].hunger, world.combat_consts.needs.hunger_start);
@@ -244,6 +246,27 @@ mod tests {
         world.take_from_container(&address, ContainerKind::Drop, id, 0, 0);
         assert!(world.loot_drops.is_empty());
         assert_eq!(world.players[&pid].inventory.counts(), &before);
+    }
+
+    #[test]
+    fn a_new_player_and_one_back_from_death_have_a_stone_axe() {
+        let (mut world, _, pid) = world();
+        assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
+        // Thrown away, or left in a chest: the next death brings one back, in a mode too.
+        for rules in [BattleModeRules::default(), BattleModeRules { gather_multiplier: 3, ..Default::default() }] {
+            world.battle_rules = rules;
+            let player = world.players.get_mut(&pid).unwrap();
+            assert!(player.spend(&[(STONE_AXE_ID, 1)]));
+            kill(&mut world, pid);
+            assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
+        }
+        // A death is no way to a second one: he keeps one of two, and the box has the other.
+        world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(STONE_AXE_ID, 1)]);
+        world.loot_drops.clear();
+        kill(&mut world, pid);
+        assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
+        let boxed: i32 = world.loot_drops[0].stacks.iter().filter(|stack| stack.0 == STONE_AXE_ID).map(|stack| stack.1).sum();
+        assert_eq!(boxed, 1);
     }
 
     #[test]
