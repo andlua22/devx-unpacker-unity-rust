@@ -198,8 +198,10 @@ pub fn map_world_spec(map_id: i32) -> MapWorldSpec {
 /// Size of one horizontal spatial cell in the baked terrain lookup grid (meters).
 pub const TERRAIN_CELL_SIZE: f32 = 8.0;
 
-/// Grid pitch for snapping placed 4.2m APK base foundations (`part/diji_lv1.ab` ~ 4.2m).
-pub const BUILD_GRID_SIZE: f32 = 4.2;
+/// How far apart the centres of neighbouring foundations stand: the socket offsets and the
+/// 4 m collider of `part/diji_lv1.ab`. Its mesh is 4.2 m across only at the rim strips, which
+/// in the original stick 0.1 m into the neighbour.
+pub const BUILD_GRID_SIZE: f32 = 4.0;
 
 /// Vertical height of one building story (`qiangbi_lv1` wall height = 4.0m).
 pub const BUILD_STORY_HEIGHT: f32 = 4.0;
@@ -400,7 +402,9 @@ impl BuildPieceKind {
     /// Half-extents `(hx, hy, hz)` in local piece coordinates (`+Z` forward, `+Y` up).
     pub fn local_half_extents(self) -> Vec3 {
         match self {
-            Self::Foundation | Self::TriangleFoundation => Vec3::new(2.1, 2.0, 2.1),
+            Self::Foundation | Self::TriangleFoundation => Vec3::new(2.0, 2.0, 2.0),
+            // [designed] Walls, fences and ceilings stay as wide as the rims, not the original's
+            // 4 m: a base that was saved 4.2 m apart keeps no slit between them for shots.
             Self::Wall | Self::DoorFrame | Self::WindowWall => Vec3::new(2.1, 2.0, 0.24),
             Self::HalfWall => Vec3::new(2.1, 1.0, 0.24),
             Self::Fence => Vec3::new(2.1, 0.7, 0.22),
@@ -408,7 +412,7 @@ impl BuildPieceKind {
             Self::DoubleDoor => Vec3::new(1.5, 1.95, 0.18),
             Self::Roof | Self::TriangleRoof => Vec3::new(2.1, 0.24, 2.1),
             Self::SlopedRoof => Vec3::new(2.1, 1.4, 2.1),
-            Self::Ramp | Self::LStairs => Vec3::new(2.1, 2.0, 2.1),
+            Self::Ramp | Self::LStairs => Vec3::new(2.0, 2.0, 2.0),
             Self::Workbench => Vec3::new(1.05, 0.70, 0.55),
             Self::Turret => Vec3::new(0.85, 0.95, 0.85),
             Self::Generator => Vec3::new(0.85, 0.85, 0.95),
@@ -573,8 +577,8 @@ impl ReplicatedStructure {
             }
             BuildPieceKind::Roof | BuildPieceKind::TriangleRoof => Some(self.pos.y + 0.18),
             BuildPieceKind::Ramp | BuildPieceKind::LStairs => {
-                // Smoothly slopes up from y + 0.0 at z = -2.1 to y + 4.0 at z = +2.1.
-                let t = ((local.z + 2.1) / 4.2).clamp(0.0, 1.0);
+                // Smoothly slopes up from y + 0.0 at z = -2.0 to y + 4.0 at z = +2.0.
+                let t = ((local.z + 2.0) / 4.0).clamp(0.0, 1.0);
                 Some(self.pos.y + t * BUILD_STORY_HEIGHT)
             }
             BuildPieceKind::SlopedRoof => {

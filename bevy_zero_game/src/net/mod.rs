@@ -152,7 +152,7 @@ mod tests {
                     owner_id: pid,
                     kind: BuildPieceKind::Foundation,
                     tier: 1,
-                    pos: at + Vec3::new((i % 30) as f32 * 4.2, -2.0, (i / 30) as f32 * 4.2),
+                    pos: at + Vec3::new((i % 30) as f32 * 4.0, -2.0, (i / 30) as f32 * 4.0),
                     rot_steps: 0,
                     hp: 100,
                     max_hp: 100,
@@ -218,7 +218,7 @@ mod tests {
                     owner_id: pid,
                     kind: crate::world_physics::BuildPieceKind::Foundation,
                     tier: 1,
-                    pos: pos + Vec3::X * (i as f32 * 4.2),
+                    pos: pos + Vec3::X * (i as f32 * 4.0),
                     rot_steps: 0,
                     hp: 100,
                     max_hp: 100,
@@ -533,7 +533,7 @@ mod tests {
             client.send_place_build(
                 crate::world_physics::BuildPieceKind::Turret,
                 0,
-                Vec3::new(0.0, 18.0, 4.2),
+                Vec3::new(0.0, 18.0, 4.0),
             );
         }
         for _ in 0..10 {

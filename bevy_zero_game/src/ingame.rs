@@ -4791,7 +4791,7 @@ mod tests {
             let mut tick = 0;
             let terrain = TerrainColliderGrid::default();
             let floor: Vec<_> = (0..8).map(|tile| crate::world_physics::ReplicatedStructure {
-                id: tile + 1, owner_id: 1, kind: BuildPieceKind::Foundation, tier: 1, pos: Vec3::new(0.0, 18.0, tile as f32 * 4.2),
+                id: tile + 1, owner_id: 1, kind: BuildPieceKind::Foundation, tier: 1, pos: Vec3::new(0.0, 18.0, tile as f32 * 4.0),
                 rot_steps: 0, hp: 100, max_hp: 100, is_open: false,
             }).collect();
             for frame in 0..hz * 3 {

@@ -1432,6 +1432,33 @@ mod tests {
         assert!(free_ok.valid);
     }
 
+    /// Joined foundations make one floor and one wall: a snapped neighbour stands 4.0 m from
+    /// its parent at the same height, and a wall on its edge 2.0 m from the middle, wherever
+    /// the parent stands.
+    #[test]
+    fn snapped_parts_stand_at_the_socket_pitch() {
+        let terrain = TerrainColliderGrid::load_default();
+        let parent = ReplicatedStructure {
+            id: 1,
+            owner_id: 1,
+            ..ReplicatedStructure::shape(BuildPieceKind::Foundation, Vec3::new(10.3, 40.0, 7.7), 0)
+        };
+        let snapped = |kind, hit_off: Vec3| {
+            let hit = WorldRayHit {
+                dist: 4.0,
+                point: parent.pos + hit_off,
+                normal: Vec3::Y,
+                target: WorldHitTarget::Terrain,
+            };
+            let stock = PlacementStock { item_name: "Wood".to_owned(), need: 0, have: 0, short: String::new() };
+            let eval = evaluate_build_placement(&terrain, std::slice::from_ref(&parent), parent.pos, &hit, kind, 0, false, &stock);
+            assert!(eval.valid && eval.snapped_to_socket, "{kind:?}: {}", eval.reason);
+            eval.pos - parent.pos
+        };
+        assert!(snapped(BuildPieceKind::Foundation, Vec3::new(3.5, 1.0, 0.0)).abs_diff_eq(Vec3::new(4.0, 0.0, 0.0), 1e-4));
+        assert!(snapped(BuildPieceKind::Wall, Vec3::new(0.0, 2.0, 1.8)).abs_diff_eq(Vec3::new(0.0, 2.0, 2.0), 1e-4));
+    }
+
     #[test]
     fn aim_detection_selects_closest_placed_structure_for_operations() {
         let survival = SurvivalSessionState {
@@ -1612,12 +1639,12 @@ mod tests {
         let df = ReplicatedStructure {
             id: 11,
             kind: BuildPieceKind::DoorFrame,
-            pos: Vec3::new(0.0, 17.0, 2.1),
+            pos: Vec3::new(0.0, 17.0, 2.0),
             ..found.clone()
         };
         let door_hit = WorldRayHit {
             dist: 2.0,
-            point: Vec3::new(0.0, 17.5, 2.1),
+            point: Vec3::new(0.0, 17.5, 2.0),
             normal: Vec3::Z,
             target: WorldHitTarget::Structure(11),
         };

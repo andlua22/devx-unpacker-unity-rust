@@ -1603,22 +1603,22 @@ fn smoke_capture_driver(
                     }
                 }
                 let hub = terrain.spawn_xz;
-                let gy = terrain.ground_y(hub.x, hub.y - 4.2);
+                let gy = terrain.ground_y(hub.x, hub.y - 4.0);
                 ctx.client.send_place_build(
                     crate::world_physics::BuildPieceKind::Foundation,
                     0,
-                    Vec3::new(hub.x, gy - 1.25, hub.y - 4.2),
+                    Vec3::new(hub.x, gy - 1.25, hub.y - 4.0),
                 );
-                let gx = terrain.ground_y(hub.x - 4.2, hub.y - 5.5);
+                let gx = terrain.ground_y(hub.x - 4.0, hub.y - 5.5);
                 ctx.client.send_place_build(
                     crate::world_physics::BuildPieceKind::Generator,
                     0,
-                    Vec3::new(hub.x - 4.2, gx, hub.y - 5.5),
+                    Vec3::new(hub.x - 4.0, gx, hub.y - 5.5),
                 );
                 ctx.client.send_place_build(
                     crate::world_physics::BuildPieceKind::ElectricTurret,
                     0,
-                    Vec3::new(hub.x, gy + 0.75, hub.y - 4.2),
+                    Vec3::new(hub.x, gy + 0.75, hub.y - 4.0),
                 );
             }
         }

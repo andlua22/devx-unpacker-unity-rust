@@ -4686,7 +4686,7 @@ mod tests {
         // Placing a structure here must not clamp it to the small bounds of an island.
         let before_count = world.structures.len();
         let hub = world.terrain.spawn_xz;
-        let gy = world.terrain.ground_y(hub.x - 8.4, hub.y - 8.4);
+        let gy = world.terrain.ground_y(hub.x - 8.0, hub.y - 8.0);
         world.apply_world_request(
             &address,
             WorldOpRequest {
@@ -4695,13 +4695,13 @@ mod tests {
                 param_a: 0,
                 param_b: 0,
                 arg: part_id(BuildPieceKind::Foundation, 1),
-                pos: [hub.x - 8.4, gy - 1.25, hub.y - 8.4],
+                pos: [hub.x - 8.0, gy - 1.25, hub.y - 8.0],
             },
         );
         assert_eq!(world.structures.len(), before_count + 1);
         let placed = world.structures.last().unwrap();
-        assert!((placed.pos.x - (hub.x - 8.4)).abs() < 0.5);
-        assert!((placed.pos.z - (hub.y - 8.4)).abs() < 0.5);
+        assert!((placed.pos.x - (hub.x - 8.0)).abs() < 0.5);
+        assert!((placed.pos.z - (hub.y - 8.0)).abs() < 0.5);
     }
 
     /// A local session for "Account_A" on `map_id` that saves under server 12.
@@ -4787,7 +4787,7 @@ mod tests {
         let (mut world, pid) = session_on(BASE_MAP_ID);
         world.data_dir = dir.to_owned();
         world.seed_base_homestead(pid);
-        world.structures.push(structure(90, pid, BuildPieceKind::Foundation, 1, world.structures[0].pos + Vec3::X * 8.4));
+        world.structures.push(structure(90, pid, BuildPieceKind::Foundation, 1, world.structures[0].pos + Vec3::X * 8.0));
         set_items(&mut world, pid, WOOD_ITEM_ID, 999);
         let built = world.save_base(pid).unwrap();
         (world.saved_base_path(pid), built)
@@ -6937,9 +6937,9 @@ mod tests {
         let at = world.players[&pid].pos;
         let mut generator = structure(1, pid, BuildPieceKind::Generator, 1, at);
         (generator.rot_steps, generator.hp) = (3, 123);
-        let mut wall = structure(2, pid, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2);
+        let mut wall = structure(2, pid, BuildPieceKind::Wall, 3, at + Vec3::X * 4.0);
         (wall.rot_steps, wall.hp) = (2, 55);
-        let mut door = structure(3, pid, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2);
+        let mut door = structure(3, pid, BuildPieceKind::Door, 2, at + Vec3::Z * 4.0);
         (door.rot_steps, door.is_open, door.hp, door.max_hp) = (1, true, 3, 7);
         let mut wreck = structure(4, pid, BuildPieceKind::Roof, 1, at);
         wreck.hp = 0;
@@ -6964,8 +6964,8 @@ mod tests {
             pieces,
             [
                 (owner, BuildPieceKind::Generator, 1, at, 3, 123, 2000, false),
-                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.2, 2, 55, 6000, false),
-                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.2, 1, 514, 1200, true),
+                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.0, 2, 55, 6000, false),
+                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.0, 1, 514, 1200, true),
             ]
         );
         let gen_id = restored.structures[0].id;
