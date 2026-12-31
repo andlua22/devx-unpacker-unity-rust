@@ -257,8 +257,11 @@ mod tests {
             world.battle_rules = rules;
             let player = world.players.get_mut(&pid).unwrap();
             assert!(player.spend(&[(STONE_AXE_ID, 1)]));
-            kill(&mut world, pid);
+            let told = world.world_rev;
+            world.kill_player(DamageSource::new(DamageKind::Fall, pid), pid);
             assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
+            // His client takes a bag only under a newer revision, with or without a box.
+            assert_ne!(world.world_rev, told);
         }
         // A death is no way to a second one: he keeps one of two, and the box has the other.
         world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(STONE_AXE_ID, 1)]);

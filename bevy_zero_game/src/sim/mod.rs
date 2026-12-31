@@ -245,6 +245,9 @@ impl ServerWorld {
         // Whatever became of the last one, he has a stone axe again.
         if player.inventory.amount(STONE_AXE_ID) == 0 {
             player.grant(&self.craft_catalog, &[(STONE_AXE_ID, 1)]);
+            // A death that leaves no box changes nothing else, and a client takes a bag
+            // only under a newer revision.
+            self.world_rev = self.world_rev.wrapping_add(1);
         }
         // [designed] One who comes back does so fed, watered and full of air.
         player.hunger = self.combat_consts.needs.hunger_start;
