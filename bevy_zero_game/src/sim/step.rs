@@ -88,7 +88,7 @@ impl ServerWorld {
             protocol::OP_RESET_VEHICLE => self.op_reset_vehicle(pid, target_id),
             protocol::OP_PLACE_BUILD => self.op_place_build(pid, arg, target_id, pos),
             protocol::OP_UPGRADE_BUILD => self.op_upgrade_build(pid, target_id),
-            protocol::OP_TOGGLE_DOOR => self.op_toggle_door(target_id),
+            protocol::OP_TOGGLE_DOOR => self.op_toggle_door(pid, target_id),
             // Native production uses the signed 32-bit CraftRequest message.
             protocol::OP_CRAFT_RECIPE => (),
             // The quick key uses a bandage by the same rule as the bag.

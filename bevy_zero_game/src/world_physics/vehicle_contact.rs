@@ -193,35 +193,3 @@ pub(super) fn slide_at_edge(start: Vec2, next: &mut Vec3, velocity: &mut Vec3, b
     next.z = end.y;
     clip_velocity(velocity, normal);
 }
-
-pub(super) fn parking_site(terrain: &TerrainColliderGrid, kind: VehicleKind, preferred: Vec2, yaw: f32, parked: &[ReplicatedVehicle]) -> Option<Vec3> {
-    let forward = Vec2::new(yaw.sin(), yaw.cos());
-    let half = kind.half_extents();
-    let clearance_r = half.x.max(1.0) + 0.35;
-    let wheel_clear_y = kind.wheel_radius().max(0.42);
-    let valid = |point: Vec2| {
-        if parked.iter().any(|other| other.pos.xz().distance(point) < half.z + other.kind.half_extents().z + 0.8) { return None; }
-        let (height, center_normal) = terrain.sample_height_and_normal(point.x, point.y)?;
-        if center_normal.y < 0.78 { return None; }
-        let mut previous_y = height;
-        let mut distance = -half.z;
-        while distance <= half.z + 9.0 {
-            let probe = point + forward * distance;
-            let (floor, normal) = terrain.sample_height_and_normal(probe.x, probe.y)?;
-            if floor < terrain.water_surface_y(probe) + 0.15 || normal.y < 0.74 || (floor - previous_y).abs() > 1.35 { return None; }
-            if terrain.static_circle_blocked(probe, clearance_r, floor + wheel_clear_y, floor + 2.0 * half.y)
-                || terrain.sample_static_deck_y(probe.x, probe.y, floor + half.y * 2.0).is_some_and(|deck| deck > floor + wheel_clear_y) { return None; }
-            previous_y = floor;
-            distance += 1.5;
-        }
-        Some(Vec3::new(point.x, height, point.y))
-    };
-    if let Some(site) = valid(preferred) { return Some(site); }
-    for ring in 1..=16 {
-        for direction in 0..16 {
-            let angle = yaw + direction as f32 * std::f32::consts::TAU / 16.0;
-            if let Some(site) = valid(preferred + Vec2::new(angle.cos(), angle.sin()) * (3 * ring) as f32) { return Some(site); }
-        }
-    }
-    None
-}

@@ -555,6 +555,8 @@ pub const NOTICE_NO_DEFIBRILLATOR: u8 = 19;
 /// Somebody stands where a part would be put, or would turn.
 pub const NOTICE_CANNOT_PLACE: u8 = 20;
 pub const NOTICE_CANNOT_ROTATE: u8 = 21;
+/// [designed] `Notice` code: a door that another player built was tried.
+pub const NOTICE_NOT_YOUR_DOOR: u8 = 22;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]

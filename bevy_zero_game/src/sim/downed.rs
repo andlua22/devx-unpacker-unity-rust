@@ -8,6 +8,7 @@ use bevy::math::{Vec2, Vec3, Vec3Swizzles};
 use crate::net::protocol::{NOTICE_NO_DEFIBRILLATOR, NOTICE_NO_PACEMAKER, NOTICE_SELF_RESCUING};
 use crate::net::transport::ServerWorld;
 use crate::sim::DamageSource;
+use crate::world_physics::{hand_origin, reach_is_clear};
 
 /// [designed] How long one lasts down, the health he holds meanwhile and gets back up with,
 /// and how fast he crawls, m/s.
@@ -146,13 +147,23 @@ impl ServerWorld {
             return;
         };
         let (at, hp) = (rescuer.pos, rescuer.hp);
-        let Some(player) = self.players.get_mut(&target).filter(|p| p.pos.distance(at) <= RESCUE_REACH) else {
+        if !self.players.get(&target).is_some_and(|p| self.beside(at, p.pos, RESCUE_REACH)) {
+            return;
+        }
+        let Some(player) = self.players.get_mut(&target) else {
             return;
         };
         let Some(downed) = player.downed.as_mut().filter(|downed| downed.revival.is_none()) else {
             return;
         };
         downed.revival = Some(Revival { by: Some(pid), left: RESCUE_SECS, at, hp });
+    }
+
+    /// [designed] Whether one who stands at `at` can see to him who lies at `lies`: within
+    /// `reach`, with nothing between.
+    fn beside(&self, at: Vec3, lies: Vec3, reach: f32) -> bool {
+        lies.distance(at) <= reach
+            && reach_is_clear(&self.terrain, &self.structures, hand_origin(at, false, false), lies)
     }
 
     fn revival_holds(&self, pid: u16, revival: &Revival) -> bool {
@@ -171,7 +182,7 @@ impl ServerWorld {
                     && !worker.reloading
                     && worker.using.is_none()
                     && !self.vehicles.iter().any(|vehicle| vehicle.driver_id == by)
-                    && self.players.get(&pid).is_some_and(|p| p.pos.distance(worker.pos) <= RESCUE_REACH + STILL)
+                    && self.players.get(&pid).is_some_and(|p| self.beside(worker.pos, p.pos, RESCUE_REACH + STILL))
             }
         }
     }
@@ -233,6 +244,7 @@ mod tests {
     use super::*;
     use crate::net::protocol::{BTN_PRONE, ContainerKind, OP_CANCEL_USE, OP_RESCUE, OP_SELF_RESCUE, PacketKind, USE_RESCUE};
     use crate::sim::DamageKind;
+    use crate::world_physics::{BuildPieceKind, ReplicatedStructure};
     use std::net::SocketAddr;
 
     const DT: f32 = 1.0 / 30.0;
@@ -339,6 +351,30 @@ mod tests {
         let player = &world.players[&pid];
         assert!(player.downed.is_none());
         assert_eq!(player.inventory.amount(DEFIBRILLATOR_ID), 0);
+    }
+
+    #[test]
+    fn a_wall_stops_a_rescue_and_a_door_that_shuts_breaks_it_off() {
+        let (mut world, (_, pid), (helper, other)) = pair();
+        let at = world.players[&other].pos;
+        world.players.get_mut(&pid).unwrap().pos = at + Vec3::Z * 2.0;
+        shoot(&mut world, other, pid, 10_000);
+        let part = |kind| ReplicatedStructure::shape(kind, at + Vec3::Z, 0);
+        let revival = |world: &ServerWorld| world.players[&pid].downed.and_then(|downed| downed.revival).is_some();
+        for kind in [BuildPieceKind::Wall, BuildPieceKind::Door] {
+            world.structures = vec![part(kind)];
+            world.apply_world_op(&helper, OP_RESCUE, u32::from(pid), 0, 0, [0.0; 3]);
+            assert!(!revival(&world), "{kind:?}");
+        }
+        let mut door = part(BuildPieceKind::Door);
+        door.is_open = true;
+        world.structures = vec![door];
+        world.apply_world_op(&helper, OP_RESCUE, u32::from(pid), 0, 0, [0.0; 3]);
+        run(&mut world, 1.0);
+        assert!(revival(&world));
+        world.structures[0].is_open = false;
+        run(&mut world, 0.1);
+        assert!(!revival(&world));
     }
 
     #[test]

@@ -29,8 +29,7 @@ use crate::sim::tables::GameTables;
 use crate::world_physics::{
     BASE_MAP_ID, LootDropKind, NodeField, ReplicatedEnemy,
     ReplicatedLootDrop, ReplicatedResourceNode, ReplicatedStructure,
-    TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies, generate_default_loot_drops,
-    generate_default_resource_nodes, is_installed_playable_map, map_world_spec, remove_barred_nodes,
+    TerrainColliderGrid, WATER_SWIM_DEPTH, generate_default_enemies,    generate_default_resource_nodes, is_installed_playable_map, map_world_spec, remove_barred_nodes,
 };
 #[cfg(test)]
 use crate::world_physics::{BuildPieceKind, EnemyKind, ResourceNodeKind};
@@ -326,7 +325,7 @@ impl ServerWorld {
         let terrain = TerrainColliderGrid::load_for_map(map_id);
         let nodes = NodeField::from(generate_default_resource_nodes(&terrain));
         let enemies = generate_default_enemies(&terrain);
-        let loot_drops = generate_default_loot_drops(&terrain);
+        let loot_drops = Vec::new();
         let vehicles = crate::world_physics::generate_default_vehicles(&terrain);
         let battle_level_thresholds = load_battle_level_thresholds();
         let tables = GameTables::shared();
@@ -787,7 +786,7 @@ impl ServerWorld {
             self.terrain = TerrainColliderGrid::load_for_map(target_map);
             self.nodes = generate_default_resource_nodes(&self.terrain).into();
             self.enemies = generate_default_enemies(&self.terrain);
-            self.loot_drops = generate_default_loot_drops(&self.terrain);
+            self.loot_drops = Vec::new();
             self.airdrop_in = AIRDROP_INTERVAL_SECS;
             self.vehicles = crate::world_physics::generate_default_vehicles(&self.terrain);
             self.structures.clear();
@@ -3088,6 +3087,21 @@ fn super_ore_node(dto: &super::protocol::NetStructureDto) -> Option<ReplicatedRe
 }
 
 #[cfg(test)]
+impl ServerWorld {
+    /// Brings out a jeep, a tank and a gunship ten metres apart, for the tests of vehicles: a
+    /// new world has none on land.
+    pub(crate) fn park_test_vehicles(&mut self) {
+        use crate::world_physics::VehicleKind;
+        for (i, kind) in [VehicleKind::OffroadJeep, VehicleKind::ArmoredTank, VehicleKind::GunshipHeli].into_iter().enumerate() {
+            self.gm_spawn_vehicle(kind.vehicle_cfg_id());
+            let vehicle = self.vehicles.last_mut().expect("the row has a model");
+            vehicle.pos.x += 10.0 * i as f32;
+            vehicle.pos.y = self.terrain.ground_y(vehicle.pos.x, vehicle.pos.z).max(self.terrain.sea_level_y + 0.35);
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::world_physics::{BASE_SPOT, BEGINNER_ISLAND_MAP_ID};
@@ -3838,7 +3852,7 @@ mod tests {
         swing(&mut world);
         assert_eq!(world.nodes[0].hp, after);
         world.tick += 16;
-        world.vehicles = crate::world_physics::generate_default_vehicles(&world.terrain);
+        world.park_test_vehicles();
         world.vehicles[0].driver_id = pid;
         swing(&mut world);
         assert_eq!(world.nodes[0].hp, after);
@@ -4027,6 +4041,7 @@ mod tests {
         world.terrain = TerrainColliderGrid::default();
         world.structures.clear();
         world.enemies.clear();
+        world.park_test_vehicles();
         let car = world.vehicles.iter_mut().find(|car| car.kind == VehicleKind::OffroadJeep).unwrap();
         car.pos = Vec3::Y * world.terrain.seafloor_y(0.0, 0.0);
         car.driver_id = player_id;
@@ -4055,6 +4070,7 @@ mod tests {
     #[test]
     fn leaving_an_airborne_vehicle_preserves_height_and_velocity() {
         let (mut world, address, player_id) = world_with_player();
+        world.park_test_vehicles();
         let car = &mut world.vehicles[0];
         car.driver_id = player_id;
         car.pos.y += 30.0;
@@ -5828,6 +5844,7 @@ mod tests {
         let victim = world.players.get_mut(&victim_id).unwrap();
         victim.velocity = Vec3::new(1.0, 2.0, 3.0);
         victim.hp = 1;
+        world.park_test_vehicles();
         let car = world.vehicles.iter_mut().find(|v| v.kind.exposes_driver_visual()).unwrap();
         car.driver_id = victim_id;
         let car_id = car.id;
@@ -5864,6 +5881,7 @@ mod tests {
             .unwrap();
         let player_pos = world.players[&pid].pos;
         lone_enemy(&mut world, EnemyKind::Infected, player_pos + Vec3::X, 120);
+        world.park_test_vehicles();
         world.vehicles[0].driver_id = pid;
         let player = world.players.get_mut(&pid).unwrap();
         player.max_hp = 130;
@@ -5886,6 +5904,7 @@ mod tests {
         let driver_id = world
             .accept_or_reject_client(driver_address, "Account_B".to_owned())
             .unwrap();
+        world.park_test_vehicles();
         let (car_id, car_pos) = (world.vehicles[0].id, world.vehicles[0].pos);
         let hit = |world: &mut ServerWorld, damage: u16| {
             world.damage_vehicle(DamageSource::new(DamageKind::Gun, pid), car_id, damage);
@@ -5925,6 +5944,7 @@ mod tests {
         use crate::world_physics::VehicleKind;
         fn check(world: &ServerWorld, from: &str) {
             assert!(!world.vehicles.is_empty(), "{from}");
+            assert!(from == "a GM spawn" || world.vehicles.iter().all(|v| v.kind.is_watercraft()), "{from}");
             for v in &world.vehicles {
                 let row = world.tables.vehicles.iter().find(|row| row.id == v.cfg_id).unwrap();
                 assert_eq!(
@@ -5936,9 +5956,10 @@ mod tests {
             }
         }
         let (mut world, _, _) = world_with_player();
-        check(&world, "a new world");
+        assert!(world.vehicles.is_empty() && world.loot_drops.is_empty(), "nothing lies or stands at the spawn");
         world.configure_battle_session(6, BattleModeRules::default());
         check(&world, "a map switch");
+        assert!(world.loot_drops.is_empty());
         world.vehicles.clear();
         world.gm_spawn_vehicle(VehicleKind::ArmoredTank.vehicle_cfg_id());
         check(&world, "a GM spawn");
@@ -6027,6 +6048,7 @@ mod tests {
         use crate::net::protocol::OP_REPAIR_VEHICLE;
         use crate::world_physics::VehicleKind;
         let (mut world, address, pid) = world_with_player();
+        world.park_test_vehicles();
         let car = world.vehicles.iter().position(|v| v.kind == VehicleKind::OffroadJeep).unwrap();
         let other = world.vehicles.iter().position(|v| v.kind == VehicleKind::ArmoredTank).unwrap();
         let car_id = u32::from(world.vehicles[car].id);
@@ -6078,25 +6100,150 @@ mod tests {
         assert_eq!(stock(&world), [150, 120, 18, 17]);
     }
 
+    /// A player who stands on nothing in an empty world, with no map walls in the way.
+    fn bare_world() -> (ServerWorld, SocketAddr, u16) {
+        let (mut world, address, pid) = world_with_player();
+        world.terrain = TerrainColliderGrid::default();
+        world.structures.clear();
+        let player = world.players.get_mut(&pid).unwrap();
+        (player.pos, player.grounded) = (Vec3::Y * 20.0, true);
+        (world, address, pid)
+    }
+
     #[test]
-    fn a_door_toggles_for_anybody_from_anywhere_and_other_pieces_do_not() {
-        use crate::net::protocol::OP_TOGGLE_DOOR;
-        let (mut world, address, _) = world_with_player();
-        let far = Vec3::splat(900.0);
-        world.structures = vec![
-            structure(1, 999, BuildPieceKind::Door, 1, far),
-            structure(2, 999, BuildPieceKind::DoubleDoor, 1, far),
-            structure(3, 999, BuildPieceKind::Wall, 1, far),
-        ];
-        let open = |world: &ServerWorld| world.structures.iter().map(|s| s.is_open).collect::<Vec<_>>();
-        for id in [1, 2, 3] {
-            world.apply_world_op(&address, OP_TOGGLE_DOOR, id, 0, 0, [0.0; 3]);
+    fn only_its_living_builder_who_gets_at_it_works_a_door() {
+        use crate::net::protocol::{NOTICE_NOT_YOUR_DOOR, OP_TOGGLE_DOOR};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        let door = |owner, metres| structure(1, owner, BuildPieceKind::Door, 1, at + Vec3::Z * metres);
+        let toggle = |world: &mut ServerWorld| {
+            world.apply_world_op(&address, OP_TOGGLE_DOOR, 1, 0, 0, [0.0; 3]);
+            world.structures.iter().find(|s| s.id == 1).unwrap().is_open
+        };
+        // Its builder opens and shuts it, also in its frame, and a double door.
+        for kind in [BuildPieceKind::Door, BuildPieceKind::DoubleDoor] {
+            let mut part = door(pid, 3.0);
+            part.kind = kind;
+            world.structures = vec![part, structure(2, pid, BuildPieceKind::DoorFrame, 1, at + Vec3::Z * 3.0)];
+            assert!(toggle(&mut world), "{kind:?}");
+            assert!(!toggle(&mut world), "{kind:?}");
         }
-        assert_eq!(open(&world), [true, true, false]);
-        for id in [1, 2, 3] {
-            world.apply_world_op(&address, OP_TOGGLE_DOOR, id, 0, 0, [0.0; 3]);
+        // Nobody else's, which is said.
+        world.structures = vec![door(999, 3.0)];
+        world.pending_notices.clear();
+        assert!(!toggle(&mut world));
+        assert_eq!(world.pending_notices, [(pid, NOTICE_NOT_YOUR_DOOR, 0)]);
+        // Not from afar, not through a wall, and not by the dead.
+        world.structures = vec![door(pid, 8.0)];
+        assert!(!toggle(&mut world));
+        world.structures = vec![door(pid, 4.0), structure(2, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 2.0)];
+        assert!(!toggle(&mut world));
+        world.structures = vec![door(pid, 3.0)];
+        world.players.get_mut(&pid).unwrap().hp = 0;
+        assert!(!toggle(&mut world));
+        // Nothing but a door opens.
+        world.players.get_mut(&pid).unwrap().hp = 100;
+        world.structures = vec![structure(1, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 3.0)];
+        assert!(!toggle(&mut world));
+    }
+
+    #[test]
+    fn a_part_is_not_put_out_of_reach() {
+        use crate::net::protocol::{NOTICE_CANNOT_PLACE, OP_PLACE_BUILD};
+        let (mut world, address, pid) = bare_world();
+        set_items(&mut world, pid, WOOD_ITEM_ID, 500);
+        let at = world.players[&pid].pos;
+        let place = |world: &mut ServerWorld, pos: Vec3| {
+            let arg = part_id(BuildPieceKind::Wall, 1);
+            let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg, pos: pos.to_array() };
+            world.apply_world_request(&address, request);
+            world.structures.len()
+        };
+        for pos in [at + Vec3::Z * 24.1, at + Vec3::Z * 900.0, at + Vec3::Y * 40.0, Vec3::splat(f32::NAN)] {
+            world.pending_notices.clear();
+            assert_eq!(place(&mut world, pos), 0, "{pos}");
+            assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)], "{pos}");
+            assert_eq!(held(&world, pid, WOOD_ITEM_ID), 500);
         }
-        assert_eq!(open(&world), [false, false, false]);
+        assert_eq!(place(&mut world, at + Vec3::Z * 22.0), 1);
+    }
+
+    #[test]
+    fn nothing_is_upgraded_repaired_or_demolished_through_a_wall() {
+        use crate::net::protocol::{OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_UPGRADE_BUILD};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        for item in [WOOD_ITEM_ID, STONE_ITEM_ID, IRON_ITEM_ID] {
+            set_items(&mut world, pid, item, 2000);
+        }
+        // What of the part behind the screen was changed: its tier, HP and whether it stands.
+        let worked = |world: &mut ServerWorld, screen: Option<ReplicatedStructure>, op: u8| {
+            let mut part = structure(1, pid, BuildPieceKind::Wall, 1, at + Vec3::Z * 4.0);
+            part.hp = 10;
+            world.structures = [Some(part), screen].into_iter().flatten().collect();
+            world.apply_world_op(&address, op, 1, 0, 0, [0.0; 3]);
+            world.structures.iter().find(|s| s.id == 1).map(|s| (s.tier, s.hp))
+        };
+        let screen = |kind, offset: Vec3| Some(structure(2, 999, kind, 1, at + Vec3::Z * 2.0 + offset));
+        for op in [OP_UPGRADE_BUILD, OP_REPAIR_BUILD, OP_DEMOLISH_BUILD] {
+            let before = world.players[&pid].inventory.counts().clone();
+            assert_eq!(worked(&mut world, screen(BuildPieceKind::Wall, Vec3::ZERO), op), Some((1, 10)), "op {op}");
+            assert_eq!(*world.players[&pid].inventory.counts(), before, "op {op}");
+            // In the open, over a fence and through a doorway it is.
+            for way in [None, screen(BuildPieceKind::Fence, Vec3::ZERO), screen(BuildPieceKind::DoorFrame, Vec3::ZERO)] {
+                assert_ne!(worked(&mut world, way.clone(), op), Some((1, 10)), "op {op} past {way:?}");
+            }
+        }
+        // A foundation from on top of it, and from the ground beside.
+        for feet in [at, at + Vec3::new(3.5, -1.5, 0.0)] {
+            world.players.get_mut(&pid).unwrap().pos = feet;
+            let mut found = structure(1, pid, BuildPieceKind::Foundation, 1, at - Vec3::Y * 2.0);
+            found.hp = 10;
+            world.structures = vec![found];
+            world.apply_world_op(&address, OP_REPAIR_BUILD, 1, 0, 0, [0.0; 3]);
+            assert_eq!(world.structures[0].hp, world.structures[0].max_hp, "from {feet}");
+        }
+        // The dead work nothing.
+        world.players.get_mut(&pid).unwrap().pos = at;
+        world.players.get_mut(&pid).unwrap().hp = 0;
+        for op in [OP_UPGRADE_BUILD, OP_REPAIR_BUILD, OP_DEMOLISH_BUILD] {
+            assert_eq!(worked(&mut world, None, op), Some((1, 10)), "op {op}");
+        }
+    }
+
+    #[test]
+    fn a_shot_goes_through_an_open_door_and_a_doorway_and_not_through_their_wood() {
+        let (mut world, address, pid) = gunner_world(AKM);
+        let feet = world.players[&pid].pos;
+        // Whether a shot at an infected 10 m off along `way` counts, past the parts.
+        let mut hits = |way: Vec3, parts: Vec<ReplicatedStructure>| {
+            let at = feet + way * 10.0;
+            let (mut fresh, _, _) = gunner_world(AKM);
+            world.enemies = std::mem::take(&mut fresh.enemies);
+            let enemy = lone_enemy(&mut world, EnemyKind::Infected, at, 1000);
+            world.structures = parts;
+            fire(&mut world, &address, AKM);
+            hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
+            world.enemies[0].hp < 1000
+        };
+        for (way, rot_steps) in [(Vec3::Z, 0), (Vec3::X, 1), (Vec3::NEG_Z, 2), (Vec3::NEG_X, 3)] {
+            let part = |id, kind, aside: f32| {
+                let across = Vec3::new(way.z, 0.0, -way.x);
+                let mut part = structure(id, pid, kind, 1, feet + way * 5.0 + across * aside);
+                part.rot_steps = rot_steps;
+                part
+            };
+            let frame = part(2, BuildPieceKind::DoorFrame, 0.0);
+            assert!(hits(way, vec![frame.clone()]), "doorway {rot_steps}");
+            assert!(!hits(way, vec![part(2, BuildPieceKind::DoorFrame, 1.4)]), "side of the frame {rot_steps}");
+            assert!(!hits(way, vec![part(2, BuildPieceKind::DoorFrame, -1.4)]), "other side {rot_steps}");
+            for kind in [BuildPieceKind::Door, BuildPieceKind::DoubleDoor] {
+                let mut door = part(1, kind, 0.0);
+                assert!(!hits(way, vec![frame.clone(), door.clone()]), "shut {kind:?} {rot_steps}");
+                door.is_open = true;
+                assert!(hits(way, vec![frame.clone(), door]), "open {kind:?} {rot_steps}");
+            }
+        }
     }
 
     #[test]
@@ -6158,6 +6305,7 @@ mod tests {
         use crate::net::protocol::OP_UPGRADE_BUILD;
         let (mut world, address, pid) = world_with_player();
         set_items(&mut world, pid, 50030, 300);
+        world.terrain = TerrainColliderGrid::default();
         let at = world.players[&pid].pos;
         for (metres, hp, tier) in [(14.1, 100, 1), (3000.0, 100, 1), (2.0, 0, 1), (13.9, 1, 2)] {
             world.players.get_mut(&pid).unwrap().hp = hp;
@@ -6539,11 +6687,8 @@ mod tests {
 
     /// A jeep standing at `at`.
     fn lone_vehicle(world: &mut ServerWorld, at: Vec3) -> u16 {
-        let mut car = crate::world_physics::generate_default_vehicles(&TerrainColliderGrid::default())
-            .into_iter()
-            .find(|car| car.kind == crate::world_physics::VehicleKind::OffroadJeep)
-            .unwrap();
-        car.pos = at;
+        let row = crate::world_physics::VehicleKind::OffroadJeep.vehicle_cfg_id();
+        let mut car = crate::world_physics::ReplicatedVehicle::spawn(&world.tables, 1, row, at, 0.0).unwrap();
         car.driver_id = 0;
         let id = car.id;
         world.vehicles = vec![car];
@@ -6916,6 +7061,7 @@ mod tests {
         world.apply_world_request(&address, request);
         assert_eq!(world.structure_skins[&1], 798_540_060);
 
+        world.park_test_vehicles();
         world.vehicles.truncate(1);
         world.vehicles[0].pos = at;
         let id = u32::from(world.vehicles[0].id);

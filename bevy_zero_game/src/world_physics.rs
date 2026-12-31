@@ -20,7 +20,7 @@ use crate::monster_controller::{MonsterSpec, monster_hp};
 use crate::scene_objects::{MapSceneObjectsDb, SceneObjectInstance};
 use crate::sim::MAX_RESPAWN_RADIUS;
 use crate::sim::loot::{
-    FLARE_LOW_SUPPLY_BOX, LootRng, SUPER_AIRDROP_BOX, airdrop_crate, field_sack,
+    LootRng,
 };
 use crate::sim::ids::{MonsterRef, enemy_from_ref, monster_ref, vehicle_chassis};
 use crate::sim::monsters::patrol_circle;
@@ -30,7 +30,7 @@ pub mod scene_collision;
 use scene_collision::SceneCollider;
 mod vehicle_contact;
 use vehicle_contact::{
-    Handling, deflect_along_obstacle, parking_site, slide_at_edge, wheel_support,
+    Handling, deflect_along_obstacle, slide_at_edge, wheel_support,
 };
 
 pub const INSTALLED_PLAYABLE_MAP_IDS: [i32; 6] = [1, 2, 3, 4, 5, 6];
@@ -431,7 +431,7 @@ impl ReplicatedStructure {
                 // Keep side pillars solid while allowing center doorway passage.
                 let inv = Quat::from_rotation_y(-self.yaw_radians());
                 let local = inv * (Vec3::new(feet.x, 0.0, feet.z) - Vec3::new(self.pos.x, 0.0, self.pos.z));
-                local.x.abs() > 0.72
+                local.x.abs() > DOORWAY_HALF
             }
             BuildPieceKind::Wall
             | BuildPieceKind::HalfWall
@@ -452,21 +452,35 @@ impl ReplicatedStructure {
             && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < PLAYER_RADIUS * PLAYER_RADIUS
     }
 
-    /// Whether the part is between a hand at `from` and `to`, within `reach` of the hand.
-    fn screens(&self, from: Vec3, to: Vec3, reach: f32) -> bool {
+    /// Where a ray from `origin` along `dir` first meets what is solid of the part: nothing of
+    /// an open door, and of a doorframe its two sides.
+    pub fn ray_hit(&self, origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
         let (min, max) = self.world_aabb();
-        let crossed = ray_aabb_intersect(from, (to - from).normalize_or_zero(), min, max).is_some_and(|(t, _)| t <= reach);
+        match self.kind {
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor if self.is_open => None,
+            BuildPieceKind::DoorFrame => {
+                // The doorway is cut out of the width, which an odd turn lays along z.
+                let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+                let (mut low_max, mut high_min) = (max, min);
+                low_max[across] = self.pos[across] - DOORWAY_HALF;
+                high_min[across] = self.pos[across] + DOORWAY_HALF;
+                [(min, low_max), (high_min, max)]
+                    .into_iter()
+                    .filter_map(|(min, max)| ray_aabb_intersect(origin, dir, min, max))
+                    .min_by(|a, b| a.0.total_cmp(&b.0))
+            }
+            _ => ray_aabb_intersect(origin, dir, min, max),
+        }
+    }
+
+    /// Whether the part is between a hand at `from` and `to`, within `reach` of the hand.
+    pub(crate) fn screens(&self, from: Vec3, to: Vec3, reach: f32) -> bool {
+        let crossed = self.ray_hit(from, (to - from).normalize_or_zero()).is_some_and(|(t, _)| t <= reach);
         crossed
             && match self.kind {
-                BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
-                // Its doorway is open, its sides are not.
-                BuildPieceKind::DoorFrame => {
-                    let inv = Quat::from_rotation_y(-self.yaw_radians());
-                    let (a, b) = (inv * (from - self.pos), inv * (to - self.pos));
-                    a.z * b.z <= 0.0 && a.lerp(b, a.z / (a.z - b.z)).x.abs() > 0.72
-                }
                 // One stands and lies on these, inside their boxes.
                 BuildPieceKind::Ramp | BuildPieceKind::LStairs | BuildPieceKind::SlopedRoof => {
+                    let (min, max) = self.world_aabb();
                     [from, to].into_iter().all(|end| end.clamp(min, max) != end)
                 }
                 _ => true,
@@ -1787,6 +1801,8 @@ pub fn reach_is_clear<'a>(
 // A player's jump and fall, and his speed in water (m/s, m/s2): the original's
 // client (CrouchState, FallState, SwimState) and its Unity gravity.
 pub const PLAYER_RADIUS: f32 = 0.42;
+/// [designed] Half the width of the way through a doorframe.
+const DOORWAY_HALF: f32 = 0.72;
 pub const PLAYER_JUMP_SPEED: f32 = 5.0;
 pub const PLAYER_GRAVITY: f32 = 9.81;
 /// [DESIGNED] from FallState's "gravity x40": the pull a falling player gets on top of gravity.
@@ -1972,8 +1988,7 @@ pub fn raycast_world<'a>(
     );
 
     for st in structures {
-        let (bmin, bmax) = st.world_aabb();
-        if let Some((t, normal)) = ray_aabb_intersect(origin, dir_n, bmin, bmax)
+        if let Some((t, normal)) = st.ray_hit(origin, dir_n)
             && t > 0.05
             && t <= max_dist
             && best.is_none_or(|b| t < b.dist)
@@ -2049,6 +2064,50 @@ pub fn raycast_world<'a>(
     }
 
     best
+}
+
+/// [designed] What the crosshair works in a doorway, given `hit`, what its ray met past the
+/// openings: the door, open or shut, so that an open one can be shut again, or the frame, so that
+/// a door can be put into an empty one. A player, monster or vehicle seen through the doorway
+/// stays, and a tree or ore only one close behind it.
+pub fn doorway_aim(
+    structures: &[ReplicatedStructure],
+    ray: Ray3d,
+    hit: Option<WorldRayHit>,
+    max_dist: f32,
+) -> Option<WorldRayHit> {
+    /// How far behind a doorway a tree or ore is still the thing aimed at.
+    const NODE_DEPTH: f32 = 2.5;
+    if hit.is_some_and(|hit| matches!(hit.target, WorldHitTarget::Enemy(_) | WorldHitTarget::Player(_) | WorldHitTarget::Vehicle(_))) {
+        return hit;
+    }
+    let reach = hit.map_or(max_dist, |hit| hit.dist);
+    let mut doorway: Option<(bool, WorldRayHit)> = None;
+    for st in structures {
+        let door = matches!(st.kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor);
+        if !door && st.kind != BuildPieceKind::DoorFrame {
+            continue;
+        }
+        let (min, max) = st.world_aabb();
+        let Some((dist, normal)) = ray_aabb_intersect(ray.origin, *ray.direction, min, max) else {
+            continue;
+        };
+        // A door stands a little behind the face of its frame.
+        let behind = if door { 0.1 } else { 0.0 };
+        if dist > 0.05
+            && dist <= reach + behind
+            && doorway.is_none_or(|(best_door, best)| (door, -dist) > (best_door, -best.dist))
+        {
+            let target = WorldHitTarget::Structure(st.id);
+            doorway = Some((door, WorldRayHit { dist, point: ray.get_point(dist), normal, target }));
+        }
+    }
+    if let Some(node) = hit.filter(|hit| matches!(hit.target, WorldHitTarget::ResourceNode(_)))
+        && doorway.is_some_and(|(_, met)| node.dist - met.dist <= NODE_DEPTH)
+    {
+        return Some(node);
+    }
+    doorway.map(|(_, met)| met).or(hit)
 }
 
 /// Computes snapped world placement transform `(pos, rot_steps)` for a building ghost preview.
@@ -3231,35 +3290,12 @@ pub fn chassis_model_stem(kind: VehicleKind) -> String {
     row.map_or_else(String::new, |row| model_stem(&row.ab_path).to_owned())
 }
 
-/// Deterministic Phase 5 island land/air vehicles placed on clear roads and plateaus around `terrain.spawn_xz`
-/// (plus deep-water harbor boats on archipelago/coastal maps `3`, `5`, and `6`).
+/// [designed] The boats moored in deep water off the coastal maps. No vehicle stands on land
+/// until somebody brings one out.
 pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<ReplicatedVehicle> {
-    let hub = terrain.spawn_xz;
     let sea_y = terrain.sea_level_y;
-    let land_offsets: &[(f32, f32, f32, VehicleKind)] = &[
-        (-13.5, -10.5, 0.55, VehicleKind::OffroadJeep),
-        (22.0, -21.0, -0.65, VehicleKind::ArmoredTank),
-        (-14.0, 22.0, 0.72, VehicleKind::GunshipHeli),
-        (10.0, -22.0, -0.85, VehicleKind::CustomShopTank),
-        (4.5, -15.5, 0.35, VehicleKind::CargoTruck),
-        (-6.5, -13.0, 0.45, VehicleKind::HuracanSportsCar),
-    ];
-    let mut vehicles = Vec::with_capacity(land_offsets.len() + 2);
+    let mut vehicles = Vec::new();
     let tables = GameTables::shared();
-    // [designed] The base has no free tank or helicopter.
-    let free = |kind: VehicleKind| {
-        terrain.map_id != BASE_MAP_ID
-            || matches!(kind, VehicleKind::OffroadJeep | VehicleKind::CargoTruck | VehicleKind::HuracanSportsCar)
-    };
-    for (idx, &(dx, dz, yaw, kind)) in land_offsets.iter().filter(|(.., kind)| free(*kind)).enumerate() {
-        let x = hub.x + dx;
-        let z = hub.y + dz;
-        let pos = if terrain.triangle_count() == 0 {
-            Vec3::new(x, sea_y + 0.35, z)
-        } else if let Some(pos) = parking_site(terrain, kind, Vec2::new(x, z), yaw, &vehicles) { pos } else { continue };
-        vehicles.extend(ReplicatedVehicle::spawn(&tables, (idx + 1) as u16, kind.vehicle_cfg_id(), pos, yaw));
-    }
-    // On coastal harbor & archipelago maps (3, 5, 6), moor Speedboat & Coastal Boat strictly in verified deep water.
     let water_moorings: &[(f32, f32, f32, VehicleKind)] = match terrain.map_id {
         2 => &[(-5240., 2560., 0.2, VehicleKind::Speedboat), (-5260., 2560., 0.4, VehicleKind::WoodenBoat)],
         4 => &[(-1630., 1030., 0.2, VehicleKind::Speedboat), (-1650., 1030., 0.4, VehicleKind::WoodenBoat)],
@@ -3279,8 +3315,7 @@ pub fn generate_default_vehicles(terrain: &TerrainColliderGrid) -> Vec<Replicate
     };
     for &(wx, wz, yaw, kind) in water_moorings {
         if !terrain.chunk_bounds.is_empty() && terrain.seafloor_y(wx, wz) < sea_y - 0.8 {
-            // Not the count: a land vehicle without a parking place leaves a gap.
-            let next_id = vehicles.iter().map(|vehicle: &ReplicatedVehicle| vehicle.id).max().unwrap_or(0) + 1;
+            let next_id = vehicles.len() as u16 + 1;
             let pos = Vec3::new(wx, sea_y - 0.12, wz);
             vehicles.extend(ReplicatedVehicle::spawn(&tables, next_id, kind.vehicle_cfg_id(), pos, yaw));
         }
@@ -3792,62 +3827,20 @@ pub fn resolve_world_or_vehicle_hit(
     }
 }
 
-struct LootDropPreset {
-    x: f32,
-    z: f32,
-    /// The `cfg.AirDropBoxCfg` row of a crate, 0 for the sack of field supplies.
-    box_id: i32,
-}
+/// [designed] Where a plane may drop its crate, as offsets from the hub.
+const AIRDROP_SPOTS: [Vec2; 4] =
+    [Vec2::new(-18.0, -14.0), Vec2::new(20.0, 18.0), Vec2::new(-42.0, 30.0), Vec2::new(46.0, -32.0)];
 
-/// [designed] The sack of field supplies and the three landmark crates, as offsets
-/// from the hub.
-const LANDMARK_SPOTS: [LootDropPreset; 4] = [
-    LootDropPreset { x: -18.0, z: -14.0, box_id: 0 },
-    LootDropPreset { x: 20.0, z: 18.0, box_id: FLARE_LOW_SUPPLY_BOX },
-    LootDropPreset { x: -42.0, z: 30.0, box_id: SUPER_AIRDROP_BOX },
-    LootDropPreset { x: 46.0, z: -32.0, box_id: SUPER_AIRDROP_BOX },
-];
-
-/// Where a plane may drop its crate: the landmark spots on dry land.
+/// Where a plane may drop its crate: the spots on dry land.
 pub fn airdrop_spots(terrain: &TerrainColliderGrid) -> Vec<Vec3> {
-    LANDMARK_SPOTS
+    AIRDROP_SPOTS
         .iter()
-        .filter_map(|spot| {
-            let at = terrain.spawn_xz + Vec2::new(spot.x, spot.z);
+        .filter_map(|&spot| {
+            let at = terrain.spawn_xz + spot;
             let y = terrain.ground_y(at.x, at.y);
             (y >= terrain.sea_level_y + 0.2).then_some(Vec3::new(at.x, y, at.y))
         })
         .collect()
-}
-
-/// Deterministic Phase 4 initial field supply / airdrop boxes placed on landmarks.
-pub fn generate_default_loot_drops(terrain: &TerrainColliderGrid) -> Vec<ReplicatedLootDrop> {
-    // [designed] No free supplies lie on the base.
-    if terrain.map_id == BASE_MAP_ID {
-        return Vec::new();
-    }
-    let tables = GameTables::shared();
-    let mut drops = Vec::new();
-    for (idx, spot) in LANDMARK_SPOTS.iter().enumerate() {
-        let px = terrain.spawn_xz.x + spot.x;
-        let pz = terrain.spawn_xz.y + spot.z;
-        let y = terrain.ground_y(px, pz);
-        if y < terrain.sea_level_y + 0.2 {
-            continue;
-        }
-        let pos = Vec3::new(px, y, pz);
-        let mut drop = if spot.box_id == 0 {
-            field_sack(pos)
-        } else {
-            let Some(row) = tables.air_drop_boxes.iter().find(|row| row.id == spot.box_id) else {
-                continue;
-            };
-            airdrop_crate(row, pos)
-        };
-        drop.id = (idx + 1) as u16;
-        drops.push(drop);
-    }
-    drops
 }
 
 const TERRAIN_CACHE_MAGIC: &[u8; 8] = b"DZTC0003";
@@ -4950,9 +4943,7 @@ mod tests {
         assert_eq!(tank.kind.damaged_glb_stem(), Some("npc_boss_1_posun"));
         assert!(tank.kind.is_world_boss());
 
-        let vehicles = generate_default_vehicles(&grid);
-        assert!(vehicles.iter().any(|v| v.kind == VehicleKind::CustomShopTank));
-        assert!(!vehicles.iter().any(|v| v.kind.is_watercraft()));
+        assert!(generate_default_vehicles(&grid).is_empty(), "map 1 has no water to moor in");
     }
 
     #[test]
@@ -4981,11 +4972,8 @@ mod tests {
                 grid.sea_level_y
             );
             let vehicles = generate_default_vehicles(&grid);
-            assert!(vehicles.iter().any(|v| v.kind == VehicleKind::HuracanSportsCar));
-            assert_eq!(vehicles.iter().any(|v| v.kind == VehicleKind::GunshipHeli), map_id != BASE_MAP_ID);
-            if map_id == 1 {
-                assert!(!vehicles.iter().any(|v| v.kind.is_watercraft()));
-            } else {
+            assert!(vehicles.iter().all(|v| v.kind.is_watercraft()), "map {map_id}: nothing stands on land");
+            if map_id != 1 {
                 assert!(
                     vehicles.iter().any(|v| v.kind == VehicleKind::Speedboat),
                     "coastal/archipelago map {map_id} must moor a deep-water Speedboat"
@@ -5006,7 +4994,7 @@ mod tests {
     }
 
     #[test]
-    fn the_base_map_has_its_own_monsters_vehicles_and_no_free_supplies() {
+    fn the_base_map_has_its_own_monsters_and_boats_and_no_free_vehicles() {
         let grid = TerrainColliderGrid::load_for_map(BASE_MAP_ID);
         let ground = grid.ground_y(BASE_SPOT.x, BASE_SPOT.y);
         assert!((ground - 50.7).abs() < 1.0, "base spot ground {ground}");
@@ -5027,15 +5015,8 @@ mod tests {
         let kinds: Vec<_> = vehicles.iter().map(|vehicle| (vehicle.id, vehicle.kind)).collect();
         assert_eq!(
             kinds,
-            [
-                (1, VehicleKind::OffroadJeep),
-                (2, VehicleKind::CargoTruck),
-                (3, VehicleKind::HuracanSportsCar),
-                (4, VehicleKind::Speedboat),
-                (5, VehicleKind::WoodenBoat),
-            ]
+            [(1, VehicleKind::Speedboat), (2, VehicleKind::WoodenBoat)]
         );
-        assert!(generate_default_loot_drops(&grid).is_empty());
         let nodes = generate_default_resource_nodes(&grid);
         assert!(!nodes.is_empty());
         // Only the trees the map itself has stand by the base spot.
@@ -5563,6 +5544,39 @@ mod tests {
         assert!(stopped.x < -2.5, "walked into the mirrored rock: {stopped}");
         let out = wander(&grid, Vec3::ZERO, Vec2::X, 5.0, None, 60, |_, _| {});
         assert!(out.x > 3.5, "shut inside the mirrored rock: {out}");
+    }
+
+    #[test]
+    fn a_doorway_gives_its_door_to_the_crosshair_open_or_shut_and_an_empty_one_its_frame() {
+        let terrain = TerrainColliderGrid::default();
+        let part = |id, kind, z| ReplicatedStructure { id, ..ReplicatedStructure::shape(kind, Vec3::new(0.0, 0.0, z), 0) };
+        let ray = Ray3d::new(Vec3::Y * 1.5, Dir3::Z);
+        let aimed = |parts: &[ReplicatedStructure]| {
+            let hit = raycast_world(&terrain, parts, [], &[], &[], ray, 40.0, None);
+            doorway_aim(parts, ray, hit, 40.0).map(|hit| hit.target)
+        };
+        let (frame, wall) = (part(1, BuildPieceKind::DoorFrame, 3.0), part(3, BuildPieceKind::Wall, 7.0));
+        for open in [false, true] {
+            let mut door = part(2, BuildPieceKind::Door, 3.0);
+            door.is_open = open;
+            for parts in [vec![frame.clone(), door.clone(), wall.clone()], vec![door, frame.clone()]] {
+                assert_eq!(aimed(&parts), Some(WorldHitTarget::Structure(2)), "open {open}");
+            }
+        }
+        assert_eq!(aimed(&[frame.clone(), wall.clone()]), Some(WorldHitTarget::Structure(1)));
+        // What stands before the doorway keeps the crosshair.
+        assert_eq!(aimed(&[part(4, BuildPieceKind::Wall, 1.5), frame.clone()]), Some(WorldHitTarget::Structure(4)));
+        // And so does somebody seen through it.
+        let parts = [frame];
+        let peer = PlayerHitbox::new(9, Vec3::Z * 6.0, 0.0, false, false, false);
+        let hit = raycast_world(&terrain, &parts, [], &[], &[peer], ray, 40.0, None);
+        assert_eq!(doorway_aim(&parts, ray, hit, 40.0).map(|hit| hit.target), Some(WorldHitTarget::Player(9)));
+        // A tree close behind it is gathered through it; a far one does not keep it from being shut.
+        for (z, met) in [(4.0, WorldHitTarget::ResourceNode(5)), (12.0, WorldHitTarget::Structure(1))] {
+            let tree = ReplicatedResourceNode { id: 5, kind: ResourceNodeKind::PineTree, pos: Vec3::Z * z, yaw: 0.0, hp: 10, max_hp: 10, respawn_secs: 0.0 };
+            let hit = raycast_world(&terrain, &parts, [&tree], &[], &[], ray, 40.0, None);
+            assert_eq!(doorway_aim(&parts, ray, hit, 40.0).map(|hit| hit.target), Some(met), "tree at {z}");
+        }
     }
 
     #[test]

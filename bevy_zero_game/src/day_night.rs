@@ -33,11 +33,11 @@ pub fn settings(tick: u32, map: i32) -> AtmosSettings {
     let hour = hours(tick);
     let elapsed = f64::from(tick) / TICK_HZ;
     let phase = ((elapsed + f64::from(map) * 17.0) / 720.0).fract() as f32;
-    let storm = (1.0 - (phase - 0.62).abs() / 0.20).clamp(0.0, 1.0);
     AtmosSettings {
         hour,
         solar_hour: solar_hour(hour).rem_euclid(24.0),
-        rain: storm * storm * (3.0 - 2.0 * storm) * 0.85,
+        // No rain: the original's files have no weather [inferred].
+        rain: 0.0,
         snow: 0.0,
         wind_dir: 35.0 + 40.0 * (phase * std::f32::consts::TAU).sin(),
         sky_quality: 3,
@@ -95,7 +95,9 @@ mod tests {
             let delta = (solar_hour(hour) - solar_hour(hour - 0.001)).rem_euclid(24.0);
             assert!(delta < 0.01);
         }
-        assert_eq!(settings(0, 1).rain, 0.0);
-        assert!(settings(430 * 30, 1).rain > 0.8);
+        // Nor at the second where a storm of our own once fogged the view.
+        for seconds in 0..3600 {
+            assert_eq!(settings(seconds * 30, 1).rain, 0.0, "{seconds} s");
+        }
     }
 }

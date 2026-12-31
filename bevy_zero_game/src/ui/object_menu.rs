@@ -580,9 +580,9 @@ mod tests {
         for _ in 0..16 {
             app.update();
         }
-        let mut client = app.world_mut().resource_mut::<NetClientState>();
-        assert_eq!(client.phase, ClientLinkPhase::Connected);
-        client.send_place_build(BuildPieceKind::Foundation, 0, Vec3::new(4.2, 18.0, 4.2));
+        assert_eq!(app.world().resource::<NetClientState>().phase, ClientLinkPhase::Connected);
+        let at = app.world().resource::<NetServerHandle>().world.players.values().next().unwrap().pos;
+        app.world_mut().resource_mut::<NetClientState>().send_place_build(BuildPieceKind::Foundation, 0, at + Vec3::new(5.0, -1.25, 0.0));
         let run = |app: &mut App| (0..10).for_each(|_| app.update());
         run(&mut app);
         let standing = |app: &App| {

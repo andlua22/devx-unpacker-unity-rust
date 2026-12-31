@@ -968,7 +968,9 @@ mod tests {
     #[test]
     fn correction_preserves_render_pose_freezes_on_loss_and_resets_on_exit() {
         let terrain = TerrainColliderGrid::default();
-        let mut server = crate::world_physics::generate_default_vehicles(&terrain).into_iter().find(|vehicle| vehicle.kind.is_aircraft()).unwrap();
+        let tables = crate::sim::tables::GameTables::shared();
+        let gunship = VehicleKind::GunshipHeli.vehicle_cfg_id();
+        let mut server = ReplicatedVehicle::spawn(&tables, 1, gunship, Vec3::ZERO, 0.0).unwrap();
         server.driver_id = 1;
         server.velocity = Vec3::Z * 8.0;
         server.pos.y += 12.0;

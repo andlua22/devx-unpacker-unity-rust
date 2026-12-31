@@ -680,7 +680,6 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             .map(|path| ctx.asset_server.load(format!("{path}#Scene0")))
             .collect(),
     });
-    spawn_map_landmarks(&mut commands, &ctx.asset_server, &terrain);
     commands.insert_resource(terrain);
 
     let (sky_color, fog_color, sun_lux) = match map_spec.map_id {
@@ -901,50 +900,6 @@ fn cleanup_arena_resources(mut commands: Commands) {
     commands.remove_resource::<bevy_atmos::AtmosSettings>();
     commands.remove_resource::<ArenaSharedAssets>();
     commands.remove_resource::<TerrainColliderGrid>();
-}
-
-/// Spawns the non-drivable `project_tanke_01` scene prop tank (`sceneprefab/project_tanke_01.ab`),
-/// while all cities, harbors, airports, roads, rocks, and forests come 1-to-1 from `sceneinfo/*.oc`
-/// via [`crate::scene_objects::SceneObjectsPlugin`].
-fn spawn_map_landmarks(
-    commands: &mut Commands,
-    asset_server: &AssetServer,
-    terrain: &TerrainColliderGrid,
-) {
-    // [designed] Nothing of ours stands on the base that the player did not build.
-    if terrain.map_id == BASE_MAP_ID {
-        return;
-    }
-    let hub = terrain.spawn_xz;
-    let sea_y = terrain.sea_level_y;
-
-    // Static non-drivable `project_tanke_01` scene landmark prop (`sceneprefab/project_tanke_01.ab`),
-    // rotated upright (-90° X) and strictly lacking `SpawnedVehicleVisual` / `ReplicatedVehicle`.
-    let tank_offset = match terrain.map_id {
-        6 => Vec2::new(-32.0, -18.0),
-        _ => Vec2::new(28.5, -14.0),
-    };
-    let tx = hub.x + tank_offset.x;
-    let tz = hub.y + tank_offset.y;
-    let ty = terrain.ground_y(tx, tz).max(sea_y + 0.35);
-    let prop_tank_h: Handle<WorldAsset> = asset_server.load("models/project_tanke_01.glb#Scene0");
-    commands
-        .spawn((
-            InGameRoot,
-            DespawnOnExit(AppState::InGame),
-            Name::new("StaticProp_project_tanke_01"),
-            Visibility::default(),
-            Transform::from_xyz(tx, ty, tz)
-                .with_rotation(Quat::from_rotation_y(0.42))
-                .with_scale(Vec3::splat(0.68)),
-        ))
-        .with_children(|parent| {
-            parent.spawn((
-                InGameRoot,
-                WorldAssetRoot(prop_tank_h),
-                Transform::from_rotation(Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2)),
-            ));
-        });
 }
 
 #[derive(Component)]
@@ -1189,7 +1144,7 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_NO_ORE_FOR_DETECTOR, NOTICE_PLANT_GROWING, NOTICE_PLANT_LIMIT, NOTICE_PLANT_PLANTED,
             NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE, NOTICE_BAG_FULL,
             NOTICE_SELF_RESCUING, NOTICE_NO_PACEMAKER, NOTICE_NO_DEFIBRILLATOR, NOTICE_CANNOT_PLACE,
-            NOTICE_CANNOT_ROTATE,
+            NOTICE_CANNOT_ROTATE, NOTICE_NOT_YOUR_DOOR,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1234,6 +1189,8 @@ fn handle_ingame_hotkeys_and_actions(
             // cfg.MultiLanguageCfg: "Cannot place in this location" and "Unable to rotate".
             NOTICE_CANNOT_PLACE => Some(ctx.l10n.tr("无法放置到此位置").to_string()),
             NOTICE_CANNOT_ROTATE => Some(ctx.l10n.tr("无法旋转").to_string()),
+            // `cfg.Strings` 848, "You do not have privileges to perform this action!".
+            NOTICE_NOT_YOUR_DOOR => Some(ctx.configs.get_string(&ctx.l10n, 848, &[])),
             _ => None,
         };
         if let Some(line) = line {
@@ -1736,6 +1693,7 @@ fn handle_ingame_hotkeys_and_actions(
     );
     let hit_veh = raycast_vehicles(look_ray, 95.0, &vehicles_vec);
     let hit = crate::world_physics::resolve_world_or_vehicle_hit(hit_world, hit_veh, &vehicles_vec);
+    let hit = crate::world_physics::doorway_aim(&structures, look_ray, hit, 95.0);
 
     if !modal_open && driving_v.is_none() && let Some(hit) = hit
         && hit.point.distance_squared(player_pos + Vec3::Y) <= 12.0 * 12.0
@@ -1823,7 +1781,14 @@ fn handle_ingame_hotkeys_and_actions(
     let downed = ctx.survival.downed_secs > 0.0;
     ctx.survival.rescue_target = (!downed && driving_v.is_none())
         .then(|| nearest_peer(&ctx.client, PLAYER_ANIM_DOWNED, player_pos, RESCUE_REACH))
-        .flatten();
+        .flatten()
+        .filter(|id| {
+            let hand = crate::world_physics::hand_origin(player_pos, false, false);
+            ctx.client.visible_peers.get(id).is_some_and(|peer| {
+                let at = Vec3::from_array(peer.pos);
+                crate::world_physics::reach_is_clear(terrain, ctx.client.structures.values(), hand, at)
+            })
+        });
     if let Some(target) = ctx.survival.rescue_target
         && !modal_open
         && ctx.actions.down(11)

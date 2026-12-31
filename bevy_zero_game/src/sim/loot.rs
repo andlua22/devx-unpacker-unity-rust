@@ -75,6 +75,7 @@ pub(crate) fn node_respawn_setting() -> [f32; 2] {
 pub(crate) const SUPER_AIRDROP_BOX: i32 = 2;
 /// cfg.AirDropBoxCfg 20, 信号枪_低级物资空投: the ordinary landmark crate, a lower
 /// tier [designed choice]. Box 1, the ordinary airdrop, has an empty table.
+#[cfg(test)]
 pub(crate) const FLARE_LOW_SUPPLY_BOX: i32 = 20;
 /// [designed] The table of a world boss's crate: the monster rows have no drop field.
 const BOSS_CRATE_TABLE: i32 = 2507;

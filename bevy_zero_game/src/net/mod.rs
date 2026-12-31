@@ -473,18 +473,11 @@ mod tests {
         );
 
         // Place Foundation -> wait for WorldStateSync -> Upgrade Lv.2 -> Place Door -> Toggle Door!
+        let at = app.world().resource::<NetServerHandle>().world.players.values().next().unwrap().pos;
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
-            client.send_place_build(
-                crate::world_physics::BuildPieceKind::Foundation,
-                1,
-                Vec3::new(4.2, 18.0, 4.2),
-            );
-            client.send_place_build(
-                crate::world_physics::BuildPieceKind::Door,
-                0,
-                Vec3::new(4.2, 18.55, 6.3),
-            );
+            client.send_place_build(crate::world_physics::BuildPieceKind::Foundation, 1, at + Vec3::new(5.0, -1.25, 0.0));
+            client.send_place_build(crate::world_physics::BuildPieceKind::Door, 0, at + Vec3::Z * 3.0);
         }
         for _ in 0..10 {
             app.update();
@@ -531,10 +524,7 @@ mod tests {
             !client.enemies.is_empty(),
             "Phase 4 enemies must replicate in WorldStateSync"
         );
-        assert!(
-            !client.loot_drops.is_empty(),
-            "Phase 4 loot drops must replicate in WorldStateSync"
-        );
+        assert!(client.loot_drops.is_empty(), "no supplies lie at the spawn");
 
         // Place Auto Turret! It takes its item (cfg.BuildPart 504101).
         app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(26038, 1);
@@ -561,8 +551,9 @@ mod tests {
 
     #[test]
     fn replicates_phase5_power_grid_and_vehicle_driving_over_udp() {
-        let server = NetServerHandle::bind("127.0.0.1:0", "Phase5Loopback")
+        let mut server = NetServerHandle::bind("127.0.0.1:0", "Phase5Loopback")
             .expect("phase5 test server must bind");
+        server.world.park_test_vehicles();
         let addr = server.local_addr();
 
         let mut app = App::new();
@@ -599,9 +590,10 @@ mod tests {
                 .vehicles
                 .values()
                 .find(|v| v.kind == crate::world_physics::VehicleKind::OffroadJeep)
-                .expect("default island jeep must replicate in WorldStateSync");
+                .expect("the parked jeep must replicate in WorldStateSync");
             jeep.pos
         };
+        let at = app.world().resource::<NetServerHandle>().world.players.values().next().unwrap().pos;
         // Each takes its item (cfg.BuildPart 26040 and 27650).
         for item_id in [26040, 27650] {
             app.world_mut().resource_mut::<NetServerHandle>().world.gm_grant_local_item(item_id, 1);
@@ -611,12 +603,12 @@ mod tests {
             client.send_place_build(
                 crate::world_physics::BuildPieceKind::Generator,
                 0,
-                Vec3::new(0.0, 18.0, 0.0),
+                at + Vec3::X * 5.0,
             );
             client.send_place_build(
                 crate::world_physics::BuildPieceKind::ElectricTurret,
                 0,
-                Vec3::new(3.0, 18.0, 0.0),
+                at + Vec3::X * 8.0,
             );
         }
         for _ in 0..12 {
@@ -698,6 +690,7 @@ mod tests {
         let mut server = NetServerHandle::bind("127.0.0.1:0", "MasterE2E100")
             .expect("master e2e server must bind");
         server.world.set_stress_bots_enabled(true);
+        server.world.park_test_vehicles();
         assert_eq!(server.world.active_count(), MAX_PLAYERS);
         let addr = server.local_addr();
 
@@ -787,12 +780,16 @@ mod tests {
         }
 
         // Phase 1 & 2: Building + rotate + upgrade + repair + Bosses/Vehicles over UDP.
+        let at = {
+            let id = app.world().resource::<NetClientState>().local_player_id.unwrap();
+            app.world().resource::<NetServerHandle>().world.players[&id].pos
+        };
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
             client.send_place_build(
                 crate::world_physics::BuildPieceKind::Foundation,
                 0,
-                Vec3::new(0.0, 18.0, -4.0),
+                at + Vec3::new(0.0, -2.0, -5.0),
             );
             // Phase 3: Crouch + Aim + Gun flags + Reload + SpendAmmo + HitEnemy.
             client.send_input(
