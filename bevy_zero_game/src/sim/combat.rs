@@ -277,8 +277,12 @@ impl ServerWorld {
         if player.hp == 0 || player.using.is_some() || player.roll.rolling() || swimming && tool != 0
             || self.vehicles.iter().any(|vehicle| vehicle.driver_id == pid) { return; }
         let held = i32::from(player.held_item_id);
+        // No punch from a hand that holds a close weapon; in the water only the hand works.
+        let armed = !swimming
+            && (matches!(held, 51011 | 51015) || GATHER_TOOL_IDS.contains(&held))
+            && player.inventory.amount(held) > 0;
         let (reach, damage, weapon, node_hit) = match tool {
-            0 => (swing_reach(tool), 12, 0, NodeHit::Hand),
+            0 if !armed => (swing_reach(tool), 12, 0, NodeHit::Hand),
             1 if player.inventory.amount(51011) > 0 => {
                 (swing_reach(tool), self.hand_tools.axe_damage, 51011, NodeHit::Hammer)
             }
@@ -293,11 +297,17 @@ impl ServerWorld {
             }
             _ => return,
         };
-        // No sooner than the clip of the weapon lets it.
-        if player.last_swing_tick.is_some_and(|tick| self.tick.wrapping_sub(tick) < min_ticks(player.last_swing_item, weapon)) {
+        // No sooner than the clip of the latest blow lets another weapon in, nor than this
+        // weapon's own clip lets it strike again, whatever was swung in between.
+        let now = self.tick;
+        let resting = |&(item, tick): &(i32, u32), next: i32| now.wrapping_sub(tick) < min_ticks(item, next);
+        if player.swings.last().is_some_and(|latest| resting(latest, weapon))
+            || player.swings.iter().any(|blow| blow.0 == weapon && resting(blow, weapon))
+        {
             return;
         }
-        (player.last_swing_tick, player.last_swing_item) = (Some(self.tick), weapon);
+        player.swings.retain(|&(item, _)| item != weapon);
+        player.swings.push((weapon, now));
         let damage = player.roll.swing(damage);
         let origin = crate::world_physics::hand_origin(player.pos, player.prone, player.crouch);
         let peers: Vec<_> = self

@@ -121,8 +121,8 @@ pub struct ServerPlayer {
     pub is_bot: bool,
     pub last_heard_tick: u32,
     last_input_seq: Option<u32>,
-    pub(crate) last_swing_tick: Option<u32>,
-    pub(crate) last_swing_item: i32,
+    /// Each close weapon swung, with the tick of its latest blow; the latest of all is last.
+    pub(crate) swings: Vec<(i32, u32)>,
     pub gun_magazines: HashMap<i32, u16>,
     /// Gun and tick of the latest shot, for the fire interval.
     pub(crate) last_fire: Option<(i32, u32)>,
@@ -734,8 +734,7 @@ impl ServerWorld {
                 is_bot: false,
                 last_heard_tick: self.tick,
                 last_input_seq: None,
-                last_swing_tick: None,
-                last_swing_item: 0,
+                swings: Vec::new(),
                 gun_magazines: HashMap::new(),
                 last_fire: None,
                 shots: VecDeque::new(),
@@ -1121,8 +1120,7 @@ impl ServerWorld {
                     is_bot: true,
                     last_heard_tick: self.tick,
                     last_input_seq: None,
-                    last_swing_tick: None,
-                    last_swing_item: 0,
+                    swings: Vec::new(),
                     gun_magazines: HashMap::new(),
                     last_fire: None,
                     shots: VecDeque::new(),
@@ -3380,7 +3378,7 @@ mod tests {
         assert!(world.players[&pid].using.is_some());
         // The hands are full: no swing.
         world.resolve_melee(pid, 0, Vec3::Z);
-        assert_eq!(world.players[&pid].last_swing_tick, None);
+        assert!(world.players[&pid].swings.is_empty());
         // Dying ends it.
         world.respawn(pid, 14.0, 100, true, false);
         assert!(world.players[&pid].using.is_none());
@@ -3409,7 +3407,7 @@ mod tests {
         tick(&mut world, hz / 2 - 1);
         assert!((world.players[&pid].pos.x - from.x - 6.0).abs() < 0.05, "{}", world.players[&pid].pos);
         world.resolve_melee(pid, 0, Vec3::Z);
-        assert_eq!(world.players[&pid].last_swing_tick, None);
+        assert!(world.players[&pid].swings.is_empty());
         tick(&mut world, hz / 2 + 3);
         let player = &world.players[&pid];
         assert!((player.pos.x - from.x - 12.0).abs() < 0.05 && (player.pos.z - from.z).abs() < 0.01, "{}", player.pos);
@@ -3863,6 +3861,39 @@ mod tests {
         world.vehicles[0].driver_id = pid;
         swing(&mut world);
         assert_eq!(world.nodes[0].hp, after);
+    }
+
+    #[test]
+    fn another_weapon_in_between_does_not_hurry_the_hammer() {
+        use crate::net::protocol::OP_MELEE_SWING;
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, 51011, 1);
+        // The blows of a minute of requests on every tick, as (hammer, fist).
+        let blows = |world: &mut ServerWorld, held: u16, tools: &[u8]| {
+            world.players.get_mut(&pid).unwrap().swings.clear();
+            world.apply_input(&address, [0.0; 2], 0.0, 0, held);
+            let mut count = (0, 0);
+            for _ in 0..60 * TICK_HZ as u32 {
+                world.tick += 1;
+                for &tool in tools {
+                    world.apply_world_op(&address, OP_MELEE_SWING, 0, tool, 0, Vec3::Z.to_array());
+                    let struck = world.players[&pid].swings.last().is_some_and(|&(_, tick)| tick == world.tick);
+                    if struck {
+                        if tool == 1 { count.0 += 1 } else { count.1 += 1 }
+                        break;
+                    }
+                }
+            }
+            count
+        };
+        let (alone, _) = blows(&mut world, 51011, &[1]);
+        assert!(alone > 30, "{alone}");
+        // No punch while the hammer is held.
+        assert_eq!(blows(&mut world, 51011, &[0]), (0, 0));
+        assert_eq!(blows(&mut world, 51011, &[0, 1]), (alone, 0));
+        // With empty hands both are sent in turn: the hammer keeps its own rest.
+        let (hammer, fist) = blows(&mut world, 0, &[0, 1]);
+        assert!(hammer <= alone && fist > 0, "{hammer} hammer blows and {fist} punches, {alone} alone");
     }
 
     #[test]
@@ -5259,7 +5290,7 @@ mod tests {
     /// One swing with `tool` at the middle of the first node.
     fn swing(world: &mut ServerWorld, address: &SocketAddr, pid: u16, tool: u8) {
         let player = world.players.get_mut(&pid).unwrap();
-        player.last_swing_tick = None;
+        player.swings.clear();
         let hand = crate::world_physics::hand_origin(player.pos, false, false);
         let node = &world.nodes[0];
         let middle = node.pos + Vec3::Y * node.kind.collider_height() * 0.5;
@@ -7695,7 +7726,7 @@ mod tests {
     /// One bare hand swing at the plant.
     fn swing_at_plant(world: &mut ServerWorld, address: &SocketAddr, pid: u16) {
         let player = world.players.get_mut(&pid).unwrap();
-        player.last_swing_tick = None;
+        player.swings.clear();
         let hand = crate::world_physics::hand_origin(player.pos, false, false);
         let direction = (world.plants[0].pos + Vec3::Y * 0.4 - hand).normalize();
         world.apply_world_op(address, crate::net::protocol::OP_MELEE_SWING, 0, 0, 0, direction.to_array());
