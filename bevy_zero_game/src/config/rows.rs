@@ -1421,6 +1421,8 @@ pub struct MonsterCfgEntry {
     pub id: i32,
     #[serde(default)]
     pub name: String,
+    #[serde(default)]
+    pub habitat: i32,
     #[serde(rename = "type", default)]
     pub monster_type: i32,
     #[serde(default)]

@@ -35,6 +35,7 @@ use crate::sim::building::next_tier;
 use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
 use crate::survival::{BagBuildTab, HotbarItem, SurvivalSessionState};
+use crate::ui::aim_info::{AimPanel, update_aim_panel};
 use crate::ui::battle_map::{BattleMapState, active_compass_marker_bearing};
 use crate::ui::panel_loader::{
     AspectFitIcon, BoundUiClick, BoundUiPanel, UiPaletteButton, UiPanelDoc, UiPanelGraphicDto,
@@ -255,6 +256,7 @@ impl Plugin for InGameHudPlugin {
                         object_menu::ask_demolish,
                         object_menu::answer_demolish,
                         update_operates_panel,
+                        update_aim_panel,
                         object_menu::update_object_menu,
                     )
                         .chain(),
@@ -533,7 +535,6 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
         "m_xueDir",
         "m_ReduceHpImage",
         "m_PulmonaryPanel",
-        "m_headInfo",
         "TeamPlayerName",
         "txt_PlayerPos",
         "btn_Gm",
@@ -679,6 +680,13 @@ pub fn prepare_battle_panel_doc(doc: &mut UiPanelDoc) {
     }
 
     object_menu::prepare_object_menu(doc);
+
+    // Nothing in the port has a shield or shows a battery over the crosshair.
+    if let Some(head) = find_panel_node_mut(&mut doc.root, "m_headInfo") {
+        hide_all_named(head, "m_energySlider");
+        hide_all_named(head, "m_battery_sli");
+        set_node_text(head, "txt_player_name", "");
+    }
 
     // Initialize clean fill heights & crisp fill colors inside HP / Hunger / Water sliders.
     // Note: BattlePanel.json fill rects already share top-left anchors inside their frames.
@@ -827,6 +835,7 @@ fn spawn_ingame_hud(
         });
 
     let mut holder_opt: Option<NativeBattlePanelHolder> = None;
+    let mut canvas_size: Option<Vec2> = None;
 
     commands
         .spawn((
@@ -849,6 +858,7 @@ fn spawn_ingame_hud(
                 prepare_battle_panel_doc(&mut doc);
                 let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
                 let opts = battle_panel_options(win_size, metrics.scale);
+                canvas_size = Some(metrics.canvas_size);
 
                 outer
                     .spawn((
@@ -1271,6 +1281,10 @@ fn spawn_ingame_hud(
                 })
                 .collect(),
         );
+        let canvas = canvas_size.unwrap_or(win_size);
+        if let Some(aim) = AimPanel::bind(&holder.bound, canvas, holder.frame_scale) {
+            commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), aim));
+        }
         commands.spawn((InGameRoot, DespawnOnExit(AppState::InGame), holder, operates, keys));
     }
     commands.insert_resource(CraftUiCatalog { catalog, icons });
@@ -2300,11 +2314,7 @@ fn update_ingame_survival_widgets(
     >,
 ) {
     if let Ok(mut text) = prompt_q.single_mut() {
-        let prompt = &hud.survival.hovered_prompt;
-        **text = if let Some((name, hp, max_hp)) = &hud.survival.aimed_health {
-            let line = format!("{name}   {hp}/{max_hp} HP");
-            if prompt.is_empty() { line } else { format!("{line}\n{prompt}") }
-        } else { prompt.clone() };
+        text.0.clone_from(&hud.survival.hovered_prompt);
     }
     let h_scale = holder_q.single().map_or(1.0, |h| h.frame_scale);
     let show_scope_early = local_ctrl_q
@@ -2323,7 +2333,8 @@ fn update_ingame_survival_widgets(
         pill.bottom = Val::Px(if show_build_ui { 312.0 } else { 240.0 } * h_scale);
         let show = !show_scope_early
             && !hud.survival.craft_menu_open && !hud.survival.map_open
-            && (hud.survival.aimed_health.is_some() || hud.survival.action_prompt
+            && !hud.survival.hovered_prompt.is_empty()
+            && (hud.survival.hint_target || hud.survival.action_prompt
                 || hud.survival.driving_vehicle_id != 0 || show_build_ui);
         pill.display = if show { Display::Flex } else { Display::None };
     }
@@ -3536,7 +3547,7 @@ mod prompt_tests {
         assert_eq!(pill(&mut app), None, "the default key hint stays hidden");
         drop_a_sack(&mut app);
         let line = pill(&mut app).expect("no prompt by a sack");
-        assert!(app.world().resource::<SurvivalSessionState>().aimed_health.is_none());
+        assert!(app.world().resource::<SurvivalSessionState>().aim_info.is_none());
         assert_eq!(line, format!("[F] Loot {}", LootDropKind::DropSack.label()));
     }
 

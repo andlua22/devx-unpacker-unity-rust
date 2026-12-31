@@ -43,6 +43,7 @@ use crate::net::protocol::{
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::prop_anim::{PropClips, drive_prop_clips};
+use crate::ui::aim_info::{aim_info, monster_name, vehicle_name};
 use crate::ui::alert_box::MessageBoxState;
 use crate::sim::building::next_tier;
 use crate::sim::{node_tool, swing_reach};
@@ -1122,7 +1123,8 @@ fn handle_ingame_hotkeys_and_actions(
         }
     }
     ctx.survival.base_power_pct = ctx.client.base_power_pct;
-    ctx.survival.aimed_health = None;
+    ctx.survival.aim_info = None;
+    ctx.survival.hint_target = false;
     ctx.survival.action_prompt = false;
     ctx.survival.tap_structure_id = None;
     ctx.survival.gather_target = None;
@@ -1670,13 +1672,17 @@ fn handle_ingame_hotkeys_and_actions(
         if let WorldHitTarget::ResourceNode(id) = hit.target && hit.point.distance_squared(player_pos + Vec3::Y) < 3.0 * 3.0 {
             ctx.survival.gather_target = nodes.iter().find(|node| node.id == id && node.hp > 0).map(|node| node.kind);
         }
-        ctx.survival.aimed_health = match hit.target {
-            WorldHitTarget::ResourceNode(id) => nodes.iter().find(|node| node.id == id).map(|node| (node.kind.label(&ctx.l10n), u32::from(node.hp), u32::from(node.max_hp))),
-            WorldHitTarget::Structure(id) => ctx.client.structures.get(&id).map(|part| (part.kind.label().to_owned(), u32::from(part.hp), u32::from(part.max_hp))),
-            WorldHitTarget::Vehicle(id) => ctx.client.vehicles.get(&id).map(|vehicle| (vehicle.kind.label().to_owned(), vehicle.hp, vehicle.max_hp)),
-            WorldHitTarget::Enemy(id) => ctx.client.enemies.get(&id).map(|enemy| (enemy.kind.label().to_owned(), enemy.hp, enemy.max_hp)),
-            _ => None,
-        }.filter(|(_, hp, _)| *hp > 0);
+        ctx.survival.hint_target = match hit.target {
+            WorldHitTarget::ResourceNode(id) => nodes.iter().any(|node| node.id == id && node.hp > 0),
+            WorldHitTarget::Structure(id) => ctx.client.structures.get(&id).is_some_and(|part| part.hp > 0),
+            WorldHitTarget::Vehicle(id) => ctx.client.vehicles.get(&id).is_some_and(|vehicle| vehicle.hp > 0),
+            WorldHitTarget::Enemy(id) => ctx.client.enemies.get(&id).is_some_and(|enemy| enemy.hp > 0),
+            _ => false,
+        };
+    }
+    // The panel over the crosshair; hidden while driving.
+    if !modal_open && driving_v.is_none() && let Some(hit) = hit {
+        ctx.survival.aim_info = aim_info(&hit, player_pos, &ctx.client, &nodes, &ctx.configs, &ctx.l10n);
     }
 
     ctx.survival.aimed_vehicle_id = match hit.map(|h| h.target) {
@@ -1684,9 +1690,10 @@ fn handle_ingame_hotkeys_and_actions(
         _ => None,
     };
 
-    // Track aimed structure for [E/F] door / power / [U] upgrade context prompts.
+    // The part that the hammer column, the object menu and the keys work on: the one the head
+    // panel names.
     ctx.survival.aimed_structure_id = match hit.map(|h| h.target) {
-        Some(WorldHitTarget::Structure(sid)) if hit.is_some_and(|h| h.dist <= 12.0) => Some(sid),
+        Some(WorldHitTarget::Structure(sid)) if ctx.survival.aim_info.is_some() => Some(sid),
         _ => None,
     };
 
@@ -1942,6 +1949,8 @@ fn handle_ingame_hotkeys_and_actions(
                 builder.last_stability_pct = eval.stability_pct;
             }
 
+            // Nothing is named while a piece is about to be placed.
+            ctx.survival.aim_info = None;
             ctx.survival.ghost_valid = can_place;
             ctx.survival.ghost_pos = snap_pos;
             ctx.survival.ghost_rot_steps = snap_rot;
@@ -1992,7 +2001,7 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.hovered_prompt = if let Some(ref veh) = near_vehicle {
                 format!(
                     "[{interact}] Board {} (Fuel {}%)",
-                    veh.kind.label(),
+                    vehicle_name(veh, &ctx.l10n),
                     veh.fuel_pct()
                 )
             } else if let Some(drop) = near_drop.as_ref() {
@@ -2020,16 +2029,15 @@ fn handle_ingame_hotkeys_and_actions(
                             .client
                             .vehicles
                             .get(&vid)
-                            .map(|v| v.kind.label())
-                            .unwrap_or("Vehicle");
+                            .map_or_else(|| "Vehicle".to_owned(), |v| vehicle_name(v, &ctx.l10n));
                         format!("{v_lbl} ({d:.0}m) - Walk closer & press [{interact}] to board")
                     }
                     Some((d, WorldHitTarget::Enemy(eid))) if d <= 85.0 => {
+                        // The HP stands on the head panel, within the original's reach.
                         let e_lbl = enemies
                             .iter()
                             .find(|e| e.id == eid)
-                            .map(|e| format!("{} ({} HP)", e.kind.label(), e.hp))
-                            .unwrap_or_else(|| format!("Enemy #{eid}"));
+                            .map_or_else(|| format!("Enemy #{eid}"), |e| monster_name(e.cfg, e.kind.label(), &ctx.l10n));
                         format!("[{}] Attack {e_lbl} ({d:.0}m)", key(21))
                     }
                     Some((d, WorldHitTarget::ResourceNode(nid))) if d <= 22.0 => {
@@ -2050,7 +2058,11 @@ fn handle_ingame_hotkeys_and_actions(
                             .map(|tool| item_name(tool, &ctx.configs, &ctx.l10n));
                         node_prompt(&kind_label, missing, active_item, meets, &key(21))
                     }
-                    Some((d, WorldHitTarget::Structure(sid))) if d <= 12.0 => {
+                    Some((d, WorldHitTarget::Structure(sid)))
+                        if d <= 12.0
+                            && (ctx.survival.aimed_structure_id == Some(sid)
+                                || ctx.client.structures.get(&sid).is_some_and(|s| s.kind == BuildPieceKind::Generator)) =>
+                    {
                         let st = ctx.client.structures.get(&sid);
                         // Upgrading takes build mode.
                         let upgrade = st

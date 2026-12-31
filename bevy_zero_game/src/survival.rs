@@ -115,7 +115,10 @@ pub struct SurvivalSessionState {
     /// The structure a tap of the interact key acts on now. A vehicle or a drop
     /// in reach, or the car being driven, takes the tap first.
     pub tap_structure_id: Option<u32>,
-    pub aimed_health: Option<(String, u32, u32)>,
+    /// What the head panel shows; `None` while it is hidden.
+    pub aim_info: Option<crate::ui::aim_info::AimInfo>,
+    /// The crosshair rests on something that the prompt pill has a line for.
+    pub hint_target: bool,
     pub active_chunk: String,
     pub attack_cooldown: f32,
     pub hit_marker_secs: f32,
@@ -185,7 +188,8 @@ impl Default for SurvivalSessionState {
             action_prompt: false,
             tap_structure_id: None,
             active_chunk: "A-57".to_owned(),
-            aimed_health: None,
+            aim_info: None,
+            hint_target: false,
             attack_cooldown: 0.0,
             hit_marker_secs: 0.0,
             ghost_valid: false,
