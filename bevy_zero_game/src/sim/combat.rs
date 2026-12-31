@@ -258,6 +258,14 @@ impl ServerWorld {
         ))
     }
 
+    /// Where the player or sleeper `id` is, and his hitbox if he can be hit.
+    fn hit_target(&self, id: u16) -> Option<(Vec3, Option<PlayerHitbox>)> {
+        match self.players.get(&id) {
+            Some(player) => (player.hp > 0).then(|| (player.pos, self.player_hitbox(player))),
+            None => self.body_hitboxes().find(|hitbox| hitbox.id == id).map(|hitbox| (self.bodies[&id].pos, Some(hitbox))),
+        }
+    }
+
     /// The server's own path of a swing: it damages what the ray meets and never
     /// goes through the shot operations.
     pub(crate) fn resolve_melee(&mut self, pid: u16, tool: u8, direction: Vec3) {
@@ -293,6 +301,7 @@ impl ServerWorld {
             .values()
             .filter(|peer| peer.hp > 0)
             .filter_map(|peer| self.player_hitbox(peer))
+            .chain(self.body_hitboxes())
             .collect();
         let ray = Ray3d::new(origin, aim);
         let world_hit = crate::world_physics::raycast_world(
@@ -394,16 +403,14 @@ impl ServerWorld {
             }
         }
         let point = Vec3::from_array(pos);
-        let near = self.players.get(&victim_id).is_some_and(|victim| {
-            victim.hp > 0 && victim.pos.distance(point) <= HIT_RADIUS_M
-        });
+        let near = self.hit_target(victim_id).is_some_and(|(at, _)| at.distance(point) <= HIT_RADIUS_M);
         if victim_id == pid || !near {
             return;
         }
         let Some((index, shot)) = self.shot_for_hit(pid, point, false) else {
             return;
         };
-        let Some(hitbox) = self.players.get(&victim_id).and_then(|victim| self.player_hitbox(victim)) else {
+        let Some(hitbox) = self.hit_target(victim_id).and_then(|(_, hitbox)| hitbox) else {
             return;
         };
         let zone = HitZone::from_body_fraction(hitbox.body_fraction(point));
@@ -415,6 +422,7 @@ impl ServerWorld {
     /// Takes `dmg` from a player; a kill leaves the bag behind and respawns the victim.
     pub(crate) fn damage_player(&mut self, source: DamageSource, victim_id: u16, dmg: u16) {
         let Some(victim) = self.players.get_mut(&victim_id) else {
+            self.damage_body(source, victim_id, dmg);
             return;
         };
         // [designed] These kill outright, a downed one too.
@@ -514,9 +522,10 @@ impl ServerWorld {
             .players
             .values()
             .filter(|peer| peer.hp > 0 && (pvp || peer.player_id == pid))
-            .filter_map(|peer| {
-                let hitbox = self.player_hitbox(peer)?;
-                Some((peer.player_id, share(hitbox.closest_point(point), hitbox.center())?))
+            .filter_map(|peer| self.player_hitbox(peer))
+            .chain(self.body_hitboxes().filter(|_| pvp))
+            .filter_map(|hitbox| {
+                Some((hitbox.id, share(hitbox.closest_point(point), hitbox.center())?))
             })
             .collect();
         let vehicles: Vec<(u16, f32)> = self

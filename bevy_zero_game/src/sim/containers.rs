@@ -12,7 +12,7 @@ use crate::net::transport::ServerWorld;
 use crate::world_physics::ReplicatedLootDrop;
 
 /// [designed] How close a player stands to take from a drop.
-const DROP_REACH: f32 = 5.5;
+pub(crate) const DROP_REACH: f32 = 5.5;
 
 impl ServerWorld {
     /// The drop the player may take from, as (player, index). A crate rolls its table
@@ -56,6 +56,9 @@ impl ServerWorld {
         kind: Option<ContainerKind>,
         id: u32,
     ) -> Option<PacketKind> {
+        if kind == Some(ContainerKind::Body) {
+            return self.open_body(addr, id);
+        }
         let (_, idx) = self.drop_in_reach(addr, kind?, id)?;
         Some(drop_rows(&self.loot_drops[idx]))
     }
@@ -70,6 +73,9 @@ impl ServerWorld {
         item_id: i32,
         amount: i32,
     ) -> Option<PacketKind> {
+        if kind == ContainerKind::Body {
+            return self.take_from_body(addr, id, item_id, amount);
+        }
         let (pid, idx) = self.drop_in_reach(addr, kind, id)?;
         let player = self.players.get_mut(&pid)?;
         let drop = &mut self.loot_drops[idx];

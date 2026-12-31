@@ -40,7 +40,8 @@ use crate::net::protocol::{
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, MAX_PLAYERS, OP_CANCEL_USE, OP_CONSUME_BANDAGE, OP_DRINK, OP_ROLL, OP_ENTER_EXIT_VEHICLE, OP_HIT_ENEMY,
     BagAction, OP_HIT_VEHICLE, OP_REFUEL_OR_TOGGLE_POWER, OP_ROTATE_BUILD,
-    OP_TOGGLE_DOOR, OP_UPGRADE_BUILD, OP_RESCUE, PLAYER_ANIM_DOWNED, USE_RESCUE,
+    OP_TOGGLE_DOOR, OP_UPGRADE_BUILD, OP_RESCUE, PLAYER_ANIM_DOWNED, PLAYER_ANIM_SLEEPING, USE_RESCUE,
+    ContainerKind,
 };
 use crate::sim::downed::RESCUE_REACH;
 use crate::net::transport::{NetClientState, NetServerHandle};
@@ -1673,6 +1674,10 @@ fn handle_ingame_hotkeys_and_actions(
     });
 
     ctx.survival.aimed_loot_drop_id = near_drop.as_ref().map(|d| d.id);
+    ctx.survival.aimed_body_id = near_drop
+        .is_none()
+        .then(|| nearest_peer(&ctx.client, PLAYER_ANIM_SLEEPING, player_pos, 4.6))
+        .flatten();
     ctx.survival.near_vehicle_id = near_vehicle.as_ref().map(|v| v.id);
     // Raycast world from camera center for crosshair context, build snap, doors, vehicles, and combat!
     let Some(cam_tf) = cam_tf_opt else {
@@ -1794,16 +1799,7 @@ fn handle_ingame_hotkeys_and_actions(
     // press begins the rescue; moving or doing something else breaks it off.
     let downed = ctx.survival.downed_secs > 0.0;
     ctx.survival.rescue_target = (!downed && driving_v.is_none())
-        .then(|| {
-            ctx.client
-                .visible_peers
-                .values()
-                .filter(|peer| Some(peer.player_id) != ctx.client.local_player_id && peer.anim_state == PLAYER_ANIM_DOWNED)
-                .map(|peer| (peer.player_id, Vec3::from_array(peer.pos).distance_squared(player_pos)))
-                .filter(|&(_, far)| far <= RESCUE_REACH * RESCUE_REACH)
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-                .map(|(id, _)| id)
-        })
+        .then(|| nearest_peer(&ctx.client, PLAYER_ANIM_DOWNED, player_pos, RESCUE_REACH))
         .flatten();
     if let Some(target) = ctx.survival.rescue_target
         && !modal_open
@@ -1819,11 +1815,15 @@ fn handle_ingame_hotkeys_and_actions(
         let menu = ctx.survival.aimed_structure_id.filter(|_| !someone_first);
         // What the drop holds is listed in `PickPanel`: a tap takes its marked row, a hold
         // all of it [DESIGNED].
-        let listed = near_drop
-            .as_ref()
-            .filter(|_| driving_v.is_none() && near_vehicle.is_none())
-            .map(|drop| drop.id)
-            .filter(|&id| ctx.survival.pick.drop == Some(id) && !ctx.survival.pick.rows.is_empty());
+        let listed = ctx.survival.pick.drop.filter(|&(kind, id)| {
+            driving_v.is_none()
+                && near_vehicle.is_none()
+                && !ctx.survival.pick.rows.is_empty()
+                && match kind {
+                    ContainerKind::Body => ctx.survival.aimed_body_id == Some(id),
+                    _ => ctx.survival.aimed_loot_drop_id == Some(id),
+                }
+        });
         let press = interact.step(
             ctx.actions.down(11),
             ctx.actions.held(11),
@@ -1871,8 +1871,19 @@ fn handle_ingame_hotkeys_and_actions(
                     match listed.and_then(|_| pick.rows.get(pick.highlight).copied()) {
                         // The folded list opens first.
                         Some(_) if pick.collapsed => pick.collapsed = false,
-                        Some((item_id, amount)) => ctx.client.send_take_row(drop.id, item_id, amount),
-                        None => ctx.client.send_take_all(drop.id),
+                        Some((item_id, amount)) => ctx.client.send_take_row((ContainerKind::Drop, drop.id), item_id, amount),
+                        None => ctx.client.send_take_all((ContainerKind::Drop, drop.id)),
+                    }
+                    ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
+                } else if let Some((item_id, amount)) =
+                    listed.and_then(|_| ctx.survival.pick.rows.get(ctx.survival.pick.highlight).copied())
+                    && let Some(from) = listed
+                {
+                    // Only a sleeper's bag is listed with no drop beside.
+                    if ctx.survival.pick.collapsed {
+                        ctx.survival.pick.collapsed = false;
+                    } else {
+                        ctx.client.send_take_row(from, item_id, amount);
                     }
                     ctx.audio.play_2d("sheshi_chuwuxiang_kai", 0.85);
                 } else if let Some(sid) = door {
@@ -2147,6 +2158,10 @@ fn handle_ingame_hotkeys_and_actions(
                 )
             } else if let Some(drop) = near_drop.as_ref() {
                 format!("[{interact}] Loot {}", drop.kind.label())
+            } else if let Some((ContainerKind::Body, id)) = ctx.survival.pick.drop.filter(|_| !ctx.survival.pick.rows.is_empty())
+            {
+                let name = ctx.client.peer_info.get(&id).map_or_else(|| format!("Player #{id}"), |peer| peer.name.clone());
+                format!("[{interact}] Loot {name}")
             } else {
                 // A plant under the crosshair, in front of whatever else the ray meets.
                 let reached = hit.map_or(22.0, |hit| hit.dist.min(22.0));
@@ -3135,6 +3150,18 @@ const DRINK_SECS: f32 = 1.83;
 /// The drink button shows where one can drink; it and its key take one drink.
 /// Takes over what the server says about the item in use: its sound at the start and, for a
 /// medicine used to the end, the healing on the body.
+/// The nearest other player within `reach` of `at` in the state `anim`.
+fn nearest_peer(client: &NetClientState, anim: u8, at: Vec3, reach: f32) -> Option<u16> {
+    client
+        .visible_peers
+        .values()
+        .filter(|peer| Some(peer.player_id) != client.local_player_id && peer.anim_state == anim)
+        .map(|peer| (peer.player_id, Vec3::from_array(peer.pos).distance_squared(at)))
+        .filter(|&(_, far)| far <= reach * reach)
+        .min_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(id, _)| id)
+}
+
 fn follow_item_use(ctx: &mut InGameInputCtx, item: i32, left: f32, total: f32) {
     let (was, left_before) = (ctx.survival.using_item, ctx.survival.use_left);
     (ctx.survival.using_item, ctx.survival.use_left, ctx.survival.use_total) = (item, left, total);

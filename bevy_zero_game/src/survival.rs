@@ -137,6 +137,8 @@ pub struct SurvivalSessionState {
     pub ghost_kind: BuildPieceKind,
     pub aimed_structure_id: Option<u32>,
     pub aimed_loot_drop_id: Option<u16>,
+    /// The sleeping player in reach, when no drop is.
+    pub aimed_body_id: Option<u16>,
     pub pick: PickList,
     pub aimed_vehicle_id: Option<u16>,
     pub near_vehicle_id: Option<u16>,
@@ -202,7 +204,8 @@ pub struct SurvivalSessionState {
 /// The list of `PickPanel`: what the drop beside the player holds.
 #[derive(Debug, Default)]
 pub struct PickList {
-    pub drop: Option<u16>,
+    /// The drop or the sleeping body that is listed.
+    pub drop: Option<(crate::net::protocol::ContainerKind, u16)>,
     /// (item id, count), one for each stack.
     pub rows: Vec<(i32, i32)>,
     /// The row the interact key takes.
@@ -257,6 +260,7 @@ impl Default for SurvivalSessionState {
             ghost_kind: BuildPieceKind::Foundation,
             aimed_structure_id: None,
             aimed_loot_drop_id: None,
+            aimed_body_id: None,
             pick: PickList::default(),
             downed_secs: 0.0,
             rescue_target: None,

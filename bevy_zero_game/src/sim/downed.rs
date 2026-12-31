@@ -91,9 +91,11 @@ impl ServerWorld {
         }
     }
 
-    /// One who leaves while down dies of it.
-    pub(crate) fn abandon(&mut self, pid: u16) {
+    /// One who leaves while down dies of it; says whether he did.
+    pub(crate) fn abandon(&mut self, pid: u16) -> bool {
+        let down = self.players.get(&pid).is_some_and(|p| p.downed.is_some());
         self.die_downed(pid);
+        down
     }
 
     fn revive(&mut self, pid: u16) {

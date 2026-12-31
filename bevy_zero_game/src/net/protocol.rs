@@ -184,8 +184,7 @@ pub const PLAYER_ANIM_MELEE_ATTACK: u8 = 14;
 pub const PLAYER_ANIM_DEAD: u8 = 15;
 /// Downed and waiting for help.
 pub const PLAYER_ANIM_DOWNED: u8 = 16;
-/// The body of a player who quit. Not sent yet.
-#[allow(dead_code)]
+/// The body of a player who quit.
 pub const PLAYER_ANIM_SLEEPING: u8 = 17;
 
 /// Wire DTO describing one placed building piece replicated over UDP. `part_id` is the

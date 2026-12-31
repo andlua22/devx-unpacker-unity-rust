@@ -138,6 +138,7 @@ impl ServerWorld {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
         self.step_downed(dt);
+        self.step_bodies(dt);
         self.step_uses(dt);
         self.step_rolls(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {

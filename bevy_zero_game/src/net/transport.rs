@@ -1,7 +1,7 @@
 //! Pure `std::net::UdpSocket` authoritative server (up to 100 players) and client transport
 //! running on Bevy `FixedUpdate`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -22,6 +22,7 @@ use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
 use crate::sim::roll::Roll;
+use crate::sim::bodies::{Body, body_settings};
 use crate::sim::downed::{DEFIBRILLATOR_ID, Downed, RESCUE_SECS, SELF_REVIVE_SECS};
 use crate::sim::survival::{ItemUse, Vitals};
 use crate::sim::tables::GameTables;
@@ -52,7 +53,7 @@ use super::protocol::{NetItemRow, NetDeathInfo, NetKill, MAX_DEATH_ROWS, MAX_SYN
     NetSoundBroadcast, BagAction, OP_BAG_ACTION,
     OP_CHANGE_CAMERA_STATE, OP_LEARN_DRAWING, OP_MOVE_BUILDING, OP_PLACE_BUILD, OP_SYNC_EFFECT,
     OP_SYNC_PLAYER_SEX, OP_SYNC_SOUND, PLAYER_ANIM_AIM_IDLE,
-    PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_DOWNED, PLAYER_ANIM_IDLE, USE_RESCUE,
+    PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE, PLAYER_ANIM_DEAD, PLAYER_ANIM_DOWNED, PLAYER_ANIM_IDLE, PLAYER_ANIM_SLEEPING, USE_RESCUE,
     ContainerKind,
     PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK, PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE,
     PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN, PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE,
@@ -278,6 +279,15 @@ pub struct ServerWorld {
     /// What victims are told, and the lines of the kill feed, for the next snapshots.
     pub(crate) pending_deaths: Vec<(u16, NetDeathInfo)>,
     pub(crate) pending_kills: Vec<NetKill>,
+    /// The sleeping bodies of those who left, by the id each had; the setting that leaves
+    /// them and how long one lies before it can be looted.
+    pub(crate) bodies: BTreeMap<u16, Body>,
+    pub(crate) offline_bodies: bool,
+    pub(crate) body_loot_secs: f32,
+    /// What to tell an account that was killed in its sleep, when it comes back.
+    pub(crate) died_asleep: HashMap<String, NetDeathInfo>,
+    /// Players who woke in their bodies and keep the health they had.
+    woken: HashSet<u16>,
     /// The shortest and longest time before a broken box stands again.
     pub(crate) node_respawn_secs: [f32; 2],
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
@@ -391,6 +401,11 @@ impl ServerWorld {
             pending_notices: Vec::new(),
             pending_deaths: Vec::new(),
             pending_kills: Vec::new(),
+            bodies: BTreeMap::new(),
+            offline_bodies: body_settings().0,
+            body_loot_secs: body_settings().1,
+            died_asleep: HashMap::new(),
+            woken: HashSet::new(),
             node_respawn_secs: node_respawn_setting(),
             vehicles,
             turret_cooldowns: HashMap::new(),
@@ -633,8 +648,15 @@ impl ServerWorld {
             }
         }
 
-        let player_id = self.allocate_player_id().ok_or("server_full_100")?;
-        let spawn = spawn_ring_pos(&self.terrain, player_id);
+        // One whose body still lies wakes in it, under the id it has: the others see him get up.
+        let (player_id, body) = match self.wake_body(&account_name) {
+            Some((id, body)) => (id, Some(body)),
+            None => (self.allocate_player_id().ok_or("server_full_100")?, None),
+        };
+        let spawn = body.as_ref().map_or_else(|| spawn_ring_pos(&self.terrain, player_id), |body| body.pos);
+        if let Some(info) = self.died_asleep.remove(&account_name) {
+            self.pending_deaths.push((player_id, info));
+        }
 
         let saved = self.saved_players.remove(&account_name).unwrap_or_else(|| SavedPlayer {
             inventory: initial_inventory(&self.craft_catalog),
@@ -715,6 +737,13 @@ impl ServerWorld {
                 shots: VecDeque::new(),
             },
         );
+        if let Some(body) = body
+            && let Some(player) = self.players.get_mut(&player_id)
+        {
+            (player.hp, player.max_hp, player.yaw) = (body.hp, body.max_hp, body.yaw);
+            (player.role_name, player.sex_male) = (body.role_name, body.sex_male);
+            self.woken.insert(player_id);
+        }
         if let Some(player) = self.players.get_mut(&player_id) {
             player.restore_kept(saved.kept);
         }
@@ -766,6 +795,9 @@ impl ServerWorld {
             self.base_owner = None;
             self.plants_elsewhere.clear();
             self.plants.clear();
+            // Bodies and what they are to be told belong to the map they lie on.
+            self.bodies.clear();
+            self.died_asleep.clear();
             self.turret_cooldowns.clear();
             self.generator_fuels.clear();
             self.generator_active.clear();
@@ -812,7 +844,7 @@ impl ServerWorld {
             p.ticket_id = dto.ticket_id;
             let scaled_max_hp = max_hp_for_physique(dto.talent_physique_lv);
             p.max_hp = scaled_max_hp;
-            p.hp = scaled_max_hp;
+            p.hp = if self.woken.contains(&player_id) { p.hp.min(scaled_max_hp) } else { scaled_max_hp };
         }
         self.active_handoffs.insert(player_id, dto);
         self.world_rev = self.world_rev.wrapping_add(1);
@@ -822,7 +854,7 @@ impl ServerWorld {
         for _ in 0..=u16::MAX {
             let cand = self.next_player_id.max(1);
             self.next_player_id = self.next_player_id.wrapping_add(1).max(1);
-            if !self.players.contains_key(&cand) {
+            if !self.players.contains_key(&cand) && !self.bodies.contains_key(&cand) {
                 return Some(cand);
             }
         }
@@ -830,12 +862,20 @@ impl ServerWorld {
     }
 
     pub fn remove_addr(&mut self, addr: &SocketAddr) {
-        if let Some(&id) = self.addr_to_id.get(addr) {
-            self.abandon(id);
-        }
+        // One who was down has died of it and leaves no body.
+        let died = self.addr_to_id.get(addr).copied().is_some_and(|id| self.abandon(id));
         if let Some(id) = self.addr_to_id.remove(addr)
             && let Some(player) = self.players.remove(&id)
         {
+            self.woken.remove(&id);
+            for vehicle in &mut self.vehicles {
+                if vehicle.driver_id == id {
+                    vehicle.driver_id = 0;
+                }
+            }
+            if self.offline_bodies && !player.is_bot && !died && player.hp > 0 {
+                self.leave_body(&player);
+            }
             for structure in self
                 .structures
                 .iter_mut()
@@ -876,8 +916,17 @@ impl ServerWorld {
             .filter(|&(distance, _)| distance <= PEER_INFO_RADIUS * PEER_INFO_RADIUS)
             .collect();
         near.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.player_id.cmp(&b.1.player_id)));
+        let asleep = self
+            .bodies
+            .iter()
+            .filter(|(_, body)| body.pos.distance_squared(viewer.pos) <= PEER_INFO_RADIUS * PEER_INFO_RADIUS)
+            .map(|(&player_id, body)| NetPeerInfo {
+                player_id,
+                hp: body.hp,
+                max_hp: body.max_hp,
+                name: peer_name(&body.role_name),
+            });
         near.into_iter()
-            .take(MAX_PEER_INFO)
             .map(|(_, peer)| {
                 let name = if peer.role_name.is_empty() { &peer.account_name } else { &peer.role_name };
                 NetPeerInfo {
@@ -887,6 +936,8 @@ impl ServerWorld {
                     name: peer_name(name),
                 }
             })
+            .chain(asleep)
+            .take(MAX_PEER_INFO)
             .collect()
     }
 
@@ -1176,7 +1227,7 @@ impl ServerWorld {
 
     /// Builds the interest-filtered packets of this tick for every connected human client.
     fn build_snapshots(&mut self, driving_ids: &[u16]) -> Vec<(SocketAddr, PacketKind)> {
-        let mut spatial_peers: Vec<SpatialPeer> = Vec::with_capacity(self.players.len());
+        let mut spatial_peers: Vec<SpatialPeer> = Vec::with_capacity(self.players.len() + self.bodies.len());
         let mut sorted_ids: Vec<u16> = self.players.keys().copied().collect();
         sorted_ids.sort_unstable();
         for &id in &sorted_ids {
@@ -1187,6 +1238,7 @@ impl ServerWorld {
                 });
             }
         }
+        spatial_peers.extend(self.bodies.iter().map(|(&player_id, body)| SpatialPeer { player_id, pos: body.pos }));
         self.grid.rebuild(&spatial_peers);
 
         let total_online = self.players.len().min(u8::MAX as usize) as u8;
@@ -1295,6 +1347,7 @@ impl ServerWorld {
                         sex_male: p.sex_male,
                     })
                 })
+                .chain(self.bodies.iter().map(|(&player_id, body)| NetPeerSexDto { player_id, sex_male: body.sex_male }))
                 .take(MAX_SYNC_PEER_SEX)
                 .collect()
         } else {
@@ -1341,6 +1394,15 @@ impl ServerWorld {
                             },
                             driving_ids.contains(&peer.player_id),
                         ),
+                    });
+                } else if let Some(body) = self.bodies.get(&peer_id) {
+                    peers.push(NetPlayerState {
+                        player_id: peer_id,
+                        pos: body.pos.to_array(),
+                        yaw: body.yaw,
+                        anim_state: PLAYER_ANIM_SLEEPING,
+                        held_item_id: 0,
+                        flags: NetPlayerState::FLAG_PRONE,
                     });
                 }
             }
@@ -1898,7 +1960,7 @@ pub struct NetClientState {
     pub death: Option<NetDeathInfo>,
     pub kills: Vec<NetKill>,
     /// The rows of the drop last looked into.
-    pub container: Option<(u32, Vec<NetItemRow>)>,
+    pub container: Option<((ContainerKind, u32), Vec<NetItemRow>)>,
     /// The latest notice the server sent, as (code, argument), until it is shown.
     pub notice: Option<(u8, i32)>,
     progress_seq: Option<u32>,
@@ -2174,26 +2236,26 @@ impl NetClientState {
         self.send_world_op(OP_MOVE_BUILDING, target_id, rot_steps, 0, pos);
     }
 
-    /// Asks what lies in a drop on the ground.
-    pub fn send_open_drop(&mut self, drop_id: u16) {
+    /// Asks what lies in a drop on the ground, or in a sleeper's bag.
+    pub fn send_open(&mut self, (kind, id): (ContainerKind, u16)) {
         if self.phase == ClientLinkPhase::Connected {
-            self.send_kind(PacketKind::ContainerOpen { kind: Some(ContainerKind::Drop), id: u32::from(drop_id) });
+            self.send_kind(PacketKind::ContainerOpen { kind: Some(kind), id: u32::from(id) });
         }
     }
 
-    /// Takes all that fits out of a drop on the ground.
-    pub fn send_take_all(&mut self, drop_id: u16) {
-        self.send_take_row(drop_id, 0, 0);
+    /// Takes all that fits out of a drop or a sleeper's bag.
+    pub fn send_take_all(&mut self, from: (ContainerKind, u16)) {
+        self.send_take_row(from, 0, 0);
     }
 
-    /// Takes `amount` of `item_id` out of a drop; item 0 = all that fits.
-    pub fn send_take_row(&mut self, drop_id: u16, item_id: i32, amount: i32) {
+    /// Takes `amount` of `item_id` out of one; item 0 = all that fits.
+    pub fn send_take_row(&mut self, (kind, id): (ContainerKind, u16), item_id: i32, amount: i32) {
         if self.phase != ClientLinkPhase::Connected {
             return;
         }
         self.send_kind(PacketKind::ContainerMove {
-            kind: ContainerKind::Drop,
-            id: u32::from(drop_id),
+            kind,
+            id: u32::from(id),
             put: false,
             item_id,
             amount,
@@ -2662,11 +2724,11 @@ impl NetClientState {
                     let over = self.kills.len().saturating_sub(16);
                     self.kills.drain(..over);
                 }
-                PacketKind::ContainerSync { kind: Some(ContainerKind::Drop), id, rows, .. } => {
-                    self.container = Some((id, rows));
+                PacketKind::ContainerSync { kind: Some(kind @ (ContainerKind::Drop | ContainerKind::Body)), id, rows, .. } => {
+                    self.container = Some(((kind, id), rows));
                 }
                 PacketKind::ContainerSync { kind: None, id, .. } => {
-                    if self.container.as_ref().is_some_and(|(open, _)| *open == id) {
+                    if self.container.as_ref().is_some_and(|((_, open), _)| *open == id) {
                         self.container = None;
                     }
                 }
@@ -4848,7 +4910,9 @@ mod tests {
         let third = join(&mut server);
         assert_eq!(server.world.players.len(), 1);
         let player = &server.world.players[&third.local_player_id.unwrap()];
-        assert_ne!(player.player_id, pid);
+        // The one put away left a body, and the join woke him in it.
+        assert_eq!(player.player_id, pid);
+        assert!(server.world.bodies.is_empty());
         assert!(player.craft_context.learned_drawings.contains(&57008));
         assert_eq!(player.kept, kept);
     }

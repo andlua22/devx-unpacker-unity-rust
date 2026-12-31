@@ -14,6 +14,7 @@ use super::panel_loader::{
 };
 use super::retained_cells::clone_cell;
 use crate::config::{GameConfigs, LocalizationDb, resolve_assets_root};
+use crate::net::protocol::ContainerKind;
 use crate::net::transport::NetClientState;
 use crate::survival::SurvivalSessionState;
 
@@ -164,25 +165,27 @@ pub(crate) fn update(
     mut shown: Query<&mut Visibility>,
     mut texts: Query<&mut Text>,
 ) {
-    let target = survival.aimed_loot_drop_id.filter(|id| {
-        !survival.screen_blocks_input()
-            && survival.driving_vehicle_id == 0
-            // A locked crate is not asked, as each answer would be a notice.
-            && client.loot_drops.get(id).is_some_and(|drop| drop.unlock_secs <= 0.0)
-    });
+    let target = survival
+        .aimed_loot_drop_id
+        // A locked crate is not asked, as each answer would be a notice.
+        .filter(|id| client.loot_drops.get(id).is_some_and(|drop| drop.unlock_secs <= 0.0))
+        .map(|id| (ContainerKind::Drop, id))
+        // The server answers for a sleeper only when his bag is open.
+        .or_else(|| survival.aimed_body_id.map(|id| (ContainerKind::Body, id)))
+        .filter(|_| !survival.screen_blocks_input() && survival.driving_vehicle_id == 0);
     if target != survival.pick.drop {
         survival.pick = crate::survival::PickList { drop: target, ..default() };
         *ask_in = 0.0;
     }
-    if let Some(drop) = target {
+    if let Some(from) = target {
         *ask_in -= time.delta_secs();
         if *ask_in <= 0.0 {
             *ask_in = ASK_SECS;
-            client.send_open_drop(drop);
+            client.send_open(from);
         }
     }
     let rows: Vec<(i32, i32)> = match &client.container {
-        Some((id, rows)) if target.is_some_and(|drop| u32::from(drop) == *id) => {
+        Some((open, rows)) if target.is_some_and(|(kind, id)| (kind, u32::from(id)) == *open) => {
             rows.iter().map(|row| (row.item_id, row.amount)).collect()
         }
         _ => Vec::new(),

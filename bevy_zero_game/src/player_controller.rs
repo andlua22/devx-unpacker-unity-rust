@@ -15,7 +15,7 @@ use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs, GunCfgEntry};
 use crate::ingame::{ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
     NetPlayerState, PLAYER_ANIM_AIM_IDLE, PLAYER_ANIM_CROUCH_IDLE, PLAYER_ANIM_CROUCH_MOVE,
-    PLAYER_ANIM_DEAD, PLAYER_ANIM_DOWNED, PLAYER_ANIM_IDLE, PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK,
+    PLAYER_ANIM_DEAD, PLAYER_ANIM_DOWNED, PLAYER_ANIM_IDLE, PLAYER_ANIM_SLEEPING, PLAYER_ANIM_JUMP, PLAYER_ANIM_MELEE_ATTACK,
     PLAYER_ANIM_PRONE_IDLE, PLAYER_ANIM_PRONE_MOVE, PLAYER_ANIM_RELOAD, PLAYER_ANIM_RUN,
     PLAYER_ANIM_SHOOT, PLAYER_ANIM_SWIM_IDLE, PLAYER_ANIM_SWIM_MOVE, PLAYER_ANIM_UNDERWATER_SWIM,
     PLAYER_ANIM_WALK,
@@ -284,7 +284,8 @@ impl BasePlayerController {
         self.melee_attacking = net.anim_state == PLAYER_ANIM_MELEE_ATTACK;
         self.grounded = net.anim_state != PLAYER_ANIM_JUMP;
         self.downed = net.anim_state == PLAYER_ANIM_DOWNED;
-        self.hp = if net.anim_state == PLAYER_ANIM_DEAD {
+        // A sleeper lies as the dead do [designed].
+        self.hp = if matches!(net.anim_state, PLAYER_ANIM_DEAD | PLAYER_ANIM_SLEEPING) {
             0
         } else {
             100
