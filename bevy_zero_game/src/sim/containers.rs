@@ -3,13 +3,15 @@
 
 use std::net::SocketAddr;
 
+use bevy::math::Vec3;
+
 use super::loot::{AIRDROP_TABLES, add_rescue_items, piles, roll_drop_table};
 use crate::crafting::ItemAmount;
 use crate::net::protocol::{
     ContainerKind, MAX_CONTAINER_ROWS, NOTICE_BAG_FULL, NOTICE_CRATE_LOCKED, NetItemRow, PacketKind,
 };
 use crate::net::transport::ServerWorld;
-use crate::world_physics::ReplicatedLootDrop;
+use crate::world_physics::{ReplicatedLootDrop, hand_origin, reach_is_clear};
 
 /// [designed] How close a player stands to take from a drop.
 pub(crate) const DROP_REACH: f32 = 5.5;
@@ -31,7 +33,7 @@ impl ServerWorld {
         let idx = self
             .loot_drops
             .iter()
-            .position(|d| u32::from(d.id) == id && d.pos.distance(at) <= DROP_REACH)?;
+            .position(|d| u32::from(d.id) == id && self.loot_reaches(at, d.pos))?;
         let drop = &mut self.loot_drops[idx];
         if drop.unlock_secs > 0.0 {
             self.pending_notices.push((pid, NOTICE_CRATE_LOCKED, drop.unlock_secs.ceil() as i32));
@@ -47,6 +49,13 @@ impl ServerWorld {
             drop.table_id = 0;
         }
         Some((pid, idx))
+    }
+
+    /// Whether one who stands at `from` can take what lies at `to`: near enough, and with
+    /// nothing between.
+    pub(crate) fn loot_reaches(&self, from: Vec3, to: Vec3) -> bool {
+        from.distance(to) <= DROP_REACH
+            && reach_is_clear(&self.terrain, &self.structures, hand_origin(from, false, false), to)
     }
 
     /// The rows of a container, or `None` when the player cannot look into it.
@@ -149,9 +158,9 @@ fn closed(id: u32) -> PacketKind {
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::Vec3;
-
     use super::*;
+    use crate::net::protocol::BagAction;
+    use crate::world_physics::{BuildPieceKind, ReplicatedStructure};
 
     const WOOD: i32 = crate::sim::WOOD_ITEM_ID;
     const STONE: i32 = crate::sim::STONE_ITEM_ID;
@@ -220,6 +229,61 @@ mod tests {
         assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_none());
         assert!(world.take_from_container(&address, ContainerKind::Drop, id, 0, 0).is_none());
         assert_eq!((held(&world, pid, WOOD), world.loot_drops.len()), (wood, 1));
+    }
+
+    fn part(id: u32, kind: BuildPieceKind, pos: Vec3) -> ReplicatedStructure {
+        ReplicatedStructure { id, ..ReplicatedStructure::shape(kind, pos, 1) }
+    }
+
+    #[test]
+    fn nothing_is_taken_through_a_wall() {
+        let (mut world, address, pid, id) = world_with_sack();
+        let at = world.players[&pid].pos;
+        world.players.get_mut(&pid).unwrap().pos = at - Vec3::X * 1.5;
+        for kind in [BuildPieceKind::Wall, BuildPieceKind::HalfWall, BuildPieceKind::Fence, BuildPieceKind::Door] {
+            world.structures = vec![part(901, kind, at - Vec3::X * 0.7)];
+            assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_none(), "{kind:?}");
+            assert!(world.take_from_container(&address, ContainerKind::Drop, id, 0, 0).is_none(), "{kind:?}");
+        }
+        // Through an open door and an empty doorway it is.
+        let mut open = part(901, BuildPieceKind::Door, at - Vec3::X * 0.7);
+        open.is_open = true;
+        for structures in [vec![open], vec![part(902, BuildPieceKind::DoorFrame, at - Vec3::X * 0.7)]] {
+            world.structures = structures;
+            assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_some());
+        }
+        // Not past the side of the doorway.
+        world.structures = vec![part(902, BuildPieceKind::DoorFrame, at + Vec3::new(-0.7, 0.0, 1.5))];
+        assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_none());
+    }
+
+    #[test]
+    fn what_lies_on_or_under_a_floor_is_taken_from_on_it() {
+        let (mut world, address, pid, id) = world_with_sack();
+        let at = world.players[&pid].pos;
+        // A foundation whose top the player stands on, and the sack on the ground under it.
+        world.structures = vec![part(901, BuildPieceKind::Foundation, at - Vec3::Y * 1.25)];
+        world.players.get_mut(&pid).unwrap().pos = at + Vec3::Y * 0.75;
+        assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_some());
+        // A stack thrown there rests on it.
+        world.op_bag_action(pid, WOOD as u32, BagAction::Discard as u8, 1, 0);
+        let thrown = world.loot_drops.last().unwrap();
+        assert!(thrown.discarded && (thrown.pos.y - at.y - 0.75).abs() < 0.01, "{}", thrown.pos.y - at.y);
+        // From under a floor two metres up nothing on it is taken.
+        world.players.get_mut(&pid).unwrap().pos = at;
+        world.structures = vec![part(903, BuildPieceKind::Roof, at + Vec3::Y * 2.5)];
+        world.loot_drops[0].pos = at + Vec3::Y * 2.8;
+        assert!(world.open_container(&address, Some(ContainerKind::Drop), id).is_none());
+    }
+
+    #[test]
+    fn a_stack_thrown_by_a_wall_stays_on_the_throwers_side() {
+        let (mut world, _, pid, _) = world_with_sack();
+        let at = world.players[&pid].pos;
+        world.structures = vec![part(901, BuildPieceKind::Wall, at + Vec3::X * 0.7)];
+        world.op_bag_action(pid, WOOD as u32, BagAction::Discard as u8, 1, 0);
+        let thrown = world.loot_drops.last().unwrap();
+        assert!(thrown.discarded && thrown.pos.x <= at.x + 0.01);
     }
 
     #[test]

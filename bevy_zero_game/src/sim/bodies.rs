@@ -129,7 +129,7 @@ impl ServerWorld {
         let pid = *self.addr_to_id.get(addr)?;
         let at = self.players.get(&pid).filter(|p| p.hp > 0 && p.downed.is_none())?.pos;
         let body = self.bodies.get(&u16::try_from(id).ok()?)?;
-        (body.asleep_secs >= self.body_loot_secs && body.pos.distance(at) <= super::containers::DROP_REACH)
+        (body.asleep_secs >= self.body_loot_secs && self.loot_reaches(at, body.pos))
             .then(|| (pid, body.account.clone()))
     }
 
@@ -244,6 +244,24 @@ mod tests {
         world.take_from_body(&looter, id, WOOD_ITEM_ID, 50).unwrap();
         assert_eq!(wood(&world, pid), had + 50);
         assert_eq!(world.saved_players["Sleeper"].inventory.amount(WOOD_ITEM_ID), 70);
+    }
+
+    #[test]
+    fn a_sleeper_is_not_looted_through_walls() {
+        let (mut world, looter, pid, id) = sleeper();
+        world.step_bodies(1800.0);
+        let at = world.bodies[&(id as u16)].pos;
+        world.players.get_mut(&pid).unwrap().pos = at - Vec3::X * 3.0;
+        let kind = crate::world_physics::BuildPieceKind::Wall;
+        world.structures = (0..3_u8)
+            .map(|i| crate::world_physics::ReplicatedStructure::shape(kind, at - Vec3::X * (0.7 + f32::from(i) * 0.7), 1))
+            .collect();
+        let had = wood(&world, pid);
+        assert!(world.open_body(&looter, id).is_none());
+        assert!(world.take_from_body(&looter, id, 0, 0).is_none());
+        assert_eq!(wood(&world, pid), had);
+        world.structures.clear();
+        assert!(world.open_body(&looter, id).is_some());
     }
 
     #[test]

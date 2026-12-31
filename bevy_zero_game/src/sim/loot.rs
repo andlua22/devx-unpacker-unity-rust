@@ -15,7 +15,8 @@ use crate::sim::{
     RIFLE_AMMO_ITEM_ID, STONE_ITEM_ID, WOOD_ITEM_ID,
 };
 use crate::world_physics::{
-    BASE_MAP_ID, EnemyKind, LootBoxSpec, LootDropKind, ReplicatedLootDrop, airdrop_spots,
+    BASE_MAP_ID, EnemyKind, LootBoxSpec, LootDropKind, ReplicatedLootDrop, airdrop_spots, hand_origin,
+    reach_is_clear, sample_surface_height,
 };
 
 /// cfg.DropType 3, an item: every row of the box tables has it [observed].
@@ -361,7 +362,10 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
-        let drop_pos = p.pos + Vec3::new(0.8, 0.0, 0.8);
+        // Aside, but not past a wall, where the thrower could not take it back.
+        let aside = p.pos + Vec3::new(0.8, 0.0, 0.8);
+        let clear = reach_is_clear(&self.terrain, &self.structures, hand_origin(p.pos, false, false), aside);
+        let drop_pos = if clear { aside } else { p.pos };
         let stacks = self.loot_drops.iter().filter(|d| d.discarded).count();
         if stacks < MAX_DISCARDED_STACKS
             && p.inventory.amount(item_id) >= qty
@@ -426,7 +430,13 @@ impl ServerWorld {
 
     fn push_loot_drop(&mut self, mut drop: ReplicatedLootDrop) {
         drop.id = self.take_drop_id();
-        drop.pos.y = self.terrain.ground_y(drop.pos.x, drop.pos.z);
+        let ground = self.terrain.ground_y(drop.pos.x, drop.pos.z);
+        // A thrown stack rests on the floor its thrower stands on.
+        drop.pos.y = if drop.discarded {
+            sample_surface_height(&self.terrain, &self.structures, drop.pos.x, drop.pos.z, drop.pos.y + 0.5).max(ground)
+        } else {
+            ground
+        };
         // Sacks and box piles each push out only their own oldest. A crate is never pushed
         // out, and `bag_discard` keeps the room of discarded stacks.
         let room = |d: &ReplicatedLootDrop| {

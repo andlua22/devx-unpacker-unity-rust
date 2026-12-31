@@ -452,6 +452,27 @@ impl ReplicatedStructure {
             && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < PLAYER_RADIUS * PLAYER_RADIUS
     }
 
+    /// Whether the part is between a hand at `from` and `to`, within `reach` of the hand.
+    fn screens(&self, from: Vec3, to: Vec3, reach: f32) -> bool {
+        let (min, max) = self.world_aabb();
+        let crossed = ray_aabb_intersect(from, (to - from).normalize_or_zero(), min, max).is_some_and(|(t, _)| t <= reach);
+        crossed
+            && match self.kind {
+                BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
+                // Its doorway is open, its sides are not.
+                BuildPieceKind::DoorFrame => {
+                    let inv = Quat::from_rotation_y(-self.yaw_radians());
+                    let (a, b) = (inv * (from - self.pos), inv * (to - self.pos));
+                    a.z * b.z <= 0.0 && a.lerp(b, a.z / (a.z - b.z)).x.abs() > 0.72
+                }
+                // One stands and lies on these, inside their boxes.
+                BuildPieceKind::Ramp | BuildPieceKind::LStairs | BuildPieceKind::SlopedRoof => {
+                    [from, to].into_iter().all(|end| end.clamp(min, max) != end)
+                }
+                _ => true,
+            }
+    }
+
     pub fn yaw_radians(&self) -> f32 {
         f32::from(self.rot_steps & 3) * std::f32::consts::FRAC_PI_2
     }
@@ -1739,6 +1760,28 @@ pub fn sample_surface_height<'a>(
         }
     }
     best_y
+}
+
+/// [designed] Whether a hand at `hand` reaches what lies at `at`: neither terrain, a map
+/// building nor a placed part is between them. What lies under a low floor is reached on
+/// that floor.
+pub fn reach_is_clear<'a>(
+    terrain: &TerrainColliderGrid,
+    structures: impl IntoIterator<Item = &'a ReplicatedStructure> + Clone,
+    hand: Vec3,
+    at: Vec3,
+) -> bool {
+    let floor = sample_surface_height(terrain, structures.clone(), at.x, at.z, at.y + 1.0).max(at.y);
+    // Low and high over the spot, so that uneven ground does not hide it.
+    [0.3, 1.0].into_iter().any(|lift| {
+        let to = Vec3::new(at.x, floor + lift, at.z);
+        // Short of the end, which may lie on what it rests on. Less than the body's radius,
+        // which keeps a body that far off a wall.
+        let reach = hand.distance(to) - 0.2;
+        reach <= 0.0
+            || terrain.raycast(hand, to - hand, reach).is_none()
+                && !structures.clone().into_iter().any(|st| st.screens(hand, to, reach))
+    })
 }
 
 // A player's jump and fall, and his speed in water (m/s, m/s2): the original's

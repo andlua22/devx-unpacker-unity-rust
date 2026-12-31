@@ -1645,18 +1645,15 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.active_chunk = chunk.to_owned();
     }
 
-    // Check proximity vehicles and loot drops (`[F]` Interact).
-    let near_drop = ctx
-        .client
-        .loot_drops
-        .values()
-        .filter(|d| d.pos.distance(player_pos) <= 4.6)
-        .min_by(|a, b| {
-            a.pos
-                .distance_squared(player_pos)
-                .total_cmp(&b.pos.distance_squared(player_pos))
-        })
-        .cloned();
+    // Check proximity vehicles and loot drops (`[F]` Interact). What the server would not
+    // hand over through a wall is not offered.
+    let reaches = |at: Vec3| {
+        let hand = crate::world_physics::hand_origin(player_pos, false, false);
+        crate::world_physics::reach_is_clear(terrain, ctx.client.structures.values(), hand, at)
+    };
+    let mut drops: Vec<_> = ctx.client.loot_drops.values().filter(|d| d.pos.distance(player_pos) <= 4.6).collect();
+    drops.sort_by(|a, b| a.pos.distance_squared(player_pos).total_cmp(&b.pos.distance_squared(player_pos)));
+    let near_drop = drops.into_iter().find(|d| reaches(d.pos)).cloned();
     let near_vehicle = ctx
         .client
         .vehicles
@@ -1681,7 +1678,8 @@ fn handle_ingame_hotkeys_and_actions(
     ctx.survival.aimed_body_id = near_drop
         .is_none()
         .then(|| nearest_peer(&ctx.client, PLAYER_ANIM_SLEEPING, player_pos, 4.6))
-        .flatten();
+        .flatten()
+        .filter(|id| ctx.client.visible_peers.get(id).is_some_and(|peer| reaches(Vec3::from_array(peer.pos))));
     ctx.survival.near_vehicle_id = near_vehicle.as_ref().map(|v| v.id);
     // Raycast world from camera center for crosshair context, build snap, doors, vehicles, and combat!
     let Some(cam_tf) = cam_tf_opt else {
