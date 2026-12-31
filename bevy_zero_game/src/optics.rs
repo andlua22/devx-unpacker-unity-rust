@@ -1,4 +1,8 @@
+use crate::config::ItemCfgEntry;
 use crate::survival::HotbarItem;
+
+/// The field of view of the original's world camera (`Gun.cs` line 19).
+pub const WORLD_FOV: f32 = 56.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Optic { RedDot, Two, Four, Eight, Precision, Vss }
@@ -21,8 +25,32 @@ impl Optic {
         match self { Self::RedDot => "RED DOT", Self::Two => "2x", Self::Four => "4x", Self::Eight => "8x", Self::Precision => "PRECISION", Self::Vss => "VSS" }
     }
 
-    pub fn fov(self) -> f32 {
-        match self { Self::RedDot => 34.0, Self::Two => 32.0, Self::Four | Self::Vss => 26.0, Self::Eight => 18.0, Self::Precision => 22.0 }
+    pub fn item_id(self) -> i32 {
+        match self { Self::RedDot => 53601, Self::Two => 53604, Self::Four => 53602,
+            Self::Eight => 53603, Self::Precision => 53606, Self::Vss => 53605 }
+    }
+
+    fn row(self, items: &[ItemCfgEntry]) -> Option<&ItemCfgEntry> {
+        items.iter().find(|row| row.id == self.item_id())
+    }
+
+    /// `Gun.OpenJiMiao`: the world camera sees 56 degrees over the sight's zoom,
+    /// `extras[1]` of its cfg.ItemCfg row.
+    pub fn fov(self, items: &[ItemCfgEntry]) -> f32 {
+        let zoom = self.row(items).and_then(|row| row.extras.get(1)).copied();
+        WORLD_FOV / zoom.filter(|zoom| *zoom > 0.0).unwrap_or(1.0)
+    }
+
+    /// `Gun.SetSensitivityByJing`: `extrasstring[0]` of the row names the slider
+    /// that stands for the look sensitivity in the sight. An empty one keeps it.
+    pub fn sensitivity_key(self, items: &[ItemCfgEntry]) -> Option<&'static str> {
+        Some(match self.row(items)?.extrasstring.first()?.as_str() {
+            "red" => "m_sensitivity_red_aim",
+            "2" => "m_sensitivity_2_aim",
+            "4" => "m_sensitivity_4_aim",
+            "8" => "m_sensitivity_8_aim",
+            _ => return None,
+        })
     }
 
     pub fn shader_mode(self) -> f32 {
@@ -42,6 +70,25 @@ impl Optic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_sight_zooms_and_turns_as_its_item_row_says() {
+        let mut configs = crate::config::load_small_configs_for_tests();
+        crate::config::load_item_cfgs(&mut configs);
+        for (id, fov, slider) in [
+            (53601, 40.0, "m_sensitivity_red_aim"),
+            (53604, 25.4545, "m_sensitivity_2_aim"),
+            (53602, 14.0, "m_sensitivity_4_aim"),
+            (53603, 7.0, "m_sensitivity_8_aim"),
+            (53605, 14.0, "m_sensitivity_4_aim"),
+            (53606, 25.4545, "m_sensitivity_2_aim"),
+        ] {
+            let optic = Optic::attachment(id).unwrap();
+            assert_eq!(optic.item_id(), id);
+            assert!((optic.fov(&configs.item_cfgs) - fov).abs() < 0.001, "{id}: {}", optic.fov(&configs.item_cfgs));
+            assert_eq!(optic.sensitivity_key(&configs.item_cfgs), Some(slider), "{id}");
+        }
+    }
 
     #[test]
     fn optic_reticles_match_the_selected_gun_and_render_only_once() {

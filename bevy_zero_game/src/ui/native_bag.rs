@@ -1022,7 +1022,7 @@ pub(super) fn update_bag_panel(
             let extra = if BagMgr::equip_slot_for_item(item.item_id, &configs) == Some(8) {
                 format!(
                     "\n[Optic {:.1}x Zoom — equip to enable ADS scope magnification]",
-                    BagMgr::optic_magnification(item.item_id)
+                    item_cfg.and_then(|i| i.extras.get(1)).copied().unwrap_or(1.0)
                 )
             } else if let Some(eq) = configs.equip_cfgs.iter().find(|e| e.id == item.item_id) {
                 format!(

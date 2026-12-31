@@ -164,18 +164,6 @@ fn sync_bag_mgr_with_net_inventory(
 }
 
 impl BagMgr {
-    /// Returns optic zoom magnification (`1.0` when none/unmagnified).
-    pub fn optic_magnification(item_id: i32) -> f32 {
-        match item_id {
-            53601 => 1.5, // Red Dot Sight
-            53604 => 2.0, // 2x Scope
-            53602 | 53605 => 4.0, // 4x Scope
-            53606 => 6.0, // Precision / Thermal Scope
-            53603 => 8.0, // 8x Scope
-            _ => 1.0,
-        }
-    }
-
     pub fn active_scope_label(&self) -> &'static str {
         self.equipped_optic_id.and_then(crate::optics::Optic::attachment).map_or("OPTIC", crate::optics::Optic::label)
     }

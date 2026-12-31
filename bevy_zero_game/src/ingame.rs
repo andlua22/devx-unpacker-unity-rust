@@ -3421,6 +3421,7 @@ fn reconcile_local_avatar_system(
 #[derive(SystemParam)]
 struct CamInputCtx<'w, 's> {
     time: Res<'w, Time>,
+    configs: Res<'w, GameConfigs>,
     profile: Res<'w, PlayerProfileSave>,
     actions: Res<'w, crate::settings::GameActions>,
     keys: Res<'w, ButtonInput<KeyCode>>,
@@ -3445,7 +3446,6 @@ struct CamInputCtx<'w, 's> {
 fn arena_camera_controller_system(
     mut ctx: CamInputCtx,
     mut cursor_locked: Local<bool>,
-    mut scope_zoom_bias: Local<f32>,
     mut freelook_grace: Local<f32>,
     avatar_q: Query<
         (
@@ -3503,10 +3503,11 @@ fn arena_camera_controller_system(
         let orbit = ctx.actions.held(10) || ctx.mouse_btn.pressed(MouseButton::Middle);
         let free_look = *cursor_locked || ctx.actions.held(22) || orbit;
         if free_look {
-            let scope = rig.current_state_kind == CameraStateKind::Scope;
             let optic = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag_opt.as_deref().and_then(|bag| bag.equipped_optic_id));
-            let gain = crate::settings::look_gain(&ctx.profile, orbit, scope || rig.current_state_kind == CameraStateKind::Aim,
-                if scope { optic } else { None });
+            let slider = (rig.current_state_kind == CameraStateKind::Scope)
+                .then(|| optic?.sensitivity_key(&ctx.configs.item_cfgs))
+                .flatten();
+            let gain = crate::settings::look_gain(&ctx.profile, orbit, slider);
             rig.yaw -= ctx.motion.delta.x * look_sens * gain.x;
             rig.pitch = (rig.pitch + ctx.motion.delta.y * look_sens * gain.y)
                 .clamp(rig.current_state.y_min_limit, rig.current_state.y_max_limit);
@@ -3532,9 +3533,8 @@ fn arena_camera_controller_system(
             MouseScrollUnit::Line => ctx.scroll.delta.y * 0.8,
             MouseScrollUnit::Pixel => ctx.scroll.delta.y * 0.02,
         };
-        if rig.current_state_kind == CameraStateKind::Scope {
-            *scope_zoom_bias = (*scope_zoom_bias - scroll_y * 2.5).clamp(-10.0, 14.0);
-        } else if !ctx.survival.pick.open() {
+        // A sight has one zoom, so the wheel does nothing in it.
+        if rig.current_state_kind != CameraStateKind::Scope && !ctx.survival.pick.open() {
             // The wheel moves the mark of an open pick list instead.
             rig.user_zoom_offset = (rig.user_zoom_offset - scroll_y).clamp(-1.8, 34.0);
             rig.radius = (rig.radius - scroll_y).clamp(2.2, 42.0);
@@ -3566,9 +3566,8 @@ fn arena_camera_controller_system(
         Err(_) => (Vec3::ZERO, false, false, false, false, false, 0.0, 0.0, 0.0),
     };
 
-    let base_optic_fov = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag_opt.as_deref().and_then(|bag| bag.equipped_optic_id))
-        .map_or(34.0, crate::optics::Optic::fov);
-    let optic_fov = (base_optic_fov + *scope_zoom_bias).clamp(10.0, 44.0);
+    let optic_fov = crate::optics::Optic::equipped(ctx.survival.active_item(), ctx.bag_opt.as_deref().and_then(|bag| bag.equipped_optic_id))
+        .map_or(crate::optics::WORLD_FOV, |optic| optic.fov(&ctx.configs.item_cfgs));
     let scope_height = if prone {
         0.50
     } else if crouching {
@@ -3581,8 +3580,6 @@ fn arena_camera_controller_system(
     if rig.current_state_kind == CameraStateKind::Scope {
         rig.current_state.fov_deg = optic_fov;
         rig.current_state.height = scope_height;
-    } else {
-        *scope_zoom_bias = 0.0;
     }
     rig.distance_scale = crate::settings::setting_value(&ctx.profile, "camera_distance");
     let next_state = if ctx.client.hp == 0 {

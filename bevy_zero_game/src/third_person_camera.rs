@@ -400,9 +400,12 @@ impl VThirdPersonCamera {
         self.yaw += delta.sin().atan2(delta.cos()) * (1.0 - (-5.0 * dt).exp());
     }
 
-    /// Scales mouse-look radians/pixel proportionally with optical zoom FOV (`Scope` 4x/8x sensitivity).
+    /// The radians a pixel of mouse travel turns the view. As in the original,
+    /// which turns by a ray through the screen, it shrinks with what the screen
+    /// shows: `base_sens` holds at the world camera's 56 degrees.
     pub fn fov_scaled_look_sensitivity(base_sens: f32, fov_deg: f32) -> f32 {
-        base_sens * (fov_deg / 60.0).clamp(0.18, 1.05)
+        let tan_half = |fov: f32| (fov.to_radians() * 0.5).tan();
+        base_sens * tan_half(fov_deg) / tan_half(crate::optics::WORLD_FOV)
     }
 
     pub fn new(initial_focus: Vec3, yaw: f32, pitch: f32, radius: f32) -> Self {
@@ -759,10 +762,10 @@ mod tests {
             tf.translation
         );
         assert!(fov < 35.0);
-        assert!(
-            VThirdPersonCamera::fov_scaled_look_sensitivity(0.007, 18.0)
-                < VThirdPersonCamera::fov_scaled_look_sensitivity(0.007, 60.0) * 0.4
-        );
+        // The 8x sight's 7 degrees turns about an eighth as fast as the world camera.
+        let turn = |fov| VThirdPersonCamera::fov_scaled_look_sensitivity(0.007, fov);
+        assert_eq!(turn(56.0), 0.007);
+        assert!((turn(56.0) / turn(7.0) - 8.69).abs() < 0.01);
     }
 
     #[test]

@@ -3,7 +3,6 @@ use std::collections::HashSet;
 use bevy::{input::InputSystems, prelude::*};
 
 use crate::config::{GameConfigs, PcKeyCodeEntry, PlayerProfileSave};
-use crate::optics::Optic;
 
 pub struct SettingsPlugin;
 
@@ -59,17 +58,16 @@ pub fn set_slider(profile: &mut PlayerProfileSave, key: &str, value: f32) {
     }
 }
 
-pub fn look_gain(profile: &PlayerProfileSave, free: bool, aiming: bool, optic: Option<Optic>) -> Vec2 {
+/// The player's multipliers on mouse look. In a sight its own slider `sight`
+/// stands for both axes; a third-person aim changes nothing.
+pub fn look_gain(profile: &PlayerProfileSave, free: bool, sight: Option<&str>) -> Vec2 {
+    let gain = |key: &str| (2. * setting_value(profile, key)).clamp(0.05, 2.);
+    if let Some(slider) = sight {
+        return Vec2::splat(gain(slider));
+    }
     let (horizontal, vertical) = if free { ("m_free_view_horizontal", "m_free_view_vertical") }
         else { ("m_sensitivity_horizontal", "m_sensitivity_vertical") };
-    let gain = |key| (2. * setting_value(profile, key)).clamp(0.05, 2.);
-    let scope = if aiming { gain(match optic {
-        Some(Optic::Eight | Optic::Precision) => "m_sensitivity_8_aim",
-        Some(Optic::Four | Optic::Vss) => "m_sensitivity_4_aim",
-        Some(Optic::Two) => "m_sensitivity_2_aim",
-        _ => "m_sensitivity_red_aim",
-    }) } else { 1. };
-    Vec2::new(gain(horizontal), gain(vertical)) * scope
+    Vec2::new(gain(horizontal), gain(vertical))
 }
 
 #[derive(Debug, Default)]
@@ -272,13 +270,15 @@ mod tests {
     }
 
     #[test]
-    fn sensitivity_applies_to_its_camera_axis_and_selected_scope_only() {
+    fn sensitivity_is_per_axis_and_a_sight_slider_replaces_both() {
         let mut profile = PlayerProfileSave::default();
         set_slider(&mut profile, "m_sensitivity_horizontal", 0.8);
         set_slider(&mut profile, "m_sensitivity_4_aim", 0.25);
-        assert_eq!(look_gain(&profile, false, true, Some(Optic::Four)), Vec2::new(0.8, 0.5));
-        assert_eq!(look_gain(&profile, false, false, None), Vec2::new(1.6, 1.0));
-        assert_eq!(look_gain(&profile, true, false, None), Vec2::ONE);
+        let slider = Some("m_sensitivity_4_aim");
+        assert_eq!(look_gain(&profile, false, slider), Vec2::splat(0.5));
+        assert_eq!(look_gain(&profile, true, slider), Vec2::splat(0.5));
+        assert_eq!(look_gain(&profile, false, None), Vec2::new(1.6, 1.0));
+        assert_eq!(look_gain(&profile, true, None), Vec2::ONE);
         assert_eq!(setting_value(&profile, "SensitivityLevel"), 3.0);
     }
 }
