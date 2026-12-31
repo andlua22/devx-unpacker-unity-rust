@@ -274,6 +274,7 @@ impl Plugin for InGameHudPlugin {
                         update_operates_panel,
                         update_aim_panel,
                         update_device_row,
+                        mark_build_category,
                         object_menu::update_object_menu,
                     )
                         .chain(),
@@ -530,18 +531,58 @@ pub fn battle_panel_options(win_size: Vec2, fit_scale: f32) -> UiRetainedOptions
     }
 }
 
+/// The buttons of `m_buildPartTypes` with their words; the first seven stand at the index of
+/// their category in `HotbarItem::BUILD_CATEGORY_PIECES`.
+const BUILD_CATEGORY_BUTTONS: [(&str, &str); 8] = [
+    ("btn_fundation", "地基"),
+    ("btn_wall", "墙壁"),
+    ("btn_window", "门窗"),
+    ("btn_stair", "楼梯"),
+    ("btn_floor", "天花板"),
+    ("btn_obstacle", "路障"),
+    ("btn_null", "设备"),
+    // Blueprints are no category of ours, so it is never marked.
+    ("btn_lantu", "蓝图"),
+];
+
+/// The light tile (the toggle's `Checkmark`) and the word of every category button, each with
+/// the category that shows it.
+#[derive(Component)]
+struct BuildCategoryMarks(Vec<(usize, Entity)>);
+
+impl BuildCategoryMarks {
+    fn bind(panel: &BoundUiPanel) -> Self {
+        Self(
+            BUILD_CATEGORY_BUTTONS
+                .iter()
+                .enumerate()
+                .flat_map(|(category, (button, _))| {
+                    ["Background/Checkmark", "Text"].into_iter().filter_map(move |child| {
+                        let path = format!("m_root/m_zhu/xia/build/m_buildPartTypes/{button}/{child}");
+                        panel.by_canvas_path(&path).map(|mark| (category, mark))
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+/// As the toggles of the original: the light tile and the word only on the chosen category.
+fn mark_build_category(
+    survival: Res<SurvivalSessionState>,
+    marks: Query<&BuildCategoryMarks>,
+    mut vis: Query<&mut Visibility>,
+    mut nodes: Query<&mut Node>,
+) {
+    let lit = (survival.build_mode && !survival.category_closed).then_some(survival.active_build_cat);
+    for &(category, mark) in marks.iter().flat_map(|marks| &marks.0) {
+        BoundUiPanel::set_entity_active(mark, lit == Some(category), &mut vis, &mut nodes);
+    }
+}
+
 /// The category buttons in the original's words, in the language of the game.
 fn name_build_categories(doc: &mut UiPanelDoc, l10n: &LocalizationDb) {
-    for (button, key) in [
-        ("btn_fundation", "地基"),
-        ("btn_wall", "墙壁"),
-        ("btn_window", "门窗"),
-        ("btn_stair", "楼梯"),
-        ("btn_floor", "天花板"),
-        ("btn_obstacle", "路障"),
-        ("btn_null", "设备"),
-        ("btn_lantu", "蓝图"),
-    ] {
+    for (button, key) in BUILD_CATEGORY_BUTTONS {
         if let Some(button) = find_panel_node_mut(&mut doc.root, button) {
             set_node_text(button, "Text", l10n.tr(key));
         }
@@ -1180,6 +1221,11 @@ fn spawn_ingame_hud(
                             .and_then(|e| bound.node_text_child.get(&e).copied());
                         let boss_hp_fill = bound.first("m_boss_BloodFill2");
                         let build_types_root = bound.first("m_buildPartTypes");
+                        frame.commands().spawn((
+                            BuildCategoryMarks::bind(&bound),
+                            InGameRoot,
+                            DespawnOnExit(AppState::InGame),
+                        ));
                         let build_limit_root = bound.first("m_build_limit");
                         let build_root_num_text = bound
                             .first("txt_root_num")
@@ -1906,13 +1952,13 @@ fn handle_native_battle_panel_clicks(
                     }
                 }
             }
-            "btn_fundation" => ctx.survival.enter_build_mode(BuildPieceKind::Foundation),
-            "btn_wall" => ctx.survival.enter_build_mode(BuildPieceKind::Wall),
-            "btn_floor" => ctx.survival.enter_build_mode(BuildPieceKind::Roof),
-            "btn_window" => ctx.survival.enter_build_mode(BuildPieceKind::Door),
-            "btn_stair" => ctx.survival.enter_build_mode(BuildPieceKind::Ramp),
-            "btn_obstacle" => ctx.survival.enter_build_mode(BuildPieceKind::Fence),
-            "btn_null" => ctx.survival.toggle_device_row(),
+            "btn_fundation" => ctx.survival.press_category(0),
+            "btn_wall" => ctx.survival.press_category(1),
+            "btn_window" => ctx.survival.press_category(2),
+            "btn_stair" => ctx.survival.press_category(3),
+            "btn_floor" => ctx.survival.press_category(4),
+            "btn_obstacle" => ctx.survival.press_category(5),
+            "btn_null" => ctx.survival.press_category(HotbarItem::DEVICE_CATEGORY),
             // Blueprints are not ported.
             "btn_lantu" => {
                 ctx.survival.status_banner = "Blueprints are not available yet".to_owned();
@@ -2944,7 +2990,7 @@ fn update_ingame_survival_widgets(
         && hud.survival.build_mode;
     if let Ok(mut sb_node) = scope_build_q.sub_bar_q.single_mut() {
         // The Device category has its own row, of held items.
-        sb_node.display = if show_build_bar && hud.survival.active_build_cat != HotbarItem::DEVICE_CATEGORY {
+        sb_node.display = if show_build_bar && !hud.survival.category_closed && hud.survival.active_build_cat != HotbarItem::DEVICE_CATEGORY {
             Display::Flex
         } else {
             Display::None
@@ -2956,7 +3002,7 @@ fn update_ingame_survival_widgets(
     };
     let category = HotbarItem::BUILD_CATEGORY_PIECES[hud.survival.active_build_cat];
     for (tile, mut tn, mut tbg, mut tborder) in &mut scope_build_q.sub_tile_q {
-        let vis_tile = show_build_bar && category.contains(&tile.kind);
+        let vis_tile = show_build_bar && !hud.survival.category_closed && category.contains(&tile.kind);
         tn.display = if vis_tile {
             Display::Flex
         } else {
@@ -3842,6 +3888,69 @@ mod crafting_tests {
         s.toggle_build_mode();
         assert!(!s.build_mode);
         assert_eq!(s.active_item(), HotbarItem::QuickItem(55101));
+    }
+
+    /// The light tile and the word of the category whose row is open, on the panel as shipped.
+    #[test]
+    fn only_the_open_category_has_its_light_tile_and_word() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_resource::<SurvivalSessionState>()
+            .add_systems(Startup, |mut commands: Commands, assets: Res<AssetServer>| {
+                let mut doc = load_ui_panel_doc("ui_panels/BattlePanel.json").unwrap();
+                prepare_battle_panel_doc(&mut doc);
+                let options = battle_panel_options(Vec2::new(1920.0, 1080.0), 1.0);
+                commands.spawn(Node::default()).with_children(|frame| {
+                    let bound = spawn_retained_panel_into(frame, &doc, &assets, None, &FontSource::sans_serif(), &options);
+                    frame.commands().spawn(BuildCategoryMarks::bind(&bound));
+                });
+            })
+            .add_systems(Update, mark_build_category);
+        app.update();
+        // The buttons with a light tile and a word shown, by their category.
+        let lit = |app: &mut App| {
+            app.update();
+            let world = app.world_mut();
+            let marks = world.query::<&BuildCategoryMarks>().single(world).unwrap().0.clone();
+            assert_eq!(marks.len(), 16, "a tile and a word on each of the eight buttons");
+            marks
+                .into_iter()
+                .filter(|&(_, mark)| world.get::<Visibility>(mark) != Some(&Visibility::Hidden))
+                .map(|(category, _)| category)
+                .collect::<Vec<_>>()
+        };
+        let press = |app: &mut App, category| {
+            app.world_mut().resource_mut::<SurvivalSessionState>().press_category(category)
+        };
+        assert_eq!(lit(&mut app), [0_usize; 0], "nothing out of build mode");
+        press(&mut app, 1);
+        assert_eq!(lit(&mut app), [1, 1]);
+        press(&mut app, 4);
+        assert_eq!(lit(&mut app), [4, 4]);
+        // The lit button again closes its row and takes the preview away.
+        press(&mut app, 4);
+        assert_eq!(lit(&mut app), [0_usize; 0]);
+        let survival = app.world().resource::<SurvivalSessionState>();
+        assert!(survival.build_mode && survival.nothing_in_hand());
+        press(&mut app, 0);
+        assert_eq!(lit(&mut app), [0, 0]);
+        assert!(!app.world().resource::<SurvivalSessionState>().nothing_in_hand());
+        // The Device button is a category like the others.
+        press(&mut app, HotbarItem::DEVICE_CATEGORY);
+        assert_eq!(lit(&mut app), [6, 6]);
+        press(&mut app, HotbarItem::DEVICE_CATEGORY);
+        assert_eq!(lit(&mut app), [0_usize; 0]);
+    }
+
+    /// The steps stand in the foundation row, so it is that button they light.
+    #[test]
+    fn the_steps_belong_to_the_foundation_row() {
+        let mut survival = SurvivalSessionState::default();
+        survival.enter_build_mode(BuildPieceKind::Ramp);
+        assert_eq!(survival.active_build_cat, 0);
+        survival.press_category(3);
+        assert_eq!((survival.active_build_piece, survival.active_build_cat), (BuildPieceKind::LStairs, 3));
     }
 
     #[test]

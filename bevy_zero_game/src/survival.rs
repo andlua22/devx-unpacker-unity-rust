@@ -43,10 +43,11 @@ impl HotbarItem {
     pub const DEVICE_CATEGORY: usize = 6;
 
     pub const BUILD_CATEGORY_PIECES: [&[BuildPieceKind]; 7] = [
-        &[BuildPieceKind::Foundation, BuildPieceKind::TriangleFoundation],
+        // The foundation row holds the steps in the original [observed screenshot].
+        &[BuildPieceKind::Foundation, BuildPieceKind::TriangleFoundation, BuildPieceKind::Ramp],
         &[BuildPieceKind::Wall, BuildPieceKind::HalfWall],
         &[BuildPieceKind::DoorFrame, BuildPieceKind::Door, BuildPieceKind::DoubleDoor, BuildPieceKind::WindowWall],
-        &[BuildPieceKind::Ramp, BuildPieceKind::LStairs],
+        &[BuildPieceKind::LStairs],
         &[BuildPieceKind::Roof, BuildPieceKind::TriangleRoof, BuildPieceKind::SlopedRoof],
         &[BuildPieceKind::Fence],
         &[BuildPieceKind::Turret, BuildPieceKind::ElectricTurret, BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::RefiningDevice, BuildPieceKind::Generator, BuildPieceKind::Battery],
@@ -96,6 +97,9 @@ pub struct SurvivalSessionState {
     pub build_mode: bool,
     pub active_build_piece: BuildPieceKind,
     pub active_build_cat: usize,
+    /// The lit category button was pressed again: no row is open and nothing is previewed
+    /// (`BattlePanel.CheckBuildChildsClose`).
+    pub category_closed: bool,
     /// The row of held devices over the build bar is open.
     pub device_row: bool,
     /// The held item that is being placed; without one the Device category has no preview.
@@ -229,6 +233,7 @@ impl Default for SurvivalSessionState {
             build_mode: false,
             active_build_piece: BuildPieceKind::Foundation,
             active_build_cat: 0,
+            category_closed: false,
             device_row: false,
             device_item: None,
             moving: None,
@@ -341,7 +346,7 @@ impl SurvivalSessionState {
 impl SurvivalSessionState {
     pub fn enter_build_mode(&mut self, piece: BuildPieceKind) {
         if self.build_posture_blocked || self.screen_blocks_input() || self.in_water || self.driving_vehicle_id != 0 { return; }
-        self.moving = None;
+        (self.moving, self.category_closed) = (None, false);
         if !self.build_mode || self.active_build_piece != piece {
             self.ghost_valid = false;
             self.ghost_pos = Vec3::ZERO;
@@ -354,17 +359,37 @@ impl SurvivalSessionState {
         }
     }
 
-    /// The Device key: opens the row of held devices, and closes it again. Closing also drops
-    /// the preview [designed].
+    /// A category button or its key: opens that row with its first part, and on the lit button
+    /// closes the row again, with nothing left in preview (`BattlePanel.CheckBuildChildsClose`).
+    pub fn press_category(&mut self, category: usize) {
+        if category == HotbarItem::DEVICE_CATEGORY {
+            self.toggle_device_row();
+        } else if self.build_mode && !self.category_closed && self.active_build_cat == category && self.moving.is_none() {
+            self.close_category();
+        } else {
+            self.enter_build_mode(HotbarItem::BUILD_CATEGORY_PIECES[category][0]);
+        }
+    }
+
+    fn close_category(&mut self) {
+        (self.category_closed, self.device_row) = (true, false);
+        self.drop_device();
+    }
+
+    /// The Device key: opens the row of held devices, and closes it again like any category.
     pub fn toggle_device_row(&mut self) {
-        if !self.build_mode || self.active_build_cat != HotbarItem::DEVICE_CATEGORY {
+        if !self.build_mode || self.category_closed || self.active_build_cat != HotbarItem::DEVICE_CATEGORY {
             self.enter_build_mode(HotbarItem::BUILD_CATEGORY_PIECES[HotbarItem::DEVICE_CATEGORY][0]);
             self.device_row = self.build_mode;
-            return;
-        }
-        self.device_row = !self.device_row;
-        if !self.device_row || self.moving.is_some() {
+        } else if self.moving.is_some() {
+            // [designed] A part under way is let go, and the row of held devices shows.
+            self.device_row = true;
             self.drop_device();
+        } else if self.device_row {
+            self.close_category();
+        } else {
+            // A device from a quick slot lights the button without the row.
+            self.device_row = true;
         }
     }
 
@@ -387,12 +412,14 @@ impl SurvivalSessionState {
         self.ghost_pos = Vec3::ZERO;
     }
 
-    /// In the Device category with no device chosen: nothing to preview or place.
-    pub fn picking_device(&self) -> bool {
+    /// No category open, or the Device category with no device chosen: nothing to preview or
+    /// place.
+    pub fn nothing_in_hand(&self) -> bool {
         self.build_mode
-            && self.active_build_cat == HotbarItem::DEVICE_CATEGORY
-            && self.device_item.is_none()
-            && self.moving.is_none()
+            && (self.category_closed
+                || self.active_build_cat == HotbarItem::DEVICE_CATEGORY
+                    && self.device_item.is_none()
+                    && self.moving.is_none())
     }
 
     /// The Move button and key: previews the placed part `id` as a piece in hand, turned as it

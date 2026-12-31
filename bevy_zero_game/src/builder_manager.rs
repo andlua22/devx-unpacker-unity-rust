@@ -1329,17 +1329,17 @@ mod tests {
     fn a_device_is_previewed_only_after_it_is_picked() {
         let mut survival = SurvivalSessionState::default();
         survival.toggle_device_row();
-        assert!(survival.build_mode && survival.device_row && survival.picking_device());
+        assert!(survival.build_mode && survival.device_row && survival.nothing_in_hand());
         survival.pick_device(26024, BuildPieceKind::Workbench);
         assert_eq!(survival.device_item, Some(26024));
-        assert!(survival.device_row && !survival.picking_device());
+        assert!(survival.device_row && !survival.nothing_in_hand());
         survival.pick_device(26024, BuildPieceKind::Workbench);
-        assert!(survival.picking_device(), "the same cell cancels");
+        assert!(survival.nothing_in_hand(), "the same cell cancels");
         survival.pick_device(26040, BuildPieceKind::Generator);
         survival.toggle_device_row();
-        assert!(!survival.device_row && survival.picking_device(), "closing drops the preview");
+        assert!(!survival.device_row && survival.nothing_in_hand(), "closing drops the preview");
         survival.enter_build_mode(BuildPieceKind::Wall);
-        assert!(!survival.device_row && !survival.picking_device());
+        assert!(!survival.device_row && !survival.nothing_in_hand());
 
         let configs = crate::config::load_item_configs_for_tests();
         survival.exit_build_mode();

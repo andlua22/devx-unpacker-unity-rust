@@ -1297,17 +1297,14 @@ fn handle_ingame_hotkeys_and_actions(
             b.build_bar_expanded = ctx.survival.build_mode;
         }
     }
-    for (idx, category) in HotbarItem::BUILD_CATEGORY_PIECES.iter().enumerate() {
+    for idx in 0..HotbarItem::BUILD_CATEGORY_PIECES.len() {
         if modal_open { break; }
         if ctx.survival.build_mode {
             if ctx.actions.down(701 + idx as i32) {
-                if idx == HotbarItem::DEVICE_CATEGORY {
-                    ctx.survival.toggle_device_row();
-                } else {
-                    ctx.survival.enter_build_mode(category[0]);
-                }
+                ctx.survival.press_category(idx);
             }
-            if ctx.actions.down(708 + idx as i32) {
+            // With the row closed there is no nth part to pick.
+            if ctx.actions.down(708 + idx as i32) && !ctx.survival.category_closed {
                 if ctx.survival.active_build_cat == HotbarItem::DEVICE_CATEGORY {
                     // The nth cell of the row.
                     let held = held_devices(&ctx.configs, &ctx.client.inventory);
@@ -1994,8 +1991,8 @@ fn handle_ingame_hotkeys_and_actions(
 
     let active_item = ctx.survival.active_item();
     match active_item {
-        // The Device category with no device chosen has nothing to show or place.
-        HotbarItem::Build(kind) if ctx.survival.picking_device() => {
+        // A closed row, or the Device category with no device chosen, has nothing to show or place.
+        HotbarItem::Build(kind) if ctx.survival.nothing_in_hand() => {
             ctx.survival.ghost_valid = false;
             ctx.survival.ghost_pos = Vec3::ZERO;
             ctx.survival.ghost_kind = kind;
