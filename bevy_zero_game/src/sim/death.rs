@@ -5,6 +5,10 @@ use bevy::prelude::*;
 use crate::bag_mgr::STARTER_HAND_ITEMS;
 use crate::config::SavedDeathBox;
 use crate::crafting::{CraftCatalog, ItemInventory};
+use crate::net::protocol::{
+    KILLER_DROWNED, KILLER_FALL, KILLER_MONSTER, KILLER_PARCHED, KILLER_PLAYER, KILLER_SELF, KILLER_STARVED,
+    KILLER_WRECK, NetDeathInfo, NetItemRow, NetKill,
+};
 use crate::net::transport::ServerWorld;
 use crate::sim::loot::{DEATH_BOX_SECS, MAX_DEATH_BOXES, piles};
 use crate::sim::{DamageKind, DamageSource, MAX_RESPAWN_RADIUS};
@@ -37,7 +41,13 @@ impl ServerWorld {
                 vehicle.driver_id = 0;
             }
         }
-        self.drop_bag(victim_id);
+        let told = self.death_info(source, victim_id);
+        let lost = self.drop_bag(victim_id);
+        if let Some((mut info, kill)) = told {
+            info.lost = lost.into_iter().map(|(item_id, amount)| NetItemRow { item_id, amount, wear: 0 }).collect();
+            self.pending_deaths.push((victim_id, info));
+            self.pending_kills.push(kill);
+        }
         let Some(victim) = self.players.get_mut(&victim_id) else {
             return;
         };
@@ -92,20 +102,67 @@ impl ServerWorld {
         }
     }
 
-    /// Moves what a death loses from the bag of `pid` into a death box where the body lies.
-    fn drop_bag(&mut self, pid: u16) {
+    /// Who or what killed `victim_id`: what the victim is told, without the lost rows, and
+    /// the line of the kill feed. Read before the body is moved.
+    fn death_info(&self, source: DamageSource, victim_id: u16) -> Option<(NetDeathInfo, NetKill)> {
+        let victim = self.players.get(&victim_id)?;
+        let other = (source.attacker != victim_id).then(|| self.players.get(&source.attacker)).flatten();
+        let (killer_kind, killer_name) = match source.kind {
+            DamageKind::Fall => (KILLER_FALL, String::new()),
+            DamageKind::Drown => (KILLER_DROWNED, String::new()),
+            DamageKind::Needs if victim.hunger <= 0.0 => (KILLER_STARVED, String::new()),
+            DamageKind::Needs => (KILLER_PARCHED, String::new()),
+            DamageKind::Wreck => (KILLER_WRECK, String::new()),
+            DamageKind::Monster => {
+                let name = source.monster.map_or_else(String::new, |monster| self.tables.monster_name(monster));
+                (KILLER_MONSTER, name)
+            }
+            _ => match other {
+                Some(other) => (KILLER_PLAYER, other.role_name.clone()),
+                None => (KILLER_SELF, String::new()),
+            },
+        };
+        let weapon_item = if killer_kind == KILLER_PLAYER { source.weapon } else { 0 };
+        let kill = NetKill {
+            killer: killer_name.clone(),
+            victim: victim.role_name.clone(),
+            weapon_item: match killer_kind {
+                KILLER_PLAYER => weapon_item,
+                KILLER_MONSTER => 0,
+                kind => -i32::from(kind),
+            },
+        };
+        let info = NetDeathInfo {
+            killer_kind,
+            killer_name,
+            // No level is known to the battle server.
+            level: 0,
+            weapon_item,
+            body_part: source.body_part.map_or(0, |part| part as u8 + 1),
+            page: 0,
+            pages: 1,
+            lost: Vec::new(),
+            respawns: Vec::new(),
+        };
+        Some((info, kill))
+    }
+
+    /// Moves what a death loses from the bag of `pid` into a death box where the body lies,
+    /// and says what that was.
+    fn drop_bag(&mut self, pid: u16) -> Vec<(i32, i32)> {
         let Some(player) = self.players.get_mut(&pid) else {
-            return;
+            return Vec::new();
         };
         player.prune_equipment();
         let lost = lost_items(&self.craft_catalog, &player.inventory, &player.kept.equipment);
         if lost.is_empty() || !player.spend(&lost) {
-            return;
+            return Vec::new();
         }
         let pos = player.pos;
         let owner = player.account_name.clone();
         let stacks = piles(&self.craft_catalog, &lost);
         self.drop_death_box(pos, stacks, owner);
+        lost
     }
 
     /// Puts a death box holding `stacks` on whatever is under `pos`: a floor, or the ground.
@@ -195,6 +252,43 @@ mod tests {
             world.spawn_loot_drop(LootDropKind::DropSack, Vec3::X * x as f32);
         }
         assert!(world.loot_drops.iter().any(|drop| drop.id == id));
+    }
+
+    #[test]
+    fn death_info_names_killer_weapon_and_lost_rows() {
+        let (mut world, _, pid) = world();
+        let other = world.accept_or_reject_client("127.0.0.1:31062".parse().unwrap(), "Killer".to_owned()).unwrap();
+        world.players.get_mut(&other).unwrap().role_name = "Hunter".to_owned();
+        let source = DamageSource { weapon: 52001, ..DamageSource::new(DamageKind::Gun, other) };
+        world.damage_player(source, pid, 10_000);
+        let (told, info) = world.pending_deaths.pop().unwrap();
+        assert_eq!(told, pid);
+        assert_eq!((info.killer_kind, info.killer_name.as_str(), info.weapon_item), (KILLER_PLAYER, "Hunter", 52001));
+        let wood = info.lost.iter().find(|row| row.item_id == WOOD_ITEM_ID).unwrap();
+        assert_eq!(wood.amount, 120);
+        assert!(info.lost.iter().all(|row| row.item_id != 52001 || row.amount == 0));
+        let kill = world.pending_kills.pop().unwrap();
+        assert_eq!((kill.killer.as_str(), kill.weapon_item), ("Hunter", 52001));
+    }
+
+    #[test]
+    fn a_fall_death_has_no_killer() {
+        let (mut world, _, pid) = world();
+        kill(&mut world, pid);
+        let (_, info) = world.pending_deaths.pop().unwrap();
+        assert_eq!((info.killer_kind, info.killer_name.as_str(), info.weapon_item), (KILLER_FALL, "", 0));
+        assert_eq!(world.pending_kills.pop().unwrap().weapon_item, -i32::from(KILLER_FALL));
+    }
+
+    #[test]
+    fn a_monster_death_names_the_monster() {
+        let (mut world, _, pid) = world();
+        let monster = crate::sim::ids::monster_ref(crate::world_physics::EnemyKind::Infected);
+        let source = DamageSource { monster: Some(monster), ..DamageSource::new(DamageKind::Monster, 0) };
+        world.damage_player(source, pid, 10_000);
+        let (_, info) = world.pending_deaths.pop().unwrap();
+        assert_eq!(info.killer_kind, KILLER_MONSTER);
+        assert!(!info.killer_name.is_empty());
     }
 
     #[test]

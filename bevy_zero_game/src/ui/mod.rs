@@ -3,6 +3,7 @@
 pub(crate) mod aim_info;
 pub mod alert_box;
 pub mod bag_toasts;
+pub(crate) mod death_feed;
 pub mod battle_chat;
 pub mod battle_map;
 pub mod gm_panel;

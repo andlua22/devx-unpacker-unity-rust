@@ -42,7 +42,7 @@ use crate::sim::{MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, STARTER_HIDE_HELMET_
 
 use super::gs::BattleModeRules;
 use super::interest::{InterestGrid, SpatialPeer};
-use super::protocol::{NetItemRow, 
+use super::protocol::{NetItemRow, NetDeathInfo, NetKill, MAX_DEATH_ROWS, MAX_SYNC_KILLS, 
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, GsToBsHandoffDto, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
@@ -270,6 +270,9 @@ pub struct ServerWorld {
     pub(crate) airdrop_in: f32,
     /// Notices to send with the next snapshots, as (player, code, argument).
     pub(crate) pending_notices: Vec<(u16, u8, i32)>,
+    /// What victims are told, and the lines of the kill feed, for the next snapshots.
+    pub(crate) pending_deaths: Vec<(u16, NetDeathInfo)>,
+    pub(crate) pending_kills: Vec<NetKill>,
     /// The shortest and longest time before a broken box stands again.
     pub(crate) node_respawn_secs: [f32; 2],
     pub vehicles: Vec<crate::world_physics::ReplicatedVehicle>,
@@ -381,6 +384,8 @@ impl ServerWorld {
             loot_rng: LootRng::from_clock(),
             airdrop_in: AIRDROP_INTERVAL_SECS,
             pending_notices: Vec::new(),
+            pending_deaths: Vec::new(),
+            pending_kills: Vec::new(),
             node_respawn_secs: node_respawn_setting(),
             vehicles,
             turret_cooldowns: HashMap::new(),
@@ -1216,6 +1221,28 @@ impl ServerWorld {
                 out.push((addr, PacketKind::Notice { code, arg }));
             }
         }
+        for (pid, info) in std::mem::take(&mut self.pending_deaths) {
+            if let Some((&addr, _)) = self.addr_to_id.iter().find(|(_, id)| **id == pid) {
+                let pages: Vec<&[NetItemRow]> = info.lost.chunks(MAX_DEATH_ROWS).collect();
+                let count = pages.len().clamp(1, usize::from(u8::MAX));
+                for page in 0..count {
+                    let lost = pages.get(page).map_or_else(Vec::new, |rows| rows.to_vec());
+                    let page = NetDeathInfo { page: page as u8, pages: count as u8, lost, ..info.clone() };
+                    out.push((addr, PacketKind::DeathInfo(page)));
+                }
+            }
+        }
+        for kills in std::mem::take(&mut self.pending_kills).chunks(MAX_SYNC_KILLS) {
+            for &addr in self.addr_to_id.keys() {
+                let events = PacketKind::CombatEvents {
+                    server_tick: self.tick,
+                    damage: Vec::new(),
+                    explosions: Vec::new(),
+                    kills: kills.to_vec(),
+                };
+                out.push((addr, events));
+            }
+        }
 
         let shared_effects: Vec<NetEffectBroadcast> = if send_events {
             self.pending_effects
@@ -1837,6 +1864,9 @@ pub struct NetClientState {
     /// The server's word on the local player's lasting state, and whether it is yet to be read.
     pub progress: Option<Box<NetProgress>>,
     pub progress_unread: bool,
+    /// The death the HUD has not told yet, and the kill feed lines it has not shown.
+    pub death: Option<NetDeathInfo>,
+    pub kills: Vec<NetKill>,
     /// The rows of the drop last looked into.
     pub container: Option<(u32, Vec<NetItemRow>)>,
     /// The latest notice the server sent, as (code, argument), until it is shown.
@@ -1910,6 +1940,8 @@ impl Default for NetClientState {
             progress: None,
             progress_unread: false,
             container: None,
+            death: None,
+            kills: Vec::new(),
             notice: None,
             progress_seq: None,
             base_power_pct: 0,
@@ -1971,6 +2003,8 @@ impl NetClientState {
         self.progress = None;
         self.progress_unread = false;
         self.container = None;
+        self.death = None;
+        self.kills.clear();
         self.notice = None;
         self.progress_seq = None;
         self.base_power_pct = 0;
@@ -2039,6 +2073,8 @@ impl NetClientState {
         self.progress = None;
         self.progress_unread = false;
         self.container = None;
+        self.death = None;
+        self.kills.clear();
         self.notice = None;
         self.progress_seq = None;
         self.peer_sex_male.clear();
@@ -2587,6 +2623,15 @@ impl NetClientState {
                     }
                 }
                 PacketKind::Notice { code, arg } => self.notice = Some((code, arg)),
+                PacketKind::DeathInfo(info) => match &mut self.death {
+                    Some(death) if info.page > 0 => death.lost.extend(info.lost),
+                    _ => self.death = Some(info),
+                },
+                PacketKind::CombatEvents { kills, .. } => {
+                    self.kills.extend(kills);
+                    let over = self.kills.len().saturating_sub(16);
+                    self.kills.drain(..over);
+                }
                 PacketKind::ContainerSync { kind: Some(ContainerKind::Drop), id, rows, .. } => {
                     self.container = Some((id, rows));
                 }
@@ -5515,6 +5560,34 @@ mod tests {
             world.step_and_build_snapshots(1.0);
         }
         assert_eq!([world.nodes[0].hp, world.nodes[1].hp], [1, 96]);
+    }
+
+    #[test]
+    fn a_death_is_told_to_the_victim_and_fed_to_everyone() {
+        let (mut world, address, pid) = world_with_player();
+        let victim_address: SocketAddr = "127.0.0.1:31043".parse().unwrap();
+        let victim = world.accept_or_reject_client(victim_address, "Account_B".to_owned()).unwrap();
+        let source = DamageSource { weapon: 52001, ..DamageSource::new(DamageKind::Gun, pid) };
+        world.damage_player(source, victim, 10_000);
+        let packets = world.step_and_build_snapshots(1.0 / 30.0);
+        let told: Vec<SocketAddr> = packets
+            .iter()
+            .filter(|(_, packet)| matches!(packet, PacketKind::DeathInfo(_)))
+            .map(|(to, _)| *to)
+            .collect();
+        assert_eq!(told, [victim_address]);
+        let mut fed: Vec<SocketAddr> = packets
+            .iter()
+            .filter(|(_, packet)| matches!(packet, PacketKind::CombatEvents { kills, .. } if !kills.is_empty()))
+            .map(|(to, _)| *to)
+            .collect();
+        fed.sort();
+        let mut both = [address, victim_address];
+        both.sort();
+        assert_eq!(fed, both);
+        // Told once.
+        let again = world.step_and_build_snapshots(1.0 / 30.0);
+        assert!(!again.iter().any(|(_, packet)| matches!(packet, PacketKind::DeathInfo(_))));
     }
 
     #[test]

@@ -239,6 +239,7 @@ impl Plugin for InGameHudPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins(crate::ui::battle_chat::BattleChatPlugin)
             .add_plugins(crate::ui::bag_toasts::BagToastsPlugin)
+            .add_plugins(crate::ui::death_feed::DeathFeedPlugin)
             .init_resource::<LoadingSceneTimer>()
             .init_resource::<CraftUiCatalog>()
             .init_resource::<object_menu::ObjectMenu>()

@@ -131,7 +131,7 @@ pub(crate) fn load_battle_level_thresholds() -> Vec<(u8, u32)> {
 
 /// [designed] Where damage comes from; death messages and building damage read it.
 #[derive(Debug, Clone, Copy)]
-#[allow(dead_code)] // the fields have no reader yet
+#[allow(dead_code)] // the ammunition has no reader yet
 pub(crate) struct DamageSource {
     pub kind: DamageKind,
     /// Player id, 0 for none.
@@ -140,6 +140,8 @@ pub(crate) struct DamageSource {
     pub weapon: i32,
     pub ammo: i32,
     pub body_part: Option<HitZone>,
+    /// The monster that strikes, for its name.
+    pub monster: Option<crate::sim::ids::MonsterRef>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,13 +155,15 @@ pub(crate) enum DamageKind {
     Monster,
     Wreck,
     Fall,
-    /// Hunger, thirst or no air.
+    /// Hunger or thirst.
     Needs,
+    /// No air.
+    Drown,
 }
 
 impl DamageSource {
     pub(crate) fn new(kind: DamageKind, attacker: u16) -> Self {
-        Self { kind, attacker, weapon: 0, ammo: 0, body_part: None }
+        Self { kind, attacker, weapon: 0, ammo: 0, body_part: None, monster: None }
     }
 }
 

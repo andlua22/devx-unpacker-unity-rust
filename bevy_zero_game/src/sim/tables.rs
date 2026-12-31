@@ -6,6 +6,8 @@ use std::sync::{Arc, OnceLock};
 
 use serde::Deserialize;
 
+use super::ids::{HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, MonsterRef, PORT_BOSS_MONSTER_TABLE, TANK_MONSTER_TABLE};
+
 use crate::config::{
     AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry, WorkbenchLevelUpCfgEntry,
     DecodedOcFile, DropItemCfgEntry, EquipCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
@@ -88,6 +90,19 @@ pub(crate) struct GameTables {
 }
 
 impl GameTables {
+    /// The cfg name of a monster, in the words of the original.
+    pub(crate) fn monster_name(&self, monster: MonsterRef) -> String {
+        let id = monster.id;
+        let name = match monster.table {
+            MONSTER_TABLE => self.monsters.iter().find(|row| row.id == id).map(|row| &row.name),
+            HELICOPTER_MONSTER_TABLE => self.helicopter_monsters.iter().find(|row| row.id == id).map(|row| &row.name),
+            TANK_MONSTER_TABLE => self.tank_monsters.iter().find(|row| row.id == id).map(|row| &row.name),
+            PORT_BOSS_MONSTER_TABLE => self.port_boss_monsters.iter().find(|row| row.id == id).map(|row| &row.name),
+            _ => None,
+        };
+        name.cloned().unwrap_or_default()
+    }
+
     /// The tables of the installed assets.
     pub fn shared() -> Arc<Self> {
         static TABLES: OnceLock<Arc<GameTables>> = OnceLock::new();

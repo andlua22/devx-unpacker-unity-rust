@@ -603,6 +603,17 @@ pub struct NetRespawnPoint {
     pub ready_secs: u16,
 }
 
+/// [designed] `NetDeathInfo::killer_kind`: who or what killed. In a `NetKill` of no killer,
+/// `weapon_item` is the negated kind.
+pub const KILLER_PLAYER: u8 = 1;
+pub const KILLER_MONSTER: u8 = 2;
+pub const KILLER_SELF: u8 = 3;
+pub const KILLER_FALL: u8 = 4;
+pub const KILLER_DROWNED: u8 = 5;
+pub const KILLER_STARVED: u8 = 6;
+pub const KILLER_PARCHED: u8 = 7;
+pub const KILLER_WRECK: u8 = 8;
+
 /// What the victim is told; the lost rows come in pages of [`MAX_DEATH_ROWS`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct NetDeathInfo {

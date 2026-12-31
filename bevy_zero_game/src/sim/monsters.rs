@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::monster_controller::MonsterSpec;
 use crate::net::transport::ServerWorld;
+use crate::sim::ids::MonsterRef;
 use crate::sim::{DamageKind, DamageSource};
 use crate::world_physics::EnemyKind;
 
@@ -59,7 +60,7 @@ impl ServerWorld {
             .filter(|p| !p.is_bot && p.hp > 0)
             .map(|p| (p.player_id, p.pos))
             .collect();
-        let mut player_damage: Vec<(u16, u16)> = Vec::new();
+        let mut player_damage: Vec<(u16, u16, MonsterRef)> = Vec::new();
 
         let (min_b, max_b) = self.terrain.playable_bounds_xz(240.0);
         let sea_y = self.terrain.sea_level_y;
@@ -114,7 +115,7 @@ impl ServerWorld {
                     let dz = (ppos.z - enemy.pos.z).abs();
                     let dy = ppos.y - enemy.pos.y;
                     if dx < 2.2 && dz < 3.6 && (-0.5..=3.2).contains(&dy) && self.tick.is_multiple_of(12) {
-                        player_damage.push((pid, 8));
+                        player_damage.push((pid, 8, enemy.cfg));
                     }
                 }
             }
@@ -193,20 +194,20 @@ impl ServerWorld {
                             enemy.attack_flash = 0.30;
                             enemy.machine_gun_salvo = true;
                             enemy.is_attacking = true;
-                            player_damage.push((pid, boss.machine_gun_damage().max(1)));
+                            player_damage.push((pid, boss.machine_gun_damage().max(1), enemy.cfg));
                         }
                         if enemy.bazooka_cooldown <= 0.0 && boss.bazooka.is_some() {
                             enemy.bazooka_cooldown = boss.bazooka_cooldown().max(0.05);
                             enemy.bazooka_flash = 0.30;
                             enemy.rocket_salvo = true;
                             enemy.is_attacking = true;
-                            player_damage.push((pid, boss.bazooka_damage().max(1)));
+                            player_damage.push((pid, boss.bazooka_damage().max(1), enemy.cfg));
                         }
                     } else if enemy.attack_cooldown <= 0.0 {
                         enemy.is_attacking = true;
                         enemy.attack_flash = 0.30;
                         enemy.attack_cooldown = spec.attack_cooldown_secs;
-                        player_damage.push((pid, spec.damage));
+                        player_damage.push((pid, spec.damage, enemy.cfg));
                     }
                 }
             } else if matches!(ai_state, MonsterAiState::Escape | MonsterAiState::ReturnHome)
@@ -274,8 +275,9 @@ impl ServerWorld {
             }
         }
 
-        for (pid, dmg) in player_damage {
-            self.damage_player(DamageSource::new(DamageKind::Monster, 0), pid, dmg);
+        for (pid, dmg, monster) in player_damage {
+            let source = DamageSource { monster: Some(monster), ..DamageSource::new(DamageKind::Monster, 0) };
+            self.damage_player(source, pid, dmg);
         }
     }
 }

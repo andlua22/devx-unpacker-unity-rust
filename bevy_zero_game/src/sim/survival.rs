@@ -106,9 +106,10 @@ impl ServerWorld {
             let under = self.terrain.water_depth(player.pos) > UNDER_WATER_DEPTH;
             let air = if under { -needs.lung_use } else { needs.lung_gain };
             vitals.lung = (vitals.lung + air * dt).clamp(0.0, needs.lung_max);
+            let drowned = periods(&mut vitals.drowning, vitals.lung <= 0.0, dt, 1.0 / needs.drown_hp);
             let damage = periods(&mut vitals.starving, player.hunger <= 0.0, dt, needs.starve_secs)
                 + periods(&mut vitals.parched, player.thirst <= 0.0, dt, needs.parch_secs)
-                + periods(&mut vitals.drowning, vitals.lung <= 0.0, dt, 1.0 / needs.drown_hp);
+                + drowned;
             vitals.heat = if row.is_some() { heat } else { 0 };
             if periods(&mut vitals.warming, row.is_some(), dt, needs.heat_secs) > 0
                 && let Some(row) = row
@@ -118,11 +119,12 @@ impl ServerWorld {
                 player.hunger = (player.hunger + row.restore_hunger as f32).min(needs.hunger_max);
             }
             if damage > 0 {
-                hurt.push((pid, damage));
+                let kind = if drowned > 0 { DamageKind::Drown } else { DamageKind::Needs };
+                hurt.push((pid, damage, kind));
             }
         }
-        for (pid, damage) in hurt {
-            self.damage_player(DamageSource::new(DamageKind::Needs, pid), pid, damage);
+        for (pid, damage, kind) in hurt {
+            self.damage_player(DamageSource::new(kind, pid), pid, damage);
         }
     }
 
