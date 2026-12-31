@@ -42,6 +42,7 @@ use crate::net::protocol::{
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
 use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
+use crate::prop_anim::{PropClips, drive_prop_clips};
 use crate::ui::alert_box::MessageBoxState;
 use crate::sim::building::next_tier;
 use crate::sim::{node_tool, swing_reach};
@@ -397,7 +398,7 @@ impl Plugin for InGamePlugin {
             )
             .add_systems(
                 Update,
-                swing_doors.run_if(in_state(AppState::InGame)),
+                (swing_doors, drive_prop_clips).run_if(in_state(AppState::InGame)),
             )
             .add_systems(
                 Update,
@@ -2270,20 +2271,31 @@ struct StructureSyncCtx<'w> {
 fn sync_replicated_structures_system(
     mut commands: Commands,
     mut ctx: StructureSyncCtx,
-    mut existing_q: Query<(Entity, &mut SpawnedStructureVisual, Option<&Children>)>,
+    mut existing_q: Query<(Entity, &mut SpawnedStructureVisual, Option<&Children>, Option<&mut PropClips>)>,
     children_q: Query<&Children>,
     names_q: Query<&Name>,
     mut vis_q: Query<&mut Visibility>,
     mut tf_q: Query<&mut Transform>,
 ) {
     let mut present = HashMap::new();
-    for (entity, mut vis_meta, children_opt) in &mut existing_q {
+    for (entity, mut vis_meta, children_opt, mut clips) in &mut existing_q {
         let Some(rep) = ctx.client.structures.get(&vis_meta.id) else {
             commands.entity(entity).try_despawn();
             continue;
         };
         present.insert(vis_meta.id, entity);
         let has_children = children_opt.is_some_and(|c| !c.is_empty());
+        // `FaDianJi` sets the generator's Animator to open or to close it.
+        if rep.kind == BuildPieceKind::Generator
+            && let Some(clips) = clips.as_deref_mut()
+        {
+            let running = matches!(clips.clip(), "open" | "open_idle");
+            if rep.is_open && !running {
+                clips.show("open", false);
+            } else if !rep.is_open && running {
+                clips.show("close", false);
+            }
+        }
 
         // Trigger Phase 4 Auto-Turret & Phase 5 Tesla-Turret muzzle flash, tracer/lightning, and spatial SFX.
         if matches!(
@@ -2294,6 +2306,10 @@ fn sync_replicated_structures_system(
         {
             vis_meta.is_open = true;
             let is_tesla = rep.kind == BuildPieceKind::ElectricTurret;
+            // One run of the clip for each shot; the original loops it while it fires.
+            if !is_tesla && let Some(clips) = clips.as_deref_mut() {
+                clips.restart("fire", false);
+            }
             let muzzle = rep.pos + Vec3::new(0.0, if is_tesla { 1.75 } else { 1.35 }, 0.0);
             let target_pt = ctx
                 .client
@@ -2404,7 +2420,7 @@ fn sync_replicated_structures_system(
             .map(|p| p.asset_path.clone())
             .unwrap_or_else(|| format!("models/{stem}.glb"));
         let h: Handle<WorldAsset> = ctx.asset_server.load(format!("{asset_path}#Scene0"));
-        commands.spawn((
+        let mut spawned = commands.spawn((
             InGameRoot,
             DespawnOnExit(AppState::InGame),
             SpawnedStructureVisual {
@@ -2419,6 +2435,14 @@ fn sync_replicated_structures_system(
             Transform::from_translation(rep.pos)
                 .with_rotation(Quat::from_rotation_y(rep.yaw_radians())),
         ));
+        let first_clip = match rep.kind {
+            BuildPieceKind::Generator if rep.is_open => Some("open_idle"),
+            BuildPieceKind::Generator | BuildPieceKind::Turret => Some("idle"),
+            _ => None,
+        };
+        if let Some(clip) = first_clip {
+            spawned.insert(PropClips::new(ctx.asset_server.load(asset_path), clip, false));
+        }
     }
 }
 
@@ -2792,13 +2816,17 @@ fn sync_replicated_loot_drops_system(
     manifest: Res<AssetManifest>,
     asset_server: Res<AssetServer>,
     client: Res<NetClientState>,
-    mut existing_q: Query<(Entity, &SpawnedLootVisual, &mut Transform)>,
+    mut existing_q: Query<(Entity, &SpawnedLootVisual, &mut Transform, Option<&mut PropClips>)>,
 ) {
     let t = time.elapsed_secs();
     let mut present = HashMap::new();
-    for (entity, loot, mut tf) in &mut existing_q {
+    for (entity, loot, mut tf, clips) in &mut existing_q {
         if let Some(rep) = client.loot_drops.get(&loot.id) {
             present.insert(loot.id, entity);
+            if let Some(mut clips) = clips {
+                let (clip, repeat) = crate_clip(rep.unlock_secs);
+                clips.show(clip, repeat);
+            }
             tf.translation.x = rep.pos.x;
             tf.translation.z = rep.pos.z;
             if loot.floats {
@@ -2823,7 +2851,7 @@ fn sync_replicated_loot_drops_system(
             .unwrap_or_else(|| format!("models/{stem}.glb"));
         let h: Handle<WorldAsset> = asset_server.load(format!("{asset_path}#Scene0"));
         let sack = matches!(rep.kind, LootDropKind::DropSack | LootDropKind::DeathBox);
-        commands.spawn((
+        let mut spawned = commands.spawn((
             InGameRoot,
             DespawnOnExit(AppState::InGame),
             SpawnedLootVisual {
@@ -2836,7 +2864,17 @@ fn sync_replicated_loot_drops_system(
             WorldAssetRoot(h),
             Transform::from_translation(rep.pos + Vec3::Y * if sack { 0.14 } else { 0.0 }),
         ));
+        if !sack {
+            let (clip, repeat) = crate_clip(rep.unlock_secs);
+            spawned.insert(PropClips::new(asset_server.load(asset_path), clip, repeat));
+        }
     }
+}
+
+/// A locked crate idles; one that can be opened shows its lid up. `AirdropItem` plays
+/// `open` once a crate that needed unlocking is unlocked; ours unlock by themselves [designed].
+fn crate_clip(unlock_secs: f32) -> (&'static str, bool) {
+    if unlock_secs > 0.0 { ("idle", true) } else { ("open", false) }
 }
 
 pub(crate) type AvatarWeaponQuery<'w, 's> =

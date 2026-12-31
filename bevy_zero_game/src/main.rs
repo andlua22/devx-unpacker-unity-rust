@@ -27,6 +27,7 @@ mod monster_controller;
 mod net;
 mod optics;
 mod player_controller;
+mod prop_anim;
 mod ported;
 mod res_mgr;
 mod role_mgr;

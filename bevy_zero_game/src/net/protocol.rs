@@ -84,7 +84,8 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// notice and combat messages, sends monsters in their own `EnemySync`, and widens hunger, thirst,
 /// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
-pub const PROTOCOL_VERSION: u16 = 14;
+/// 15 says how long each crate on the ground stays locked.
+pub const PROTOCOL_VERSION: u16 = 15;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -263,6 +264,8 @@ pub struct NetLootDropDto {
     pub id: u16,
     pub kind: u8,
     pub pos: [f32; 3],
+    /// Seconds a crate stays locked, rounded up; 0 for whatever can be opened.
+    pub unlock_secs: u16,
 }
 
 /// Wire DTO synchronizing one Phase 5 vehicle (`project_poqiche_01`, `npc_boss_1`, `huracanchemo_01`, `npc_wuzhuangzhishengji_1`).
@@ -1113,6 +1116,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&d.pos[0].to_le_bytes());
                 out.extend_from_slice(&d.pos[1].to_le_bytes());
                 out.extend_from_slice(&d.pos[2].to_le_bytes());
+                out.extend_from_slice(&d.unlock_secs.to_le_bytes());
             }
             let vc = vehicles.len().min(MAX_SYNC_VEHICLES);
             out.push(vc as u8);
@@ -1816,6 +1820,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                         read_f32(&mut cur)?,
                         read_f32(&mut cur)?,
                     ],
+                    unlock_secs: read_u16(&mut cur)?,
                 });
             }
             let vc = usize::from(read_u8(&mut cur)?);
@@ -3035,6 +3040,7 @@ mod tests {
                 id: id + 1,
                 kind: (id % 3) as u8,
                 pos: [id as f32 * 3.0, 18.0, -9.0],
+                unlock_secs: id * 37,
             })
             .collect();
         let vehicles: Vec<NetVehicleDto> = (0..MAX_SYNC_VEHICLES as u16)
@@ -3071,7 +3077,7 @@ mod tests {
 
     #[test]
     fn both_sync_packets_at_capacity_stay_under_the_mtu() {
-        for (kind, bytes) in [(world_state_sync_at_capacity(), 681), (structure_sync_at_capacity(), 1087), (field_sync_at_capacity(), 1091)] {
+        for (kind, bytes) in [(world_state_sync_at_capacity(), 697), (structure_sync_at_capacity(), 1087), (field_sync_at_capacity(), 1091)] {
             let packet = PacketEnvelope { seq: 12, kind };
             let encoded = encode_packet(&packet);
             assert_eq!(encoded.len(), bytes);
@@ -3109,7 +3115,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v14, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v15, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

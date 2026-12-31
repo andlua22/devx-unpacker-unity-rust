@@ -1307,6 +1307,7 @@ impl ServerWorld {
                         id: d.id,
                         kind: d.kind as u8,
                         pos: [d.pos.x, d.pos.y, d.pos.z],
+                        unlock_secs: d.unlock_secs.ceil() as u16,
                     })
                     .collect();
 
@@ -2373,7 +2374,7 @@ impl NetClientState {
                                 pos: Vec3::from_array(dto.pos),
                                 stacks: Vec::new(),
                                 table_id: 0,
-                                unlock_secs: 0.0,
+                                unlock_secs: f32::from(dto.unlock_secs),
                                 discarded: false,
                                 box_pile: false,
                                 ttl_secs: 0.0,
