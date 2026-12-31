@@ -7,6 +7,7 @@ use bevy::text::{FontSize, FontSource};
 
 use crate::bag_mgr::{BagMgr, BagSelection, BagZone, EQUIP_SLOT_COUNT, QUICK_USE_COUNT};
 use crate::config::{GameConfigs, LocalizationDb, PlayerProfileSave};
+use crate::net::protocol::SAFE_BOX_CELLS;
 use crate::survival::{BagBuildTab, SurvivalSessionState};
 use crate::ui::panel_loader::{
     BoundUiPanel, UiAssetRefDto, UiPanelDoc, UiPanelGraphicDto, UiPanelNodeDto,
@@ -146,6 +147,7 @@ fn prune_named_children_recursive(node: &mut UiPanelNodeDto, names: &[&str]) {
 }
 
 fn prepare_grid_template(tpl: &mut UiPanelNodeDto) {
+    prune_named_children_recursive(tpl, &["m_lock"]);
     prune_named_children_recursive(
         tpl,
         &[
@@ -159,7 +161,6 @@ fn prepare_grid_template(tpl: &mut UiPanelNodeDto) {
             "m_usetime",
             "m_energy",
             "xiuli",
-            "m_lock",
             "txt_bullet_num",
         ],
     );
@@ -412,8 +413,15 @@ pub(super) fn prepare_bag_page(doc: &mut UiPanelDoc) -> Result<PreparedBagPage, 
         .map(|&s| slot_ref(doc, coffer_cell_ctrl, s))
         .collect::<Result<Vec<_>, _>>()?;
 
+    let mut locked_template = coffer_template.clone();
     prepare_grid_template(&mut bag_template);
     prepare_grid_template(&mut coffer_template);
+    // The cells past the safe box keep the prefab's lock.
+    let lock = find_panel_node_mut(&mut locked_template, "m_lock").map(|node| node.clone());
+    prepare_grid_template(&mut locked_template);
+    if let (Some(lock), Some(empty)) = (lock, find_panel_node_mut(&mut locked_template, "m_no_has")) {
+        empty.children.push(lock);
+    }
 
     let scroll_meta = |slot: usize| -> Result<(UiAssetRefDto, [f32; 2], [f32; 2], usize), String> {
         let r = slot_ref(doc, page_controller, slot)?;
@@ -446,8 +454,9 @@ pub(super) fn prepare_bag_page(doc: &mut UiPanelDoc) -> Result<PreparedBagPage, 
     let mut coffer_cells = Vec::with_capacity(6);
     let mut coffer_nodes = Vec::with_capacity(6);
     for idx in 0..6 {
+        let template = if idx < SAFE_BOX_CELLS { &coffer_template } else { &locked_template };
         let (node, spec) = clone_cell(
-            &coffer_template,
+            template,
             &coffer_targets,
             format!("native_coffer_cell_{idx}"),
         )?;
@@ -1045,7 +1054,7 @@ pub(super) fn update_bag_panel(
             // Compute visible actions and lay them out vertically with crisp spacing.
             let can_use = BagMgr::can_use_item(item.item_id, item_cfg, &ui.catalog);
             let can_equip = BagMgr::equip_slot_for_item(item.item_id, &configs).is_some();
-            let can_to_quick = matches!(sel.zone, BagZone::Bag | BagZone::Coffer);
+            let can_to_quick = sel.zone == BagZone::Bag;
             let can_out_quick = sel.zone == BagZone::QuickUse;
             let can_coffer = matches!(sel.zone, BagZone::Bag | BagZone::Coffer);
             let can_split = item.num > 1
@@ -1108,7 +1117,7 @@ pub(super) fn update_bag_panel(
                 bag.bag_capacity,
                 bag.fill_ratio_pct(),
                 bag.coffer_slots.iter().filter(|s| s.is_some()).count(),
-                bag.coffer_capacity,
+                SAFE_BOX_CELLS,
                 client.ammo,
                 client.bandages,
             );

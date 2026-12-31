@@ -14,7 +14,8 @@ use bevy::ui_render::prelude::MaterialNode;
 use bevy::ui_widgets::{Activate, Button, observe};
 
 use crate::audio_mgr::{AudioManager, SoundEffectMgr};
-use crate::bag_mgr::{BagMgr, BagSelection, BagUseOutcome};
+use crate::bag_mgr::{BagMgr, BagSelection, BagUseOutcome, BagZone};
+use crate::sim::gear::ARMOUR_SLOTS;
 use crate::battle_sc_mgr::BattleScMgr;
 use crate::builder_manager::{
     BuilderManagerState, BuilderOpKind, PlacementStock, device_part, held_devices, part_ops, part_shortage,
@@ -1786,6 +1787,32 @@ struct HudActionCtx<'w> {
     demolish: MessageWriter<'w, DemolishAsked>,
 }
 
+/// What lies in the safe box can only be taken out again.
+fn refuses_safe_item(
+    bag: &BagMgr,
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+    survival: &mut SurvivalSessionState,
+) -> bool {
+    if bag.selected.is_none_or(|sel| sel.zone != BagZone::Coffer) {
+        return false;
+    }
+    // `cfg.Strings` 2047: "you cannot equip an item stored in a safe", said of every use here.
+    survival.status_banner = configs.get_string(l10n, 2047, &[]);
+    survival.status_banner_secs = 2.5;
+    true
+}
+
+/// Tells the server which pieces of armour were put on or taken off.
+fn send_worn_changes(client: &mut NetClientState, before: [i32; ARMOUR_SLOTS], after: [i32; ARMOUR_SLOTS]) {
+    for (before, after) in before.into_iter().zip(after) {
+        if before != after {
+            client.send_bag_action(before, BagAction::Unequip, 0);
+            client.send_bag_action(after, BagAction::Equip, 0);
+        }
+    }
+}
+
 fn handle_native_battle_panel_clicks(
     mut clicks: MessageReader<BoundUiClick>,
     holder_q: Query<&NativeBattlePanelHolder>,
@@ -2171,7 +2198,11 @@ fn on_ingame_hud_action(
             let Some(ref mut bag) = ctx.bag else {
                 return;
             };
-            if bag.selected == Some(sel) {
+            if sel.zone == BagZone::Coffer && sel.index >= crate::net::protocol::SAFE_BOX_CELLS {
+                // [designed] The last two cells are never unlocked here.
+                ctx.survival.status_banner = "This Safe Box cell is locked".to_owned();
+                ctx.survival.status_banner_secs = 2.5;
+            } else if bag.selected == Some(sel) {
                 bag.selected = None;
             } else if bag.slot(sel).is_some() {
                 bag.selected = Some(sel);
@@ -2186,6 +2217,10 @@ fn on_ingame_hud_action(
             let Some(ref mut bag) = ctx.bag else {
                 return;
             };
+            if refuses_safe_item(bag, &ctx.configs, &ctx.l10n, &mut ctx.survival) {
+                return;
+            }
+            let worn = bag.worn_armour();
             match bag.use_selected(&ctx.configs, &ctx.craft_catalog.catalog) {
                 Some(
                     BagUseOutcome::Healed { item_id }
@@ -2216,11 +2251,16 @@ fn on_ingame_hud_action(
                     ctx.survival.status_banner_secs = 2.5;
                 }
             }
+            send_worn_changes(&mut ctx.client, worn, bag.worn_armour());
         }
         InGameHudAction::BagEquipSelected => {
             let Some(ref mut bag) = ctx.bag else {
                 return;
             };
+            if refuses_safe_item(bag, &ctx.configs, &ctx.l10n, &mut ctx.survival) {
+                return;
+            }
+            let worn = bag.worn_armour();
             match bag.equip_or_unequip_selected(&ctx.configs) {
                 Ok(Some(item_id)) => {
                     ctx.survival.status_banner = format!(
@@ -2237,6 +2277,7 @@ fn on_ingame_hud_action(
                     ctx.survival.status_banner_secs = 2.5;
                 }
             }
+            send_worn_changes(&mut ctx.client, worn, bag.worn_armour());
         }
         InGameHudAction::BagToShortcut => {
             let Some(ref mut bag) = ctx.bag else {
@@ -2263,12 +2304,29 @@ fn on_ingame_hud_action(
             let Some(ref mut bag) = ctx.bag else {
                 return;
             };
-            if bag.toggle_coffer_transfer(&ctx.configs) {
-                ctx.survival.status_banner = "Transferred item between Backpack and Safe Box".to_owned();
-                ctx.survival.status_banner_secs = 2.5;
-            } else {
-                ctx.survival.status_banner = "Target container has no open slot".to_owned();
-                ctx.survival.status_banner_secs = 2.5;
+            match bag.safe_box_request(&ctx.configs) {
+                Ok((item_id, action, param, amount)) => {
+                    ctx.client.send_world_op_arg(
+                        crate::net::protocol::OP_BAG_ACTION,
+                        item_id as u32,
+                        action as u8,
+                        param,
+                        amount,
+                        Vec3::ZERO,
+                    );
+                    bag.selected = None;
+                }
+                // Nothing is selected.
+                Err(0) => {}
+                Err(string_id) => {
+                    let name = bag
+                        .selected
+                        .and_then(|sel| bag.slot(sel))
+                        .map(|item| crate::builder_manager::item_name(item.item_id, &ctx.configs, &ctx.l10n))
+                        .unwrap_or_default();
+                    ctx.survival.status_banner = ctx.configs.get_string(&ctx.l10n, string_id, &[&name]);
+                    ctx.survival.status_banner_secs = 2.5;
+                }
             }
         }
         InGameHudAction::BagToggleCofferExpand => {
@@ -2304,6 +2362,9 @@ fn on_ingame_hud_action(
             let Some(ref mut bag) = ctx.bag else {
                 return;
             };
+            if refuses_safe_item(bag, &ctx.configs, &ctx.l10n, &mut ctx.survival) {
+                return;
+            }
             if let Some((item_id, qty)) = bag.discard_selected() {
                 // The op carries one byte, so a larger stack goes out in several sacks.
                 let mut left = qty;
@@ -2318,7 +2379,9 @@ fn on_ingame_hud_action(
             let Some(ref mut bag) = ctx.bag else {
                 return;
             };
+            let worn = bag.worn_armour();
             let equipped = bag.onekey_equip(&ctx.configs);
+            send_worn_changes(&mut ctx.client, worn, bag.worn_armour());
             ctx.survival.status_banner = if equipped > 0 {
                 format!(
                     "Auto-equipped {equipped} piece(s) (DEF +{:.0})",
@@ -3835,6 +3898,7 @@ mod prompt_tests {
             discarded: false,
             box_pile: false,
             ttl_secs: 60.0,
+            owner: None,
         });
     }
 

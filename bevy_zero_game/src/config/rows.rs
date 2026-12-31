@@ -698,6 +698,9 @@ pub struct EquipCfgEntry {
     pub props: Vec<f32>,
     #[serde(default)]
     pub radiation_armor: i32,
+    /// The equipment slot the piece is worn in; -1 = none.
+    #[serde(default)]
+    pub cell_index: i32,
 }
 
 /// Single name word entry from `cfg.Name1Cfg.json` .. `cfg.Name5Cfg.json`.
@@ -755,6 +758,9 @@ pub struct ItemCfgEntry {
     pub extrasstring: Vec<String>,
     #[serde(default)]
     pub durability: i32,
+    /// May lie in the safe box [observed field; meaning inferred].
+    #[serde(default)]
+    pub can_safe: bool,
 }
 
 /// Native ingredient IDs and per-batch quantities in `cfg.DrawingCfg`.

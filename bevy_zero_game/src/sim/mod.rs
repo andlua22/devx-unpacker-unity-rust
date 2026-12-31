@@ -4,8 +4,10 @@
 pub(crate) mod building;
 mod combat;
 mod containers;
+pub(crate) mod death;
 mod electricity;
 pub(crate) mod gathering;
+pub(crate) mod gear;
 pub(crate) mod ids;
 pub(crate) mod loot;
 pub(crate) mod monsters;

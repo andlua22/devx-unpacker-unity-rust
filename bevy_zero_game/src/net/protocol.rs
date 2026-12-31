@@ -357,11 +357,21 @@ pub const OP_BAG_ACTION: u8 = 25;
 pub enum BagAction {
     Use = 1,
     Discard = 3,
+    /// Puts the named item into the safe box: `arg` of it, 0 = up to a stack.
+    StoreSafe = 5,
+    /// Takes a safe box cell back into the bag: `param_b` is the cell plus one, 0 = the first
+    /// that holds the named item.
+    TakeSafe = 6,
+    /// Wears, or takes off, the named piece of armour.
+    Equip = 7,
+    Unequip = 8,
 }
 
 impl BagAction {
     pub fn from_wire(code: u8) -> Option<Self> {
-        [Self::Use, Self::Discard].into_iter().find(|action| *action as u8 == code)
+        [Self::Use, Self::Discard, Self::StoreSafe, Self::TakeSafe, Self::Equip, Self::Unequip]
+            .into_iter()
+            .find(|action| *action as u8 == code)
     }
 }
 pub const OP_MELEE_SWING: u8 = 26;

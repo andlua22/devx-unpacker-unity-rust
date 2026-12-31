@@ -14,7 +14,7 @@ use crate::survival::GATHER_TOOL_IDS;
 use crate::world_physics::ResourceNodeKind;
 use crate::sim::{
     BLAST_EDGE_LOSS, DamageKind, DamageSource, HIT_RADIUS_M, MAX_PENDING_SHOTS,
-    RIFLE_AMMO_ITEM_ID, SHOT_HIT_WINDOW_TICKS, STONE_ITEM_ID, VEHICLE_HIT_FACTOR, WOOD_ITEM_ID,
+    SHOT_HIT_WINDOW_TICKS, VEHICLE_HIT_FACTOR, WOOD_ITEM_ID,
 };
 use crate::world_physics::{LootDropKind, PlayerHitbox, WATER_SWIM_DEPTH};
 
@@ -412,34 +412,14 @@ impl ServerWorld {
         self.damage_player(Self::gun_source(pid, &shot, Some(zone)), victim_id, dmg);
     }
 
-    /// Takes `dmg` from a player; a kill respawns the victim and pays the attacker.
+    /// Takes `dmg` from a player; a kill leaves the bag behind and respawns the victim.
     pub(crate) fn damage_player(&mut self, source: DamageSource, victim_id: u16, dmg: u16) {
         let Some(victim) = self.players.get_mut(&victim_id) else {
             return;
         };
         victim.hp = victim.hp.saturating_sub(dmg);
         if victim.hp == 0 {
-            for v in &mut self.vehicles {
-                if v.driver_id == victim_id {
-                    v.driver_id = 0;
-                }
-            }
-            let max_hp = victim.max_hp;
-            let radius = crate::sim::MAX_RESPAWN_RADIUS;
-            match source.kind {
-                DamageKind::Monster => self.respawn(victim_id, 14.0, 100, false, false),
-                DamageKind::Wreck => self.respawn(victim_id, radius, max_hp, false, true),
-                _ => self.respawn(victim_id, radius, max_hp, true, true),
-            }
-            // Nobody is paid for a monster's kill, a wreck's or his own.
-            if !matches!(source.kind, DamageKind::Monster | DamageKind::Wreck)
-                && source.attacker != victim_id
-                && let Some(attacker) = self.players.get_mut(&source.attacker)
-            {
-                attacker.grant(&self.craft_catalog, &[(WOOD_ITEM_ID, 25)]);
-                attacker.grant(&self.craft_catalog, &[(STONE_ITEM_ID, 15)]);
-                attacker.grant(&self.craft_catalog, &[(RIFLE_AMMO_ITEM_ID, 10)]);
-            }
+            self.kill_player(source, victim_id);
         }
         self.world_rev = self.world_rev.wrapping_add(1);
     }

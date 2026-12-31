@@ -10,7 +10,9 @@ use bevy::prelude::*;
 
 use crate::config::{GameConfigs, ItemCfgEntry};
 use crate::crafting::CraftCatalog;
+use crate::net::protocol::{BagAction, NetItemRow, SAFE_BOX_CELLS};
 use crate::net::transport::NetClientState;
+use crate::sim::gear::ARMOUR_SLOTS;
 use crate::states::AppState;
 
 pub const DEFAULT_BAG_CAPACITY: usize = 36;
@@ -18,6 +20,9 @@ pub const DEFAULT_COFFER_CAPACITY: usize = 6;
 pub const QUICK_USE_COUNT: usize = 7;
 pub const STARTER_HAND_ITEMS: [i32; 3] = [52001, 51011, 51015];
 pub const EQUIP_SLOT_COUNT: usize = 9;
+/// `cfg.Strings`: "the safe box is full" and "{0} cannot be put into the safe box".
+pub const SAFE_FULL_STRING: i32 = 1969;
+pub const SAFE_REFUSES_STRING: i32 = 1985;
 
 /// Storage zone targeted by a [`BagSelection`] or click action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -83,6 +88,8 @@ pub struct BagMgr {
     discarded_from: Option<(BagSelection, i32, i32)>,
     /// Set when the server has taken a discarded stack, until the HUD says so.
     pub discard_confirmed: bool,
+    /// The worn armour and safe box last taken from the server.
+    server_gear: Option<([i32; EQUIP_SLOT_COUNT], [NetItemRow; SAFE_BOX_CELLS])>,
 }
 
 impl Default for BagMgr {
@@ -105,6 +112,7 @@ impl Default for BagMgr {
             last_inventory_snapshot: BTreeMap::new(),
             discarded_from: None,
             discard_confirmed: false,
+            server_gear: None,
         }
     }
 }
@@ -133,8 +141,17 @@ fn sync_bag_mgr_with_net_inventory(
     mut bag: ResMut<BagMgr>,
     mut survival_opt: Option<ResMut<crate::survival::SurvivalSessionState>>,
 ) {
-    if client.inventory != bag.last_inventory_snapshot {
+    let gear = client.progress.as_ref().map(|progress| (progress.equipped, progress.safe_box));
+    let moved = client.inventory != bag.last_inventory_snapshot;
+    if moved {
         bag.sync_from_inventory(&client.inventory, &configs);
+    }
+    // Once per change, so that a piece just put on is not taken off before the answer.
+    if let Some((equipped, safe_box)) = gear
+        && (moved || bag.server_gear != gear)
+    {
+        bag.server_gear = gear;
+        bag.apply_server_gear(&equipped, &safe_box, &configs);
     }
     if let Some(ref mut surv) = survival_opt {
         for i in 0..7 {
@@ -185,7 +202,8 @@ impl BagMgr {
             .unwrap_or(0.0)
     }
 
-    /// Maps an equippable item to one of the 9 native `m_equipments` slots.
+    /// Maps an equippable item to one of the 9 native `m_equipments` slots: armour by
+    /// `cfg.EquipCfg.cellIndex`, as the server has it, and a sight to slot 8.
     pub fn equip_slot_for_item(item_id: i32, configs: &GameConfigs) -> Option<usize> {
         let item_cfg = configs.item_cfgs.iter().find(|i| i.id == item_id);
         if (53601..=53699).contains(&item_id)
@@ -193,31 +211,79 @@ impl BagMgr {
         {
             return Some(8); // Optic / precision attachment slot (`4`)
         }
-        if let Some(eq) = configs.equip_cfgs.iter().find(|e| e.id == item_id) {
-            let low = eq.model_path.to_ascii_lowercase();
-            if low.contains("hat") || low.contains("tou") || eq.equip_type == 93 {
-                return Some(0); // `tou`
+        let eq = configs.equip_cfgs.iter().find(|e| e.id == item_id)?;
+        usize::try_from(eq.cell_index).ok().filter(|&slot| slot < ARMOUR_SLOTS)
+    }
+
+    /// What is worn in the armour slots, 0 = empty.
+    pub fn worn_armour(&self) -> [i32; ARMOUR_SLOTS] {
+        std::array::from_fn(|slot| self.equip_slots[slot].as_ref().map_or(0, |item| item.item_id))
+    }
+
+    /// The safe box and the worn armour are the server's: shows what it has.
+    pub fn apply_server_gear(
+        &mut self,
+        equipped: &[i32; EQUIP_SLOT_COUNT],
+        safe_box: &[NetItemRow; SAFE_BOX_CELLS],
+        configs: &GameConfigs,
+    ) {
+        for (cell, row) in safe_box.iter().enumerate() {
+            let want = (row.item_id != 0).then_some((row.item_id, row.amount));
+            if self.coffer_slots[cell].as_ref().map(|item| (item.item_id, item.num)) != want {
+                self.coffer_slots[cell] = want.map(|(id, num)| self.make_item(id, num, configs));
             }
-            if low.contains("trousers") || low.contains("kuzi") || low.contains("pants") {
-                return Some(2); // `xiazhuang`
-            }
-            if low.contains("shoes") || low.contains("xie") {
-                return Some(3); // `xiezi`
-            }
-            if low.contains("glove") {
-                return Some(6); // `2`
-            }
-            if low.contains("fashion") || low.contains("shizhuang") {
-                return Some(4); // `chenyi`
-            }
-            return Some(1); // `shangyi`
         }
-        if let Some(item) = item_cfg
-            && (item.item_type == 119 || item.child_type == 119 || item.child_type == 121)
-        {
-            return Some(if item_id % 2 == 0 { 1 } else { 0 });
+        for (slot, &worn) in equipped.iter().enumerate().take(ARMOUR_SLOTS) {
+            if self.equip_slots[slot].as_ref().map_or(0, |item| item.item_id) == worn {
+                continue;
+            }
+            if let Some(old) = self.equip_slots[slot].take()
+                && !self.insert_into_bag(old.clone(), configs)
+            {
+                self.equip_slots[slot] = Some(old);
+                continue;
+            }
+            if worn != 0
+                && let Some(from) = self
+                    .bag_slots
+                    .iter_mut()
+                    .chain(self.quick_use_slots.iter_mut())
+                    .find(|held| held.as_ref().is_some_and(|item| item.item_id == worn))
+            {
+                self.equip_slots[slot] = from.take();
+            }
         }
-        None
+        if self.selected.is_some_and(|sel| self.slot(sel).is_none()) {
+            self.selected = None;
+        }
+        self.recompute_stats(configs);
+    }
+
+    /// The request that moves the selected stack into the safe box or out of it
+    /// (`OnClickToCofferBar`), as (item, action, `param_b`, `arg`); the server does the move.
+    /// `Err` is the `cfg.Strings` line that says why not.
+    pub fn safe_box_request(&self, configs: &GameConfigs) -> Result<(i32, BagAction, u8, i32), i32> {
+        let Some((sel, item)) = self.selected.and_then(|sel| Some((sel, self.slot(sel)?))) else {
+            return Err(0);
+        };
+        match sel.zone {
+            BagZone::Coffer => Ok((item.item_id, BagAction::TakeSafe, sel.index as u8 + 1, 0)),
+            BagZone::Bag | BagZone::QuickUse => {
+                let can_safe = configs.item_cfgs.iter().any(|row| row.id == item.item_id && row.can_safe);
+                if !can_safe {
+                    return Err(SAFE_REFUSES_STRING);
+                }
+                let limit = Self::stack_limit_for(item.item_id, configs);
+                let room = self.coffer_slots.iter().take(SAFE_BOX_CELLS).any(|cell| {
+                    cell.as_ref().is_none_or(|held| held.item_id == item.item_id && held.num < limit)
+                });
+                if !room {
+                    return Err(SAFE_FULL_STRING);
+                }
+                Ok((item.item_id, BagAction::StoreSafe, 0, item.num))
+            }
+            BagZone::Equip => Err(SAFE_REFUSES_STRING),
+        }
     }
 
     /// Total count owned across Bag + Coffer + QuickUse + Equip.
@@ -240,6 +306,10 @@ impl BagMgr {
         ((self.used_slot_count() as f32 / self.bag_capacity as f32) * 100.0)
             .round()
             .clamp(0.0, 100.0) as u8
+    }
+
+    fn carried_slots(&self) -> impl Iterator<Item = &Option<BagItem>> {
+        self.bag_slots.iter().chain(self.quick_use_slots.iter()).chain(self.equip_slots.iter())
     }
 
     fn all_slots_iter(&self) -> impl Iterator<Item = &Option<BagItem>> {
@@ -300,12 +370,13 @@ impl BagMgr {
         let first_snapshot = self.last_inventory_snapshot.is_empty();
         self.last_inventory_snapshot = inventory.clone();
 
+        // The safe box is not in the inventory: `apply_server_gear` fills it.
         let mut present_totals: BTreeMap<i32, i32> = BTreeMap::new();
-        for slot in self.all_slots_iter().flatten() {
+        for slot in self.carried_slots().flatten() {
             *present_totals.entry(slot.item_id).or_default() += slot.num;
         }
 
-        // Remove shortages from Bag -> Coffer -> QuickUse -> Equip so user pins persist as long as owned.
+        // Remove shortages from Bag -> QuickUse -> Equip so user pins persist as long as owned.
         for (&item_id, &have) in &present_totals {
             let want = inventory.get(&item_id).copied().unwrap_or(0).max(0);
             if have > want {
@@ -327,7 +398,6 @@ impl BagMgr {
                     .bag_slots
                     .iter_mut()
                     .rev()
-                    .chain(self.coffer_slots.iter_mut().rev())
                     .chain(self.quick_use_slots.iter_mut().rev())
                     .chain(self.equip_slots.iter_mut().rev())
                 {
@@ -347,7 +417,7 @@ impl BagMgr {
                 continue;
             }
             let have: i32 = self
-                .all_slots_iter()
+                .carried_slots()
                 .flatten()
                 .filter(|s| s.item_id == item_id)
                 .map(|s| s.num)
@@ -359,7 +429,6 @@ impl BagMgr {
                     .bag_slots
                     .iter_mut()
                     .chain(self.quick_use_slots.iter_mut())
-                    .chain(self.coffer_slots.iter_mut())
                 {
                     if to_add <= 0 {
                         break;
@@ -568,42 +637,6 @@ impl BagMgr {
         } else {
             self.quick_use_slots[sel.index] = Some(taken);
             false
-        }
-    }
-
-    /// Moves selected bag item to coffer, or selected coffer item back to bag (`OnClickToCofferBar`).
-    pub fn toggle_coffer_transfer(&mut self, configs: &GameConfigs) -> bool {
-        let Some(sel) = self.selected else {
-            return false;
-        };
-        match sel.zone {
-            BagZone::Bag => {
-                let Some(c_idx) = self.coffer_slots.iter().position(Option::is_none) else {
-                    return false;
-                };
-                let Some(item) = self.bag_slots[sel.index].take() else {
-                    return false;
-                };
-                self.coffer_slots[c_idx] = Some(item);
-                self.selected = Some(BagSelection {
-                    zone: BagZone::Coffer,
-                    index: c_idx,
-                });
-                true
-            }
-            BagZone::Coffer => {
-                let Some(item) = self.coffer_slots[sel.index].take() else {
-                    return false;
-                };
-                if self.insert_into_bag(item.clone(), configs) {
-                    self.selected = None;
-                    true
-                } else {
-                    self.coffer_slots[sel.index] = Some(item);
-                    false
-                }
-            }
-            _ => false,
         }
     }
 
@@ -925,12 +958,12 @@ mod tests {
         assert_eq!(bag.bag_slots[0].as_ref().map(|it| it.num), Some(10));
 
         // A refused discard leaves the inventory alone; a later spend keeps the usual order.
-        bag.coffer_slots[0] = Some(bag.make_item(50001, 600, &configs));
+        bag.quick_use_slots[1] = Some(bag.make_item(50001, 600, &configs));
         bag.bag_slots[1] = Some(bag.make_item(50001, 600, &configs));
-        bag.selected = Some(BagSelection { zone: BagZone::Coffer, index: 0 });
+        bag.selected = Some(BagSelection { zone: BagZone::QuickUse, index: 1 });
         assert_eq!(bag.discard_selected(), Some((50001, 600)));
         bag.sync_from_inventory(&BTreeMap::from([(55101, 10), (50001, 1100)]), &configs);
-        assert_eq!(bag.coffer_slots[0].as_ref().map(|it| it.num), Some(600));
+        assert_eq!(bag.quick_use_slots[1].as_ref().map(|it| it.num), Some(600));
         assert_eq!(bag.bag_slots[1].as_ref().map(|it| it.num), Some(500));
     }
 

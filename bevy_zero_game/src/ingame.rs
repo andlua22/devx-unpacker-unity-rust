@@ -4315,6 +4315,7 @@ mod tests {
             discarded: false,
             box_pile: false,
             ttl_secs: 0.0,
+            owner: None,
         };
         let mut client = app.world_mut().resource_mut::<NetClientState>();
         client.vehicles = [(1, car)].into();

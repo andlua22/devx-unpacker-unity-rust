@@ -846,6 +846,8 @@ pub fn sync_active_equipment(
     let stats = id.and_then(|id| gun.catalog.presets.iter().find(|preset| preset.id == id)).map(|preset| &preset.stats);
     let reserve = reserve_ammo(&client, stats);
     gun.select_item(id, reserve);
+    // The loaded rounds are part of the bag: a death or a discard takes them too.
+    gun.cur_mag = gun.cur_mag.min(reserve);
 }
 
 #[derive(SystemParam)]

@@ -173,6 +173,20 @@ pub struct SavedVehicle {
     pub yaw: f32,
 }
 
+/// A death box of the player. Its time does not run while the game is closed [designed].
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedDeathBox {
+    pub map_id: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// How long it still lies.
+    pub secs: u32,
+    /// (item id, count) stacks.
+    pub stacks: Vec<(i32, i32)>,
+}
+
 /// A plant the player sowed.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -293,6 +307,8 @@ pub struct BaseSaveData {
     pub plants: Vec<SavedPlant>,
     /// On all maps, like the vehicles.
     pub super_ores: Vec<SavedSuperOre>,
+    /// On all maps, like the vehicles: what the player's deaths left and nobody has taken.
+    pub death_boxes: Vec<SavedDeathBox>,
 }
 
 impl Default for BaseSaveData {
@@ -316,6 +332,7 @@ impl Default for BaseSaveData {
             deployed_vehicles: Vec::new(),
             plants: Vec::new(),
             super_ores: Vec::new(),
+            death_boxes: Vec::new(),
         }
     }
 }

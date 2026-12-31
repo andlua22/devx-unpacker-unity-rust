@@ -69,6 +69,9 @@ pub(crate) const AIRDROP_INTERVAL_SECS: f32 = 20.0 * 60.0;
 const CRATE_STAYS_SECS: f32 = 10.0 * 60.0;
 /// [designed] How long a sack, a discarded stack or a boss crate lies.
 const DROP_TTL_SECS: f32 = 240.0;
+/// [designed] How long a death box lies, and how many at once: the oldest goes first.
+pub(crate) const DEATH_BOX_SECS: f32 = 900.0;
+pub(crate) const MAX_DEATH_BOXES: usize = 16;
 
 /// A drop with nothing in it yet; the server numbers it.
 fn empty_drop(kind: LootDropKind, pos: Vec3) -> ReplicatedLootDrop {
@@ -82,6 +85,7 @@ fn empty_drop(kind: LootDropKind, pos: Vec3) -> ReplicatedLootDrop {
         discarded: false,
         box_pile: false,
         ttl_secs: DROP_TTL_SECS,
+        owner: None,
     }
 }
 
@@ -383,9 +387,28 @@ impl ServerWorld {
         });
     }
 
-    fn push_loot_drop(&mut self, mut drop: ReplicatedLootDrop) {
-        drop.id = self.next_drop_id.max(100);
+    /// A death box at `pos`, which is where it rests.
+    pub(crate) fn push_death_box(&mut self, pos: Vec3, stacks: Vec<(i32, i32)>, owner: String) {
+        let death = |d: &ReplicatedLootDrop| d.kind == LootDropKind::DeathBox;
+        if self.loot_drops.iter().filter(|d| death(d)).count() >= MAX_DEATH_BOXES
+            && let Some(oldest) = self.loot_drops.iter().position(death)
+        {
+            self.loot_drops.remove(oldest);
+        }
+        let mut drop = empty_drop(LootDropKind::DeathBox, pos);
+        (drop.stacks, drop.owner, drop.ttl_secs) = (stacks, Some(owner), DEATH_BOX_SECS);
+        drop.id = self.take_drop_id();
+        self.loot_drops.push(drop);
+    }
+
+    fn take_drop_id(&mut self) -> u16 {
+        let id = self.next_drop_id.max(100);
         self.next_drop_id = self.next_drop_id.wrapping_add(1).max(100);
+        id
+    }
+
+    fn push_loot_drop(&mut self, mut drop: ReplicatedLootDrop) {
+        drop.id = self.take_drop_id();
         drop.pos.y = self.terrain.ground_y(drop.pos.x, drop.pos.z);
         // Sacks and box piles each push out only their own oldest. A crate is never pushed
         // out, and `bag_discard` keeps the room of discarded stacks.

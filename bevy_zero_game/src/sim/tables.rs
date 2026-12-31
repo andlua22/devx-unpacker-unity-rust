@@ -8,7 +8,7 @@ use serde::Deserialize;
 
 use crate::config::{
     AirDropBoxCfgEntry, BoxCfgEntry, BuildPartEntry, BulletCfgEntry, CarCfgEntry, CloseWeaponEntry, CutPlantCfgEntry, ModeBlockDropCfgEntry, WorkbenchLevelUpCfgEntry,
-    DecodedOcFile, DropItemCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
+    DecodedOcFile, DropItemCfgEntry, EquipCfgEntry, DropItemDetailCfgEntry, GunCfgEntry, HelicopterMonsterCfgEntry,
     HeatEffectCfgEntry, MineCfgEntry, SuperMineCfgEntry, MonsterCfgEntry, PortBossMonsterEntry, TankMonsterCfgEntry, ThrowCfgEntry, VehicleCfgEntry,
     read_json_or_warn, resolve_assets_root,
 };
@@ -82,6 +82,7 @@ pub(crate) struct GameTables {
     pub maps: Vec<MapRow>,
     pub use_items: Vec<UseItemRow>,
     pub skills: Vec<SkillRow>,
+    pub equips: Vec<EquipCfgEntry>,
     /// One line, starting with the file name, for each table that could not be read.
     pub warnings: Vec<String>,
 }
@@ -139,6 +140,7 @@ impl GameTables {
             maps: rows(dir, "cfg.MapCfg.json", &mut warnings),
             use_items: rows(dir, "cfg.UseItemCfg.json", &mut warnings),
             skills: rows(dir, "cfg.Skill.json", &mut warnings),
+            equips: rows(dir, "cfg.EquipCfg.json", &mut warnings),
             warnings,
         }
     }

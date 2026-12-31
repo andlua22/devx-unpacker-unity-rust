@@ -103,17 +103,21 @@ impl ServerWorld {
             OP_CHANGE_CAMERA_STATE => self.op_camera_state(pid, param_a),
             OP_SYNC_PLAYER_SEX => self.op_player_sex(pid, param_a),
             OP_LEARN_DRAWING => self.op_learn_drawing(pid, target_id),
-            OP_BAG_ACTION => self.op_bag_action(pid, target_id, param_a, param_b),
+            OP_BAG_ACTION => self.op_bag_action(pid, target_id, param_a, param_b, arg),
             _ => {}
         }
     }
 
-    pub(crate) fn op_bag_action(&mut self, pid: u16, target_id: u32, param_a: u8, param_b: u8) {
+    pub(crate) fn op_bag_action(&mut self, pid: u16, target_id: u32, param_a: u8, param_b: u8, amount: i32) {
         let item_id = target_id as i32;
         let qty = i32::from(param_b.max(1));
         match BagAction::from_wire(param_a) {
             Some(BagAction::Use) => self.bag_use(pid, item_id),
             Some(BagAction::Discard) => self.bag_discard(pid, item_id, qty),
+            Some(BagAction::StoreSafe) => self.store_safe(pid, item_id, amount),
+            Some(BagAction::TakeSafe) => self.take_safe(pid, item_id, param_b),
+            Some(BagAction::Equip) => self.equip(pid, item_id),
+            Some(BagAction::Unequip) => self.unequip(pid, item_id),
             None => {}
         }
     }
@@ -125,6 +129,7 @@ impl ServerWorld {
         self.step_uses(dt);
         self.step_rolls(dt);
         for player in self.players.values_mut().filter(|player| !player.is_bot) {
+            player.prune_equipment();
             rebind_smelting(
                 &self.craft_catalog,
                 &self.structures,

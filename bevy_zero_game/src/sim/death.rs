@@ -1,0 +1,266 @@
+//! A death: what the body leaves, and where the player comes back.
+
+use bevy::prelude::*;
+
+use crate::bag_mgr::STARTER_HAND_ITEMS;
+use crate::config::SavedDeathBox;
+use crate::crafting::{CraftCatalog, ItemInventory};
+use crate::net::transport::ServerWorld;
+use crate::sim::loot::{DEATH_BOX_SECS, MAX_DEATH_BOXES, piles};
+use crate::sim::{DamageKind, DamageSource, MAX_RESPAWN_RADIUS};
+
+/// What a saved death box may hold at most.
+const MAX_SAVED_STACKS: usize = 128;
+const MAX_SAVED_COUNT: i32 = 100_000;
+
+/// What of `inventory` a death leaves in the box: everything but the worn armour and one of
+/// each starter hand item [designed]. The safe box is not in the bag. Account items are never
+/// in a bag, and are left where they are should one be.
+pub(crate) fn lost_items(catalog: &CraftCatalog, inventory: &ItemInventory, equipment: &[i32; 9]) -> Vec<(i32, i32)> {
+    inventory
+        .counts()
+        .iter()
+        .filter(|&(&item_id, _)| !catalog.is_account_item(item_id))
+        .filter_map(|(&item_id, &num)| {
+            let kept = i32::from(STARTER_HAND_ITEMS.contains(&item_id)) + i32::from(equipment.contains(&item_id));
+            (num > kept).then_some((item_id, num - kept))
+        })
+        .collect()
+}
+
+impl ServerWorld {
+    /// The death of a player whose health is gone: the bag is left in a box at the body, and
+    /// the player comes back near the map's spawn.
+    pub(crate) fn kill_player(&mut self, source: DamageSource, victim_id: u16) {
+        for vehicle in &mut self.vehicles {
+            if vehicle.driver_id == victim_id {
+                vehicle.driver_id = 0;
+            }
+        }
+        self.drop_bag(victim_id);
+        let Some(victim) = self.players.get_mut(&victim_id) else {
+            return;
+        };
+        victim.gun_magazines.clear();
+        victim.shots.clear();
+        (victim.reloading, victim.reload_timer) = (false, 0.0);
+        let max_hp = victim.max_hp;
+        // [designed] A wreck leaves the velocity, as the body is thrown with it.
+        let reset_velocity = source.kind != DamageKind::Wreck;
+        self.respawn(victim_id, MAX_RESPAWN_RADIUS, max_hp, reset_velocity, true);
+    }
+
+    /// The death boxes of `account` on this map, as its save keeps them.
+    pub(crate) fn saved_death_boxes(&self, account: &str) -> Vec<SavedDeathBox> {
+        self.loot_drops
+            .iter()
+            .filter(|drop| drop.owner.as_deref() == Some(account) && !drop.stacks.is_empty())
+            .map(|drop| SavedDeathBox {
+                map_id: self.terrain.map_id,
+                x: drop.pos.x,
+                y: drop.pos.y,
+                z: drop.pos.z,
+                secs: drop.ttl_secs.max(0.0).ceil() as u32,
+                stacks: drop.stacks.clone(),
+            })
+            .collect()
+    }
+
+    /// Puts the saved death boxes of `account` on this map back, instead of those it has.
+    pub(crate) fn restore_death_boxes(&mut self, account: &str, saved: &[SavedDeathBox]) {
+        self.loot_drops.retain(|drop| drop.owner.as_deref() != Some(account));
+        let map_id = self.terrain.map_id;
+        for dead in saved.iter().filter(|dead| dead.map_id == map_id).take(MAX_DEATH_BOXES) {
+            let pos = Vec3::new(dead.x, dead.y, dead.z);
+            // The file is not trusted: no account items, no empty stacks, no endless piles.
+            let stacks: Vec<(i32, i32)> = dead
+                .stacks
+                .iter()
+                .copied()
+                .filter(|&(id, num)| num > 0 && self.craft_catalog.item(id).is_some() && !self.craft_catalog.is_account_item(id))
+                .take(MAX_SAVED_STACKS)
+                .map(|(id, num)| (id, num.min(MAX_SAVED_COUNT)))
+                .collect();
+            let secs = (dead.secs as f32).min(DEATH_BOX_SECS);
+            if pos.is_finite() && secs > 0.0 && !stacks.is_empty() {
+                let stacks = piles(&self.craft_catalog, &stacks);
+                self.push_death_box(pos, stacks, account.to_owned());
+                if let Some(drop) = self.loot_drops.last_mut() {
+                    drop.ttl_secs = secs;
+                }
+            }
+        }
+    }
+
+    /// Moves what a death loses from the bag of `pid` into a death box where the body lies.
+    fn drop_bag(&mut self, pid: u16) {
+        let Some(player) = self.players.get_mut(&pid) else {
+            return;
+        };
+        player.prune_equipment();
+        let lost = lost_items(&self.craft_catalog, &player.inventory, &player.kept.equipment);
+        if lost.is_empty() || !player.spend(&lost) {
+            return;
+        }
+        let pos = player.pos;
+        let owner = player.account_name.clone();
+        let stacks = piles(&self.craft_catalog, &lost);
+        self.drop_death_box(pos, stacks, owner);
+    }
+
+    /// Puts a death box holding `stacks` on whatever is under `pos`: a floor, or the ground.
+    pub(crate) fn drop_death_box(&mut self, pos: Vec3, stacks: Vec<(i32, i32)>, owner: String) {
+        let under = crate::world_physics::raycast_world(
+            &self.terrain,
+            &self.structures,
+            &[],
+            &[],
+            &[],
+            Ray3d::new(pos + Vec3::Y * 0.5, Dir3::NEG_Y),
+            200.0,
+            None,
+        );
+        let ground = self.terrain.ground_y(pos.x, pos.z);
+        let y = under.map_or(ground, |hit| hit.point.y.max(ground));
+        self.push_death_box(Vec3::new(pos.x, y, pos.z), stacks, owner);
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::protocol::ContainerKind;
+    use crate::sim::{BANDAGE_ITEM_ID, RIFLE_AMMO_ITEM_ID, STARTER_HIDE_HELMET_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
+    use crate::world_physics::{BuildPieceKind, LootDropKind, ReplicatedStructure};
+
+    fn world() -> (ServerWorld, std::net::SocketAddr, u16) {
+        let mut world = ServerWorld::new("Death test");
+        world.loot_drops.clear();
+        let address = "127.0.0.1:31061".parse().unwrap();
+        let pid = world.accept_or_reject_client(address, "Mortal".to_owned()).unwrap();
+        (world, address, pid)
+    }
+
+    fn kill(world: &mut ServerWorld, pid: u16) {
+        world.damage_player(DamageSource::new(DamageKind::Fall, pid), pid, 10_000);
+    }
+
+    fn held(world: &ServerWorld, pid: u16, item_id: i32) -> i32 {
+        world.players[&pid].inventory.amount(item_id)
+    }
+
+    #[test]
+    fn death_drops_the_bag_and_keeps_the_safe_box() {
+        let (mut world, address, pid) = world();
+        let player = world.players.get_mut(&pid).unwrap();
+        player.grant(&world.craft_catalog, &[(51015, 1)]);
+        world.equip(pid, STARTER_HIDE_HELMET_ID);
+        world.store_safe(pid, BANDAGE_ITEM_ID, 1);
+        let before = world.players[&pid].inventory.counts().clone();
+        let at = world.players[&pid].pos;
+        kill(&mut world, pid);
+
+        // Worn armour, one of each hand item and the safe box stay.
+        let left: Vec<(i32, i32)> = world.players[&pid].inventory.counts().iter().map(|(&id, &num)| (id, num)).collect();
+        assert_eq!(left, [(51011, 1), (51015, 1), (52001, 1), (STARTER_HIDE_HELMET_ID, 1)]);
+        assert_eq!(world.players[&pid].kept.safe_box[0].amount, 1);
+        assert_eq!(world.players[&pid].hp, world.players[&pid].max_hp);
+        assert_eq!(world.players[&pid].hunger, world.combat_consts.needs.hunger_start);
+
+        // The box holds exactly what left the bag.
+        assert_eq!(world.loot_drops.len(), 1);
+        let drop = &world.loot_drops[0];
+        assert_eq!((drop.kind, drop.ttl_secs, drop.owner.as_deref()), (LootDropKind::DeathBox, DEATH_BOX_SECS, Some("Mortal")));
+        for (&id, &num) in &before {
+            let boxed: i32 = drop.stacks.iter().filter(|stack| stack.0 == id).map(|stack| stack.1).sum();
+            assert_eq!(boxed + held(&world, pid, id), num, "item {id}");
+        }
+        assert!(drop.pos.xz().distance(at.xz()) < 0.1);
+
+        // Walking back and taking it gives the bag back.
+        let id = u32::from(drop.id);
+        world.players.get_mut(&pid).unwrap().pos = world.loot_drops[0].pos;
+        world.take_from_container(&address, ContainerKind::Drop, id, 0, 0);
+        assert!(world.loot_drops.is_empty());
+        assert_eq!(world.players[&pid].inventory.counts(), &before);
+    }
+
+    #[test]
+    fn forty_later_sacks_do_not_remove_the_death_box() {
+        let (mut world, _, pid) = world();
+        kill(&mut world, pid);
+        let id = world.loot_drops[0].id;
+        for x in 0..40 {
+            world.spawn_loot_drop(LootDropKind::DropSack, Vec3::X * x as f32);
+        }
+        assert!(world.loot_drops.iter().any(|drop| drop.id == id));
+    }
+
+    #[test]
+    fn there_are_at_most_sixteen_death_boxes() {
+        let (mut world, _, pid) = world();
+        for _ in 0..MAX_DEATH_BOXES + 3 {
+            world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(STONE_ITEM_ID, 1)]);
+            kill(&mut world, pid);
+        }
+        assert_eq!(world.loot_drops.iter().filter(|drop| drop.kind == LootDropKind::DeathBox).count(), MAX_DEATH_BOXES);
+    }
+
+    #[test]
+    fn a_death_box_survives_save_and_reload() {
+        let dir = std::env::temp_dir().join(format!("bevy_zero_game_death_box_{}", std::process::id()));
+        let path = dir.join("base.json");
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut world, _, pid) = world();
+        kill(&mut world, pid);
+        let (at, stacks) = (world.loot_drops[0].pos, world.loot_drops[0].stacks.clone());
+        let left = world.players[&pid].inventory.clone();
+        world.save_base_to(pid, &path).unwrap();
+        let saved = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let (mut next, _, pid) = self::world();
+        // Twice, as a second restore must not make a second box.
+        next.import_saved_base(&saved).unwrap();
+        next.import_saved_base(&saved).unwrap();
+        assert_eq!(next.players[&pid].inventory, left);
+        let boxes: Vec<_> = next.loot_drops.iter().filter(|drop| drop.kind == LootDropKind::DeathBox).collect();
+        assert_eq!(boxes.len(), 1);
+        assert_eq!((boxes[0].pos, &boxes[0].stacks), (at, &stacks));
+        assert_eq!(boxes[0].ttl_secs, DEATH_BOX_SECS);
+    }
+
+    #[test]
+    fn a_death_pays_the_killer_nothing() {
+        let (mut world, _, pid) = world();
+        let other = world.accept_or_reject_client("127.0.0.1:31062".parse().unwrap(), "Killer".to_owned()).unwrap();
+        let had: Vec<i32> = [WOOD_ITEM_ID, STONE_ITEM_ID, RIFLE_AMMO_ITEM_ID].map(|id| held(&world, other, id)).to_vec();
+        world.damage_player(DamageSource::new(DamageKind::Gun, other), pid, 10_000);
+        let has: Vec<i32> = [WOOD_ITEM_ID, STONE_ITEM_ID, RIFLE_AMMO_ITEM_ID].map(|id| held(&world, other, id)).to_vec();
+        assert_eq!(has, had);
+    }
+
+    #[test]
+    fn a_death_on_a_floor_leaves_the_box_on_the_floor() {
+        let (mut world, _, pid) = world();
+        let ground = world.players[&pid].pos;
+        let floor = ground + Vec3::Y * 4.0;
+        let structure = ReplicatedStructure {
+            id: 9001,
+            owner_id: pid,
+            kind: BuildPieceKind::Foundation,
+            tier: 1,
+            pos: floor,
+            rot_steps: 0,
+            hp: 100,
+            max_hp: 100,
+            is_open: false,
+        };
+        let top = structure.world_aabb().1.y;
+        world.structures.push(structure);
+        world.players.get_mut(&pid).unwrap().pos = Vec3::new(floor.x, top, floor.z);
+        kill(&mut world, pid);
+        assert!((world.loot_drops[0].pos.y - top).abs() < 0.2, "{} {}", world.loot_drops[0].pos.y, top);
+    }
+}

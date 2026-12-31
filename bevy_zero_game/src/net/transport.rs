@@ -42,7 +42,7 @@ use crate::sim::{MAX_DISCARDED_STACKS, MAX_GENERATED_DROPS, STARTER_HIDE_HELMET_
 
 use super::gs::BattleModeRules;
 use super::interest::{InterestGrid, SpatialPeer};
-use super::protocol::{
+use super::protocol::{NetItemRow, 
     BTN_AIM, BTN_ATTACK, BTN_CROUCH, BTN_HAS_GUN, BTN_JUMP, BTN_MELEE, BTN_PRONE, BTN_RELOAD,
     BTN_SPRINT, GsToBsHandoffDto, MAX_PLAYERS, MAX_SNAPSHOT_PEERS,
     MAX_SYNC_EFFECTS, MAX_SYNC_PEER_SEX, MAX_SYNC_SKINS, MAX_SYNC_SOUNDS, NetBattleStatusSync,
@@ -1464,6 +1464,11 @@ impl ServerWorld {
                     heat: viewer.vitals.heat,
                     next_airdrop_secs: self.next_airdrop_secs(),
                     next_heli_secs: self.next_heli_secs(),
+                    equipped: viewer.kept.equipment,
+                    safe_box: std::array::from_fn(|cell| {
+                        let stack = viewer.kept.safe_box[cell];
+                        NetItemRow { item_id: stack.item_id, amount: stack.amount, wear: stack.durability }
+                    }),
                     ..NetProgress::default()
                 };
                 if self.tick.is_multiple_of(60) || self.sent_progress.get(&viewer_id) != Some(&progress) {
@@ -2493,6 +2498,7 @@ impl NetClientState {
                                 discarded: false,
                                 box_pile: false,
                                 ttl_secs: 0.0,
+                                owner: None,
                             },
                         );
                     }
@@ -2995,6 +3001,7 @@ mod tests {
             discarded: true,
             box_pile: false,
             ttl_secs: 240.0,
+            owner: None,
         }];
         world.take_from_container(&address, ContainerKind::Drop, 100, 0, 0);
         assert_eq!(world.loot_drops.len(), 1);
@@ -3682,10 +3689,8 @@ mod tests {
         assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, 0.35, 1.2)), 82);
         assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, -0.95, 1.2)), 92);
         assert_eq!(world.players[&pid].ammo(), ammo);
-        // The knife's 120 kills, and the kill pays.
-        let wood = held(&world, pid, WOOD_ITEM_ID);
-        victim_hp(&mut world, 2, Vec3::Z);
-        assert_eq!(held(&world, pid, WOOD_ITEM_ID), wood + 25);
+        // The knife's 120 kills: the victim is back with full health.
+        assert_eq!(victim_hp(&mut world, 2, Vec3::Z), world.players[&victim_id].max_hp);
 
         world.battle_rules.pvp_enabled = false;
         world.players.get_mut(&victim_id).unwrap().pos = feet + Vec3::Z * 1.5;
@@ -4672,9 +4677,10 @@ mod tests {
         }
         assert_eq!(told(&client), [57008], "a change is sent at once");
         let pid = client.local_player_id.unwrap();
-        let kept = &mut server.world.players.get_mut(&pid).unwrap().kept;
-        kept.equipment[0] = 54001;
-        let kept = kept.clone();
+        let player = server.world.players.get_mut(&pid).unwrap();
+        player.grant(&server.world.craft_catalog, &[(54001, 1)]);
+        player.kept.equipment[0] = 54001;
+        let kept = player.kept.clone();
         client.disconnect();
         for _ in 0..200 {
             server.poll_and_step(0.0);
@@ -4714,6 +4720,8 @@ mod tests {
         let pid = first.local_player_id.unwrap();
         let player = server.world.players.get_mut(&pid).unwrap();
         player.craft_context.learned_drawings.insert(57008);
+        // A piece is worn only while the bag holds it.
+        player.grant(&server.world.craft_catalog, &[(54001, 1)]);
         player.kept.equipment[0] = 54001;
         let kept = player.kept.clone();
 
@@ -5485,7 +5493,7 @@ mod tests {
     }
 
     #[test]
-    fn a_player_kill_respawns_the_victim_28_metres_out_and_pays_the_attacker() {
+    fn a_player_kill_respawns_the_victim_28_metres_out() {
         let (mut world, address, pid) = world_with_player();
         let victim_address = "127.0.0.1:31043".parse().unwrap();
         world.next_player_id = HIGH_ID;
@@ -5525,14 +5533,14 @@ mod tests {
         let angle = (f32::from(victim_id) * 1.1) % std::f32::consts::TAU;
         assert_on_respawn_ring(&world, victim_id, 28.0, angle);
         assert_eq!(world.vehicles.iter().find(|v| v.id == car_id).unwrap().driver_id, 0);
-        // The round that killed him is already paid for.
-        assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0] + 25);
-        assert_eq!(held(&world, pid, STONE_ITEM_ID), before[1] + 15);
-        assert_eq!(held(&world, pid, RIFLE_AMMO_ITEM_ID), before[2] - 1 + 10);
+        // The round that killed him is paid for, and the kill itself pays nothing.
+        assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0]);
+        assert_eq!(held(&world, pid, STONE_ITEM_ID), before[1]);
+        assert_eq!(held(&world, pid, RIFLE_AMMO_ITEM_ID), before[2] - 1);
     }
 
     #[test]
-    fn a_monster_kill_respawns_the_player_14_metres_out_with_100_hp() {
+    fn a_monster_kill_respawns_the_player_as_any_death_does() {
         let (mut world, _, first) = world_with_player();
         world.players.remove(&first);
         world.next_player_id = HIGH_ID;
@@ -5550,10 +5558,8 @@ mod tests {
         world.step_enemies(1.0 / 30.0, 0.0);
 
         let player = &world.players[&pid];
-        // Unlike the other deaths: a fixed 100 HP whatever max_hp is, and the velocity stays.
-        assert_eq!((player.hp, player.velocity), (100, Vec3::new(1.0, 2.0, 3.0)));
-        // Unlike the other deaths, the ring angle is not wrapped by TAU.
-        assert_on_respawn_ring(&world, pid, 14.0, f32::from(pid) * 1.1);
+        assert_eq!((player.hp, player.velocity), (130, Vec3::ZERO));
+        assert_on_respawn_ring(&world, pid, 28.0, (f32::from(pid) * 1.1) % std::f32::consts::TAU);
         assert_eq!(world.vehicles[0].driver_id, 0);
     }
 

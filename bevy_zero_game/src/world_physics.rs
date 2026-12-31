@@ -1021,6 +1021,8 @@ pub struct ReplicatedLootDrop {
     /// A broken box left it: these have their own room too.
     pub box_pile: bool,
     pub ttl_secs: f32,
+    /// The account whose death box this is; the server's, never replicated.
+    pub owner: Option<String>,
 }
 
 /// Replicated resource node (`ServerWorld` -> all clients).

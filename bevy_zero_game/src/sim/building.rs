@@ -614,6 +614,7 @@ impl ServerWorld {
                     hp: node.hp,
                 })
                 .collect(),
+            death_boxes: p.map_or_else(Vec::new, |player| self.saved_death_boxes(&player.account_name)),
         }
     }
 
@@ -636,6 +637,7 @@ impl ServerWorld {
             );
             save.plants.extend(previous.plants.into_iter().filter(|plant| plant.map_id != self.terrain.map_id));
             save.super_ores.extend(previous.super_ores.into_iter().filter(|ore| ore.map_id != self.terrain.map_id));
+            save.death_boxes.extend(previous.death_boxes.into_iter().filter(|dead| dead.map_id != self.terrain.map_id));
             if self.terrain.map_id != BASE_MAP_ID && previous.map_id == BASE_MAP_ID {
                 save.map_id = previous.map_id;
                 save.generator_fuel = previous.generator_fuel;
@@ -809,6 +811,9 @@ impl ServerWorld {
             self.restore_plants(&owner.account_name, &save.plants);
         }
         self.restore_super_ores(&save.super_ores);
+        if let Some(owner) = &save.owner_key {
+            self.restore_death_boxes(&owner.account_name, &save.death_boxes);
+        }
         if save.map_id != self.terrain.map_id {
             self.world_rev = self.world_rev.wrapping_add(1);
             return Ok(());
