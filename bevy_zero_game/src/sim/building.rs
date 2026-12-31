@@ -509,7 +509,9 @@ impl ServerWorld {
         let movable = part_row(&self.tables, kind, tier).is_some_and(|row| row.btns.contains(&BTN_MOVE));
         // [designed] No farther than the client lets a preview stand, with room for the lag.
         let taken = self.structures.iter().any(|s| s.id != target_id && s.kind == kind && s.pos.distance_squared(pos) < 0.25);
-        if !movable || taken || pos.distance(p_pos) > MOVE_REACH {
+        // Written so that a place that is not a number is out of reach.
+        let in_reach = pos.distance(p_pos) <= MOVE_REACH;
+        if !movable || taken || !in_reach {
             return;
         }
         let part = &mut self.structures[index];

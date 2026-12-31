@@ -1685,7 +1685,7 @@ fn write_pos(out: &mut Vec<u8>, pos: [f32; 3]) {
     }
 }
 
-/// A position or a length of a step 9 message, which must be finite.
+/// A number that the other side acts on, which must be finite.
 fn read_finite(cur: &mut Cursor<&[u8]>) -> Result<f32, String> {
     let value = read_f32(cur)?;
     if value.is_finite() { Ok(value) } else { Err("number is not finite".to_owned()) }
@@ -1864,11 +1864,8 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             param_a: read_u8(&mut cur)?,
             param_b: read_u8(&mut cur)?,
             arg: read_i32(&mut cur)?,
-            pos: [
-                read_f32(&mut cur)?,
-                read_f32(&mut cur)?,
-                read_f32(&mut cur)?,
-            ],
+            // A NaN here passes distance tests and ends in a panic of the server's step.
+            pos: read_pos(&mut cur)?,
         },
         10 => {
             let world_rev = read_u32(&mut cur)?;
@@ -3040,6 +3037,14 @@ mod tests {
                     .collect(),
             },
         ]
+    }
+
+    #[test]
+    fn a_world_op_at_a_place_that_is_not_a_number_is_dropped() {
+        for bad in [f32::NAN, f32::INFINITY] {
+            let op = PacketKind::WorldOp { op: OP_MOVE_BUILDING, target_id: 1, param_a: 0, param_b: 0, arg: 0, pos: [0.0, bad, 0.0] };
+            assert!(decode_packet(&encode_packet(&PacketEnvelope { seq: 1, kind: op })).is_err(), "{bad}");
+        }
     }
 
     #[test]

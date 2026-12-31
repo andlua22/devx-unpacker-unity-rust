@@ -5326,6 +5326,10 @@ mod tests {
             world.apply_world_op(&address, OP_MOVE_BUILDING, 901, 0, 0, goes.to_array());
             assert_eq!(world.structures[0].pos, stands);
         }
+        // Nor to a place that is not a number, should one get past the decoder.
+        world.structures[0].pos = to;
+        world.apply_world_op(&address, OP_MOVE_BUILDING, 901, 0, 0, [f32::NAN; 3]);
+        assert_eq!(world.structures[0].pos, to);
     }
 
     #[test]
