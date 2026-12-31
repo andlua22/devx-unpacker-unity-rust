@@ -29,8 +29,9 @@ use crate::actor_rig::{
 };
 use crate::battle::BattleLoadingSet;
 use crate::builder_manager::{
-    device_part, held_devices, use_device_slot,
-    BuildPartCatalog, BuilderManagerState, PlacementStock, evaluate_build_placement, item_name, upgrade_offer,
+    device_part, held_devices, part_ops, part_shortage, use_device_slot,
+    BuildPartCatalog, BuilderManagerState, BuilderOpKind, PlacementStock, evaluate_build_placement, item_name,
+    upgrade_offer,
 };
 use crate::config::{
     AssetManifest, GameConfigs, KeybindProfile, LocalizationDb, PlayerProfileSave,
@@ -46,7 +47,6 @@ use crate::ported::runtime::{ClosePorted, Modal, Modals, PortedSystems};
 use crate::prop_anim::{PropClips, drive_prop_clips};
 use crate::ui::aim_info::{AIM_CAMERA_REACH, aim_info, dead_player_boxes, monster_name, vehicle_name};
 use crate::ui::alert_box::MessageBoxState;
-use crate::sim::building::next_tier;
 use crate::sim::{node_tool, swing_reach};
 use crate::weapons::swing_tool;
 use crate::sim::ids::part_id;
@@ -1337,10 +1337,7 @@ fn handle_ingame_hotkeys_and_actions(
         if !matches!(ctx.survival.active_item(), HotbarItem::Build(_))
             && let Some(sid) = ctx.survival.aimed_structure_id
             && let Some(st) = ctx.client.structures.get(&sid)
-            && ctx
-                .catalog_opt
-                .as_deref()
-                .is_none_or(|c| c.can_rotate_after_build(st.kind))
+            && part_ops(st, &ctx.client).rotate
         {
             ctx.client
                 .send_world_op(OP_ROTATE_BUILD, sid, 0, 0, Vec3::ZERO);
@@ -1724,22 +1721,31 @@ fn handle_ingame_hotkeys_and_actions(
         })
         .map(|s| (s.id, s.is_open));
 
-    if let Some(sid) = ctx.survival.aimed_structure_id
-        && let Some((st_kind, st_tier, st_pos)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.tier, s.pos))
+    if ctx.survival.build_mode
+        && !modal_open
+        && let Some(sid) = ctx.survival.aimed_structure_id
+        && let Some(part) = ctx.client.structures.get(&sid).cloned()
     {
-        if ctx.survival.build_mode && !modal_open && ctx.actions.down(716) && next_tier(st_kind, st_tier).is_some() {
-            ctx.client
-                .send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
-            ctx.audio.play_at_pos(487, st_pos, Some(&ctx.configs));
-            ctx.fx
-                .play_effect_at_world_pos(35, st_pos, 0.0, Some(&ctx.configs));
-        } else if ctx.survival.build_mode && !modal_open {
-            if ctx.actions.down(718) {
-                ctx.client.send_world_op(crate::net::protocol::OP_REPAIR_BUILD, sid, 0, 0, st_pos);
+        let ops = part_ops(&part, &ctx.client);
+        let mut short = None;
+        if ctx.actions.down(716) && ops.upgrade {
+            short = part_shortage(BuilderOpKind::Upgrade, &part, &ctx.client.inventory, &ctx.configs, &ctx.l10n);
+            if short.is_none() {
+                ctx.client.send_world_op(OP_UPGRADE_BUILD, sid, 0, 0, Vec3::ZERO);
+                ctx.audio.play_at_pos(487, part.pos, Some(&ctx.configs));
+                ctx.fx.play_effect_at_world_pos(35, part.pos, 0.0, Some(&ctx.configs));
             }
-            if ctx.actions.down(720) {
-                ctx.demolish.write(DemolishAsked(sid));
+        } else if ctx.actions.down(718) && ops.repair {
+            short = part_shortage(BuilderOpKind::Repair, &part, &ctx.client.inventory, &ctx.configs, &ctx.l10n);
+            if short.is_none() {
+                ctx.client.send_world_op(crate::net::protocol::OP_REPAIR_BUILD, sid, 0, 0, part.pos);
             }
+        } else if ctx.actions.down(720) && ops.demolish {
+            ctx.demolish.write(DemolishAsked(sid));
+        }
+        if let Some(line) = short {
+            ctx.survival.status_banner = line;
+            ctx.survival.status_banner_secs = 3.5;
         }
     }
 
@@ -1987,11 +1993,19 @@ fn handle_ingame_hotkeys_and_actions(
                 reason
             };
             if let Some(st) = ctx.survival.aimed_structure_id.and_then(|sid| ctx.client.structures.get(&sid)) {
-                prompt.push('\n');
-                if let Some(offer) = upgrade_offer(st.kind, st.tier, &ctx.configs, &ctx.l10n) {
-                    prompt.push_str(&format!("[{}] {offer} | ", key(716)));
+                let ops = part_ops(st, &ctx.client);
+                let offers: Vec<String> = [
+                    upgrade_offer(st.kind, st.tier, &ctx.configs, &ctx.l10n).map(|offer| format!("[{}] {offer}", key(716))),
+                    ops.repair.then(|| format!("[{}] Repair", key(718))),
+                    ops.demolish.then(|| format!("[{}] Demolish", key(720))),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                if !offers.is_empty() {
+                    prompt.push('\n');
+                    prompt.push_str(&offers.join(" | "));
                 }
-                prompt.push_str(&format!("[{}] Repair | [{}] Demolish", key(718), key(720)));
             }
             ctx.survival.hovered_prompt = prompt;
 

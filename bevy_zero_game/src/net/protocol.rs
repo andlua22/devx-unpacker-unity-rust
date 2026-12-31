@@ -214,6 +214,8 @@ impl NetStructureDto {
     pub const FLAG_MAY_USE: u8 = 1 << 2;
     #[allow(dead_code)]
     pub const FLAG_TURNED_OFF: u8 = 1 << 3;
+    /// The viewer may not demolish it: it is another player's and there is no raiding.
+    pub const FLAG_NO_DEMOLISH: u8 = 1 << 4;
 
     pub fn is_open(&self) -> bool {
         self.flags & Self::FLAG_OPEN != 0

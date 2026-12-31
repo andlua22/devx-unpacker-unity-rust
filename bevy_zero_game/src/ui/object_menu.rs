@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::builder_manager::part_ops;
+use crate::sim::building::next_tier;
 use crate::ingame::{DEMOLISH_TAG, DemolishAsked, ObjectMenuAsked};
 use crate::net::protocol::{OP_DEMOLISH_BUILD, OP_REFUEL_OR_TOGGLE_POWER, OP_TOGGLE_DOOR};
 use crate::ported::runtime::{ClosePorted, Modal, Modals};
@@ -50,8 +52,8 @@ impl Row {
     }
 }
 
-/// The rows of a structure, top to bottom.
-pub(super) fn rows_for(part: &ReplicatedStructure) -> Vec<Row> {
+/// The rows of a structure, top to bottom; Demolish only where the player may.
+pub(super) fn rows_for(part: &ReplicatedStructure, may_demolish: bool) -> Vec<Row> {
     let mut rows = Vec::new();
     match part.kind {
         BuildPieceKind::Door | BuildPieceKind::DoubleDoor => rows.push(if part.is_open {
@@ -65,7 +67,9 @@ pub(super) fn rows_for(part: &ReplicatedStructure) -> Vec<Row> {
     if next_tier(part.kind, part.tier).is_some() {
         rows.push(Row::Upgrade);
     }
-    rows.push(Row::Demolish);
+    if may_demolish {
+        rows.push(Row::Demolish);
+    }
     rows
 }
 
@@ -185,7 +189,7 @@ pub(super) fn update_object_menu(
         .open_on
         .or(survival.aimed_structure_id)
         .and_then(|id| client.structures.get(&id));
-    let rows = part.map_or_else(Vec::new, rows_for);
+    let rows = part.map_or_else(Vec::new, |part| rows_for(part, part_ops(part, &client).demolish));
     let mut write = |node: Entity, value: String| {
         if let Ok(mut text) = texts.get_mut(node)
             && text.0 != value
@@ -375,7 +379,9 @@ mod tests {
             (BuildPieceKind::Furnace, 1, false, vec![Demolish]),
             (BuildPieceKind::Generator, 1, false, vec![Generator { on: false }, Demolish]),
         ] {
-            assert_eq!(rows_for(&part(kind, tier, open)), rows, "{kind:?} {tier} {open}");
+            assert_eq!(rows_for(&part(kind, tier, open), true), rows, "{kind:?} {tier} {open}");
+            let kept: Vec<Row> = rows.iter().copied().filter(|&row| row != Row::Demolish).collect();
+            assert_eq!(rows_for(&part(kind, tier, open), false), kept, "{kind:?} {tier} {open}");
         }
         // The names are the original's. [cfg.DoButtonCfg]
         let names = RowNames::default();
@@ -443,7 +449,7 @@ mod tests {
                     });
                     commands.spawn(OperatesPanel {
                         root: None,
-                        upgrade_btn: None,
+                        part_rows: [None; 4],
                         hammer: None,
                         hammer_buttons: Vec::new(),
                         object: object.unwrap(),

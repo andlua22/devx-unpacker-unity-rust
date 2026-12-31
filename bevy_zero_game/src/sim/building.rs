@@ -14,9 +14,21 @@ use crate::sim::tables::GameTables;
 use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH};
 
 /// The cfg.BuildPart row of a shape at a tier.
-fn part_row(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<&BuildPartEntry> {
+pub(crate) fn part_row(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> Option<&BuildPartEntry> {
     let id = part_id(kind, tier);
     tables.build_parts.iter().find(|row| row.id == id)
+}
+
+/// The values of `cfg.BuildPart` `btns`, `BattlePanel.EnumBuildOperate` [observed dump].
+pub(crate) const BTN_DEMOLISH: i32 = 2;
+pub(crate) const BTN_ROTATE: i32 = 5;
+pub(crate) const BTN_REPAIR: i32 = 6;
+
+/// Whether a placed part of this shape can be turned: its row has the Rotate button and
+/// `canRotateAfterBuild` [observed cfg; that the server holds to it is designed].
+pub(crate) fn turns_after_build(tables: &GameTables, kind: BuildPieceKind, tier: u8) -> bool {
+    part_row(tables, kind, tier)
+        .is_some_and(|row| row.btns.contains(&BTN_ROTATE) && row.can_rotate_after_build)
 }
 
 /// The full HP of a shape at a tier.
@@ -58,7 +70,7 @@ pub(crate) fn upgrade_cost(
 
 /// [designed; the server's amounts are unknown] A repair restores full HP and takes the share of
 /// every `fixMaterialInfos` entry that the missing HP is of the whole, rounded up.
-fn repair_cost(
+pub(crate) fn repair_cost(
     tables: &GameTables,
     kind: BuildPieceKind,
     tier: u8,
@@ -363,12 +375,17 @@ impl ServerWorld {
         }
     }
 
+    /// Whether players may demolish each other's buildings under the rules of this server.
+    pub(crate) fn raid_allowed(&self) -> bool {
+        self.battle_rules.raid_enabled && self.battle_rules.pvp_enabled
+    }
+
     pub(crate) fn op_demolish_build(&mut self, pid: u16, target_id: u32) {
         let Some(p) = self.players.get_mut(&pid) else {
             return;
         };
         let p_pos = p.pos;
-        let allow_raid = self.battle_rules.raid_enabled && self.battle_rules.pvp_enabled;
+        let allow_raid = self.raid_allowed();
         if let Some(idx) = self.structures.iter().position(|s| {
             s.id == target_id
                 && (s.owner_id == pid || allow_raid)
@@ -408,7 +425,8 @@ impl ServerWorld {
         let p_pos = p.pos;
         if let Some(st) = self.structures.iter_mut().find(|s| {
             s.id == target_id && s.owner_id == pid && s.pos.distance(p_pos) <= 14.0
-        }) {
+        }) && turns_after_build(&self.tables, st.kind, st.tier)
+        {
             st.rot_steps = (st.rot_steps + 1) & 3;
             self.world_rev = self.world_rev.wrapping_add(1);
         }

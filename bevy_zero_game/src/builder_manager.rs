@@ -15,7 +15,9 @@ use crate::net::protocol::{
     OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::NetClientState;
-use crate::sim::building::{next_tier, place_cost, upgrade_cost};
+use crate::sim::building::{
+    BTN_DEMOLISH, BTN_REPAIR, next_tier, part_row, place_cost, repair_cost, turns_after_build, upgrade_cost,
+};
 use crate::sim::ids::part_id;
 use crate::sim::tables::GameTables;
 use crate::states::AppState;
@@ -659,11 +661,6 @@ impl BuildPartCatalog {
             })
             .unwrap_or(1)
     }
-
-    /// Whether placed structures of `kind` permit post-placement rotation.
-    pub fn can_rotate_after_build(&self, kind: BuildPieceKind) -> bool {
-        self.entry_for(kind).is_none_or(|e| e.can_rotate_after_build)
-    }
 }
 
 /// Live client-side `BuildManager` / `BuilderBehaviour` placement and operation state.
@@ -712,13 +709,73 @@ pub struct PlacementStock {
     pub item_name: String,
     pub need: i32,
     pub have: i32,
-    /// The original's "Not enough {0}" with the item's name. [cfg.Strings 10] That the original
-    /// says this one of its shortage lines on a placement is not known. [designed]
+    /// The original's line for the shortage, empty while nothing is short.
     pub short: String,
 }
 
-/// `cfg.Strings` "{0}不足".
-const NOT_ENOUGH_STRING: i32 = 10;
+/// `cfg.Strings` "缺少材料：".
+const LACKING_STRING: i32 = 135;
+
+/// The original's line for a short bag: `cfg.Strings` 135, the number that is missing and the
+/// item [observed video: "Lacking Material:300Stone"]. `None` when the bag has all of `cost`.
+pub(crate) fn shortage_line(
+    cost: &[(i32, i32)],
+    inventory: &BTreeMap<i32, i32>,
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+) -> Option<String> {
+    let (item, missing) = cost
+        .iter()
+        .map(|&(item, num)| (item, num.saturating_sub(inventory.get(&item).copied().unwrap_or(0))))
+        .find(|&(_, missing)| missing > 0)?;
+    let prefix = configs.get_string(l10n, LACKING_STRING, &[]);
+    Some(format!("{prefix}{missing}{}", item_name(item, configs, l10n)))
+}
+
+/// What the bag lacks for an upgrade or a repair of a placed part, which the original says
+/// before it asks the server.
+pub(crate) fn part_shortage(
+    op: BuilderOpKind,
+    part: &ReplicatedStructure,
+    inventory: &BTreeMap<i32, i32>,
+    configs: &GameConfigs,
+    l10n: &LocalizationDb,
+) -> Option<String> {
+    let tables = GameTables::shared();
+    let cost = match op {
+        BuilderOpKind::Upgrade => upgrade_cost(&tables, part.kind, part.tier),
+        BuilderOpKind::Repair => repair_cost(&tables, part.kind, part.tier, part.hp, part.max_hp),
+        _ => None,
+    }?;
+    shortage_line(&cost, inventory, configs, l10n)
+}
+
+/// The operate rows that a placed part has for this player, as `UpdateBuildBasebtn` filters
+/// the `btns` of its cfg row [ARM64 0x14C1A10].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct PartOps {
+    pub upgrade: bool,
+    pub rotate: bool,
+    pub repair: bool,
+    pub demolish: bool,
+}
+
+pub(crate) fn part_ops(part: &ReplicatedStructure, client: &NetClientState) -> PartOps {
+    let tables = GameTables::shared();
+    let Some(row) = part_row(&tables, part.kind, part.tier) else {
+        return PartOps::default();
+    };
+    let own = client.local_player_id.is_none_or(|me| part.owner_id == me);
+    PartOps {
+        // A workbench has no upgrade button in cfg; the port upgrades it here [designed].
+        upgrade: next_tier(part.kind, part.tier).is_some(),
+        // [designed] Only its builder turns a part, which is what the server allows.
+        rotate: own && turns_after_build(&tables, part.kind, part.tier),
+        repair: row.btns.contains(&BTN_REPAIR) && part.hp < part.max_hp,
+        // [designed] Another player's part only where the server allows raiding.
+        demolish: row.btns.contains(&BTN_DEMOLISH) && client.may_demolish(part.id),
+    }
+}
 
 impl PlacementStock {
     /// Reads the cost the server charges. A shape without one cannot be paid for.
@@ -740,10 +797,9 @@ impl PlacementStock {
         inventory: &BTreeMap<i32, i32>,
     ) -> Self {
         let (item_id, need) = place_cost(&GameTables::shared(), kind, tier).unwrap_or((0, i32::MAX));
-        let item_name = item_name(item_id, configs, l10n);
         Self {
-            short: configs.get_string(l10n, NOT_ENOUGH_STRING, &[&item_name]),
-            item_name,
+            short: shortage_line(&[(item_id, need)], inventory, configs, l10n).unwrap_or_default(),
+            item_name: item_name(item_id, configs, l10n),
             need,
             have: inventory.get(&item_id).copied().unwrap_or(0),
         }
@@ -955,12 +1011,7 @@ pub fn evaluate_build_placement(
             rot_steps: snapped_rot,
             snapped_to_socket,
             stability_pct,
-            // A structure is its own price, so only a price in materials names the counts.
-            reason: if stock.need == 1 {
-                stock.short.clone()
-            } else {
-                format!("{} ({}/{})", stock.short, stock.have, stock.need)
-            },
+            reason: stock.short.clone(),
         };
     }
 
@@ -1201,13 +1252,8 @@ mod tests {
             );
         }
         assert_eq!(catalog.rot_step_delta(BuildPieceKind::Foundation), 1);
-        assert!(catalog.can_rotate_after_build(BuildPieceKind::Foundation));
         for kind in BuildPieceKind::ALL {
             assert_eq!(catalog.entry_for(kind).unwrap().id, part_id(kind, 1), "{kind:?}");
-        }
-        // The rows of these four were wrong ids before, with other rotation rules.
-        for kind in [BuildPieceKind::Workbench, BuildPieceKind::Generator, BuildPieceKind::Battery] {
-            assert!(catalog.can_rotate_after_build(kind), "{kind:?}");
         }
         assert_eq!(catalog.rot_step_delta(BuildPieceKind::Generator), 1);
         assert_eq!(catalog.rot_step_delta(BuildPieceKind::Battery), 1);
@@ -1282,15 +1328,54 @@ mod tests {
         let l10n = LocalizationDb::default();
         let terrain = TerrainColliderGrid::default();
         let ground = WorldRayHit { dist: 4.0, point: Vec3::ZERO, normal: Vec3::Y, target: WorldHitTarget::Terrain };
-        for (kind, item_id, have, counts) in [
-            (BuildPieceKind::Furnace, 26508, 0, ""),
-            (BuildPieceKind::Wall, 50001, 30, " (30/50)"),
-        ] {
+        for (kind, item_id, have, missing) in [(BuildPieceKind::Furnace, 26508, 0, 1), (BuildPieceKind::Wall, 50001, 30, 20)] {
             let stock = PlacementStock::of(kind, &configs, &l10n, &BTreeMap::from([(item_id, have)]));
             let eval = evaluate_build_placement(&terrain, &[], Vec3::ZERO, &ground, kind, 0, true, &stock);
-            // cfg.Strings 10, "{0}不足", in the untranslated words of the tables.
-            assert_eq!(eval.reason, format!("{}不足{counts}", item_name(item_id, &configs, &l10n)), "{kind:?}");
+            // cfg.Strings 135, in the untranslated words of the tables.
+            assert_eq!(eval.reason, format!("缺少材料：{missing}{}", item_name(item_id, &configs, &l10n)), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_placed_part_has_the_rows_of_its_cfg_and_of_the_player() {
+        let part = |kind, tier, owner_id, hp| ReplicatedStructure {
+            id: 1,
+            owner_id,
+            kind,
+            tier,
+            pos: Vec3::ZERO,
+            rot_steps: 0,
+            hp,
+            max_hp: 100,
+            is_open: false,
+        };
+        let mut client = NetClientState::default();
+        client.local_player_id = Some(3);
+        let ops = |upgrade, rotate, repair, demolish| PartOps { upgrade, rotate, repair, demolish };
+        for (piece, want) in [
+            (part(BuildPieceKind::Wall, 1, 3, 100), ops(true, true, false, true)),
+            (part(BuildPieceKind::Wall, 5, 3, 40), ops(false, true, true, true)),
+            // No Rotate button in cfg for a ramp; a sloped roof may not be turned once built.
+            (part(BuildPieceKind::Ramp, 1, 3, 100), ops(true, false, false, true)),
+            (part(BuildPieceKind::SlopedRoof, 1, 3, 100), ops(true, false, false, true)),
+            (part(BuildPieceKind::LStairs, 1, 3, 100), ops(true, false, false, true)),
+            (part(BuildPieceKind::Workbench, 1, 3, 100), ops(true, true, false, true)),
+            // Another's part is not turned.
+            (part(BuildPieceKind::Wall, 1, 4, 99), ops(true, false, true, true)),
+        ] {
+            assert_eq!(part_ops(&piece, &client), want, "{:?} lv{} of {}", piece.kind, piece.tier, piece.owner_id);
+        }
+
+        let configs = crate::config::load_item_configs_for_tests();
+        let l10n = LocalizationDb::default();
+        let wall = part(BuildPieceKind::Wall, 1, 3, 50);
+        for op in [BuilderOpKind::Upgrade, BuilderOpKind::Repair] {
+            let line = part_shortage(op, &wall, &BTreeMap::new(), &configs, &l10n).expect("an empty bag is short");
+            assert!(line.starts_with("缺少材料："), "{line}");
+        }
+        let full = BTreeMap::from([(50001, 9999), (50006, 9999)]);
+        assert_eq!(part_shortage(BuilderOpKind::Upgrade, &wall, &full, &configs, &l10n), None);
+        assert_eq!(part_shortage(BuilderOpKind::Demolish, &wall, &BTreeMap::new(), &configs, &l10n), None);
     }
 
     #[test]

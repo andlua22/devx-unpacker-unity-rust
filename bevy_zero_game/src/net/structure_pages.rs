@@ -74,7 +74,8 @@ impl StructureSender {
 
     /// What `viewer` has to be sent now: the pages that changed, those whose turn it is on
     /// this `tick`, and, of more than [`MAX_VIEWER_STRUCTURES`] pieces, only the nearest.
-    pub fn packets(&mut self, viewer: u16, viewer_pos: Vec3, pages: &Pages, tick: u32) -> Vec<PacketKind> {
+    /// With `raid` the viewer may demolish what others built.
+    pub fn packets(&mut self, viewer: u16, viewer_pos: Vec3, pages: &Pages, tick: u32, raid: bool) -> Vec<PacketKind> {
         let near = nearest(pages, viewer_pos, MAX_VIEWER_STRUCTURES);
         let due = |page: u16| {
             tick.is_multiple_of(SYNC_TICKS)
@@ -83,10 +84,14 @@ impl StructureSender {
         let sent = self.sent.entry(viewer).or_default();
         let mut out = Vec::new();
         for (&page, rows) in pages {
-            let rows: Vec<NetStructureDto> = match &near {
-                Some(near) => rows.iter().filter(|row| near.contains(&row.id)).copied().collect(),
-                None => rows.clone(),
-            };
+            let rows: Vec<NetStructureDto> = rows
+                .iter()
+                .filter(|row| near.as_ref().is_none_or(|near| near.contains(&row.id)))
+                .map(|&row| {
+                    let kept = !raid && row.owner_id != viewer;
+                    NetStructureDto { flags: row.flags | if kept { NetStructureDto::FLAG_NO_DEMOLISH } else { 0 }, ..row }
+                })
+                .collect();
             if rows.is_empty() || !due(page) && sent.get(&page).is_some_and(|(old, _)| *old == rows) {
                 continue;
             }
@@ -127,9 +132,13 @@ fn nearest(pages: &Pages, from: Vec3, cap: usize) -> Option<HashSet<u32>> {
 
 /// What a client knows of each page: the sequence of its last packet and the pieces on it.
 #[derive(Debug, Default)]
-pub(super) struct StructurePages(HashMap<u16, (u32, Vec<u32>)>);
+pub(super) struct StructurePages(HashMap<u16, (u32, Vec<u32>)>, HashSet<u32>);
 
 impl StructurePages {
+    pub fn may_demolish(&self, id: u32) -> bool {
+        !self.1.contains(&id)
+    }
+
     /// Puts the pieces of one page into `structures` in place of those it had. Returns true if
     /// a piece came, went, moved or changed its shape.
     pub fn receive(
@@ -170,6 +179,11 @@ impl StructurePages {
                 (was.kind, was.tier, was.pos, was.rot_steps) != (piece.kind, piece.tier, piece.pos, piece.rot_steps)
             });
             ids.push(dto.id);
+            if dto.flags & NetStructureDto::FLAG_NO_DEMOLISH != 0 {
+                self.1.insert(dto.id);
+            } else {
+                self.1.remove(&dto.id);
+            }
             structures.insert(dto.id, piece);
         }
         changed |= !old.is_empty();
@@ -210,7 +224,7 @@ mod tests {
     ) -> Vec<(u16, usize)> {
         let pages = server.pages(base);
         let mut went = Vec::new();
-        for kind in server.packets(7, from, &pages, tick) {
+        for kind in server.packets(7, from, &pages, tick, false) {
             client.2 += 1;
             let wire = encode_packet(&PacketEnvelope { seq: client.2, kind });
             assert!(wire.len() < 1100);
@@ -254,13 +268,31 @@ mod tests {
         let base = row_of_walls(100);
         let pages = server.pages(&base);
         // All of the first send is lost.
-        assert_eq!(server.packets(7, Vec3::ZERO, &pages, 1).len(), 4);
+        assert_eq!(server.packets(7, Vec3::ZERO, &pages, 1, false).len(), 4);
         let again: usize = (2..=61).map(|tick| sync(&mut server, &mut client, &base, Vec3::ZERO, tick).len()).sum();
         assert_eq!((again, client.1.len()), (4, 100));
         // An emptied page is sent a few times and then forgotten.
         let went: Vec<_> = (62..=600).flat_map(|tick| sync(&mut server, &mut client, &[], Vec3::ZERO, tick)).collect();
         assert_eq!(went.len(), 4 * usize::from(EMPTY_SENDS));
         assert!(went.iter().all(|&(_, rows)| rows == 0) && client.1.is_empty());
+    }
+
+    #[test]
+    fn another_players_piece_is_kept_from_the_viewer_without_raiding() {
+        let (mut server, mut client) = (StructureSender::default(), StructurePages::default());
+        let pages = server.pages(&row_of_walls(1));
+        let mut structures = HashMap::new();
+        // Its owner is player 1.
+        for (seq, viewer, raid, may) in [(1, 7, false, false), (2, 7, true, true), (3, 7, false, false), (4, 1, false, true)] {
+            server.forget(viewer);
+            for kind in server.packets(viewer, Vec3::ZERO, &pages, 1, raid) {
+                let PacketKind::StructureSync { page, structures: rows } = kind else {
+                    panic!("a structure page");
+                };
+                client.receive(seq, page, rows, &mut structures);
+            }
+            assert_eq!(client.may_demolish(1), may, "viewer {viewer}, raid {raid}");
+        }
     }
 
     #[test]

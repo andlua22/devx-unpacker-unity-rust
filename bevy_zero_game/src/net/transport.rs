@@ -1161,6 +1161,7 @@ impl ServerWorld {
             .filter(|n| send_sync && n.hp > 0 && n.kind.base_ore() != n.kind)
             .collect();
         let structure_pages = if send_sync { self.sent_structures.pages(&self.structures) } else { Default::default() };
+        let raid = self.raid_allowed();
         let mut out = Vec::with_capacity(self.addr_to_id.len() * if send_sync { 4 } else { 1 });
         for (pid, code, arg) in std::mem::take(&mut self.pending_notices) {
             if let Some((&addr, _)) = self.addr_to_id.iter().find(|(_, id)| **id == pid) {
@@ -1416,7 +1417,7 @@ impl ServerWorld {
                 }
                 out.extend(
                     self.sent_structures
-                        .packets(viewer_id, viewer.pos, &structure_pages, self.tick)
+                        .packets(viewer_id, viewer.pos, &structure_pages, self.tick, raid)
                         .into_iter()
                         .map(|packet| (addr, packet)),
                 );
@@ -2030,6 +2031,11 @@ impl NetClientState {
         }
         self.last_camera_state_sent = state_code;
         self.send_world_op(OP_CHANGE_CAMERA_STATE, 0, state_code, 0, Vec3::ZERO);
+    }
+
+    /// Whether the server lets this player demolish the piece.
+    pub fn may_demolish(&self, id: u32) -> bool {
+        self.structure_pages.may_demolish(id)
     }
 
     pub fn send_pickup_building(&mut self, target_id: u32, pos: Vec3) {
@@ -4755,6 +4761,20 @@ mod tests {
         let hp = crate::sim::building::part_hp(&world.tables, BuildPieceKind::Workbench, 2).unwrap();
         assert_eq!(placed.last(), Some(&(2, hp)));
         assert_eq!(held(&world, pid, 26025), 0);
+    }
+
+    #[test]
+    fn a_part_without_the_rotate_button_is_not_turned() {
+        let (mut world, _, pid) = world_with_player();
+        let at = world.players[&pid].pos + Vec3::X * 3.0;
+        for (id, kind) in [(901, BuildPieceKind::Wall), (902, BuildPieceKind::Ramp), (903, BuildPieceKind::SlopedRoof)] {
+            world.structures.push(structure(id, pid, kind, 1, at));
+        }
+        for id in [901, 902, 903] {
+            world.op_rotate_build(pid, id);
+        }
+        let turned: Vec<_> = world.structures.iter().filter(|s| s.id > 900).map(|s| s.rot_steps).collect();
+        assert_eq!(turned, [1, 0, 0]);
     }
 
     #[test]

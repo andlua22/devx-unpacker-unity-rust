@@ -17,8 +17,8 @@ use crate::audio_mgr::{AudioManager, SoundEffectMgr};
 use crate::bag_mgr::{BagMgr, BagSelection, BagUseOutcome};
 use crate::battle_sc_mgr::BattleScMgr;
 use crate::builder_manager::{
-    BuilderManagerState, BuilderOpKind, PlacementStock, device_part, held_devices, perform_builder_operation,
-    use_device_slot,
+    BuilderManagerState, BuilderOpKind, PlacementStock, device_part, held_devices, part_ops, part_shortage,
+    perform_builder_operation, use_device_slot,
 };
 use crate::config::{
     DrawingCfgEntry, GameConfigs, LocalizationDb, PlayerProfileSave, resolve_assets_root,
@@ -32,7 +32,6 @@ use crate::net::protocol::{
     BagAction, OP_DEMOLISH_BUILD, OP_REPAIR_BUILD, OP_ROTATE_BUILD, OP_UPGRADE_BUILD,
 };
 use crate::net::transport::{NetClientState, NetServerHandle};
-use crate::sim::building::next_tier;
 use crate::sim::ids::part_id;
 use crate::states::{AppState, InGameRoot, LoadingSceneUiRoot};
 use crate::survival::{BagBuildTab, HotbarItem, SurvivalSessionState};
@@ -112,7 +111,8 @@ struct BuildSubTile {
 #[derive(Component, Default)]
 struct OperatesPanel {
     root: Option<Entity>,
-    upgrade_btn: Option<Entity>,
+    /// Upgrade, Rotate, Demolish and Repair of the hammer's column, shown as the part has them.
+    part_rows: [Option<Entity>; 4],
     /// `m_buildBaseBtns`, the hammer's column.
     hammer: Option<Entity>,
     /// Its buttons, top to bottom.
@@ -1277,7 +1277,7 @@ fn spawn_ingame_hud(
         crate::ui::battle_chat::spawn_battle_chat(&mut commands, &holder.bound, holder.frame_scale);
         let operates = OperatesPanel {
             root: holder.bound.first("m_operatesPanel"),
-            upgrade_btn: holder.bound.first("btn_opUp"),
+            part_rows: ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair"].map(|name| holder.bound.first(name)),
             hammer: holder.bound.first("m_buildBaseBtns"),
             hammer_buttons: ["btn_opUp", "btn_opRotate", "btn_opDestory", "btn_opRepair", "btn_opChangeSkin", "btn_opRecycle"]
                 .into_iter()
@@ -1809,6 +1809,13 @@ fn handle_native_battle_panel_clicks(
 }
 
 fn dispatch_builder_op(op_kind: BuilderOpKind, sid: u32, ctx: &mut HudActionCtx) {
+    if let Some(part) = ctx.client.structures.get(&sid)
+        && let Some(line) = part_shortage(op_kind, part, &ctx.client.inventory, &ctx.configs, &ctx.l10n)
+    {
+        ctx.survival.status_banner = line;
+        ctx.survival.status_banner_secs = 3.5;
+        return;
+    }
     let configs = &ctx.configs;
     if let (Some(au), Some(fx)) = (ctx.audio.as_deref_mut(), ctx.fx.as_deref_mut()) {
         perform_builder_operation(op_kind, sid, &mut ctx.client, configs, au, fx);
@@ -2997,7 +3004,7 @@ fn craft_share(job: &crate::net::protocol::NetCraftQueueDto) -> f32 {
 
 /// Shows the operate panel while a placed structure is aimed at or its menu is
 /// open, with the hammer's column when a hammer or a piece is in hand and the
-/// object's otherwise, and the upgrade button only while there is a next level.
+/// object's otherwise, and in it the buttons that the part has for this player.
 fn update_operates_panel(
     panel_q: Query<&OperatesPanel>,
     survival: Res<SurvivalSessionState>,
@@ -3023,11 +3030,14 @@ fn update_operates_panel(
             BoundUiPanel::set_entity_active(column, on, &mut vis_q, &mut node_q);
         }
     }
-    let can_upgrade = aimed
+    let ops = aimed
         .and_then(|id| client.structures.get(&id))
-        .is_some_and(|s| next_tier(s.kind, s.tier).is_some());
-    if let Some(button) = panel.upgrade_btn {
-        BoundUiPanel::set_entity_active(button, can_upgrade, &mut vis_q, &mut node_q);
+        .map(|part| part_ops(part, &client))
+        .unwrap_or_default();
+    for (button, on) in panel.part_rows.into_iter().zip([ops.upgrade, ops.rotate, ops.demolish, ops.repair]) {
+        if let Some(button) = button {
+            BoundUiPanel::set_entity_active(button, on, &mut vis_q, &mut node_q);
+        }
     }
     close_up(&panel.hammer_buttons, &mut node_q);
 }
@@ -3492,7 +3502,7 @@ mod crafting_tests {
         let button = app.world_mut().spawn((Visibility::Inherited, Node::default())).id();
         app.world_mut().spawn(OperatesPanel {
             root: Some(root),
-            upgrade_btn: Some(button),
+            part_rows: [Some(button), None, None, None],
             ..default()
         });
         let parts = [
@@ -3575,7 +3585,7 @@ mod crafting_tests {
             })
             .collect();
         app.world_mut().spawn(OperatesPanel {
-            upgrade_btn: Some(buttons[0]),
+            part_rows: [Some(buttons[0]), None, None, None],
             hammer_buttons: buttons.clone(),
             ..default()
         });
