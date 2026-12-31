@@ -166,6 +166,9 @@ struct NativeBattlePanelHolder {
     boss_head_icon: Option<Entity>,
     crosshair_root: Option<Entity>,
     crosshair_arms: [Option<Entity>; 4],
+    /// The arms of the gun's crosshair and the point shown without one.
+    crosshair_gun: Option<Entity>,
+    crosshair_point: Option<Entity>,
     hit_marker: Option<Entity>,
     pack_rate_text: Option<Entity>,
     item_icons: [Option<Entity>; 7],
@@ -1105,6 +1108,8 @@ fn spawn_ingame_hud(
                             }
                         }
                         let crosshair_root = bound.by_canvas_path("m_root/m_mobileWatch/m_zhunxing");
+                        let crosshair_gun = bound.by_canvas_path("m_root/m_mobileWatch/m_zhunxing/m_zhunxing1");
+                        let crosshair_point = bound.by_canvas_path("m_root/m_mobileWatch/m_zhunxing/m_zhunxingPoint");
                         let crosshair_arms = [
                             bound.by_canvas_path("m_root/m_mobileWatch/m_zhunxing/m_zhunxing1/m_AimUp"),
                             bound.by_canvas_path("m_root/m_mobileWatch/m_zhunxing/m_zhunxing1/m_AimDown"),
@@ -1169,6 +1174,8 @@ fn spawn_ingame_hud(
                             boss_head_icon,
                             crosshair_root,
                             crosshair_arms,
+                            crosshair_gun,
+                            crosshair_point,
                             hit_marker,
                             pack_rate_text,
                             item_icons,
@@ -2659,18 +2666,10 @@ fn update_ingame_survival_widgets(
     }
 
     // 8. Dynamic crosshair spread, hit marker flash (`m_shanghaizhunxing`), and ADS Scope Reticle overlay
-    let (aiming, ads_blend, scope_toggled, moving) = local_ctrl_q
+    let (aiming, ads_blend, scope_toggled) = local_ctrl_q
         .single()
-        .map(|(b, pc)| {
-            (
-                pc.aiming,
-                pc.ads_blend,
-                pc.scope_toggled,
-                b.move_xz.length_squared() > 0.01,
-            )
-        })
-        .unwrap_or((false, 0.0, false, false));
-    let recoil = hud.gun_opt.as_deref().map_or(0.0, |g| g.recoil_step as f32);
+        .map(|(_, pc)| (pc.aiming, pc.ads_blend, pc.scope_toggled))
+        .unwrap_or((false, 0.0, false));
     let optic = crate::optics::Optic::equipped(hud.survival.active_item(), hud.bag.equipped_optic_id);
     let show_scope = optic.is_some() && aiming
         && scope_toggled
@@ -2742,10 +2741,16 @@ fn update_ingame_survival_widgets(
         let show_crosshair = !show_scope && !hud.survival.craft_menu_open && !hud.survival.map_open;
         BoundUiPanel::set_entity_active(ch_root, show_crosshair, &mut all_vis, &mut all_nodes);
         if show_crosshair {
-            let spread_pct = ((1.0 - ads_blend) * 11.0
-                + if moving { 7.0 } else { 0.0 }
-                + recoil * 45.0)
-                .clamp(2.0, 26.0);
+            // `BattlePanel.OnSyncAimRadius`: the arms stand the aim circle's radius off the
+            // middle, and without a gun only the point is shown. Their parent is 100 units
+            // across, so a unit is a percent.
+            let armed = active_gun.is_some();
+            for (entity, shown) in [(h.crosshair_gun, armed), (h.crosshair_point, !armed)] {
+                if let Some(entity) = entity {
+                    BoundUiPanel::set_entity_active(entity, shown, &mut all_vis, &mut all_nodes);
+                }
+            }
+            let spread_pct = active_gun.map_or(0.0, |(gun, _)| gun.aim.radius());
             if let Some(up) = h.crosshair_arms[0]
                 && let Ok(mut n) = all_nodes.get_mut(up)
             {

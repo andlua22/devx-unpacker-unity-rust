@@ -10,6 +10,7 @@ use bevy::ui_widgets::Button;
 use crate::audio_mgr::AudioManager;
 use crate::config::{AssetManifest, CloseWeaponEntry, GameConfigs};
 use crate::effect_mgr::EffectMgr;
+use crate::gun_handling::{AimCircle, Recoil, spread_direction};
 use crate::gun_stats::{GunStats, GunStatsTable};
 use crate::ingame::{ArenaFollowCamera, ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::protocol::{
@@ -483,9 +484,9 @@ pub struct ActiveGunController {
     pub pending_reload_finish: bool,
     pub burst_remaining: u8,
     pub burst_cd: f32,
-    pub aim_radius: f32,
-    pub bloom: f32,
-    pub recoil_step: u32,
+    /// Where the held gun's shots spread, and the crosshair's size.
+    pub aim: AimCircle,
+    pub recoil: Recoil,
 }
 
 impl Default for ActiveGunController {
@@ -501,9 +502,8 @@ impl Default for ActiveGunController {
             pending_reload_finish: false,
             burst_remaining: 0,
             burst_cd: 0.0,
-            aim_radius: 1.0,
-            bloom: 0.0,
-            recoil_step: 0,
+            aim: AimCircle::default(),
+            recoil: Recoil::default(),
         }
     }
 }
@@ -523,7 +523,8 @@ impl ActiveGunController {
         self.reloading_secs = 0.0;
         self.pending_reload_finish = false;
         self.burst_remaining = 0;
-        self.recoil_step = 0;
+        self.aim = AimCircle::default();
+        self.recoil.reset_runs();
         if let Some(index) = index {
             let preset = &self.catalog.presets[index];
             self.cur_mag = self.magazines.get(&preset.id).copied().unwrap_or_else(|| preset.stats.mag_capacity.min(reserve));
@@ -567,7 +568,6 @@ impl ActiveGunController {
     pub fn step_timers(&mut self, dt: f32, reserve_ammo: u16) -> bool {
         self.fire_cd = (self.fire_cd - dt).max(0.0);
         self.burst_cd = (self.burst_cd - dt).max(0.0);
-        self.bloom = (self.bloom - dt * 2.4).max(0.0);
         if self.reloading_secs > 0.0 {
             self.reloading_secs = (self.reloading_secs - dt).max(0.0);
             if self.reloading_secs <= 0.0 && self.pending_reload_finish {
@@ -578,30 +578,6 @@ impl ActiveGunController {
             }
         }
         false
-    }
-
-    pub fn calculate_aim_radius(
-        &mut self,
-        moving: bool,
-        sprinting: bool,
-        crouch: bool,
-        prone: bool,
-        aiming: bool,
-    ) -> f32 {
-        let base = if prone {
-            0.45
-        } else if crouch {
-            0.70
-        } else if sprinting {
-            1.95
-        } else if moving {
-            1.35
-        } else {
-            0.95
-        };
-        let ads_mult = if aiming { 0.42 } else { 1.0 };
-        self.aim_radius = (base * ads_mult + self.bloom).clamp(0.25, 4.5);
-        self.aim_radius
     }
 }
 
@@ -707,20 +683,13 @@ impl BulletMgr {
         shared: &ArenaSharedAssets,
         preset: &GunPreset,
         muzzle: Vec3,
-        aim_dir: Vec3,
-        spread_deg: f32,
-        recoil_seed: u32,
+        dirs: &[Vec3],
     ) {
-        let count = usize::from(preset.stats.pellets.max(1));
-        for p_idx in 0..count {
+        let count = dirs.len();
+        for &dir in dirs {
             if self.active_count >= MAX_ACTIVE_BULLETS {
                 break;
             }
-            let dir = apply_deterministic_spread(
-                aim_dir,
-                spread_deg,
-                recoil_seed.wrapping_add(p_idx as u32 * 97 + 13),
-            );
             let kind = if preset.stats.is_explosive {
                 BulletKind::RpgRocket
             } else if count > 1 {
@@ -814,21 +783,6 @@ impl BulletMgr {
     }
 }
 
-fn apply_deterministic_spread(dir: Vec3, spread_deg: f32, seed: u32) -> Vec3 {
-    if spread_deg <= 0.01 {
-        return dir.normalize_or(Vec3::Z);
-    }
-    let rad = spread_deg.to_radians();
-    let h1 = ((seed.wrapping_mul(747796405).wrapping_add(2891336453)) >> 16) as f32 / 65535.0;
-    let h2 = ((seed.wrapping_mul(277803737).wrapping_add(1664525)) >> 16) as f32 / 65535.0;
-    let angle = h1 * std::f32::consts::TAU;
-    let pitch_r = (h2 * 0.8 + 0.1) * rad;
-    let d = dir.normalize_or(Vec3::Z);
-    let right = d.cross(Vec3::Y).normalize_or(Vec3::X);
-    let up = right.cross(d).normalize_or(Vec3::Y);
-    (d + (right * angle.cos() + up * angle.sin()) * pitch_r).normalize_or(d)
-}
-
 fn init_weapons_from_configs(
     configs: Res<GameConfigs>,
     manifest: Res<AssetManifest>,
@@ -910,6 +864,7 @@ struct WeaponInputCtx<'w> {
     bullet_mgr: ResMut<'w, BulletMgr>,
     terrain_opt: Option<Res<'w, TerrainColliderGrid>>,
     shared_opt: Option<Res<'w, ArenaSharedAssets>>,
+    bag: Res<'w, crate::bag_mgr::BagMgr>,
 }
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
@@ -957,6 +912,11 @@ fn handle_weapon_and_gun_input_system(
         return;
     };
 
+    // A kick runs out whatever is in hand by then.
+    cam_rig.keep_kick(ctx.gun.recoil.step(dt));
+    let kick = ctx.gun.recoil.offset();
+    (pc.recoil_pitch, pc.recoil_yaw) = (kick.x.to_radians(), kick.y.to_radians());
+
     if driving || modal_open || ctx.client.hp == 0 {
         ctx.hand.pending_hit_secs = 0.0;
         return;
@@ -985,15 +945,10 @@ fn handle_weapon_and_gun_input_system(
         }
     }
 
-    // Update dynamic crosshair spread (`aim_radius`).
     let moving = base.move_xz.length_squared() > 0.04;
-    let spread_mult = ctx.gun.calculate_aim_radius(
-        moving,
-        base.sprinting,
-        pc.crouch_toggled,
-        pc.prone_toggled,
-        pc.aiming,
-    );
+    if let Some(handling) = ctx.gun.current_preset().map(|preset| preset.stats.handling) {
+        ctx.gun.aim.step(&handling, dt, moving, !base.grounded);
+    }
 
     if matches!(active_item, HotbarItem::Firearm(_)) {
         let Some(preset) = ctx.gun.current_preset().cloned() else {
@@ -1054,9 +1009,14 @@ fn handle_weapon_and_gun_input_system(
                 .stats
                 .fire_interval_for(ctx.gun.fire_type == FireType::Auto);
             ctx.gun.fire_cd = fire_interval;
-            ctx.gun.bloom = (ctx.gun.bloom + 0.35).min(2.8);
-            ctx.gun.recoil_step = ctx.gun.recoil_step.wrapping_add(1);
             ctx.survival.attack_cooldown = fire_interval;
+
+            // The view takes its kick as the shot is fired (`DoOneShootRecoil`).
+            let handling = preset.stats.handling;
+            let radius = ctx.gun.aim.radius();
+            let kept = ctx.gun.recoil.shot(&handling, radius);
+            cam_rig.keep_kick(kept);
+            (pc.recoil_pitch, pc.recoil_yaw) = (0.0, 0.0);
 
             let scoped = pc.scope_toggled && pc.ads_blend > 0.55;
             let muzzle = WeaponState::resolve_equipped_gun_muzzle_pos(
@@ -1070,9 +1030,12 @@ fn handle_weapon_and_gun_input_system(
             let cam_fwd = *cam_tf.forward();
             let player_anchor = av_tf.translation + Vec3::Y * 1.35;
             let skip_dist = ((player_anchor - cam_tf.translation).dot(cam_fwd) + 0.35).max(0.45);
-            let ray_origin = cam_tf.translation + cam_fwd * skip_dist;
-            let aim_target = if let Some(terrain) = ctx.terrain_opt.as_deref() {
-                let ray = Ray3d::new(ray_origin, cam_tf.forward());
+            let target_through = |through: Dir3| {
+                let ray_origin = cam_tf.translation + *through * skip_dist;
+                let Some(terrain) = ctx.terrain_opt.as_deref() else {
+                    return cam_tf.translation + *through * 120.0;
+                };
+                let ray = Ray3d::new(ray_origin, through);
                 let structures: Vec<_> = ctx.client.structures.values().cloned().collect();
                 let enemies_r: Vec<_> = ctx.client.enemies.values().cloned().collect();
                 let vehicles_r: Vec<_> = ctx.client.vehicles.values().cloned().collect();
@@ -1102,28 +1065,36 @@ fn handle_weapon_and_gun_input_system(
                 plant
                     .or(best_hit.map(|h| h.point))
                     .filter(|&point| (point - muzzle).dot(cam_fwd) > 0.30)
-                    .unwrap_or(cam_tf.translation + cam_fwd * 180.0)
-            } else {
-                cam_tf.translation + cam_fwd * 120.0
+                    .unwrap_or(cam_tf.translation + *through * 180.0)
             };
-            // The original makes no drop compensation: `ZeroPointDistance` is 0 in every row.
-            let aim_dir = (aim_target - muzzle).normalize_or(cam_fwd);
-            let spread_deg = if scoped {
-                preset.stats.spread_deg * 0.15
-            } else {
-                preset.stats.spread_deg * spread_mult
-            };
-            let step_seed = ctx.gun.recoil_step;
+            // Each round goes to what lies behind its own point of the circle, with no drop
+            // compensation: `ZeroPointDistance` is 0 in every row.
+            let sighted = (pc.aiming || scoped)
+                && crate::optics::Optic::equipped(active_item, ctx.bag.equipped_optic_id).is_some();
+            let share = if sighted { handling.sight_spread } else { handling.hip_spread };
+            let radius = ctx.gun.aim.radius() * share;
+            let dirs: Vec<Vec3> = ctx
+                .gun
+                .recoil
+                .dice
+                .spread(radius, preset.stats.pellets)
+                .into_iter()
+                .map(|offset| {
+                    let through = spread_direction(
+                        cam_fwd,
+                        *cam_tf.right(),
+                        *cam_tf.up(),
+                        offset,
+                        cam_rig.lerp_state.fov_deg,
+                    );
+                    let through = Dir3::new(through).unwrap_or(cam_tf.forward());
+                    (target_through(through) - muzzle).normalize_or(cam_fwd)
+                })
+                .collect();
+            let aim_dir = dirs.iter().sum::<Vec3>().normalize_or(cam_fwd);
+            ctx.gun.aim.shot(&handling);
 
-            ctx.bullet_mgr.shoot_bullet(
-                &mut commands,
-                shared,
-                &preset,
-                muzzle,
-                aim_dir,
-                spread_deg,
-                step_seed,
-            );
+            ctx.bullet_mgr.shoot_bullet(&mut commands, shared, &preset, muzzle, &dirs);
             ctx.client.send_world_op(OP_SPEND_AMMO, preset.id as u32, 0, 0, Vec3::ZERO);
 
             ctx.fx.play_muzzle_dir(
@@ -1152,12 +1123,6 @@ fn handle_weapon_and_gun_input_system(
             };
             cam_rig.shake.trigger_shake(shake_mag, 0.09);
             ctx.audio.play_2d(&preset.shoot_sfx, 0.85);
-
-            let sign = if step_seed.is_multiple_of(2) { 1.0 } else { -1.0 };
-            pc.apply_recoil_impulse(
-                preset.stats.recoil_up_deg,
-                preset.stats.recoil_horiz_deg * sign,
-            );
         }
     } else if (!ctx.survival.in_water || coral_dive)
         && matches!(active_item, HotbarItem::Hammer | HotbarItem::Knife | HotbarItem::Tool(_) | HotbarItem::Empty)
@@ -1836,9 +1801,11 @@ mod tests {
         ctrl.select_item(Some(52231), 45);
         assert_eq!(ctrl.cur_mag, 11);
 
-        let ads_spread = ctrl.calculate_aim_radius(false, false, true, false, true);
-        let sprint_spread = ctrl.calculate_aim_radius(true, true, false, false, false);
-        assert!(ads_spread < sprint_spread);
+        let rifle = ctrl.current_preset().unwrap().stats.handling;
+        ctrl.aim.step(&rifle, 1.0, false, false);
+        assert!(ctrl.aim.radius() > 0.0);
+        ctrl.select_item(Some(52001), 45);
+        assert_eq!(ctrl.aim.radius(), 0.0, "another gun starts its own circle");
     }
 
     #[test]

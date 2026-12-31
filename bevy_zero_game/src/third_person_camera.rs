@@ -432,6 +432,16 @@ impl VThirdPersonCamera {
         true
     }
 
+    /// Keeps what a gun's kick leaves behind, as (up, left) in degrees.
+    pub fn keep_kick(&mut self, kick: Vec2) {
+        if kick == Vec2::ZERO {
+            return;
+        }
+        self.pitch = (self.pitch - kick.x.to_radians())
+            .clamp(self.current_state.y_min_limit, self.current_state.y_max_limit);
+        self.yaw += kick.y.to_radians();
+    }
+
     /// Smoothly blends `lerp_state` parameters (`default_distance`, `height`, `right`, `fov_deg`)
     /// without introducing any horizontal XZ position lag (`DoChangeState`).
     pub fn do_change_state(&mut self, dt: f32) {

@@ -15,6 +15,7 @@ mod config;
 mod crafting;
 mod day_night;
 mod graphics;
+mod gun_handling;
 mod effect_mgr;
 mod game_shaders;
 mod gun_stats;
@@ -1879,7 +1880,7 @@ fn smoke_capture_driver(
             {
                 let muzzle = av_tf.translation + Vec3::new(0.32, 1.46, -0.35);
                 let aim_dir = Vec3::new(0.42, 0.03, -0.90).normalize();
-                mgr.shoot_bullet(&mut commands, shared, preset, muzzle, aim_dir, 0.4, 1);
+                mgr.shoot_bullet(&mut commands, shared, preset, muzzle, &[aim_dir]);
             }
         }
         AppState::InGame
@@ -1899,7 +1900,7 @@ fn smoke_capture_driver(
             {
                 let muzzle = av_tf.translation + Vec3::new(0.32, 1.46, -0.35);
                 let aim_dir = Vec3::new(0.42, 0.03, -0.90).normalize();
-                mgr.shoot_bullet(&mut commands, shared, preset, muzzle, aim_dir, 0.3, 2);
+                mgr.shoot_bullet(&mut commands, shared, preset, muzzle, &[aim_dir]);
                 crate::ingame::spawn_particle_burst(
                     &mut commands,
                     shared,

@@ -10,6 +10,7 @@ use std::path::Path;
 use crate::config::{
     BulletCfgEntry, BulletTrailCfgEntry, DecodedOcFile, GunCfgEntry, ThrowCfgEntry,
 };
+use crate::gun_handling::GunHandling;
 use crate::sim::RIFLE_AMMO_ITEM_ID;
 use crate::weapons::HARPOON_ID;
 
@@ -19,15 +20,10 @@ pub mod factor {
     pub const DAMAGE: usize = 33;
     pub const MAGAZINE: usize = 34;
     pub const BULLET_SPEED: usize = 37;
-    pub const RECOIL: usize = 40;
-    pub const SPREAD: usize = 41;
-    pub const RECOIL_HORIZONTAL: usize = 42;
     pub const RELOAD: usize = 51;
     pub const RANGE: usize = 52;
     pub const FIRE_INTERVAL: usize = 53;
     pub const AUTO_INTERVAL: usize = 54;
-    pub const SHOOT_DIR_OFFSET: usize = 76;
-    pub const SHOOT_POS_OFFSET: usize = 77;
 }
 
 /// Config-derived gameplay values shared by the client, UI and server.
@@ -49,12 +45,13 @@ pub struct GunStats {
     pub can_burst: bool,
     pub burst_count: u8,
     pub pellets: u8,
-    pub spread_deg: f32,
-    pub recoil_up_deg: f32,
-    pub recoil_horiz_deg: f32,
+    /// The spread and the kick of the row.
+    pub handling: GunHandling,
     pub reload_secs: f32,
     /// `GunCfg.moveSpeedFactors`: standing, crouched, prone.
     pub move_speed_factors: [f32; 3],
+    /// The stability the crafting page shows, 1000 over column 7
+    /// (`BagProducePage.SetWeaponProperty`).
     pub stability_pct: f32,
     pub gravity: f32,
     pub bullet_down: bool,
@@ -67,8 +64,6 @@ pub struct GunStats {
     pub splash_radius: f32,
     pub muzzle_effect_id: i32,
     pub zero_point_distance: f32,
-    pub shoot_dir_offset: f32,
-    pub shoot_pos_offset: f32,
 }
 
 impl Default for GunStats {
@@ -88,9 +83,7 @@ impl Default for GunStats {
             can_burst: false,
             burst_count: 1,
             pellets: 1,
-            spread_deg: 1.0,
-            recoil_up_deg: 0.9,
-            recoil_horiz_deg: 0.2,
+            handling: GunHandling::default(),
             reload_secs: 1.45,
             move_speed_factors: [1.0; 3],
             stability_pct: 50.0,
@@ -104,8 +97,6 @@ impl Default for GunStats {
             splash_radius: 0.0,
             muzzle_effect_id: 1,
             zero_point_distance: 0.0,
-            shoot_dir_offset: 0.0,
-            shoot_pos_offset: 0.0,
         }
     }
 }
@@ -169,11 +160,7 @@ impl GunStats {
             can_burst: burst_count > 1,
             burst_count,
             pellets: gun.sandan_bullet_num.max(1).min(i32::from(u8::MAX)) as u8,
-            spread_deg: (factor(gun, factor::SPREAD).unwrap_or(4.0) * 0.25).clamp(0.05, 8.0),
-            recoil_up_deg: (factor(gun, factor::RECOIL).unwrap_or(0.09).abs() * 10.0)
-                .clamp(0.05, 8.0),
-            recoil_horiz_deg: (0.15 + factor(gun, factor::RECOIL_HORIZONTAL).unwrap_or(1.0) * 0.03)
-                .clamp(0.05, 0.8),
+            handling: GunHandling::from_factors(&gun.factors),
             // Native reload-speed values are centiseconds (AKM 290 -> 2.9 s).
             reload_secs: factor(gun, factor::RELOAD)
                 .filter(|value| *value > 1.0)
@@ -201,8 +188,6 @@ impl GunStats {
                 .find(|effect| *effect > 0)
                 .unwrap_or(1),
             zero_point_distance: gun.zero_point_distance,
-            shoot_dir_offset: factor(gun, factor::SHOOT_DIR_OFFSET).unwrap_or(0.0),
-            shoot_pos_offset: factor(gun, factor::SHOOT_POS_OFFSET).unwrap_or(0.0),
         }
     }
 

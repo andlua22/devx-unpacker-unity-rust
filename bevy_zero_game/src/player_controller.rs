@@ -961,11 +961,6 @@ pub struct PlayerController {
 }
 
 impl PlayerController {
-    pub fn apply_recoil_impulse(&mut self, up_deg: f32, horiz_deg: f32) {
-        self.recoil_pitch = (self.recoil_pitch + up_deg.to_radians()).min(0.24);
-        self.recoil_yaw = (self.recoil_yaw + horiz_deg.to_radians()).clamp(-0.18, 0.18);
-    }
-
     #[allow(dead_code)]
     pub fn posture_label(&self, base: &BasePlayerController) -> &'static str {
         if base.reloading {
@@ -1077,8 +1072,6 @@ fn update_local_player_controller_system(
     let driving = ctx.survival.driving_vehicle_id != 0;
 
     for (mut base, mut pc, mut driver) in &mut q {
-        pc.recoil_pitch = (pc.recoil_pitch - pc.recoil_pitch * (dt * 9.0).min(1.0)).max(0.0);
-        pc.recoil_yaw -= pc.recoil_yaw * (dt * 9.0).min(1.0);
         pc.melee_flash_secs = (pc.melee_flash_secs - dt).max(0.0);
 
         if driving || ctx.survival.in_water {
