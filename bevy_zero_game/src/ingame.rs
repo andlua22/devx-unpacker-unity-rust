@@ -51,7 +51,9 @@ use crate::sim::ids::part_id;
 use crate::sim::tables::GameTables;
 use crate::scene_objects::{MapSceneObjectsDb, StreamedSceneObject};
 use crate::states::{AppState, InGameRoot};
-use crate::survival::{HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose, swing_doors};
+use crate::survival::{
+    DoorLeaf, HotbarItem, SurvivalSessionState, apply_structure_tier_and_door_pose, swing_doors,
+};
 use crate::vehicle_combat::VehicleCombatTable;
 use crate::world_physics::{
     LootDropKind,
@@ -2276,6 +2278,7 @@ fn sync_replicated_structures_system(
     names_q: Query<&Name>,
     mut vis_q: Query<&mut Visibility>,
     mut tf_q: Query<&mut Transform>,
+    mut leaf_q: Query<&mut DoorLeaf>,
 ) {
     let mut present = HashMap::new();
     for (entity, mut vis_meta, children_opt, mut clips) in &mut existing_q {
@@ -2402,6 +2405,7 @@ fn sync_replicated_structures_system(
                 &names_q,
                 &mut vis_q,
                 &mut tf_q,
+                &mut leaf_q,
             );
         }
     }

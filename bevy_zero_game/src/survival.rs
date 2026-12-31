@@ -336,40 +336,49 @@ const PREFAB_ROOT_NAMES: &[&str] = &[
     "diancipao_01",
 ];
 
-/// A door leaf on its way to `to`. `DoorInfo.OpenRealityDoorAnim` turns it with a DOTween
-/// `DOLocalRotate` of `TIME_DOOR_ACTION` seconds for a quarter turn, at DOTween's default ease
-/// (OutQuad; the app's own DOTween settings were not read).
-#[derive(Component)]
-pub struct DoorSwing {
+/// A door leaf and how far it is turned on its hinge. `rest` is the pose the model gives it,
+/// which stands its mesh upright, so the hinge turns on top of it.
+///
+/// `DoorInfo.OpenRealityDoorAnim` turns it with a DOTween `DOLocalRotate` of
+/// `TIME_DOOR_ACTION` seconds for a quarter turn, at DOTween's default ease (OutQuad; the
+/// app's own DOTween settings were not read).
+#[derive(Component, Clone, Copy)]
+pub struct DoorLeaf {
+    rest: Quat,
     from: f32,
     to: f32,
     secs: f32,
     elapsed: f32,
 }
 
-impl DoorSwing {
-    fn new(from: f32, to: f32, quarter_secs: f32) -> Self {
-        let secs = quarter_secs * (to - from).abs() / FRAC_PI_2;
-        Self { from, to, secs, elapsed: 0.0 }
+impl DoorLeaf {
+    fn standing(rest: Quat, yaw: f32) -> Self {
+        Self { rest, from: yaw, to: yaw, secs: 0.0, elapsed: 0.0 }
     }
 
-    /// The leaf's yaw after `elapsed` seconds.
+    /// How far it is turned now.
     fn yaw(&self) -> f32 {
         let t = if self.secs > 0.0 { (self.elapsed / self.secs).clamp(0.0, 1.0) } else { 1.0 };
         self.from + (self.to - self.from) * t * (2.0 - t)
     }
+
+    /// Sets off for `yaw`: over `quarter_secs` a quarter turn, or there at once without.
+    fn turn(&mut self, yaw: f32, quarter_secs: Option<f32>) {
+        let from = if quarter_secs.is_some() { self.yaw() } else { yaw };
+        let secs = quarter_secs.map_or(0.0, |quarter| quarter * (yaw - from).abs() / FRAC_PI_2);
+        *self = Self { rest: self.rest, from, to: yaw, secs, elapsed: 0.0 };
+    }
+
+    fn rotation(&self) -> Quat {
+        Quat::from_rotation_y(self.yaw()) * self.rest
+    }
 }
 
-pub fn swing_doors(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut leaves: Query<(Entity, &mut DoorSwing, &mut Transform)>,
-) {
-    for (leaf, mut swing, mut tf) in &mut leaves {
-        swing.elapsed += time.delta_secs();
-        tf.rotation = Quat::from_rotation_y(swing.yaw());
-        if swing.elapsed >= swing.secs {
-            commands.entity(leaf).try_remove::<DoorSwing>();
+pub fn swing_doors(time: Res<Time>, mut leaves: Query<(&mut DoorLeaf, &mut Transform)>) {
+    for (mut leaf, mut tf) in &mut leaves {
+        if leaf.elapsed < leaf.secs {
+            leaf.elapsed += time.delta_secs();
+            tf.rotation = leaf.rotation();
         }
     }
 }
@@ -390,12 +399,15 @@ pub fn apply_structure_tier_and_door_pose(
     names_q: &Query<&Name>,
     vis_q: &mut Query<&mut Visibility>,
     tf_q: &mut Query<&mut Transform>,
+    leaf_q: &mut Query<&mut DoorLeaf>,
 ) {
     let want_t = tier.clamp(1, 5);
     let want_model = format!("model_{want_t}");
     let want_lv = format!("_lv{want_t}");
-    let mut stack = vec![root];
-    while let Some(e) = stack.pop() {
+    // What hangs on a leaf turns with it: a mesh under it bears the leaf's name too.
+    let mut stack = vec![(root, false)];
+    while let Some((e, on_leaf)) = stack.pop() {
+        let mut leaf_here = false;
         if e != root
             && let Ok(name) = names_q.get(e)
         {
@@ -439,19 +451,22 @@ pub fn apply_structure_tier_and_door_pose(
                         let is_door_leaf = low.contains("_men_lv")
                             || low.contains("zuomen")
                             || low.contains("youmen");
-                        if is_door_leaf
+                        leaf_here = is_door_leaf && !on_leaf;
+                        if leaf_here
                             && let Ok(mut tf) = tf_q.get_mut(e)
                         {
                             // A quarter turn, as `DoorInfo`. The original takes its side
                             // from the server's state; ours is fixed by the leaf [designed].
                             let open = if low.contains("youmen") { -FRAC_PI_2 } else { FRAC_PI_2 };
                             let yaw = if is_open { open } else { 0.0 };
-                            if let Some(secs) = swing {
-                                let from = tf.rotation.to_euler(EulerRot::YXZ).0;
-                                commands.entity(e).try_insert(DoorSwing::new(from, yaw, secs));
+                            if let Ok(mut leaf) = leaf_q.get_mut(e) {
+                                leaf.turn(yaw, swing);
+                                tf.rotation = leaf.rotation();
                             } else {
-                                commands.entity(e).try_remove::<DoorSwing>();
-                                tf.rotation = Quat::from_rotation_y(yaw);
+                                // Seen for the first time: the model's own pose is its rest.
+                                let leaf = DoorLeaf::standing(tf.rotation, yaw);
+                                tf.rotation = leaf.rotation();
+                                commands.entity(e).try_insert(leaf);
                             }
                         }
                     }
@@ -460,7 +475,7 @@ pub fn apply_structure_tier_and_door_pose(
         }
         if let Ok(children) = children_q.get(e) {
             for child in children.iter() {
-                stack.push(child);
+                stack.push((child, on_leaf || leaf_here));
             }
         }
     }
@@ -473,16 +488,33 @@ mod tests {
     use bevy::time::TimeUpdateStrategy;
 
     #[test]
-    fn a_door_leaf_takes_its_time_over_a_quarter_turn() {
+    fn a_door_leaf_keeps_its_rest_pose_and_takes_its_time_over_a_quarter_turn() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .insert_resource(TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(65)))
             .add_systems(Update, swing_doors);
         app.update();
         let root = app.world_mut().spawn(Visibility::default()).id();
+        // The exported leaves lie on their backs and are stood up by their node.
+        let rest = Quat::from_rotation_x(-FRAC_PI_2);
         let leaf = app
             .world_mut()
-            .spawn((Name::new("danshanmen_men_lv1"), Transform::default(), Visibility::default(), ChildOf(root)))
+            .spawn((
+                Name::new("component_danshanmen_men_lv1"),
+                Transform::from_rotation(rest),
+                Visibility::default(),
+                ChildOf(root),
+            ))
+            .id();
+        // As the loader hangs the mesh under its node, named for the node and the material.
+        let mesh = app
+            .world_mut()
+            .spawn((
+                Name::new("component_danshanmen_men_lv1.component_qiangbi_lv1"),
+                Transform::default(),
+                Visibility::default(),
+                ChildOf(leaf),
+            ))
             .id();
         let pose = |app: &mut App, open: bool, swing: Option<f32>| {
             app.world_mut()
@@ -491,30 +523,38 @@ mod tests {
                           children: Query<&Children>,
                           names: Query<&Name>,
                           mut vis: Query<&mut Visibility>,
-                          mut tf: Query<&mut Transform>| {
+                          mut tf: Query<&mut Transform>,
+                          mut leaves: Query<&mut DoorLeaf>| {
                         apply_structure_tier_and_door_pose(
                             &mut commands, root, 1, open, swing, &children, &names, &mut vis, &mut tf,
+                            &mut leaves,
                         );
                     },
                 )
                 .unwrap();
         };
-        let yaw = |app: &App| app.world().get::<Transform>(leaf).unwrap().rotation.to_euler(EulerRot::YXZ).0;
+        let turned = |app: &App, yaw: f32| {
+            let shown = app.world().get::<Transform>(leaf).unwrap().rotation;
+            assert!(shown.angle_between(Quat::from_rotation_y(yaw) * rest) < 2e-3, "{shown} is not at {yaw}");
+            // The mesh only follows: turned by itself as well, the leaf would tip over.
+            assert_eq!(app.world().get::<Transform>(mesh).unwrap().rotation, Quat::IDENTITY);
+        };
 
+        pose(&mut app, false, None);
+        turned(&app, 0.0);
         pose(&mut app, true, None);
-        assert!((yaw(&app) - FRAC_PI_2).abs() < 1e-4, "a door first seen open stands open");
+        turned(&app, FRAC_PI_2);
 
         pose(&mut app, false, Some(0.65));
-        assert!((yaw(&app) - FRAC_PI_2).abs() < 1e-4, "it has not moved yet");
+        turned(&app, FRAC_PI_2);
         for _ in 0..5 {
             app.update();
         }
         // Half the time, three quarters of the way.
-        assert!((yaw(&app) - FRAC_PI_2 * 0.25).abs() < 1e-3, "{}", yaw(&app));
+        turned(&app, FRAC_PI_2 * 0.25);
         for _ in 0..6 {
             app.update();
         }
-        assert!(yaw(&app).abs() < 1e-4);
-        assert!(app.world().get::<DoorSwing>(leaf).is_none());
+        turned(&app, 0.0);
     }
 }
