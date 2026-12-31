@@ -833,7 +833,9 @@ fn find_best_socket_snap(
 
     let is_door = matches!(kind, BuildPieceKind::Door | BuildPieceKind::DoubleDoor);
     let max_snap_radius = if is_door { 3.2 } else { 2.65 };
-    let mut best: Option<(f32, Vec3, u8, u8)> = None;
+    // By the distance to the socket or to the part's place, whichever is nearer, and then to
+    // the place: one socket of a wall's top holds the ceiling on either side.
+    let mut best: Option<((f32, f32), Vec3, u8, u8)> = None;
 
     for parent in structures {
         let yaw = Quat::from_rotation_y(parent.yaw_radians());
@@ -843,9 +845,8 @@ fn find_best_socket_snap(
                     continue;
                 }
                 let cand_pos = parent.pos + yaw * po.position;
-                let dist = hit_point
-                    .distance(sock.world_pos)
-                    .min(hit_point.distance(cand_pos));
+                let to_place = hit_point.distance(cand_pos);
+                let dist = hit_point.distance(sock.world_pos).min(to_place);
                 if dist > max_snap_radius {
                     continue;
                 }
@@ -878,8 +879,8 @@ fn find_best_socket_snap(
                     | BuildPieceKind::DoorFrame => 85,
                     _ => 70,
                 };
-                if best.is_none_or(|b| dist < b.0) {
-                    best = Some((dist, cand_pos, cand_rot, parent_stab));
+                if best.is_none_or(|b| (dist, to_place) < b.0) {
+                    best = Some(((dist, to_place), cand_pos, cand_rot, parent_stab));
                 }
             }
         }
@@ -1533,6 +1534,29 @@ mod tests {
         }
         assert!(at(3, BuildPieceKind::Foundation, ground.pos + Vec3::X * 2.5).overlaps(&ground));
         assert!(!at(3, BuildPieceKind::Foundation, ground.pos + Vec3::X * 4.0).overlaps(&ground));
+    }
+
+    /// The ceiling goes to the side of the wall's top that is aimed at.
+    #[test]
+    fn a_wall_holds_the_ceiling_on_the_side_aimed_at() {
+        let terrain = TerrainColliderGrid::load_default();
+        let wall = ReplicatedStructure {
+            id: 1,
+            owner_id: 1,
+            ..ReplicatedStructure::shape(BuildPieceKind::Wall, Vec3::new(10.3, 40.0, 7.7), 0)
+        };
+        let stock = PlacementStock { item_name: "Wood".to_owned(), need: 0, have: 0, short: String::new() };
+        for side in [1.0, -1.0] {
+            let hit = WorldRayHit {
+                dist: 4.0,
+                point: wall.pos + Vec3::new(0.0, 3.8, side * 0.24),
+                normal: Vec3::Z * side,
+                target: WorldHitTarget::Structure(1),
+            };
+            let eval = evaluate_build_placement(&terrain, std::slice::from_ref(&wall), wall.pos, &hit, BuildPieceKind::Roof, 0, false, &stock);
+            assert!(eval.valid, "{}", eval.reason);
+            assert!((eval.pos - wall.pos).abs_diff_eq(Vec3::new(0.0, 4.0, side * 2.0), 1e-4), "{}", eval.pos - wall.pos);
+        }
     }
 
     #[test]
