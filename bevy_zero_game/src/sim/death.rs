@@ -3,7 +3,6 @@
 
 use bevy::prelude::*;
 
-use crate::bag_mgr::STARTER_HAND_ITEMS;
 use crate::config::{SavedDeath, SavedDeathBox};
 use crate::crafting::{CraftCatalog, ItemInventory};
 use crate::net::protocol::{
@@ -19,18 +18,15 @@ use crate::sim::{DamageKind, DamageSource, MAX_RESPAWN_RADIUS};
 const MAX_SAVED_STACKS: usize = 128;
 const MAX_SAVED_COUNT: i32 = 100_000;
 
-/// What of `inventory` a death leaves in the box: everything but the worn armour and one of
-/// each starter hand item [designed]. The safe box is not in the bag. Account items are never
-/// in a bag, and are left where they are should one be.
-pub(crate) fn lost_items(catalog: &CraftCatalog, inventory: &ItemInventory, equipment: &[i32; 9]) -> Vec<(i32, i32)> {
+/// What of `inventory` a death leaves in the box: all of it, what is worn and held too. The
+/// safe box is not in the bag. Account items are never in a bag, and are left where they are
+/// should one be.
+pub(crate) fn lost_items(catalog: &CraftCatalog, inventory: &ItemInventory) -> Vec<(i32, i32)> {
     inventory
         .counts()
         .iter()
-        .filter(|&(&item_id, _)| !catalog.is_account_item(item_id))
-        .filter_map(|(&item_id, &num)| {
-            let kept = i32::from(STARTER_HAND_ITEMS.contains(&item_id)) + i32::from(equipment.contains(&item_id));
-            (num > kept).then_some((item_id, num - kept))
-        })
+        .filter(|&(&item_id, &num)| num > 0 && !catalog.is_account_item(item_id))
+        .map(|(&item_id, &num)| (item_id, num))
         .collect()
 }
 
@@ -193,11 +189,11 @@ impl ServerWorld {
         let Some(player) = self.players.get_mut(&pid) else {
             return Vec::new();
         };
-        player.prune_equipment();
-        let lost = lost_items(&self.craft_catalog, &player.inventory, &player.kept.equipment);
+        let lost = lost_items(&self.craft_catalog, &player.inventory);
         if lost.is_empty() || !player.spend(&lost) {
             return Vec::new();
         }
+        player.prune_equipment();
         let pos = player.pos;
         let owner = player.account_name.clone();
         let stacks = piles(&self.craft_catalog, &lost);
@@ -250,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn death_drops_the_bag_and_keeps_the_safe_box() {
+    fn death_drops_worn_armour_and_keeps_the_safe_box() {
         let (mut world, address, pid) = world();
         let player = world.players.get_mut(&pid).unwrap();
         player.grant(&world.craft_catalog, &[(51015, 1)]);
@@ -260,9 +256,11 @@ mod tests {
         let at = world.players[&pid].pos;
         kill(&mut world, pid);
 
-        // Worn armour, one of each hand item and the safe box stay.
-        let left: Vec<(i32, i32)> = world.players[&pid].inventory.counts().iter().map(|(&id, &num)| (id, num)).collect();
-        assert_eq!(left, [(51011, 1), (51015, 1), (52001, 1), (STARTER_HIDE_HELMET_ID, 1), (55001, 1)]);
+        // What he wore and held goes with the bag; the safe box stays.
+        for &id in before.keys() {
+            assert_eq!(held(&world, pid, id), 0, "item {id}");
+        }
+        assert_eq!(world.players[&pid].kept.equipment, [0; 9]);
         assert_eq!(world.players[&pid].kept.safe_box[0].amount, 1);
         assert_eq!(world.players[&pid].hp, 0);
 
@@ -284,7 +282,12 @@ mod tests {
         world.players.get_mut(&pid).unwrap().pos = world.loot_drops[0].pos;
         world.take_from_container(&address, ContainerKind::Drop, id, 0, 0);
         assert!(world.loot_drops.is_empty());
-        assert_eq!(world.players[&pid].inventory.counts(), &before);
+        // The box's own stone axe comes on top of the one he came back with.
+        let mut expected = before;
+        *expected.get_mut(&STONE_AXE_ID).unwrap() += 1;
+        assert_eq!(world.players[&pid].inventory.counts(), &expected);
+        world.equip(pid, STARTER_HIDE_HELMET_ID);
+        assert_eq!(world.players[&pid].kept.equipment[0], STARTER_HIDE_HELMET_ID);
     }
 
     #[test]
@@ -303,14 +306,14 @@ mod tests {
             // His client takes a bag only under a newer revision, with or without a box.
             assert_ne!(world.world_rev, told);
         }
-        // A death is no way to a second one: he keeps one of two, and the box has the other.
+        // The axes he had go to the box, and he comes back with one.
         world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(STONE_AXE_ID, 1)]);
         world.loot_drops.clear();
         kill(&mut world, pid);
         world.op_rebirth(pid, 0);
         assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
         let boxed: i32 = world.loot_drops[0].stacks.iter().filter(|stack| stack.0 == STONE_AXE_ID).map(|stack| stack.1).sum();
-        assert_eq!(boxed, 1);
+        assert_eq!(boxed, 2);
     }
 
     #[test]
@@ -338,7 +341,8 @@ mod tests {
         assert_eq!((info.killer_kind, info.killer_name.as_str(), info.weapon_item), (KILLER_PLAYER, "Hunter", 52001));
         let wood = info.lost.iter().find(|row| row.item_id == WOOD_ITEM_ID).unwrap();
         assert_eq!(wood.amount, 120);
-        assert!(info.lost.iter().all(|row| row.item_id != 52001 || row.amount == 0));
+        // The revolver he held is among the losses.
+        assert!(info.lost.iter().any(|row| row.item_id == 52001 && row.amount == 1));
         let kill = world.pending_kills.pop().unwrap();
         assert_eq!((kill.killer.as_str(), kill.weapon_item), ("Hunter", 52001));
     }

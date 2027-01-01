@@ -105,7 +105,7 @@ impl ServerWorld {
         self.pending_kills.push(NetKill { killer: killer.clone(), victim: body.role_name, weapon_item: source.weapon });
         let mut lost = Vec::new();
         if let Some(saved) = self.saved_players.get_mut(&body.account) {
-            let droppable = lost_items(&self.craft_catalog, &saved.inventory, &saved.kept.equipment);
+            let droppable = lost_items(&self.craft_catalog, &saved.inventory);
             let amounts: Vec<_> = droppable.iter().map(|&(item_id, num)| ItemAmount { item_id, num }).collect();
             if saved.inventory.consume_atomic(&amounts).is_ok() {
                 lost = droppable;
@@ -143,7 +143,7 @@ impl ServerWorld {
     /// The stacks of a sleeper's bag that a death would have lost.
     fn body_stacks(&self, account: &str) -> Vec<(i32, i32)> {
         self.saved_players.get(account).map_or_else(Vec::new, |saved| {
-            piles(&self.craft_catalog, &lost_items(&self.craft_catalog, &saved.inventory, &saved.kept.equipment))
+            piles(&self.craft_catalog, &lost_items(&self.craft_catalog, &saved.inventory))
         })
     }
 
@@ -281,8 +281,8 @@ mod tests {
         assert!(world.bodies.is_empty());
         let player = &world.players[&back];
         assert_eq!((u32::from(back), player.pos, player.inventory.amount(WOOD_ITEM_ID)), (id, at, 0));
-        // The starter hand items stayed with him.
-        assert_eq!(player.inventory.amount(51011), 1);
+        // What he held went with the bag.
+        assert_eq!(player.inventory.amount(51011), 0);
     }
 
     #[test]
