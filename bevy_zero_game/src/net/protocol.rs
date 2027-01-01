@@ -90,7 +90,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535. 24 keeps
 /// a dead player dead until he chooses where to come back. 25 says where he died.
-pub const PROTOCOL_VERSION: u16 = 25;
+pub const PROTOCOL_VERSION: u16 = 26;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -599,6 +599,9 @@ pub struct NetProgress {
     pub quest_counts: [u16; 4],
     /// Where the player's own cabinets stand, as (x, z).
     pub cabinets: Vec<[f32; 2]>,
+    /// Where the box of the player's last death lies, as (x, z); the original keeps one such
+    /// place.
+    pub death_box: Option<[f32; 2]>,
 }
 
 impl Default for NetProgress {
@@ -622,6 +625,7 @@ impl Default for NetProgress {
             quest_group: 0,
             quest_counts: [0; 4],
             cabinets: Vec::new(),
+            death_box: None,
         }
     }
 }
@@ -1577,6 +1581,10 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 out.extend_from_slice(&at[0].to_le_bytes());
                 out.extend_from_slice(&at[1].to_le_bytes());
             });
+            write_list(&mut out, progress.death_box.as_slice(), 1, |out, at| {
+                out.extend_from_slice(&at[0].to_le_bytes());
+                out.extend_from_slice(&at[1].to_le_bytes());
+            });
         }
         PacketKind::DeathInfo(info) => {
             out.push(30);
@@ -2355,6 +2363,10 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             progress.cabinets = read_list(&mut cur, MAX_SYNC_CABINETS, "cabinet", |cur| {
                 Ok([read_finite(cur)?, read_finite(cur)?])
             })?;
+            progress.death_box = read_list(&mut cur, 1, "death box", |cur| {
+                Ok([read_finite(cur)?, read_finite(cur)?])
+            })?
+            .pop();
             PacketKind::ProgressSync(Box::new(progress))
         }
         30 => {
@@ -3063,6 +3075,7 @@ mod tests {
                 quest_group: u32::MAX,
                 quest_counts: [1, 2, 3, u16::MAX],
                 cabinets: vec![[-1200.0, 1300.0]; MAX_SYNC_CABINETS],
+                death_box: Some([-1200.0, 1300.0]),
             })),
             PacketKind::DeathInfo(NetDeathInfo {
                 killer_kind: u8::MAX,
@@ -3168,6 +3181,7 @@ mod tests {
             learned_drawings: learned,
             worn: vec![NetWornItem { item_id: i32::MAX, left: u16::MAX }; MAX_SYNC_WORN],
             cabinets: vec![[-1200.0, 1300.0]; MAX_SYNC_CABINETS],
+            death_box: Some([-1200.0, 1300.0]),
             ..NetProgress::default()
         };
         let packet = PacketEnvelope { seq: 7, kind: PacketKind::ProgressSync(Box::new(progress)) };
@@ -3330,7 +3344,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v25, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v26, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

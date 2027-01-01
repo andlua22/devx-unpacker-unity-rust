@@ -717,9 +717,9 @@ pub struct PlayerProfileSave {
     pub native_settings: std::collections::BTreeMap<String, f32>,
     /// Native PCKeyCodeCfg row ID to primary/secondary key chords; global client preference.
     pub native_keybinds: std::collections::BTreeMap<i32, Vec<Vec<i32>>>,
-    /// The resource switches of the map settings that were set by hand, by
-    /// `<group>:<id>`; the original keeps them in `PlayerPrefs`. One that is not here is
-    /// as its group starts.
+    /// The switches of the maps that were set by hand; the original keeps them in
+    /// `PlayerPrefs`. A resource is `<group>:<id>`, the death places are `DiePos` and
+    /// `DiePosLittleMap`. One that is not here is as it starts.
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub map_resources: std::collections::BTreeMap<String, bool>,
     pub schema_version: u32,

@@ -130,6 +130,23 @@ pub(crate) fn resource_marks(
         .collect()
 }
 
+/// The original's two switches for the death place, `MapMgr.DiePos` for the big map and
+/// `DiePosLittleMap` for the minimap, under its `PlayerPrefs` names. Both start on.
+pub(crate) const DIE_POS_BIG_MAP: &str = "DiePos";
+pub(crate) const DIE_POS_MINIMAP: &str = "DiePosLittleMap";
+
+pub(crate) fn switch_on(profile: &PlayerProfileSave, key: &str) -> bool {
+    profile.map_resources.get(key).copied().unwrap_or(true)
+}
+
+/// The death place a map with the switch `key` shows: none or one.
+pub(crate) fn death_places<'a>(client: &'a NetClientState, profile: &PlayerProfileSave, key: &str) -> &'a [[f32; 2]] {
+    match &client.progress {
+        Some(progress) if switch_on(profile, key) => progress.death_box.as_slice(),
+        _ => &[],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

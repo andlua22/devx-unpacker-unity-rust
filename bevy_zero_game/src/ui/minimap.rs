@@ -12,7 +12,7 @@ use crate::config::{GameConfigs, LocalizationDb, PlayerProfileSave};
 use crate::ingame::{ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::transport::NetClientState;
 use crate::ui::battle_map::{BattleMapState, CustomMapMarker};
-use crate::ui::map_resources::{ResourceGroup, resource_marks};
+use crate::ui::map_resources::{DIE_POS_MINIMAP, ResourceGroup, death_places, resource_marks};
 use crate::world_physics::{BuildPieceKind, EnemyKind};
 
 /// `m_compassImage`: 1648 units for a full turn, seen through a window of 650.
@@ -57,6 +57,7 @@ const RESOURCE_SIZE: f32 = 35.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mark {
     Cabinet,
+    DeathBox,
     Freighter,
     Helicopter,
     LastDriven,
@@ -69,6 +70,8 @@ impl Mark {
         const BACKING: (&str, [f32; 2]) = ("ui/affine_2026_11_17/1BattlePanel_map_di_2_1.png", [35.0; 2]);
         match self {
             Self::Cabinet => &[BACKING, ("ui/affine_2026_11_17/1BattlePanel_map_lingdigui.png", [35.0; 2])],
+            // `m_die_dropitem_pos`.
+            Self::DeathBox => &[("ui/1BattlePanel_map_di_2_2.png", [50.0; 2]), ("ui/1BattlePanel_map_tb_sw.png", [70.0; 2])],
             Self::Freighter => &[BACKING, ("ui/affine_2026_11_17/1BattlePanel_map_huolun.png", [35.0; 2])],
             // cfg.MapImageCfg 2.
             Self::Helicopter => &[("ui/zj_wzzsj.png", [40.0; 2])],
@@ -89,6 +92,7 @@ pub(super) fn marks(
     pins: &[CustomMapMarker],
     freighter: Option<Vec2>,
     last_driven: Option<u16>,
+    death_boxes: &[[f32; 2]],
 ) -> Vec<(Mark, Vec2)> {
     let me = client.local_player_id;
     let mut own: Vec<_> = client.structures.values()
@@ -103,6 +107,7 @@ pub(super) fn marks(
     marks.extend(last_driven.and_then(|id| client.vehicles.get(&id))
         .filter(|vehicle| Some(vehicle.driver_id) != me)
         .map(|vehicle| (Mark::LastDriven, vehicle.pos.xz())));
+    marks.extend(death_boxes.iter().map(|&at| (Mark::DeathBox, Vec2::from_array(at))));
     marks.extend(pins.iter().map(|pin| (Mark::Pin, pin.world_xz)));
     marks
 }
@@ -199,7 +204,8 @@ pub(super) fn update_icons(
         }
     }
     let freighter = freighter.as_deref().filter(|f| f.active).map(|f| f.pos.xz());
-    for (mark, at) in marks(&client, &map.markers, freighter, layer.last_driven) {
+    let death_boxes = death_places(&client, &profile, DIE_POS_MINIMAP);
+    for (mark, at) in marks(&client, &map.markers, freighter, layer.last_driven, death_boxes) {
         for &(path, size) in mark.pictures() {
             put(assets.load(path), at, size, mark.lift());
         }
@@ -322,11 +328,11 @@ mod tests {
         client.structures.insert(1, part(1, 2, BuildPieceKind::TerritoryCabinet));
         client.structures.insert(2, part(2, 1, BuildPieceKind::Foundation));
         client.structures.insert(3, part(3, 1, BuildPieceKind::Turret));
-        assert_eq!(marks(&client, &[], None, None), []);
+        assert_eq!(marks(&client, &[], None, None, &[]), []);
 
         // Your own cabinet and the vehicle you left are marked.
         client.structures.insert(4, part(4, 1, BuildPieceKind::TerritoryCabinet));
-        let shown: Vec<_> = marks(&client, &[], Some(Vec2::ONE), Some(7)).iter().map(|m| m.0).collect();
+        let shown: Vec<_> = marks(&client, &[], Some(Vec2::ONE), Some(7), &[]).iter().map(|m| m.0).collect();
         assert_eq!(shown, [Mark::Cabinet, Mark::Freighter, Mark::LastDriven]);
     }
 

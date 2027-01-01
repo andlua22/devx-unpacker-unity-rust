@@ -27,7 +27,7 @@ use crate::ui::widgets::{
     UiTextInput, UiTextInputChanged, attach_text_input_observers,
 };
 use crate::ui::alert_box::AlertMgr;
-use crate::ui::map_resources::ResourceGroup;
+use crate::ui::map_resources::{DIE_POS_BIG_MAP, DIE_POS_MINIMAP, ResourceGroup, death_places, switch_on};
 use crate::war_choice::WarChoiceState;
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, TerrainColliderGrid, VehicleKind, map_world_spec,
@@ -242,16 +242,21 @@ impl BattleMapState {
 
     /// A click on one of the check boxes. `false` when the port has nothing the
     /// box could show or hide.
-    fn press_check_box(&mut self, name: &str) -> bool {
-        let structures = name == CHECK_STRUCTURES;
-        if structures {
-            self.show_structures = !self.show_structures;
+    fn press_check_box(&mut self, name: &str, profile: &mut PlayerProfileSave) -> bool {
+        match name {
+            CHECK_STRUCTURES => self.show_structures = !self.show_structures,
+            CHECK_DIE_POS => flip_switch(profile, DIE_POS_BIG_MAP),
+            _ => return false,
         }
-        structures
+        true
     }
 
-    fn check_box_on(&self, name: &str) -> bool {
-        name == CHECK_STRUCTURES && self.show_structures
+    fn check_box_on(&self, name: &str, profile: &PlayerProfileSave) -> bool {
+        match name {
+            CHECK_STRUCTURES => self.show_structures,
+            CHECK_DIE_POS => switch_on(profile, DIE_POS_BIG_MAP),
+            _ => false,
+        }
     }
 }
 
@@ -321,10 +326,15 @@ impl ZoomSlider {
 
 /// "Not open yet". [cfg.Strings]
 const NOT_OPEN_STRING: i32 = 532;
-/// "Buildings and facilities not maintained": the one box with something to
-/// show. The others wait for tool cabinets, team mates, death places and
+/// "Buildings and facilities not maintained" and "death place": the boxes with
+/// something to show. The others wait for tool cabinets, team mates and
 /// launchers.
 const CHECK_STRUCTURES: &str = "ckb_no_toolbox_build";
+const CHECK_DIE_POS: &str = "ckb_die_pos";
+/// The same for the minimap, in the settings panel.
+const SETTING_DIE_POS: &str = "btn_die_pos";
+/// The most pins the map draws.
+const PINS: usize = 48;
 const CHECK_BOXES: [&str; 5] = [
     "ckb_tool_box_pos",
     "ckb_team_pos",
@@ -336,11 +346,10 @@ const CHECK_BOXES: [&str; 5] = [
 /// vending machines.
 const MAP_NOT_OPEN: [&str; 2] = ["btn_transfer", "btn_shouhuoji_xiala"];
 /// The switches of the settings panel that the map cannot follow yet.
-const SETTING_NOT_OPEN: [&str; 7] = [
+const SETTING_NOT_OPEN: [&str; 6] = [
     "btn_tool_box",
     "btn_second_battle",
     "btn_team_mark",
-    "btn_die_pos",
     "btn_airdrop",
     "d1",
     "d2",
@@ -388,13 +397,23 @@ impl ResourceRow {
     }
 }
 
-/// What a press of `name` does to the resource switches: unfolds or folds a list, or turns
-/// ids on or off. `false` for a name that is no part of them.
+fn flip_switch(profile: &mut PlayerProfileSave, key: &str) {
+    let on = !switch_on(profile, key);
+    profile.map_resources.insert(key.to_owned(), on);
+}
+
+/// What a press of `name` does to the settings panel's switches: unfolds or folds a list,
+/// turns resource ids on or off, or the minimap's death place. `false` for a name that is no
+/// part of them.
 fn press_resource(
     name: &str,
     open: &mut Option<ResourceGroup>,
     profile: &mut PlayerProfileSave,
 ) -> bool {
+    if name == SETTING_DIE_POS {
+        flip_switch(profile, DIE_POS_MINIMAP);
+        return true;
+    }
     for row in &RESOURCE_ROWS {
         if name == row.row {
             *open = (*open != Some(row.group)).then_some(row.group);
@@ -807,7 +826,7 @@ fn spawn_battle_map_overlay(
                             .id();
                         player_pin = Some(p_id);
 
-                        for _ in 0..48 {
+                        for _ in 0..PINS {
                             let pin_root = frame
                                 .commands()
                                 .spawn((
@@ -1017,6 +1036,10 @@ fn prepare_map_setting_doc(
                 show(on, "Image (1)", entry.group.shown(profile, id));
             }
         }
+    }
+
+    if let Some(on) = find_panel_node_mut(&mut doc.root, SETTING_DIE_POS).and_then(|row| find_panel_node_mut(row, "On")) {
+        show(on, "Image (1)", switch_on(profile, DIE_POS_MINIMAP));
     }
 
     let Some(first) = find_panel_node_mut(&mut doc.root, SETTING_ROWS[0]) else { return };
@@ -1293,7 +1316,12 @@ fn handle_battle_map_inputs(
                 let point = map_state.point_of_coordinates(wx, wz);
                 map_state.add_marker(point, kind);
             }
-            _ if CHECK_BOXES.contains(&name) => not_open |= !map_state.press_check_box(name),
+            _ if CHECK_BOXES.contains(&name) => {
+                not_open |= !map_state.press_check_box(name, &mut profile);
+                if name == CHECK_DIE_POS && let Err(error) = profile.save_to_disk(&storage.0) {
+                    warn!("the map settings were not saved: {error}");
+                }
+            }
             _ => not_open |= MAP_NOT_OPEN.contains(&name),
         }
     }
@@ -1386,6 +1414,7 @@ fn sync_battle_map_overlay(
     mut imgs_q: Query<&mut ImageNode>,
     mut tfs_q: Query<&mut UiTransform>,
     mut texts_q: Query<&mut Text>,
+    profile: Res<PlayerProfileSave>,
 ) {
     let Ok((mut overlay, mut root_vis, mut root_node)) = root_q.single_mut() else {
         return;
@@ -1433,7 +1462,7 @@ fn sync_battle_map_overlay(
     }
 
     for &(name, tick) in &overlay.ticks {
-        BoundUiPanel::set_entity_active(tick, map_state.check_box_on(name), &mut vis_q, &mut nodes_q);
+        BoundUiPanel::set_entity_active(tick, map_state.check_box_on(name, &profile), &mut vis_q, &mut nodes_q);
     }
     if let Some(slider) = &mut overlay.slider {
         slider.show(map_state.zoom, &mut nodes_q);
@@ -1466,7 +1495,8 @@ fn sync_battle_map_overlay(
         }
     }
 
-    let entries = map_pins(&map_state, &client, freighter_opt.as_deref());
+    let deaths = death_places(&client, &profile, DIE_POS_BIG_MAP);
+    let entries = map_pins(&map_state, &client, freighter_opt.as_deref(), deaths);
     for (idx, pin) in overlay.pin_pool.iter().enumerate() {
         if let Some((w_xz, icon_path, tint, size_px)) = entries.get(idx).copied() {
             let uv = map_state.world_to_uv(w_xz);
@@ -1498,6 +1528,7 @@ fn map_pins(
     map_state: &BattleMapState,
     client: &NetClientState,
     freighter: Option<&crate::boss_vehicles::CoastalFreighterState>,
+    death_boxes: &[[f32; 2]],
 ) -> Vec<(Vec2, &'static str, Color, f32)> {
     let mut entries: Vec<(Vec2, &'static str, Color, f32)> = Vec::new();
     for m in &map_state.markers {
@@ -1561,6 +1592,17 @@ fn map_pins(
                 Color::srgb(0.40, 0.95, 0.62),
                 18.0,
             ));
+        }
+    }
+    // The death places lie over the rest, and the pool's end is theirs.
+    entries.truncate(PINS.saturating_sub(death_boxes.len() * 2));
+    for &at in death_boxes {
+        // `m_die_dropitem_pos`: its back and the picture on it.
+        for (path, size) in [
+            ("ui/affine_2026_11_17/BattleMapPanel__di_2_2.png", 32.0),
+            ("ui/affine_2026_11_17/BattleMapPanel__tb_sw.png", 40.0),
+        ] {
+            entries.push((Vec2::from_array(at), path, Color::WHITE, size));
         }
     }
     entries
@@ -1660,22 +1702,35 @@ mod tests {
                 max_hp: 1,
             },
         );
-        let pins = |map: &BattleMapState| map_pins(map, &client, None).len();
-        assert_eq!(pins(&map), 1);
+        client.progress = Some(Box::new(crate::net::protocol::NetProgress {
+            death_box: Some([5.0, 5.0]),
+            ..Default::default()
+        }));
+        let mut profile = PlayerProfileSave::default();
+        let pins = |map: &BattleMapState, profile: &PlayerProfileSave| {
+            map_pins(map, &client, None, death_places(&client, profile, DIE_POS_BIG_MAP)).len()
+        };
+        // A wall, and a death place of two pictures.
+        assert_eq!(pins(&map, &profile), 3);
         for name in CHECK_BOXES {
             let shown = find_panel_node_dto(&doc.root, name).unwrap();
             assert!(shown.active_self, "{name}");
-            let on = map.check_box_on(name);
-            assert_eq!(map.press_check_box(name), name == CHECK_STRUCTURES, "{name}");
-            if name == CHECK_STRUCTURES {
-                assert!(on && !map.check_box_on(name));
-                assert_eq!(pins(&map), 0);
-                map.press_check_box(name);
+            let on = map.check_box_on(name, &profile);
+            let hides = match name {
+                CHECK_STRUCTURES => 1,
+                CHECK_DIE_POS => 2,
+                _ => 0,
+            };
+            assert_eq!(map.press_check_box(name, &mut profile), hides > 0, "{name}");
+            if hides > 0 {
+                assert!(on && !map.check_box_on(name, &profile));
+                assert_eq!(pins(&map, &profile), 3 - hides);
+                map.press_check_box(name, &mut profile);
             } else {
                 // Nothing to show: off, and it stays off.
-                assert!(!on && !map.check_box_on(name), "{name}");
+                assert!(!on && !map.check_box_on(name, &profile), "{name}");
             }
-            assert_eq!(pins(&map), 1, "{name}");
+            assert_eq!(pins(&map, &profile), 3, "{name}");
         }
     }
 
@@ -1708,7 +1763,10 @@ mod tests {
         // A row unfolds its list, and folds it again.
         assert!(press_resource("btn_xiangzi", &mut open, &mut profile));
         assert_eq!(open, Some(ResourceGroup::Chest));
-        assert!(!press_resource("btn_die_pos", &mut open, &mut profile));
+        // The minimap's death place is a switch of its own, apart from the big map's.
+        assert!(press_resource("btn_die_pos", &mut open, &mut profile));
+        assert!(!switch_on(&profile, DIE_POS_MINIMAP) && switch_on(&profile, DIE_POS_BIG_MAP));
+        assert_eq!(open, Some(ResourceGroup::Chest));
 
         let mut doc = load_ui_panel_doc("ui_panels/BattleMapSettingPanel.json").unwrap();
         prepare_map_setting_doc(&mut doc, open, &profile);

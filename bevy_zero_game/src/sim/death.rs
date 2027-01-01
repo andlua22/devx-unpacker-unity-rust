@@ -224,7 +224,7 @@ impl ServerWorld {
 mod tests {
     use super::*;
     use crate::bag_mgr::STONE_AXE_ID;
-    use crate::net::protocol::ContainerKind;
+    use crate::net::protocol::{ContainerKind, PacketKind};
     use crate::net::gs::BattleModeRules;
     use crate::sim::{BANDAGE_ITEM_ID, RIFLE_AMMO_ITEM_ID, STARTER_HIDE_HELMET_ID, STONE_ITEM_ID, WOOD_ITEM_ID};
     use crate::world_physics::{BuildPieceKind, LootDropKind, ReplicatedStructure};
@@ -314,6 +314,32 @@ mod tests {
         assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
         let boxed: i32 = world.loot_drops[0].stacks.iter().filter(|stack| stack.0 == STONE_AXE_ID).map(|stack| stack.1).sum();
         assert_eq!(boxed, 2);
+    }
+
+    #[test]
+    fn death_icon_ends_with_the_box() {
+        let (mut world, address, pid) = world();
+        let other = "127.0.0.1:31063".parse().unwrap();
+        world.accept_or_reject_client(other, "Stranger".to_owned()).unwrap();
+        // The place each of the two is told of in the next tick that tells them anything.
+        let told = |world: &mut ServerWorld| {
+            let mut told = [None, None];
+            for (to, packet) in world.step_and_build_snapshots(1.0 / 30.0) {
+                if let PacketKind::ProgressSync(progress) = packet {
+                    told[usize::from(to == other)] = Some(progress.death_box);
+                }
+            }
+            told
+        };
+        assert_eq!(told(&mut world)[0], Some(None));
+        let at = world.players[&pid].pos;
+        kill(&mut world, pid);
+        assert_eq!(told(&mut world), [Some(Some([at.x, at.z])), None]);
+        world.op_rebirth(pid, 0);
+        let id = u32::from(world.loot_drops[0].id);
+        world.players.get_mut(&pid).unwrap().pos = world.loot_drops[0].pos;
+        world.take_from_container(&address, ContainerKind::Drop, id, 0, 0);
+        assert_eq!(told(&mut world)[0], Some(None));
     }
 
     #[test]

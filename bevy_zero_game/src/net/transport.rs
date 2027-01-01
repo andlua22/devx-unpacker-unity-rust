@@ -1618,6 +1618,13 @@ impl ServerWorld {
                         let stack = viewer.kept.safe_box[cell];
                         NetItemRow { item_id: stack.item_id, amount: stack.amount, wear: stack.durability }
                     }),
+                    // The newest of his boxes that still lies [designed].
+                    death_box: self
+                        .loot_drops
+                        .iter()
+                        .rev()
+                        .find(|drop| drop.kind == LootDropKind::DeathBox && drop.owner.as_ref() == Some(&viewer.account_name))
+                        .map(|drop| [drop.pos.x, drop.pos.z]),
                     ..NetProgress::default()
                 };
                 if self.tick.is_multiple_of(60) || self.sent_progress.get(&viewer_id) != Some(&progress) {
