@@ -688,6 +688,11 @@ pub struct PlayerProfileSave {
     pub native_settings: std::collections::BTreeMap<String, f32>,
     /// Native PCKeyCodeCfg row ID to primary/secondary key chords; global client preference.
     pub native_keybinds: std::collections::BTreeMap<i32, Vec<Vec<i32>>>,
+    /// The resource switches of the map settings that were set by hand, by
+    /// `<group>:<id>`; the original keeps them in `PlayerPrefs`. One that is not here is
+    /// as its group starts.
+    #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub map_resources: std::collections::BTreeMap<String, bool>,
     pub schema_version: u32,
     /// Persisted login identity (`PlayerPrefsData.Account`), independent of the role name.
     pub account_name: String,
@@ -744,6 +749,7 @@ impl Default for PlayerProfileSave {
         Self {
             native_settings: Default::default(),
             native_keybinds: Default::default(),
+            map_resources: Default::default(),
             schema_version: PROFILE_SCHEMA_VERSION,
             account_name: "Survivor_01".to_owned(),
             role_name: "Survivor_01".to_owned(),

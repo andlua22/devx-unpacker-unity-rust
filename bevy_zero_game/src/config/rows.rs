@@ -2899,6 +2899,9 @@ pub struct CutPlantCfgEntry {
     pub grown_up_model: String,
     #[serde(default)]
     pub seed_model: String,
+    /// Its picture on the minimap, as `maptb/...`.
+    #[serde(default)]
+    pub little_battle_map_icon: String,
 }
 
 /// A breakable box or barrel of `cfg.BoxCfg.json`.

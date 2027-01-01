@@ -2,7 +2,7 @@
 //! zoom/pan controls, live world markers (player, vehicles, bosses, structures, loot),
 //! `cfg.MapIconCfg.json` legend filtering, and custom tactical markers synced to the compass.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
@@ -10,12 +10,16 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontSource};
 
-use crate::config::{BattleMapCfgEntry, GameConfigs, LocalizationDb, resolve_assets_root};
+use crate::config::{
+    BattleMapCfgEntry, GameConfigs, LocalizationDb, PlayerProfileSave, PlayerProfileStorage,
+    resolve_assets_root,
+};
 use crate::net::transport::NetClientState;
 use crate::states::{AppState, InGameRoot};
 use crate::survival::SurvivalSessionState;
 use crate::ui::panel_loader::{
     BoundUiClick, BoundUiPanel, UiPanelDoc, UiPanelGraphicDto, UiPanelNodeDto, UiRetainedOptions,
+    UiTextureDto,
     compute_panel_canvas_metrics, find_panel_node_dto, find_panel_node_mut, load_ui_panel_doc,
     spawn_retained_panel_into,
 };
@@ -23,6 +27,7 @@ use crate::ui::widgets::{
     UiTextInput, UiTextInputChanged, attach_text_input_observers,
 };
 use crate::ui::alert_box::AlertMgr;
+use crate::ui::map_resources::ResourceGroup;
 use crate::war_choice::WarChoiceState;
 use crate::world_physics::{
     BuildPieceKind, EnemyKind, TerrainColliderGrid, VehicleKind, map_world_spec,
@@ -93,6 +98,8 @@ pub struct BattleMapState {
     pub show_structures: bool,
     /// The map settings panel lies over the map.
     pub settings_panel_open: bool,
+    /// The resource list unfolded in the settings panel.
+    resource_list: Option<ResourceGroup>,
     pub coord_x_text: String,
     pub coord_z_text: String,
     /// `MapCfg.offset`, added to the world's metres in the coordinates a player reads.
@@ -128,6 +135,7 @@ impl BattleMapState {
             mark_palette_open: false,
             show_structures: true,
             settings_panel_open: false,
+            resource_list: None,
             markers: Vec::new(),
             map_id: spec.map_id,
             map_center_xz: spec.map_center_xz,
@@ -281,42 +289,84 @@ const CHECK_BOXES: [&str; 5] = [
 /// Buttons of the map that have nothing behind them: teleport and the list of
 /// vending machines.
 const MAP_NOT_OPEN: [&str; 2] = ["btn_transfer", "btn_shouhuoji_xiala"];
-/// The switches of the settings panel, none of which the map can follow yet.
-const SETTING_NOT_OPEN: [&str; 33] = [
+/// The switches of the settings panel that the map cannot follow yet.
+const SETTING_NOT_OPEN: [&str; 7] = [
     "btn_tool_box",
     "btn_second_battle",
     "btn_team_mark",
     "btn_die_pos",
     "btn_airdrop",
-    "btn_main",
-    "m_main_toggle",
-    "btn_main_1",
-    "btn_main_2",
-    "btn_main_4",
-    "btn_main_5",
-    "btn_main_6",
-    "btn_plant",
-    "btn_plant_toggle",
-    "btn_plant_1",
-    "btn_plant_3",
-    "btn_plant_5",
-    "btn_tree",
-    "btn_tree_Toggle",
-    "btn_tree_1",
-    "btn_tree_2",
-    "btn_lajitong",
-    "btn_lajitong_toggle",
-    "btn_btn_lajitong_2",
-    "btn_lajitong_1",
-    "btn_lajitong_2",
-    "btn_xiangzi",
-    "btn_xiangzi_toggle",
-    "btn_xiangzi_2",
-    "btn_xiangzi_1",
-    "btn_xiangzi_3",
     "d1",
     "d2",
 ];
+
+/// A resource row of the settings panel: its list folds under it, its box turns the whole
+/// group, and each button of the list one id of it.
+struct ResourceRow {
+    group: ResourceGroup,
+    row: &'static str,
+    toggle: &'static str,
+    list: &'static str,
+    /// In the order of the ids they turn [observed], as their captions say.
+    buttons: &'static [(&'static str, i32)],
+}
+
+const RESOURCE_ROWS: [ResourceRow; 5] = [
+    ResourceRow {
+        group: ResourceGroup::Ore, row: "btn_main", toggle: "m_main_toggle", list: "m_mains",
+        buttons: &[("btn_main_1", 10001), ("btn_main_2", 10003), ("btn_main_4", 10005),
+            ("btn_main_5", 10010), ("btn_main_6", 10011)],
+    },
+    ResourceRow {
+        group: ResourceGroup::Plant, row: "btn_plant", toggle: "btn_plant_toggle", list: "m_plants",
+        buttons: &[("btn_plant_1", 3), ("btn_plant_3", 1), ("btn_plant_5", 5)],
+    },
+    ResourceRow {
+        group: ResourceGroup::Tree, row: "btn_tree", toggle: "btn_tree_Toggle", list: "m_trees",
+        buttons: &[("btn_tree_1", 1), ("btn_tree_2", 2)],
+    },
+    ResourceRow {
+        group: ResourceGroup::Barrel, row: "btn_lajitong", toggle: "btn_lajitong_toggle", list: "m_lajitong",
+        buttons: &[("btn_btn_lajitong_2", 20001), ("btn_lajitong_1", 20002), ("btn_lajitong_2", 20006)],
+    },
+    ResourceRow {
+        group: ResourceGroup::Chest, row: "btn_xiangzi", toggle: "btn_xiangzi_toggle", list: "m_xiangzi",
+        buttons: &[("btn_xiangzi_2", 20003), ("btn_xiangzi_1", 20004), ("btn_xiangzi_3", 20005)],
+    },
+];
+
+impl ResourceRow {
+    /// Its box is ticked while every button of its list is on.
+    fn all_on(&self, profile: &PlayerProfileSave) -> bool {
+        self.buttons.iter().all(|&(_, id)| self.group.shown(profile, id))
+    }
+}
+
+/// What a press of `name` does to the resource switches: unfolds or folds a list, or turns
+/// ids on or off. `false` for a name that is no part of them.
+fn press_resource(
+    name: &str,
+    open: &mut Option<ResourceGroup>,
+    profile: &mut PlayerProfileSave,
+) -> bool {
+    for row in &RESOURCE_ROWS {
+        if name == row.row {
+            *open = (*open != Some(row.group)).then_some(row.group);
+        } else if name == row.toggle {
+            let on = !row.all_on(profile);
+            for &id in row.group.ids() {
+                row.group.set_shown(profile, id, on);
+            }
+        } else if let Some(&(_, id)) = row.buttons.iter().find(|button| button.0 == name) {
+            let on = !row.group.shown(profile, id);
+            row.group.set_shown(profile, id, on);
+        } else {
+            continue;
+        }
+        return true;
+    }
+    false
+}
 
 #[derive(Component)]
 struct BattleMapOverlayRoot {
@@ -342,6 +392,9 @@ struct BattleMapOverlayRoot {
 #[derive(Component)]
 struct BattleMapSettingRoot {
     bound: BoundUiPanel,
+    /// The unfolded list and the switches it was drawn with.
+    open: Option<ResourceGroup>,
+    switches: BTreeMap<String, bool>,
 }
 
 #[derive(Clone, Copy)]
@@ -540,6 +593,7 @@ fn spawn_battle_map_overlay(
     l10n: Res<LocalizationDb>,
     windows: Query<&Window>,
     map_state: Res<BattleMapState>,
+    profile: Res<PlayerProfileSave>,
 ) {
     let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattleMapPanel.json") else {
         warn!("BattleMapPanel.json missing; tactical map overlay unavailable");
@@ -551,7 +605,7 @@ fn spawn_battle_map_overlay(
         .iter()
         .next()
         .map_or(Vec2::new(1920.0, 1080.0), |w| Vec2::new(w.width(), w.height()));
-    spawn_map_setting_panel(&mut commands, &asset_server, &l10n, win_size);
+    spawn_map_setting_panel(&mut commands, &asset_server, &l10n, &profile, win_size, None, false);
     let fit_scale = compute_panel_canvas_metrics(&doc, win_size, true).scale;
     let whitelist = [
         "btn_close",
@@ -787,12 +841,107 @@ fn spawn_battle_map_overlay(
         );
 }
 
-/// Folds the lists of the settings panel, as they start, and hides the arrows
-/// that have no picture.
-fn prepare_map_setting_doc(doc: &mut UiPanelDoc) {
-    for name in ["m_mains", "m_plants", "m_trees", "m_lajitong", "m_xiangzi", "open"] {
-        hide_all_named(&mut doc.root, name);
+/// The rows of the settings panel that are shown, from the top, and the room each takes. The
+/// export has no layout group on `m_radioBtns`, and leaves the tree and box rows off the
+/// screen. [designed]
+const SETTING_ROWS: [&str; 8] = [
+    "btn_tool_box", "btn_team_mark", "btn_die_pos", "btn_main",
+    "btn_plant", "btn_tree", "btn_lajitong", "btn_xiangzi",
+];
+const SETTING_ROW_PITCH: f32 = 57.0;
+/// How far apart the buttons of the plant list are.
+const LIST_PITCH: f32 = 64.0;
+
+fn move_panel_node(node: &mut UiPanelNodeDto, by: Vec2) {
+    node.canvas_rect[0] += by.x;
+    node.canvas_rect[1] += by.y;
+    if let Some(rect) = node.canvas_render_rect.as_mut() {
+        rect[0] += by.x;
+        rect[1] += by.y;
     }
+    for child in &mut node.children {
+        move_panel_node(child, by);
+    }
+}
+
+/// Makes a node `extra` units taller downwards, whatever its pivot.
+fn grow_panel_node(node: &mut UiPanelNodeDto, extra: f32) {
+    node.anchored_position[1] -= extra * (1.0 - node.pivot.map_or(0.5, |pivot| pivot[1]));
+    node.local_rect[3] += extra;
+    node.canvas_rect[3] += extra;
+    if let Some(rect) = node.canvas_render_rect.as_mut() {
+        rect[3] += extra;
+    }
+    if let Some(size) = node.size_delta.as_mut() {
+        size[1] += extra;
+    }
+}
+
+/// The export leaves the tree and box rows as bare templates, with no picture behind them, on
+/// their arrows, boxes or for themselves. They and their lists are drawn as the plant row is,
+/// with their own captions and with the icon of their first kind. [designed]
+fn dress_bare_row(doc: &mut UiPanelDoc, entry: &ResourceRow, icon: &str) {
+    let Some(mut row) = find_panel_node_dto(&doc.root, "btn_plant").cloned() else { return };
+    let Some(bare) = find_panel_node_mut(&mut doc.root, entry.row) else { return };
+    let by = Vec2::new(
+        bare.canvas_rect[0] - row.canvas_rect[0],
+        bare.canvas_rect[1] - row.canvas_rect[1],
+    );
+    let caption = find_panel_node_dto(bare, "txt_on").and_then(|node| node.graphic.clone());
+    // The list is the plant list, with a copy of its first button for each of this row's.
+    if let Some(list) = row.children.iter_mut().find(|child| child.name == "m_plants")
+        && let Some(template) = list.children.iter().find(|child| child.name == "btn_plant_1").cloned()
+    {
+        list.name = entry.list.to_owned();
+        list.children = entry.buttons.iter().enumerate().filter_map(|(index, &(name, _))| {
+            let own = find_panel_node_dto(bare, name)?;
+            let mut button = template.clone();
+            let down = index as f32 * LIST_PITCH;
+            button.name = name.to_owned();
+            button.anchored_position[1] -= down;
+            button.local_rect[1] += down;
+            move_panel_node(&mut button, Vec2::new(0.0, down));
+            for part in ["txt_on", "Image (1)"] {
+                if let Some(into) = find_panel_node_mut(&mut button, part) {
+                    into.graphic = find_panel_node_dto(own, part).and_then(|node| node.graphic.clone());
+                }
+            }
+            Some(button)
+        }).collect();
+    }
+    move_panel_node(&mut row, by);
+    row.name = entry.row.to_owned();
+    row.anchored_position = bare.anchored_position;
+    row.local_rect = bare.local_rect;
+    if let Some(toggle) = find_panel_node_mut(&mut row, "btn_plant_toggle") {
+        toggle.name = entry.toggle.to_owned();
+    }
+    if let Some(text) = find_panel_node_mut(&mut row, "txt_on") {
+        text.graphic = caption;
+    }
+    // The picture beside the caption.
+    if let Some(picture) = find_panel_node_mut(&mut row, "Image")
+        .and_then(|back| back.children.iter_mut().find(|child| child.name == "Image"))
+        && let Some(UiPanelGraphicDto::Image { texture_key, .. }) = picture.graphic.as_mut()
+    {
+        *texture_key = Some(icon.to_owned());
+        doc.textures.push(UiTextureDto {
+            key: icon.to_owned(),
+            asset_path: Some(icon.to_owned()),
+            ..Default::default()
+        });
+    }
+    *bare = row;
+}
+
+/// Puts the rows one under another, with the list of `open` unfolded between them, and ticks
+/// what is on.
+fn prepare_map_setting_doc(
+    doc: &mut UiPanelDoc,
+    open: Option<ResourceGroup>,
+    profile: &PlayerProfileSave,
+) {
+    hide_all_named(&mut doc.root, "open");
     for row in [
         "btn_tool_box",
         "btn_second_battle",
@@ -804,20 +953,93 @@ fn prepare_map_setting_doc(doc: &mut UiPanelDoc) {
             hide_all_named(row, "close");
         }
     }
+    for (name, icon) in [("btn_tree", 2), ("btn_xiangzi", 21)] {
+        if let Some(entry) = RESOURCE_ROWS.iter().find(|entry| entry.row == name) {
+            dress_bare_row(doc, entry, &format!("ui/icons/maptb/battlepanel_map_tb_{icon}.png"));
+        }
+    }
+    let show = |node: &mut UiPanelNodeDto, name: &str, shown: bool| {
+        if let Some(node) = find_panel_node_mut(node, name) {
+            node.active_self = shown;
+        }
+    };
+    for entry in &RESOURCE_ROWS {
+        let Some(row) = find_panel_node_mut(&mut doc.root, entry.row) else { continue };
+        // The export marks the boxes and the buttons of a list as pressable, not the row.
+        row.is_interactive = true;
+        row.widget_kind = Some("Button".to_owned());
+        let unfolded = open == Some(entry.group);
+        show(row, entry.list, unfolded);
+        show(row, "open", unfolded);
+        show(row, "close", !unfolded);
+        show(row, "Checkmark", entry.all_on(profile));
+        for &(name, id) in entry.buttons {
+            // A button's toggle switches the tick alone and leaves its box [observed].
+            if let Some(on) = find_panel_node_mut(row, name).and_then(|button| find_panel_node_mut(button, "On")) {
+                show(on, "Image (1)", entry.group.shown(profile, id));
+            }
+        }
+    }
+
+    let Some(first) = find_panel_node_mut(&mut doc.root, SETTING_ROWS[0]) else { return };
+    let mut at = Vec2::new(first.canvas_rect[0], first.canvas_rect[1]);
+    let mut bottom = at.y;
+    for name in SETTING_ROWS {
+        let Some(row) = find_panel_node_mut(&mut doc.root, name) else { continue };
+        let by = at - Vec2::new(row.canvas_rect[0], row.canvas_rect[1]);
+        row.anchored_position[0] += by.x;
+        row.anchored_position[1] -= by.y;
+        row.local_rect[0] += by.x;
+        row.local_rect[1] += by.y;
+        move_panel_node(row, by);
+        bottom = at.y + row.canvas_rect[3];
+        at.y += SETTING_ROW_PITCH;
+        let list = RESOURCE_ROWS.iter()
+            .find(|entry| entry.row == name && open == Some(entry.group))
+            .and_then(|entry| find_panel_node_mut(row, entry.list));
+        if let Some(list) = list {
+            let end = list.children.iter()
+                .map(|child| child.canvas_rect[1] + child.canvas_rect[3])
+                .fold(at.y, f32::max);
+            bottom = end;
+            at.y = end + 4.0;
+        }
+    }
+
+    // A list that reaches past the panel makes it taller; the original's scrolls. [designed]
+    let Some(view) = find_panel_node_mut(&mut doc.root, "radioBtnsscp") else { return };
+    let extra = bottom - (view.canvas_rect[1] + view.canvas_rect[3]);
+    if extra <= 0.0 {
+        return;
+    }
+    grow_panel_node(view, extra);
+    show(view, "m_radioBtns", true);
+    if let Some(rows) = find_panel_node_mut(view, "m_radioBtns") {
+        grow_panel_node(rows, extra);
+    }
+    if let Some(back) = find_panel_node_mut(&mut doc.root, "GameObject")
+        .and_then(|frame| frame.children.iter_mut().find(|child| child.name == "Image"))
+    {
+        grow_panel_node(back, extra);
+    }
 }
 
 /// The settings panel over the map, hidden until its button is pressed.
+#[allow(clippy::too_many_arguments)]
 fn spawn_map_setting_panel(
     commands: &mut Commands,
     asset_server: &AssetServer,
     l10n: &LocalizationDb,
+    profile: &PlayerProfileSave,
     win_size: Vec2,
+    open: Option<ResourceGroup>,
+    shown: bool,
 ) {
     let Ok(mut doc) = load_ui_panel_doc("ui_panels/BattleMapSettingPanel.json") else {
         warn!("BattleMapSettingPanel.json missing; the map settings are unavailable");
         return;
     };
-    prepare_map_setting_doc(&mut doc);
+    prepare_map_setting_doc(&mut doc, open, profile);
     let metrics = compute_panel_canvas_metrics(&doc, win_size, true);
     let opts = UiRetainedOptions {
         fullscreen: true,
@@ -829,6 +1051,9 @@ fn spawn_map_setting_panel(
         interactive_whitelist: Some(
             std::iter::once("btn_close")
                 .chain(SETTING_NOT_OPEN)
+                .chain(RESOURCE_ROWS.iter().flat_map(|entry| {
+                    [entry.row, entry.toggle].into_iter().chain(entry.buttons.iter().map(|button| button.0))
+                }))
                 .map(str::to_owned)
                 .collect(),
         ),
@@ -840,11 +1065,11 @@ fn spawn_map_setting_panel(
             InGameRoot,
             DespawnOnExit(AppState::InGame),
             ZIndex(36),
-            Visibility::Hidden,
+            if shown { Visibility::Inherited } else { Visibility::Hidden },
             Pickable::default(),
             Node {
                 position_type: PositionType::Absolute,
-                display: Display::None,
+                display: if shown { Display::Flex } else { Display::None },
                 width: Val::Percent(100.0),
                 height: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
@@ -875,15 +1100,34 @@ fn spawn_map_setting_panel(
         })
         .insert(BattleMapSettingRoot {
             bound: bound_panel.expect("spawned inside the child builder"),
+            open,
+            switches: profile.map_resources.clone(),
         });
 }
 
+/// Shows the settings panel, and draws it anew when a list or a switch has changed.
 fn sync_map_setting_panel(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    l10n: Res<LocalizationDb>,
+    profile: Res<PlayerProfileSave>,
+    windows: Query<&Window>,
     map_state: Res<BattleMapState>,
-    mut root_q: Query<(&mut Visibility, &mut Node), With<BattleMapSettingRoot>>,
+    mut root_q: Query<(Entity, &BattleMapSettingRoot, &mut Visibility, &mut Node)>,
 ) {
     let shown = map_state.open && map_state.settings_panel_open;
-    for (mut visibility, mut node) in &mut root_q {
+    for (entity, root, mut visibility, mut node) in &mut root_q {
+        if root.open != map_state.resource_list || root.switches != profile.map_resources {
+            let win_size = windows
+                .iter()
+                .next()
+                .map_or(Vec2::new(1920.0, 1080.0), |w| Vec2::new(w.width(), w.height()));
+            commands.entity(entity).despawn();
+            spawn_map_setting_panel(
+                &mut commands, &asset_server, &l10n, &profile, win_size, map_state.resource_list, shown,
+            );
+            continue;
+        }
         *visibility = if shown {
             Visibility::Inherited
         } else {
@@ -931,6 +1175,8 @@ fn handle_battle_map_inputs(
     configs: Res<GameConfigs>,
     l10n: Res<LocalizationDb>,
     mut alerts: Option<ResMut<AlertMgr>>,
+    mut profile: ResMut<PlayerProfileSave>,
+    storage: Res<PlayerProfileStorage>,
 ) {
     if survival.settings_blocks_input() { clicks.clear(); text_changes.clear(); return; }
     for ev in text_changes.read() {
@@ -961,6 +1207,10 @@ fn handle_battle_map_inputs(
         if Some(&click.panel_name) == setting {
             if name == "btn_close" {
                 map_state.settings_panel_open = false;
+            } else if press_resource(name, &mut map_state.resource_list, &mut profile) {
+                if let Err(error) = profile.save_to_disk(&storage.0) {
+                    warn!("the map settings were not saved: {error}");
+                }
             } else {
                 not_open |= SETTING_NOT_OPEN.contains(&name);
             }
@@ -1432,6 +1682,40 @@ mod tests {
         assert_eq!(timer_line(&l10n, u16::MAX, u16::MAX), None);
         assert_eq!(timer_line(&l10n, u16::MAX, 306).as_deref(), Some("空投倒计时 05:06"));
         assert_eq!(timer_line(&l10n, 0, 306).as_deref(), Some("武直倒计时 00:00   空投倒计时 05:06"));
+    }
+
+    #[test]
+    fn the_resource_switches_of_the_settings_panel() {
+        let mut profile = PlayerProfileSave::default();
+        let mut open = None;
+        // A group's box turns all of it on, a button one id, and the box follows.
+        assert!(press_resource("btn_tree_Toggle", &mut open, &mut profile));
+        assert!([1, 2].into_iter().all(|id| ResourceGroup::Tree.shown(&profile, id)));
+        assert!(press_resource("btn_main_1", &mut open, &mut profile));
+        assert!(!ResourceGroup::Ore.shown(&profile, 10001) && ResourceGroup::Ore.shown(&profile, 10003));
+        assert!(!RESOURCE_ROWS[0].all_on(&profile) && open.is_none());
+        // A row unfolds its list, and folds it again.
+        assert!(press_resource("btn_xiangzi", &mut open, &mut profile));
+        assert_eq!(open, Some(ResourceGroup::Chest));
+        assert!(!press_resource("btn_die_pos", &mut open, &mut profile));
+
+        let mut doc = load_ui_panel_doc("ui_panels/BattleMapSettingPanel.json").unwrap();
+        prepare_map_setting_doc(&mut doc, open, &profile);
+        let on = |name: &str| find_panel_node_dto(&doc.root, name).unwrap().active_self;
+        assert!(on("m_xiangzi") && !on("m_mains") && !on("m_trees"));
+        let mut above = 0.0;
+        for row in SETTING_ROWS {
+            let top = find_panel_node_dto(&doc.root, row).unwrap().canvas_rect[1];
+            assert!(top > above, "{row}");
+            above = top;
+        }
+        for entry in &RESOURCE_ROWS {
+            for name in [entry.row, entry.toggle, entry.list].into_iter().chain(entry.buttons.iter().map(|b| b.0)) {
+                assert!(find_panel_node_dto(&doc.root, name).is_some(), "{name}");
+            }
+        }
+        press_resource("btn_xiangzi", &mut open, &mut profile);
+        assert_eq!(open, None);
     }
 
     #[test]

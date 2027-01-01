@@ -1,16 +1,18 @@
 //! The minimap's icons and coordinates and the compass maths.
 //!
 //! The original's minimap (`BattleMinimap`) shows no monsters, strangers, loot, other vehicles
-//! or buildings but your own cabinet; only what is listed in [`Mark`] is drawn here.
+//! or buildings but your own cabinet; only what is listed in [`Mark`] is drawn here, over the
+//! resources nearby that the map settings switch on.
 
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 
 use crate::boss_vehicles::CoastalFreighterState;
-use crate::config::{GameConfigs, LocalizationDb};
-use crate::ingame::LocalArenaAvatar;
+use crate::config::{GameConfigs, LocalizationDb, PlayerProfileSave};
+use crate::ingame::{ArenaSharedAssets, LocalArenaAvatar};
 use crate::net::transport::NetClientState;
 use crate::ui::battle_map::{BattleMapState, CustomMapMarker};
+use crate::ui::map_resources::{ResourceGroup, resource_marks};
 use crate::world_physics::{BuildPieceKind, EnemyKind};
 
 /// `m_compassImage`: 1648 units for a full turn, seen through a window of 650.
@@ -48,6 +50,9 @@ pub(super) fn mark_offset(heading: f32, bearing: f32) -> f32 {
     let half = WINDOW_WIDTH * 0.5;
     (wrap180(bearing - heading) * STRIP_WIDTH / 360.0).clamp(-half, half)
 }
+
+/// The side of `m_main_tag` and its fellows, in the panel's units.
+const RESOURCE_SIZE: f32 = 35.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mark {
@@ -147,6 +152,9 @@ pub(super) fn update_icons(
     client: Res<NetClientState>,
     map: Option<Res<BattleMapState>>,
     freighter: Option<Res<CoastalFreighterState>>,
+    shared: Option<Res<ArenaSharedAssets>>,
+    profile: Res<PlayerProfileSave>,
+    configs: Res<GameConfigs>,
     assets: Res<AssetServer>,
     avatar: Query<&Transform, With<LocalArenaAvatar>>,
     mut layers: Query<(Entity, &mut MinimapLayer, &ComputedNode, Option<&Children>)>,
@@ -168,26 +176,42 @@ pub(super) fn update_icons(
         layer.last_driven = Some(driven.id);
     }
 
-    let freighter = freighter.as_deref().filter(|f| f.active).map(|f| f.pos.xz());
     let mut pictures = Vec::new();
+    let mut put = |image: Handle<Image>, at: Vec2, size: [f32; 2], lift: f32| {
+        let size = Vec2::from_array(size) * layer.scale;
+        let corner = map.radar_offset(origin, at, 1.0) * half - size * Vec2::new(0.5, 0.5 + lift);
+        if (corner + size).cmpgt(-half).all() && corner.cmplt(half).all() {
+            pictures.push((image, corner + half, size));
+        }
+    };
+
+    // The resources lie under the marks.
+    if let Some(shared) = shared {
+        let (wanted, images): (Vec<_>, Vec<_>) = ResourceGroup::ALL.into_iter()
+            .flat_map(|group| group.ids().iter().map(move |&id| (group, id)))
+            .filter(|&(group, id)| group.shown(&profile, id))
+            .filter_map(|(group, id)| {
+                Some(((group, id), assets.load::<Image>(group.picture(&configs, id)?)))
+            })
+            .unzip();
+        for (index, at) in resource_marks(&client, &shared.base_nodes, map.map_id, origin, &wanted) {
+            put(images[index].clone(), at, [RESOURCE_SIZE; 2], 0.0);
+        }
+    }
+    let freighter = freighter.as_deref().filter(|f| f.active).map(|f| f.pos.xz());
     for (mark, at) in marks(&client, &map.markers, freighter, layer.last_driven) {
-        let at = map.radar_offset(origin, at, 1.0) * half;
         for &(path, size) in mark.pictures() {
-            let size = Vec2::from_array(size) * layer.scale;
-            let corner = at - size * Vec2::new(0.5, 0.5 + mark.lift());
-            if (corner + size).cmpgt(-half).all() && corner.cmplt(half).all() {
-                pictures.push((path, corner + half, size));
-            }
+            put(assets.load(path), at, size, mark.lift());
         }
     }
 
     let children: Vec<Entity> = children.map(|c| c.iter().collect()).unwrap_or_default();
-    for (index, &(path, corner, size)) in pictures.iter().enumerate() {
+    for (index, (image, corner, size)) in pictures.iter().enumerate() {
         let node = Node {
             position_type: PositionType::Absolute, left: px(corner.x), top: px(corner.y),
             width: px(size.x), height: px(size.y), ..default()
         };
-        let image = assets.load(path);
+        let image = image.clone();
         if let Some(Ok((mut old, mut shown))) = children.get(index).map(|&child| icons.get_mut(child)) {
             old.set_if_neq(node);
             if shown.image != image { shown.image = image; }

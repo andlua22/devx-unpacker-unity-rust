@@ -6,6 +6,7 @@ pub mod bag_toasts;
 pub(crate) mod death_feed;
 pub mod battle_chat;
 pub mod battle_map;
+pub(crate) mod map_resources;
 pub mod gm_panel;
 pub mod ingame_hud;
 pub mod language_panel;
