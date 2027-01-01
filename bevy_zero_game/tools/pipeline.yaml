@@ -52,6 +52,30 @@ steps:
       - wq_aug_1_10001.ab
     out: models
     glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
+  # The sleeping bag 26022 and the bed 26030 (2027-01-01). part/shuidai01.ab and
+  # part/danrenchuang.ab hold only colliders and the names of a mesh and a material, which are in
+  # these bundles. The meshes come without a material and lie on their backs (the prefab turns
+  # them -90 degrees about x), so the game has to turn and texture them. Their manifest props
+  # entries are written by hand.
+  - name: base-beds
+    input: ../../test/lite4.0.apk
+    bundles:
+      - assets/partinfo_mesh/component_shuidai_10001.ab
+      - assets/partinfo_mesh/component_danrenchuang.ab
+    out: models
+    glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
+  - name: base-bed-textures
+    input: ../../test/lite4.0.apk
+    bundles:
+      - assets/partinfo_material/component_shuidai_10001_d.ab
+      - assets/partinfo_material/component_danrenchuang.ab
+    out: models
+    unpack:
+      class: Texture2D
+      tex: png
+      pick:
+        component_shuidai_10001_d.png: component_shuidai_10001_d.png
+        component_danrenchuang_d.png: component_danrenchuang_d.png
   - name: arena-scopes
     input: ../../test/lite4.0.apk
     bundles: [assets/icon/jing_zhunxing.ab]
