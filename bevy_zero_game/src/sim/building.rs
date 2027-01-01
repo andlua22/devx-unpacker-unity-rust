@@ -310,6 +310,7 @@ impl ServerWorld {
         }
         let shape = ReplicatedStructure::shape(kind, p_pos, rot_steps((yaw % 360) as u16));
         if self.structures.iter().any(|s| shape.overlaps(s)) {
+            self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
         }
         // Not where the builder cannot see it go, such as inside a closed room, nor into
@@ -490,7 +491,10 @@ impl ServerWorld {
             return;
         }
         turned.rot_steps = (turned.rot_steps + 1) & 3;
-        if self.stands_into_somebody(&turned) {
+        // A turn does not run it into a part that it was clear of, as a long device beside a wall.
+        let stood = &self.structures[index];
+        let runs_into = self.structures.iter().any(|s| s.id != target_id && turned.overlaps(s) && !stood.overlaps(s));
+        if runs_into || self.stands_into_somebody(&turned) {
             self.pending_notices.push((pid, NOTICE_CANNOT_ROTATE, 0));
             return;
         }
@@ -573,10 +577,11 @@ impl ServerWorld {
         let taken = self.structures.iter().any(|s| s.id != target_id && shape.overlaps(s));
         // Written so that a place that is not a number is out of reach.
         let in_reach = pos.distance(p_pos) <= PLACE_REACH;
-        if !movable || taken || !in_reach {
+        if !movable || !in_reach {
             return;
         }
-        if !supported(&self.structures, &shape)
+        if taken
+            || !supported(&self.structures, &shape)
             || !self.gets_at(p_pos, &shape, PLACE_REACH)
             || self.stands_into_somebody(&shape)
         {

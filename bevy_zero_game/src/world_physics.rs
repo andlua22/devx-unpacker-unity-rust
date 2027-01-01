@@ -490,8 +490,42 @@ impl ReplicatedStructure {
         Self { id: 0, owner_id: 0, kind, tier: 1, pos, rot_steps, hp: 1, max_hp: 1, is_open: false }
     }
 
+    /// Whether it is a device, which stands anywhere it has room, and no part of the shell of
+    /// a base.
+    pub(crate) fn is_device(&self) -> bool {
+        self.kind.place().is_none()
+    }
+
+    /// [designed] Whether the device reaches into what is solid of a foundation, wall, door or
+    /// ceiling. Touching does not count, nor does a door's being open.
+    fn pokes_into(&self, part: &Self) -> bool {
+        let (mut min, max) = self.world_aabb();
+        // The box of a device starts a little below the floor it stands on, and the top of a
+        // ceiling is 0.06 m above where one stands on it.
+        min.y = self.pos.y + 0.1;
+        let (low, high) = part.world_aabb();
+        let slack = Vec3::splat(0.05);
+        let meets = |(low, high): (Vec3, Vec3)| (min + slack).cmplt(high).all() && (low + slack).cmplt(max).all();
+        match part.kind {
+            BuildPieceKind::DoorFrame => part.doorframe_sides().into_iter().any(meets),
+            _ => meets((low, high)),
+        }
+    }
+
+    /// The boxes of a doorframe on both sides of the way through it.
+    fn doorframe_sides(&self) -> [(Vec3, Vec3); 2] {
+        let (min, max) = self.world_aabb();
+        // The doorway is cut out of the width, which an odd turn lays along z.
+        let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+        let (mut low_max, mut high_min) = (max, min);
+        low_max[across] = self.pos[across] - DOORWAY_HALF;
+        high_min[across] = self.pos[across] + DOORWAY_HALF;
+        [(min, low_max), (high_min, max)]
+    }
+
     /// [designed] Whether the two cannot both stand: two parts that fill one place at one spot,
-    /// or two devices whose boxes run into each other.
+    /// two devices whose boxes run into each other, or a device that reaches into a foundation,
+    /// wall, door or ceiling.
     pub fn overlaps(&self, other: &Self) -> bool {
         // Boxes that only touch do not count.
         let boxes_meet = || {
@@ -504,6 +538,9 @@ impl ReplicatedStructure {
             (Some(PartPlace::Steps | PartPlace::Ground), Some(PartPlace::Steps | PartPlace::Ground))
             | (None, None) => boxes_meet(),
             (Some(a), Some(b)) => a == b && self.pos.distance_squared(other.pos) < 0.36,
+            // Steps and stairs are stood within.
+            (None, Some(PartPlace::Ground | PartPlace::Edge | PartPlace::Doorway | PartPlace::Ceiling)) => self.pokes_into(other),
+            (Some(PartPlace::Ground | PartPlace::Edge | PartPlace::Doorway | PartPlace::Ceiling), None) => other.pokes_into(self),
             _ => false,
         }
     }
@@ -541,6 +578,49 @@ impl ReplicatedStructure {
             && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < PLAYER_RADIUS * PLAYER_RADIUS
     }
 
+    /// [designed] Whether the part stands in the way of a walking monster of this size whose
+    /// feet are at `feet`. It is what stops a player, and a foundation too high to step onto,
+    /// as a monster does not jump. One too wide for a doorway is stopped by the whole frame.
+    pub(crate) fn in_monsters_way(&self, feet: Vec3, radius: f32, height: f32) -> bool {
+        let (min, max) = self.world_aabb();
+        let stops = match self.kind {
+            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => max.y - feet.y > MONSTER_STEP_UP,
+            BuildPieceKind::DoorFrame => {
+                let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+                radius > DOORWAY_HALF || (feet[across] - self.pos[across]).abs() > DOORWAY_HALF
+            }
+            BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
+            BuildPieceKind::Wall
+            | BuildPieceKind::HalfWall
+            | BuildPieceKind::WindowWall
+            | BuildPieceKind::Fence
+            | BuildPieceKind::Workbench
+            | BuildPieceKind::Turret
+            | BuildPieceKind::ElectricTurret
+            | BuildPieceKind::TerritoryCabinet
+            | BuildPieceKind::Furnace
+            | BuildPieceKind::RefiningDevice
+            | BuildPieceKind::Bed => true,
+            _ => false,
+        };
+        stops
+            && feet.y + height >= min.y
+            && feet.y <= max.y - 0.15
+            && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < radius * radius
+    }
+
+    /// [designed] Whether the part stops a monster on its way from `from` to `to`. One that
+    /// already stands into it, as when it was built there, is let out and not farther in.
+    pub(crate) fn bars_monster(&self, from: Vec3, to: Vec3, radius: f32, height: f32) -> bool {
+        if !self.in_monsters_way(Vec3::new(to.x, from.y, to.z), radius, height) {
+            return false;
+        }
+        let (min, max) = self.world_aabb();
+        let (middle, half) = (((min + max) * 0.5).xz(), ((max - min) * 0.5).xz());
+        let off_middle = |at: Vec3| ((at.xz() - middle).abs() / half).max_element();
+        !self.in_monsters_way(from, radius, height) || off_middle(to) <= off_middle(from)
+    }
+
     /// Whether `point` is inside what is solid of the part: not an open door, nor the way
     /// through a doorframe, nor the steps, stairs and sloped roof that one stands within.
     fn fills(&self, point: Vec3) -> bool {
@@ -564,12 +644,7 @@ impl ReplicatedStructure {
         match self.kind {
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor if self.is_open => None,
             BuildPieceKind::DoorFrame => {
-                // The doorway is cut out of the width, which an odd turn lays along z.
-                let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
-                let (mut low_max, mut high_min) = (max, min);
-                low_max[across] = self.pos[across] - DOORWAY_HALF;
-                high_min[across] = self.pos[across] + DOORWAY_HALF;
-                [(min, low_max), (high_min, max)]
+                self.doorframe_sides()
                     .into_iter()
                     .filter_map(|(min, max)| ray_aabb_intersect(origin, dir, min, max))
                     .min_by(|a, b| a.0.total_cmp(&b.0))
@@ -1965,6 +2040,8 @@ pub fn hand_gets_at(
 pub const PLAYER_RADIUS: f32 = 0.42;
 /// [designed] Half the width of the way through a doorframe.
 const DOORWAY_HALF: f32 = 0.72;
+/// [designed] How high a walking monster steps up, as a walking player does.
+pub(crate) const MONSTER_STEP_UP: f32 = 0.4;
 pub const PLAYER_JUMP_SPEED: f32 = 5.0;
 pub const PLAYER_GRAVITY: f32 = 9.81;
 /// [DESIGNED] from FallState's "gravity x40": the pull a falling player gets on top of gravity.
@@ -5013,6 +5090,35 @@ mod tests {
         let bench = at(BuildPieceKind::Workbench, 0.0, 2.0, 0.0);
         assert!(bench.overlaps(&at(BuildPieceKind::Furnace, 1.0, 2.0, 0.0)));
         assert!(!bench.overlaps(&at(BuildPieceKind::Furnace, 3.0, 2.0, 0.0)));
+    }
+
+    /// A device does not reach into a foundation, wall, door or ceiling, and stands against one.
+    #[test]
+    fn a_device_does_not_run_into_the_shell_of_a_base() {
+        use BuildPieceKind::*;
+        let at = |kind, x, y, z| ReplicatedStructure::shape(kind, Vec3::new(x, y, z), 0);
+        // A furnace is 0.85 m deep each way; walls and doors stand on the floor at height 0.
+        for (part, clear) in [(Wall, 1.1), (HalfWall, 1.1), (WindowWall, 1.1), (Fence, 1.08), (Door, 1.04), (DoubleDoor, 1.04)] {
+            let shell = at(part, 0.0, 0.0, 0.0);
+            let device = |z| at(Furnace, 0.0, 0.0, z);
+            assert!(device(0.9).overlaps(&shell) && shell.overlaps(&device(-0.9)), "{part:?}");
+            assert!(!device(clear).overlaps(&shell) && !shell.overlaps(&device(-clear)), "{part:?}");
+        }
+        // Between the sides of a doorframe there is room for the sleeping bag alone.
+        let frame = at(DoorFrame, 0.0, 0.0, 0.0);
+        assert!(at(Furnace, 1.2, 0.0, 0.0).overlaps(&frame));
+        assert!(!at(Battery, 0.0, 0.0, 0.0).overlaps(&frame));
+        // On a foundation's deck and on a ceiling it stands; half under the deck it does not go.
+        let floor = at(Foundation, 0.0, -2.0, 0.0);
+        let ceiling = at(Roof, 0.0, 4.0, 0.0);
+        for kind in [Furnace, Bed, SleepingBag, ElectricTurret] {
+            assert!(!at(kind, 0.0, 0.0, 0.0).overlaps(&floor), "{kind:?}");
+            assert!(!at(kind, 0.0, ceiling.top_walkable_y(0.0, 0.0).unwrap(), 0.0).overlaps(&ceiling), "{kind:?}");
+            assert!(at(kind, 0.0, -0.5, 0.0).overlaps(&floor), "{kind:?}");
+        }
+        // Under a ceiling that half walls carry, a tall device has no room.
+        assert!(at(ElectricTurret, 0.0, 0.0, 0.0).overlaps(&at(Roof, 0.0, 2.0, 0.0)));
+        assert!(!at(Furnace, 0.0, 0.0, 0.0).overlaps(&at(Roof, 0.0, 2.0, 0.0)));
     }
 
     /// The steps meet the deck of their foundation and fall away from it, as their treads do,

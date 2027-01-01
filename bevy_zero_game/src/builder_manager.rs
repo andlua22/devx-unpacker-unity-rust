@@ -1046,16 +1046,21 @@ pub fn evaluate_build_placement(
         };
     }
 
-    // No two parts in one place.
+    // No two parts in one place, and no device in a wall, door or ceiling.
     let candidate = ReplicatedStructure::shape(kind, pos, snapped_rot);
-    if structures.iter().any(|s| candidate.overlaps(s)) {
+    if let Some(other) = structures.iter().find(|s| candidate.overlaps(s)) {
+        let reason = if candidate.is_device() == other.is_device() {
+            format!("{} socket already occupied", kind.label())
+        } else {
+            format!("{} would run into the {}", kind.label(), other.kind.label())
+        };
         return BuildPlacementEval {
             valid: false,
             pos,
             rot_steps: snapped_rot,
             snapped_to_socket,
             stability_pct,
-            reason: format!("{} socket already occupied", kind.label()),
+            reason,
         };
     }
 

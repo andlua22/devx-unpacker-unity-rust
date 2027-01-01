@@ -6,7 +6,7 @@ use crate::monster_controller::MonsterSpec;
 use crate::net::transport::ServerWorld;
 use crate::sim::ids::MonsterRef;
 use crate::sim::{DamageKind, DamageSource};
-use crate::world_physics::EnemyKind;
+use crate::world_physics::{EnemyKind, MONSTER_STEP_UP, ReplicatedStructure, TerrainColliderGrid, hand_origin};
 
 /// Radius (m) and turn rate (rad/s) of the circle an idle monster walks round its home.
 pub(crate) fn patrol_circle(kind: EnemyKind, spec: &MonsterSpec) -> (f32, f32) {
@@ -15,6 +15,54 @@ pub(crate) fn patrol_circle(kind: EnemyKind, spec: &MonsterSpec) -> (f32, f32) {
         EnemyKind::BossTank => (18.0, 0.22),
         _ => (spec.free_move_range.min(6.0), 0.45),
     }
+}
+
+/// [designed] A monster's eyes, as a share of its height.
+const EYE_SHARE: f32 = 0.8;
+/// [designed] The farthest a monster goes between two looks for what is in its way, less than
+/// its radius.
+const MAX_MONSTER_STEP: f32 = 0.2;
+
+/// [designed] Whether the monster's eyes at `eye` see `at`: neither terrain, a map building nor
+/// a placed part is between them. It notices and attacks only what it sees.
+fn sees(terrain: &TerrainColliderGrid, structures: &[ReplicatedStructure], eye: Vec3, at: Vec3) -> bool {
+    let reach = eye.distance(at);
+    terrain.raycast(eye, at - eye, reach - 0.1).is_none() && !structures.iter().any(|part| part.screens(eye, at, reach))
+}
+
+/// Where a walking monster at `from` gets on its way to `to` (x, z). Map buildings and rocks
+/// push it aside, and [designed] along a placed part in its way it goes on in x or z alone,
+/// or stands. It walks up steps onto a foundation.
+fn walk(
+    terrain: &TerrainColliderGrid,
+    structures: &[ReplicatedStructure],
+    from: Vec3,
+    to: Vec2,
+    kind: EnemyKind,
+) -> Vec3 {
+    let (radius, height) = (kind.collider_radius(), kind.collider_height());
+    let parts = (from.xz().distance(to) / MAX_MONSTER_STEP).ceil().max(1.0);
+    let step = (to - from.xz()) / parts;
+    let mut at = from;
+    for _ in 0..parts as u32 {
+        let mut next = at.xz() + step;
+        terrain.resolve_static_circle_xz(&mut next.x, &mut next.y, radius, at.y + 0.35, at.y + height);
+        let ways = [next, Vec2::new(next.x, at.z), Vec2::new(at.x, next.y)];
+        let Some(open) = ways.into_iter().find(|way| {
+            let to = Vec3::new(way.x, at.y, way.y);
+            !structures.iter().any(|part| part.bars_monster(at, to, radius, height))
+        }) else {
+            break;
+        };
+        let reach = at.y + MONSTER_STEP_UP;
+        let floor = structures
+            .iter()
+            .filter_map(|part| part.top_walkable_y(open.x, open.y))
+            .filter(|&top| top <= reach)
+            .fold(terrain.ground_y(open.x, open.y), f32::max);
+        at = Vec3::new(open.x, floor, open.y);
+    }
+    at
 }
 
 impl ServerWorld {
@@ -54,12 +102,13 @@ impl ServerWorld {
     }
 
     pub(crate) fn step_enemies(&mut self, dt: f32, t: f32) {
-        let human_targets: Vec<(u16, Vec3)> = self
+        // With each player, the point of his body that a monster looks for.
+        let human_targets: Vec<(u16, Vec3, Vec3)> = self
             .players
             .values()
             // Monsters leave the downed alone.
             .filter(|p| !p.is_bot && p.hp > 0 && p.downed.is_none())
-            .map(|p| (p.player_id, p.pos))
+            .map(|p| (p.player_id, p.pos, hand_origin(p.pos, p.prone, p.crouch)))
             .collect();
         let mut player_damage: Vec<(u16, u16, MonsterRef)> = Vec::new();
 
@@ -77,6 +126,16 @@ impl ServerWorld {
                 }
                 if enemy.respawn_secs > 0.0 {
                     enemy.respawn_secs = (enemy.respawn_secs - dt).max(0.0);
+                    // [designed] It does not come back into a part of a base that was built
+                    // over its home, and waits.
+                    let (radius, height) = (enemy.kind.collider_radius(), enemy.kind.collider_height());
+                    let home = enemy.home_pos;
+                    if enemy.respawn_secs <= 0.0
+                        && !enemy.kind.is_airborne()
+                        && self.structures.iter().any(|part| part.in_monsters_way(home, radius, height))
+                    {
+                        enemy.respawn_secs = 1.0;
+                    }
                     if enemy.respawn_secs <= 0.0 {
                         enemy.hp = enemy.max_hp;
                         enemy.pos = enemy.home_pos;
@@ -112,11 +171,14 @@ impl ServerWorld {
 
             // Unity `SystemTankController::Update` step-on-tank hazard check (width=4m, length=7m).
             if enemy.kind == EnemyKind::BossTank {
-                for &(pid, ppos) in &human_targets {
+                let eye = enemy.pos + Vec3::Y * (enemy.kind.collider_height() * EYE_SHARE);
+                for &(pid, ppos, aim) in &human_targets {
                     let dx = (ppos.x - enemy.pos.x).abs();
                     let dz = (ppos.z - enemy.pos.z).abs();
                     let dy = ppos.y - enemy.pos.y;
-                    if dx < 2.2 && dz < 3.6 && (-0.5..=3.2).contains(&dy) && self.tick.is_multiple_of(12) {
+                    if dx < 2.2 && dz < 3.6 && (-0.5..=3.2).contains(&dy) && self.tick.is_multiple_of(12)
+                        && sees(&self.terrain, &self.structures, eye, aim)
+                    {
                         player_damage.push((pid, 8, enemy.cfg));
                     }
                 }
@@ -133,13 +195,20 @@ impl ServerWorld {
             };
             let boss_spec = combat_catalog.boss(enemy.cfg);
             let aggro_r = spec.defence_range;
-            let nearest = human_targets
+            let eye = enemy.pos + Vec3::Y * (enemy.kind.collider_height() * EYE_SHARE);
+            let mut near: Vec<_> = human_targets
                 .iter()
-                .filter_map(|&(pid, ppos)| {
+                .filter_map(|&(pid, ppos, aim)| {
                     let d = ppos.distance(enemy.pos);
-                    (d <= aggro_r).then_some((pid, ppos, d))
+                    (d <= aggro_r).then_some((pid, ppos, d, aim))
                 })
-                .min_by(|a, b| a.2.total_cmp(&b.2));
+                .collect();
+            near.sort_by(|a, b| a.2.total_cmp(&b.2));
+            // Looking costs more than measuring: the nearest that is seen is taken.
+            let nearest = near
+                .into_iter()
+                .find(|&(.., aim)| sees(&self.terrain, &self.structures, eye, aim))
+                .map(|(pid, ppos, d, _)| (pid, ppos, d));
 
             let home_dist = enemy.pos.distance(enemy.home_pos);
             let ai_state = spec.evaluate_state(
@@ -182,12 +251,10 @@ impl ServerWorld {
                 } else if dist > atk_r * 0.82 && spec.can_move {
                     let dir = to_p.normalize_or_zero();
                     let spd = spec.run_speed;
-                    enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(min_b.x, max_b.x);
-                    enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(min_b.y, max_b.y);
-                    enemy.pos.y = self.terrain.ground_y(enemy.pos.x, enemy.pos.z);
-                    enemy.is_moving = true;
+                    let to = (enemy.pos.xz() + dir * spd * dt).clamp(min_b, max_b);
+                    let stood = enemy.pos;
+                    enemy.pos = walk(&self.terrain, &self.structures, stood, to, enemy.kind);
+                    enemy.is_moving = enemy.pos != stood;
                 } else {
                     enemy.is_moving = false;
                 }
@@ -238,20 +305,15 @@ impl ServerWorld {
                     } else {
                         spec.walk_speed.max(spec.run_speed * 0.65)
                     };
-                    enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(min_b.x, max_b.x);
-                    enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(min_b.y, max_b.y);
-                    enemy.pos.y = if enemy.kind.is_airborne() {
-                        self.terrain
-                            .ground_y(enemy.pos.x, enemy.pos.z)
-                            .max(sea_y)
-                            + 24.0
+                    let to = (enemy.pos.xz() + dir * spd * dt).clamp(min_b, max_b);
+                    let stood = enemy.pos;
+                    enemy.pos = if enemy.kind.is_airborne() {
+                        Vec3::new(to.x, self.terrain.ground_y(to.x, to.y).max(sea_y) + 24.0, to.y)
                     } else {
-                        self.terrain.ground_y(enemy.pos.x, enemy.pos.z)
+                        walk(&self.terrain, &self.structures, stood, to, enemy.kind)
                     };
                     enemy.yaw = dir.x.atan2(dir.y);
-                    enemy.is_moving = true;
+                    enemy.is_moving = enemy.pos != stood;
                 }
             } else {
                 let (orbit_r, rate) = patrol_circle(enemy.kind, spec);
@@ -263,20 +325,15 @@ impl ServerWorld {
                 if dist_t > 0.25 && spec.can_move {
                     let dir = to_t / dist_t;
                     let spd = spec.patrol_speed;
-                    enemy.pos.x = (enemy.pos.x + dir.x * spd * dt)
-                        .clamp(min_b.x, max_b.x);
-                    enemy.pos.z = (enemy.pos.z + dir.y * spd * dt)
-                        .clamp(min_b.y, max_b.y);
-                    enemy.pos.y = if enemy.kind.is_airborne() {
-                        self.terrain
-                            .ground_y(enemy.pos.x, enemy.pos.z)
-                            .max(sea_y)
-                            + 24.0
+                    let to = (enemy.pos.xz() + dir * spd * dt).clamp(min_b, max_b);
+                    let stood = enemy.pos;
+                    enemy.pos = if enemy.kind.is_airborne() {
+                        Vec3::new(to.x, self.terrain.ground_y(to.x, to.y).max(sea_y) + 24.0, to.y)
                     } else {
-                        self.terrain.ground_y(enemy.pos.x, enemy.pos.z)
+                        walk(&self.terrain, &self.structures, stood, to, enemy.kind)
                     };
                     enemy.yaw = dir.x.atan2(dir.y);
-                    enemy.is_moving = true;
+                    enemy.is_moving = enemy.pos != stood;
                 } else {
                     enemy.is_moving = false;
                 }

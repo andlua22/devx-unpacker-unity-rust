@@ -3129,12 +3129,13 @@ impl ServerWorld {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world_physics::{BASE_SPOT, BEGINNER_ISLAND_MAP_ID};
+    use crate::world_physics::{BASE_SPOT, BEGINNER_ISLAND_MAP_ID, STEPS_FROM_CENTRE};
     use crate::monster_controller::monster_hp;
     use crate::sim::building::part_hp;
     use crate::sim::{DamageKind, DamageSource};
     use crate::sim::ids::{
         HELICOPTER_MONSTER_TABLE, MONSTER_TABLE, PORT_BOSS_MONSTER_TABLE, TANK_MONSTER_TABLE,
+        monster_ref,
     };
 
     fn accepted(kind: PacketKind) -> bool {
@@ -5214,7 +5215,9 @@ mod tests {
         let (mut world, _, pid) = world_with_player();
         let at = world.players[&pid].pos;
         // 1000 runs 5.9 m/s; it stands 10 m from the player.
-        lone_enemy(&mut world, EnemyKind::Infected, at + Vec3::X * 10.0, 240);
+        // On its ground, which rises that way.
+        let there = Vec3::new(at.x + 10.0, world.terrain.ground_y(at.x + 10.0, at.z), at.z);
+        lone_enemy(&mut world, EnemyKind::Infected, there, 240);
         world.step_enemies(0.1, 0.0);
         let moved = world.enemies[0].home_pos.xz().distance(world.enemies[0].pos.xz());
         assert!((moved - 0.59).abs() < 1e-3, "moved {moved}");
@@ -5228,6 +5231,136 @@ mod tests {
             assert_eq!(world.players[&pid].hp, hp, "{metres} m");
             assert_eq!(world.enemies[0].attack_cooldown, cooldown, "{metres} m");
         }
+    }
+
+    /// The flat world of `gatherer` with one monster of `kind` at `pos`, and the player's feet.
+    fn faced(kind: EnemyKind, offset: Vec3) -> (ServerWorld, u16, Vec3) {
+        let (mut world, _, pid) = gatherer();
+        let enemy = ReplicatedEnemy::spawn(&world.tables, 1, monster_ref(kind), GROUND + offset, 0.0).unwrap();
+        world.enemies = vec![enemy];
+        (world, pid, GROUND)
+    }
+
+    fn run_monsters(world: &mut ServerWorld, seconds: u32) {
+        for _ in 0..seconds * 30 {
+            world.step_enemies(1.0 / 30.0, 0.0);
+        }
+    }
+
+    #[test]
+    fn a_monster_behind_a_wall_does_not_attack() {
+        let cases = [
+            (BuildPieceKind::Wall, false, false),
+            (BuildPieceKind::WindowWall, false, false),
+            (BuildPieceKind::Door, false, false),
+            (BuildPieceKind::Door, true, true),
+            (BuildPieceKind::DoorFrame, false, true),
+        ];
+        for (kind, is_open, hit) in cases {
+            // 1000 reaches 2 m.
+            let (mut world, pid, at) = faced(EnemyKind::Infected, Vec3::Z * 1.8);
+            world.structures = vec![ReplicatedStructure { is_open, ..structure(1, pid, kind, 1, at + Vec3::Z * 0.9) }];
+            run_monsters(&mut world, 5);
+            assert_eq!(world.players[&pid].hp < 100, hit, "{kind:?} open {is_open}");
+            let enemy = &world.enemies[0];
+            if !hit {
+                assert!(!enemy.is_attacking && enemy.pos.z - at.z > 1.6, "{kind:?}: {}", enemy.pos - at);
+            }
+        }
+    }
+
+    #[test]
+    fn a_monster_does_not_walk_through_what_is_built() {
+        use BuildPieceKind::{Door, DoorFrame, Fence, TerritoryCabinet, Wall};
+        // A monster far from its home walks back to it, past the player's notice.
+        let walked = |kind: EnemyKind, part: BuildPieceKind, is_open: bool, offset: Vec3| {
+            let (mut world, pid, at) = faced(kind, Vec3::Z * 6.0);
+            world.players.get_mut(&pid).unwrap().pos = at + Vec3::X * 200.0;
+            world.enemies[0].home_pos = at - Vec3::Z * 90.0;
+            world.structures = vec![ReplicatedStructure { is_open, ..structure(1, pid, part, 1, at + offset) }];
+            run_monsters(&mut world, 3);
+            world.enemies[0].pos.z - at.z
+        };
+        for (part, is_open, passes) in [(Wall, false, false), (Fence, false, false), (Door, false, false), (TerritoryCabinet, false, false), (Door, true, true), (DoorFrame, false, true)] {
+            let z = walked(EnemyKind::Infected, part, is_open, Vec3::ZERO);
+            assert_eq!(z < -1.0, passes, "{part:?} open {is_open}: {z}");
+            assert!(passes || z > 0.5, "{part:?}: {z}");
+        }
+        // The tank is wider than a doorway.
+        assert!(walked(EnemyKind::BossTank, DoorFrame, false, Vec3::ZERO) > 2.0);
+        // One that a wall was built into goes out on its own side and stays there.
+        let (mut world, pid, at) = faced(EnemyKind::Infected, Vec3::Z * 0.3);
+        world.players.get_mut(&pid).unwrap().pos = at - Vec3::Z * 1.0;
+        world.structures = vec![structure(1, pid, Wall, 1, at)];
+        run_monsters(&mut world, 3);
+        assert!(world.enemies[0].pos.z - at.z >= 0.3, "{}", world.enemies[0].pos - at);
+        assert_eq!(world.players[&pid].hp, 100);
+    }
+
+    #[test]
+    fn a_monster_gets_onto_a_foundation_by_its_steps_only() {
+        for with_steps in [false, true] {
+            let (mut world, pid, at) = faced(EnemyKind::Infected, Vec3::NEG_X * 9.0);
+            world.players.get_mut(&pid).unwrap().pos = at + Vec3::X * 200.0;
+            // The deck is 0.75 m over the ground, as one that a player put down.
+            let foundation = structure(1, pid, BuildPieceKind::Foundation, 1, at - Vec3::Y * 1.25);
+            let mut steps = structure(2, pid, BuildPieceKind::Ramp, 1, foundation.pos - Vec3::X * STEPS_FROM_CENTRE);
+            steps.rot_steps = 3;
+            world.structures = if with_steps { vec![foundation, steps] } else { vec![foundation] };
+            world.enemies[0].home_pos = at + Vec3::X * 90.0;
+            let mut highest = 0.0_f32;
+            let mut farthest = f32::MIN;
+            for _ in 0..90 {
+                world.step_enemies(1.0 / 30.0, 0.0);
+                let pos = world.enemies[0].pos;
+                highest = highest.max(pos.y - at.y);
+                farthest = farthest.max(pos.x - at.x);
+            }
+            if with_steps {
+                assert!((highest - 0.75).abs() < 0.01 && farthest > 1.0, "{highest} {farthest}");
+            } else {
+                assert!(farthest < -2.4, "{farthest}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_monster_does_not_come_back_inside_a_base() {
+        let (mut world, pid, at) = faced(EnemyKind::Infected, Vec3::ZERO);
+        world.players.get_mut(&pid).unwrap().pos = at + Vec3::X * 200.0;
+        (world.enemies[0].hp, world.enemies[0].respawn_secs) = (0, 0.1);
+        world.structures = vec![structure(1, pid, BuildPieceKind::Foundation, 1, at - Vec3::Y * 1.25)];
+        run_monsters(&mut world, 3);
+        assert_eq!(world.enemies[0].hp, 0);
+        world.structures.clear();
+        run_monsters(&mut world, 3);
+        assert_eq!(world.enemies[0].hp, world.enemies[0].max_hp);
+    }
+
+    #[test]
+    fn the_server_says_that_a_device_cannot_run_into_a_wall() {
+        use crate::net::protocol::{NOTICE_CANNOT_PLACE, OP_PLACE_BUILD};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        let centre = at + Vec3::new(0.0, -2.0, 5.0);
+        let deck = centre + Vec3::Y * 2.0;
+        world.structures = vec![
+            structure(901, pid, BuildPieceKind::Foundation, 1, centre),
+            structure(902, pid, BuildPieceKind::Wall, 1, deck + Vec3::Z * 2.0),
+        ];
+        let (item, num) = crate::sim::building::place_cost(&world.tables, BuildPieceKind::Furnace, 1).unwrap();
+        set_items(&mut world, pid, item, num);
+        let place = |world: &mut ServerWorld, pos: Vec3| {
+            world.pending_notices.clear();
+            let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: part_id(BuildPieceKind::Furnace, 1), pos: pos.to_array() };
+            world.apply_world_request(&address, request);
+            world.structures.len()
+        };
+        // The furnace is 0.85 m deep each way, the wall 0.24 m.
+        assert_eq!(place(&mut world, deck + Vec3::Z * 1.2), 2);
+        assert_eq!(world.pending_notices, [(pid, NOTICE_CANNOT_PLACE, 0)]);
+        assert_eq!(held(&world, pid, item), num);
+        assert_eq!(place(&mut world, deck + Vec3::Z * 0.9), 3);
     }
 
     #[test]
