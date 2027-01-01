@@ -444,6 +444,9 @@ mod tests {
         assert!(!world.players.contains_key(&pid));
 
         let (address, pid) = join(&mut world, 31070);
+        // He comes back dead, and asks to stand up.
+        assert!(world.players[&pid].is_dead());
+        world.op_rebirth(pid, 0);
         world.players.get_mut(&pid).unwrap().pos = world.players[&other].pos;
         world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(54003, 1)]);
         let _ = address;

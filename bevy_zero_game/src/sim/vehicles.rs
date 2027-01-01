@@ -227,7 +227,7 @@ impl ServerWorld {
         // Nor anybody, standing or lying, nor a part of a base, nor another vehicle.
         let turned = (turn * half).abs().max((turn * half.with_x(-half.x)).abs());
         let (min, max) = (pos - turned.with_y(-0.3), pos + turned.with_y(half.y * 2.0));
-        let players = self.players.values().map(|player| player.pos);
+        let players = self.players.values().filter(|player| !player.is_dead()).map(|player| player.pos);
         let somebody = players.chain(self.bodies.values().map(|body| body.pos)).any(|feet| {
             let near = feet.clamp(min, max);
             (feet.y - near.y).abs() < 1.8 && feet.xz().distance(near.xz()) < PLAYER_RADIUS

@@ -143,7 +143,7 @@ pub struct SavedQuest {
 
 /// What a player keeps beside the bag, the craft queue and the learned drawings. The steps that
 /// bring these features fill them.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct SavedPlayerState {
     /// One item id per equipment slot, 0 = empty.
@@ -156,6 +156,28 @@ pub struct SavedPlayerState {
     pub quest: SavedQuest,
     /// Hunger and thirst; `None` in a save made before they were kept.
     pub needs: Option<[u16; 2]>,
+    /// Set while the player is dead and has not yet chosen where to come back.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub death: Option<SavedDeath>,
+}
+
+/// A death the player has not come back from: where the body lies and what he is told.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedDeath {
+    pub map_id: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    /// The cause, as `NetDeathInfo` words it.
+    pub killer_kind: u8,
+    pub killer_name: String,
+    pub weapon_item: i32,
+    pub body_part: u8,
+    /// (item id, count) that left the bag.
+    pub lost: Vec<(i32, i32)>,
+    /// Seconds of play until the server brings him back at a random place.
+    pub secs_left: f32,
 }
 
 /// A vehicle the player set out.

@@ -88,8 +88,9 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// structures and vehicles. 12 sends the destroyed nodes in pages, for the trees of the maps. 13
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
-/// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535.
-pub const PROTOCOL_VERSION: u16 = 23;
+/// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535. 24 keeps
+/// a dead player dead until he chooses where to come back.
+pub const PROTOCOL_VERSION: u16 = 24;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -395,6 +396,8 @@ pub const OP_ROLL: u8 = 33;
 pub const OP_SELF_RESCUE: u8 = 34;
 /// Stand up the downed player `target_id`.
 pub const OP_RESCUE: u8 = 35;
+/// A dead player comes back: `target_id` is the bag or bed, or 0 for a random place.
+pub const OP_REBIRTH: u8 = 36;
 /// `NetProgress::use_item` while a rescue runs, for the rescuer and the rescued.
 pub const USE_RESCUE: i32 = -1;
 
@@ -585,6 +588,8 @@ pub struct NetProgress {
     pub use_total_ms: u16,
     pub downed_left_ms: u16,
     pub roll_cooldown_ms: u16,
+    /// While dead, the time until the server brings him back at random; 0 when alive.
+    pub dead_left_ms: u16,
     /// `u16::MAX` = none on this map.
     pub next_airdrop_secs: u16,
     pub next_heli_secs: u16,
@@ -610,6 +615,7 @@ impl Default for NetProgress {
             use_total_ms: 0,
             downed_left_ms: 0,
             roll_cooldown_ms: 0,
+            dead_left_ms: 0,
             next_airdrop_secs: u16::MAX,
             next_heli_secs: u16::MAX,
             worn: Vec::new(),
@@ -639,9 +645,11 @@ pub const KILLER_DROWNED: u8 = 5;
 pub const KILLER_STARVED: u8 = 6;
 pub const KILLER_PARCHED: u8 = 7;
 pub const KILLER_WRECK: u8 = 8;
+/// Blown up by another's explosive.
+pub const KILLER_BLAST: u8 = 9;
 
 /// What the victim is told; the lost rows come in pages of [`MAX_DEATH_ROWS`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct NetDeathInfo {
     pub killer_kind: u8,
     pub killer_name: String,
@@ -1549,6 +1557,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 progress.use_total_ms,
                 progress.downed_left_ms,
                 progress.roll_cooldown_ms,
+                progress.dead_left_ms,
                 progress.next_airdrop_secs,
                 progress.next_heli_secs,
             ] {
@@ -2330,6 +2339,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
             progress.use_total_ms = read_u16(&mut cur)?;
             progress.downed_left_ms = read_u16(&mut cur)?;
             progress.roll_cooldown_ms = read_u16(&mut cur)?;
+            progress.dead_left_ms = read_u16(&mut cur)?;
             progress.next_airdrop_secs = read_u16(&mut cur)?;
             progress.next_heli_secs = read_u16(&mut cur)?;
             progress.worn = read_list(&mut cur, MAX_SYNC_WORN, "worn item", |cur| {
@@ -3042,6 +3052,7 @@ mod tests {
                 use_total_ms: 8000,
                 downed_left_ms: 2,
                 roll_cooldown_ms: 3,
+                dead_left_ms: 60_000,
                 next_airdrop_secs: 4,
                 next_heli_secs: 5,
                 worn: vec![NetWornItem { item_id: i32::MAX, left: u16::MAX }; MAX_SYNC_WORN],
@@ -3314,7 +3325,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v23, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v24, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

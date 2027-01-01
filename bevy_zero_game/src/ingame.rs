@@ -1139,6 +1139,7 @@ fn handle_ingame_hotkeys_and_actions(
         ctx.survival.heat = progress.heat;
         let (item, left, total) = (progress.use_item, f32::from(progress.use_left_ms) / 1000.0, f32::from(progress.use_total_ms) / 1000.0);
         ctx.survival.downed_secs = f32::from(progress.downed_left_ms) / 1000.0;
+        ctx.survival.dead_secs = f32::from(progress.dead_left_ms) / 1000.0;
         ctx.survival.roll_cooldown = f32::from(progress.roll_cooldown_ms) / 1000.0;
         follow_item_use(&mut ctx, item, left, total);
         let (cooldown, ..) = crate::sim::roll::roll_numbers(&GameTables::shared());

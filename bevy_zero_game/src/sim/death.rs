@@ -1,16 +1,18 @@
-//! A death: what the body leaves, and where the player comes back.
+//! A death: what the body leaves, and what the player is told. The way back is in
+//! [`crate::sim::rebirth`].
 
 use bevy::prelude::*;
 
 use crate::bag_mgr::STARTER_HAND_ITEMS;
-use crate::config::SavedDeathBox;
+use crate::config::{SavedDeath, SavedDeathBox};
 use crate::crafting::{CraftCatalog, ItemInventory};
 use crate::net::protocol::{
-    KILLER_DROWNED, KILLER_FALL, KILLER_MONSTER, KILLER_PARCHED, KILLER_PLAYER, KILLER_SELF, KILLER_STARVED,
-    KILLER_WRECK, NetDeathInfo, NetItemRow, NetKill,
+    KILLER_BLAST, KILLER_DROWNED, KILLER_FALL, KILLER_MONSTER, KILLER_PARCHED, KILLER_PLAYER, KILLER_SELF,
+    KILLER_STARVED, KILLER_WRECK, NetDeathInfo, NetItemRow, NetKill,
 };
-use crate::net::transport::ServerWorld;
+use crate::net::transport::{ServerPlayer, ServerWorld};
 use crate::sim::loot::{DEATH_BOX_SECS, MAX_DEATH_BOXES, piles};
+use crate::sim::rebirth::AUTO_REBIRTH_SECS;
 use crate::sim::{DamageKind, DamageSource, MAX_RESPAWN_RADIUS};
 
 /// What a saved death box may hold at most.
@@ -33,21 +35,22 @@ pub(crate) fn lost_items(catalog: &CraftCatalog, inventory: &ItemInventory, equi
 }
 
 impl ServerWorld {
-    /// The death of a player whose health is gone: the bag is left in a box at the body, and
-    /// the player comes back near the map's spawn.
+    /// The death of a player whose health is gone: the bag is left in a box at the body. He
+    /// then stays dead until he chooses where to come back; a bot comes back at once.
     pub(crate) fn kill_player(&mut self, source: DamageSource, victim_id: u16) {
+        if self.players.get(&victim_id).is_none_or(ServerPlayer::is_dead) {
+            return;
+        }
         for vehicle in &mut self.vehicles {
             if vehicle.driver_id == victim_id {
                 vehicle.driver_id = 0;
             }
         }
-        let told = self.death_info(source, victim_id);
-        let lost = self.drop_bag(victim_id);
-        if let Some((mut info, kill)) = told {
-            info.lost = lost.into_iter().map(|(item_id, amount)| NetItemRow { item_id, amount, wear: 0 }).collect();
-            self.pending_deaths.push((victim_id, info));
-            self.pending_kills.push(kill);
-        }
+        let Some((mut death, kill)) = self.death_of(source, victim_id) else {
+            return;
+        };
+        death.lost = self.drop_bag(victim_id);
+        self.pending_kills.push(kill);
         let Some(victim) = self.players.get_mut(&victim_id) else {
             return;
         };
@@ -55,10 +58,40 @@ impl ServerWorld {
         victim.gun_magazines.clear();
         victim.shots.clear();
         (victim.reloading, victim.reload_timer) = (false, 0.0);
-        let max_hp = victim.max_hp;
         // [designed] A wreck leaves the velocity, as the body is thrown with it.
         let reset_velocity = source.kind != DamageKind::Wreck;
-        self.respawn(victim_id, MAX_RESPAWN_RADIUS, max_hp, reset_velocity, true);
+        if victim.is_bot {
+            let max_hp = victim.max_hp;
+            self.respawn(victim_id, MAX_RESPAWN_RADIUS, max_hp, reset_velocity, true);
+            return;
+        }
+        if reset_velocity {
+            victim.velocity = Vec3::ZERO;
+        }
+        victim.kept.death = Some(death);
+        victim.lie_dead();
+        self.tell_death(victim_id);
+        self.world_rev = self.world_rev.wrapping_add(1);
+    }
+
+    /// Sends `pid`, if he is dead, what he is told of it.
+    pub(crate) fn tell_death(&mut self, pid: u16) {
+        let Some(death) = self.players.get(&pid).and_then(|player| player.kept.death.as_ref()) else {
+            return;
+        };
+        let info = NetDeathInfo {
+            killer_kind: death.killer_kind,
+            killer_name: death.killer_name.clone(),
+            // No level is known to the battle server.
+            level: 0,
+            weapon_item: death.weapon_item,
+            body_part: death.body_part,
+            page: 0,
+            pages: 1,
+            lost: death.lost.iter().map(|&(item_id, amount)| NetItemRow { item_id, amount, wear: 0 }).collect(),
+            respawns: Vec::new(),
+        };
+        self.pending_deaths.push((pid, info));
     }
 
     /// The death boxes of `account` on this map, as its save keeps them.
@@ -103,9 +136,9 @@ impl ServerWorld {
         }
     }
 
-    /// Who or what killed `victim_id`: what the victim is told, without the lost rows, and
-    /// the line of the kill feed. Read before the body is moved.
-    fn death_info(&self, source: DamageSource, victim_id: u16) -> Option<(NetDeathInfo, NetKill)> {
+    /// Who or what killed `victim_id`, without the lost rows, and the line of the kill feed.
+    /// Read before the body is moved.
+    fn death_of(&self, source: DamageSource, victim_id: u16) -> Option<(SavedDeath, NetKill)> {
         let victim = self.players.get(&victim_id)?;
         let other = (source.attacker != victim_id).then(|| self.players.get(&source.attacker)).flatten();
         let (killer_kind, killer_name) = match source.kind {
@@ -118,36 +151,38 @@ impl ServerWorld {
                 let name = source.monster.map_or_else(String::new, |monster| self.tables.monster_name(monster));
                 (KILLER_MONSTER, name)
             }
-            _ => match other {
+            kind => match other {
+                Some(other) if kind == DamageKind::Blast => (KILLER_BLAST, other.role_name.clone()),
                 Some(other) => (KILLER_PLAYER, other.role_name.clone()),
                 None if source.attacker == victim_id => (KILLER_SELF, String::new()),
                 // One who has left since he downed the victim.
                 None => (0, String::new()),
             },
         };
-        let weapon_item = if killer_kind == KILLER_PLAYER { source.weapon } else { 0 };
+        let by_a_player = matches!(killer_kind, KILLER_PLAYER | KILLER_BLAST);
+        let weapon_item = if by_a_player { source.weapon } else { 0 };
         let kill = NetKill {
             killer: killer_name.clone(),
             victim: victim.role_name.clone(),
             weapon_item: match killer_kind {
-                KILLER_PLAYER => weapon_item,
                 KILLER_MONSTER => 0,
+                _ if by_a_player => weapon_item,
                 kind => -i32::from(kind),
             },
         };
-        let info = NetDeathInfo {
+        let death = SavedDeath {
+            map_id: self.terrain.map_id,
+            x: victim.pos.x,
+            y: victim.pos.y,
+            z: victim.pos.z,
             killer_kind,
             killer_name,
-            // No level is known to the battle server.
-            level: 0,
             weapon_item,
             body_part: source.body_part.map_or(0, |part| part as u8 + 1),
-            page: 0,
-            pages: 1,
             lost: Vec::new(),
-            respawns: Vec::new(),
+            secs_left: AUTO_REBIRTH_SECS,
         };
-        Some((info, kill))
+        Some((death, kill))
     }
 
     /// Moves what a death loses from the bag of `pid` into a death box where the body lies,
@@ -227,8 +262,7 @@ mod tests {
         let left: Vec<(i32, i32)> = world.players[&pid].inventory.counts().iter().map(|(&id, &num)| (id, num)).collect();
         assert_eq!(left, [(51011, 1), (51015, 1), (52001, 1), (STARTER_HIDE_HELMET_ID, 1), (55001, 1)]);
         assert_eq!(world.players[&pid].kept.safe_box[0].amount, 1);
-        assert_eq!(world.players[&pid].hp, world.players[&pid].max_hp);
-        assert_eq!(world.players[&pid].hunger, world.combat_consts.needs.hunger_start);
+        assert_eq!(world.players[&pid].hp, 0);
 
         // The box holds exactly what left the bag.
         assert_eq!(world.loot_drops.len(), 1);
@@ -240,8 +274,11 @@ mod tests {
         }
         assert!(drop.pos.xz().distance(at.xz()) < 0.1);
 
-        // Walking back and taking it gives the bag back.
+        // Coming back, walking there and taking it gives the bag back.
         let id = u32::from(drop.id);
+        world.op_rebirth(pid, 0);
+        assert_eq!(world.players[&pid].hp, world.players[&pid].max_hp);
+        assert_eq!(world.players[&pid].hunger, world.combat_consts.needs.hunger_start);
         world.players.get_mut(&pid).unwrap().pos = world.loot_drops[0].pos;
         world.take_from_container(&address, ContainerKind::Drop, id, 0, 0);
         assert!(world.loot_drops.is_empty());
@@ -259,6 +296,7 @@ mod tests {
             assert!(player.spend(&[(STONE_AXE_ID, 1)]));
             let told = world.world_rev;
             world.kill_player(DamageSource::new(DamageKind::Fall, pid), pid);
+            world.op_rebirth(pid, 0);
             assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
             // His client takes a bag only under a newer revision, with or without a box.
             assert_ne!(world.world_rev, told);
@@ -267,6 +305,7 @@ mod tests {
         world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(STONE_AXE_ID, 1)]);
         world.loot_drops.clear();
         kill(&mut world, pid);
+        world.op_rebirth(pid, 0);
         assert_eq!(held(&world, pid, STONE_AXE_ID), 1);
         let boxed: i32 = world.loot_drops[0].stacks.iter().filter(|stack| stack.0 == STONE_AXE_ID).map(|stack| stack.1).sum();
         assert_eq!(boxed, 1);
@@ -328,6 +367,7 @@ mod tests {
         for _ in 0..MAX_DEATH_BOXES + 3 {
             world.players.get_mut(&pid).unwrap().grant(&world.craft_catalog, &[(STONE_ITEM_ID, 1)]);
             kill(&mut world, pid);
+            world.op_rebirth(pid, 0);
         }
         assert_eq!(world.loot_drops.iter().filter(|drop| drop.kind == LootDropKind::DeathBox).count(), MAX_DEATH_BOXES);
     }

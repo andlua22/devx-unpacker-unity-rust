@@ -180,6 +180,8 @@ pub struct SurvivalSessionState {
     pub rolling: bool,
     /// While downed, the seconds left.
     pub downed_secs: f32,
+    /// While dead, the seconds until the server brings him back at random.
+    pub dead_secs: f32,
     /// The downed player in reach, whom the interact key stands up.
     pub rescue_target: Option<u16>,
     /// The skill button was pressed.
@@ -271,6 +273,7 @@ impl Default for SurvivalSessionState {
             aimed_body_id: None,
             pick: PickList::default(),
             downed_secs: 0.0,
+            dead_secs: 0.0,
             rescue_target: None,
             aimed_vehicle_id: None,
             near_vehicle_id: None,
@@ -457,7 +460,7 @@ impl SurvivalSessionState {
     }
 
     pub fn active_item(&self) -> HotbarItem {
-        if self.driving_vehicle_id != 0 || self.downed_secs > 0.0 { return HotbarItem::Empty; }
+        if self.driving_vehicle_id != 0 || self.downed_secs > 0.0 || self.dead_secs > 0.0 { return HotbarItem::Empty; }
         if self.in_water {
             return match self.quick_slot_items.get(self.active_slot).copied().flatten() {
                 Some(crate::weapons::HARPOON_ID) => HotbarItem::Firearm(crate::weapons::HARPOON_ID),

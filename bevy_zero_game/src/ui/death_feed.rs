@@ -1,5 +1,4 @@
-//! How the player died, over the middle of the screen, and a kill feed for everyone. [designed] until the
-//! original's `DeathPanel`; the sentences are those of `cfg.Strings` where it has one.
+//! A kill feed for everyone, [designed]. The dead player's own death is on `DeathPanel`.
 
 use bevy::picking::Pickable;
 use bevy::prelude::*;
@@ -7,14 +6,12 @@ use bevy::text::{FontSize, FontSource};
 
 use crate::config::{GameConfigs, LocalizationDb};
 use crate::net::protocol::{
-    KILLER_DROWNED, KILLER_FALL, KILLER_MONSTER, KILLER_PARCHED, KILLER_PLAYER, KILLER_SELF, KILLER_STARVED,
-    KILLER_WRECK, NetDeathInfo, NetKill,
+    KILLER_DROWNED, KILLER_FALL, KILLER_PARCHED, KILLER_SELF, KILLER_STARVED, KILLER_WRECK, NetKill,
 };
 use crate::net::transport::NetClientState;
 use crate::states::AppState;
 
-/// How long the death line and a line of the feed stay, and how many lines stay at once.
-const DEATH_SECS: f32 = 8.0;
+/// How long a line of the feed stays, and how many lines stay at once.
 const FEED_SECS: f32 = 6.0;
 const FEED_LINES: usize = 4;
 
@@ -23,11 +20,6 @@ struct FeedColumn;
 
 #[derive(Component)]
 struct FeedLine {
-    left: f32,
-}
-
-#[derive(Component)]
-struct Banner {
     left: f32,
 }
 
@@ -52,31 +44,12 @@ pub struct DeathFeedPlugin;
 
 impl Plugin for DeathFeedPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, show_deaths.run_if(in_state(AppState::InGame)));
+        app.add_systems(Update, show_kills.run_if(in_state(AppState::InGame)));
     }
 }
 
 fn weapon_name(item_id: i32, configs: &GameConfigs, l10n: &LocalizationDb) -> String {
     crate::builder_manager::item_name(item_id, configs, l10n)
-}
-
-/// What the victim reads.
-fn death_line(info: &NetDeathInfo, configs: &GameConfigs, l10n: &LocalizationDb) -> String {
-    let string = |id: i32, args: &[&str]| configs.get_string(l10n, id, args);
-    let killer = l10n.tr(&info.killer_name).to_string();
-    match info.killer_kind {
-        // `cfg.Strings` 224 "punched to death by {0}" and 221 "killed by {0} with a {1}".
-        KILLER_PLAYER if info.weapon_item == 0 => string(224, &[&killer]),
-        KILLER_PLAYER => string(221, &[&killer, &weapon_name(info.weapon_item, configs, l10n)]),
-        KILLER_MONSTER => format!("You were killed by {killer}"),
-        KILLER_SELF => string(222, &[]),
-        KILLER_FALL => string(223, &[]),
-        KILLER_DROWNED => string(225, &[]),
-        KILLER_STARVED => "You starved to death".to_owned(),
-        KILLER_PARCHED => "You died of thirst".to_owned(),
-        KILLER_WRECK => string(593, &[]),
-        _ => string(288, &[]),
-    }
 }
 
 /// One line of the feed.
@@ -102,42 +75,14 @@ fn feed_line(kill: &NetKill, configs: &GameConfigs, l10n: &LocalizationDb) -> St
     }
 }
 
-fn show_deaths(
+fn show_kills(
     mut commands: Commands,
     time: Res<Time>,
     mut client: ResMut<NetClientState>,
     configs: Res<GameConfigs>,
     l10n: Res<LocalizationDb>,
-    (column, mut banners, mut lines): (FeedColumns, Query<(Entity, &mut Banner)>, Query<&mut FeedLine>),
+    (column, mut lines): (FeedColumns, Query<&mut FeedLine>),
 ) {
-    for (banner, mut shown) in &mut banners {
-        shown.left -= time.delta_secs();
-        if shown.left <= 0.0 {
-            commands.entity(banner).despawn();
-        }
-    }
-    if let Some(info) = client.death.take() {
-        for (banner, _) in &banners {
-            commands.entity(banner).despawn();
-        }
-        commands
-            .spawn((
-                Banner { left: DEATH_SECS },
-                DespawnOnExit(AppState::InGame),
-                Pickable::IGNORE,
-                GlobalZIndex(20),
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Percent(100.0),
-                    top: Val::Percent(24.0),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ))
-            .with_children(|banner| {
-                banner.spawn(text_box(death_line(&info, &configs, &l10n), 26.0));
-            });
-    }
     let Ok((column, children)) = column.single() else {
         commands.spawn((
             FeedColumn,

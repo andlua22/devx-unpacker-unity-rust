@@ -284,8 +284,6 @@ pub struct ServerWorld {
     pub(crate) bodies: BTreeMap<u16, Body>,
     pub(crate) offline_bodies: bool,
     pub(crate) body_loot_secs: f32,
-    /// What to tell an account that was killed in its sleep, when it comes back.
-    pub(crate) died_asleep: HashMap<String, NetDeathInfo>,
     /// Players who woke in their bodies and keep the health they had.
     woken: HashSet<u16>,
     /// The shortest and longest time before a broken box stands again.
@@ -406,7 +404,6 @@ impl ServerWorld {
             bodies: BTreeMap::new(),
             offline_bodies: body_settings().0,
             body_loot_secs: body_settings().1,
-            died_asleep: HashMap::new(),
             woken: HashSet::new(),
             node_respawn_secs: node_respawn_setting(),
             vehicles,
@@ -504,7 +501,7 @@ impl ServerWorld {
 
     pub fn gm_heal_local_players(&mut self) {
         for p in self.players.values_mut() {
-            if !p.is_bot {
+            if !p.is_bot && !p.is_dead() {
                 p.hp = p.max_hp;
             }
         }
@@ -516,7 +513,7 @@ impl ServerWorld {
 
     pub fn gm_self_ko_local_players(&mut self) {
         for p in self.players.values_mut() {
-            if !p.is_bot {
+            if !p.is_bot && !p.is_dead() {
                 p.hp = 1;
             }
         }
@@ -657,10 +654,6 @@ impl ServerWorld {
             None => (self.allocate_player_id().ok_or("server_full_100")?, None),
         };
         let spawn = body.as_ref().map_or_else(|| spawn_ring_pos(&self.terrain, player_id), |body| body.pos);
-        if let Some(info) = self.died_asleep.remove(&account_name) {
-            self.pending_deaths.push((player_id, info));
-        }
-
         let saved = self.saved_players.remove(&account_name).unwrap_or_else(|| SavedPlayer {
             inventory: initial_inventory(&self.craft_catalog),
             craft_queue: CraftQueue::default(),
@@ -751,6 +744,7 @@ impl ServerWorld {
             player.restore_kept(saved.kept);
         }
         self.addr_to_id.insert(addr, player_id);
+        self.settle_death(player_id);
         Ok(player_id)
     }
 
@@ -799,9 +793,8 @@ impl ServerWorld {
             self.base_owner = None;
             self.plants_elsewhere.clear();
             self.plants.clear();
-            // Bodies and what they are to be told belong to the map they lie on.
+            // Bodies belong to the map they lie on.
             self.bodies.clear();
-            self.died_asleep.clear();
             self.turret_cooldowns.clear();
             self.generator_fuels.clear();
             self.generator_active.clear();
@@ -811,6 +804,9 @@ impl ServerWorld {
                 p.pos = spawn_ring_pos(&self.terrain, p.player_id);
                 p.velocity = Vec3::ZERO;
                 p.grounded = true;
+            }
+            for pid in self.players.keys().copied().collect::<Vec<_>>() {
+                self.settle_death(pid);
             }
             self.world_rev = self.world_rev.wrapping_add(1);
         }
@@ -848,7 +844,11 @@ impl ServerWorld {
             p.ticket_id = dto.ticket_id;
             let scaled_max_hp = max_hp_for_physique(dto.talent_physique_lv);
             p.max_hp = scaled_max_hp;
-            p.hp = if self.woken.contains(&player_id) { p.hp.min(scaled_max_hp) } else { scaled_max_hp };
+            p.hp = match () {
+                () if p.is_dead() => 0,
+                () if self.woken.contains(&player_id) => p.hp.min(scaled_max_hp),
+                () => scaled_max_hp,
+            };
         }
         self.active_handoffs.insert(player_id, dto);
         self.world_rev = self.world_rev.wrapping_add(1);
@@ -928,7 +928,8 @@ impl ServerWorld {
         let mut near: Vec<(f32, &ServerPlayer)> = self
             .players
             .values()
-            .filter(|peer| peer.player_id != viewer_id)
+            // Nobody reads the name and health of the dead.
+            .filter(|peer| peer.player_id != viewer_id && !peer.is_dead())
             .map(|peer| (peer.pos.distance_squared(viewer.pos), peer))
             .filter(|&(distance, _)| distance <= PEER_INFO_RADIUS * PEER_INFO_RADIUS)
             .collect();
@@ -981,6 +982,9 @@ impl ServerWorld {
         };
         if player.downed.is_some() {
             return result(false, "You are down".to_owned());
+        }
+        if player.is_dead() {
+            return result(false, "You are dead".to_owned());
         }
         let request = CraftRequest {
             drawing_id,
@@ -1141,6 +1145,10 @@ impl ServerWorld {
         let Some(p) = self.players.get_mut(&id) else {
             return;
         };
+        if p.is_dead() {
+            p.last_heard_tick = self.tick;
+            return;
+        }
         // One who is down only crawls.
         let (buttons, held_item_id) = if p.downed.is_some() { (BTN_PRONE, 0) } else { (buttons, held_item_id) };
         // Jumping and lying down or getting up end a use [observed ARM64 `UseItemState`].
@@ -1597,6 +1605,8 @@ impl ServerWorld {
                     downed_left_ms: viewer.downed.map_or(0, |downed| (downed.left.max(0.0) * 10.0).ceil() as u16 * 100),
                     // In tenths, so that it is not sent anew each tick.
                     roll_cooldown_ms: (viewer.roll.cooldown * 10.0).ceil() as u16 * 100,
+                    // In whole seconds, as above.
+                    dead_left_ms: viewer.kept.death.as_ref().map_or(0, |death| death.secs_left.clamp(1.0, 65.0).ceil() as u16 * 1000),
                     heat: viewer.vitals.heat,
                     next_airdrop_secs: self.next_airdrop_secs(),
                     next_heli_secs: self.next_heli_secs(),
@@ -3615,6 +3625,8 @@ mod tests {
         let player = world.players.get_mut(&pid).unwrap();
         (player.pos, player.vitals.lung, player.hunger, player.thirst) = (deep, 0.0, 12.0, 13.0);
         idle(&mut world, 9.0);
+        assert!(world.players[&pid].is_dead());
+        world.op_rebirth(pid, 0);
         let player = &world.players[&pid];
         assert_eq!((player.hp, player.vitals.lung, player.hunger, player.thirst), (100, 100.0, 100.0, 100.0));
     }
@@ -3931,11 +3943,12 @@ mod tests {
         assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, 0.35, 1.2)), 82);
         assert_eq!(victim_hp(&mut world, 0, Vec3::new(0.0, -0.95, 1.2)), 92);
         assert_eq!(world.players[&pid].ammo(), ammo);
-        // The knife's 120 brings him down; the next cut finishes him, and he is back with
-        // full health.
+        // The knife's 120 brings him down; the next cut finishes him.
         assert_eq!(victim_hp(&mut world, 2, Vec3::Z), crate::sim::downed::DOWNED_HP);
         swing(&mut world, 2, Vec3::new(0.0, -0.95, 1.2));
         assert!(world.players[&victim_id].downed.is_none());
+        assert!(world.players[&victim_id].is_dead());
+        world.op_rebirth(victim_id, 0);
         assert_eq!(world.players[&victim_id].hp, world.players[&victim_id].max_hp);
 
         world.battle_rules.pvp_enabled = false;
@@ -5256,17 +5269,6 @@ mod tests {
         assert_eq!(player.inventory.amount(item_id), num);
     }
 
-    /// Far enough round the ring that wrapping the angle by TAU moves the point by centimetres.
-    const HIGH_ID: u16 = 60_000;
-
-    fn assert_on_respawn_ring(world: &ServerWorld, pid: u16, radius: f32, angle: f32) {
-        let x = world.terrain.spawn_xz.x + angle.cos() * radius;
-        let z = world.terrain.spawn_xz.y + angle.sin() * radius;
-        let expected = Vec3::new(x, world.terrain.ground_y(x, z), z);
-        let pos = world.players[&pid].pos;
-        assert!(pos.distance(expected) < 0.01, "respawn at {pos:?}, expected {expected:?}");
-    }
-
     /// Dry ground above the sea level of an empty grid.
     const GROUND: Vec3 = Vec3::new(0.0, 20.0, 0.0);
 
@@ -5943,16 +5945,15 @@ mod tests {
         let mut both = [address, victim_address];
         both.sort();
         assert_eq!(fed, both);
-        // Told once.
+        // Not anew on the next tick; only once a second after.
         let again = world.step_and_build_snapshots(1.0 / 30.0);
         assert!(!again.iter().any(|(_, packet)| matches!(packet, PacketKind::DeathInfo(_))));
     }
 
     #[test]
-    fn a_player_kill_respawns_the_victim_28_metres_out() {
+    fn a_player_kill_leaves_the_victim_dead_where_he_fell() {
         let (mut world, address, pid) = world_with_player();
         let victim_address = "127.0.0.1:31043".parse().unwrap();
-        world.next_player_id = HIGH_ID;
         let victim_id = world
             .accept_or_reject_client(victim_address, "Account_B".to_owned())
             .unwrap();
@@ -5990,9 +5991,8 @@ mod tests {
         );
 
         let victim = &world.players[&victim_id];
-        assert_eq!((victim.hp, victim.velocity), (130, Vec3::ZERO));
-        let angle = (f32::from(victim_id) * 1.1) % std::f32::consts::TAU;
-        assert_on_respawn_ring(&world, victim_id, 28.0, angle);
+        assert!(victim.is_dead());
+        assert_eq!((victim.hp, victim.velocity, victim.pos), (0, Vec3::ZERO, victim_pos));
         assert_eq!(world.vehicles.iter().find(|v| v.id == car_id).unwrap().driver_id, 0);
         // The round that killed him is paid for, and the kill itself pays nothing.
         assert_eq!(held(&world, pid, WOOD_ITEM_ID), before[0]);
@@ -6001,10 +6001,9 @@ mod tests {
     }
 
     #[test]
-    fn a_monster_kill_respawns_the_player_as_any_death_does() {
+    fn a_monster_kill_is_a_death_as_any_other() {
         let (mut world, _, first) = world_with_player();
         world.players.remove(&first);
-        world.next_player_id = HIGH_ID;
         let pid = world
             .accept_or_reject_client("127.0.0.1:31043".parse().unwrap(), "Account_B".to_owned())
             .unwrap();
@@ -6020,8 +6019,8 @@ mod tests {
         world.step_enemies(1.0 / 30.0, 0.0);
 
         let player = &world.players[&pid];
-        assert_eq!((player.hp, player.velocity), (130, Vec3::ZERO));
-        assert_on_respawn_ring(&world, pid, 28.0, (f32::from(pid) * 1.1) % std::f32::consts::TAU);
+        assert!(player.is_dead());
+        assert_eq!((player.hp, player.velocity, player.pos), (0, Vec3::ZERO, player_pos));
         assert_eq!(world.vehicles[0].driver_id, 0);
     }
 
@@ -6029,7 +6028,6 @@ mod tests {
     fn a_destroyed_vehicle_takes_65_hp_from_its_driver() {
         let (mut world, _, pid) = world_with_player();
         let driver_address = "127.0.0.1:31043".parse().unwrap();
-        world.next_player_id = HIGH_ID;
         let driver_id = world
             .accept_or_reject_client(driver_address, "Account_B".to_owned())
             .unwrap();
@@ -6055,7 +6053,7 @@ mod tests {
         assert_eq!((effect.effect_id, effect.target_player_id), (39, pid));
         assert_eq!(world.pending_sounds.last().unwrap().sound_id, 274);
 
-        // A driver with 65 HP or less dies of it: full HP, 28 m out, velocity untouched.
+        // A driver with 65 HP or less dies of it, velocity untouched.
         world.vehicles[0].driver_id = driver_id;
         world.vehicles[0].hp = 4;
         let driver = world.players.get_mut(&driver_id).unwrap();
@@ -6064,9 +6062,8 @@ mod tests {
         driver.velocity = Vec3::new(1.0, 2.0, 3.0);
         hit(&mut world, 4);
         let driver = &world.players[&driver_id];
-        assert_eq!((driver.hp, driver.velocity), (130, Vec3::new(1.0, 2.0, 3.0)));
-        let angle = (f32::from(driver_id) * 1.1) % std::f32::consts::TAU;
-        assert_on_respawn_ring(&world, driver_id, 28.0, angle);
+        assert!(driver.is_dead());
+        assert_eq!((driver.hp, driver.velocity), (0, Vec3::new(1.0, 2.0, 3.0)));
     }
 
     #[test]

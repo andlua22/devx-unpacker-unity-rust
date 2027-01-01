@@ -433,12 +433,15 @@ impl ServerWorld {
         self.damage_player(Self::gun_source(pid, &shot, Some(zone)), victim_id, dmg);
     }
 
-    /// Takes `dmg` from a player; a kill leaves the bag behind and respawns the victim.
+    /// Takes `dmg` from a player; a kill leaves the bag behind.
     pub(crate) fn damage_player(&mut self, source: DamageSource, victim_id: u16, dmg: u16) {
         let Some(victim) = self.players.get_mut(&victim_id) else {
             self.damage_body(source, victim_id, dmg);
             return;
         };
+        if victim.is_dead() {
+            return;
+        }
         // [designed] These kill outright, a downed one too.
         let outright = matches!(source.kind, DamageKind::Fall | DamageKind::Drown | DamageKind::Needs | DamageKind::Wreck);
         let downed = victim.downed.is_some();

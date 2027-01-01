@@ -69,6 +69,12 @@ impl ServerWorld {
         if !self.players.contains_key(&pid) {
             return;
         }
+        // The dead can only come back, and keep their looks.
+        if self.players[&pid].is_dead()
+            && !matches!(op, protocol::OP_REBIRTH | OP_CHANGE_CAMERA_STATE | OP_SYNC_PLAYER_SEX)
+        {
+            return;
+        }
         // One who is down can only save himself or give up, and keep his own looks and sounds.
         if self.players[&pid].downed.is_some()
             && !matches!(
@@ -81,6 +87,7 @@ impl ServerWorld {
         match op {
             protocol::OP_SELF_RESCUE => self.op_self_rescue(pid, param_a),
             protocol::OP_RESCUE => self.op_rescue(pid, target_id as u16),
+            protocol::OP_REBIRTH => self.op_rebirth(pid, target_id),
             protocol::OP_MELEE_SWING => self.resolve_melee(pid, param_a, Vec3::from_array(pos)),
             protocol::OP_HARVEST_NODE => self.op_harvest_node(pid, target_id, pos),
             protocol::OP_HIT_PLAYER => self.op_hit_player(pid, target_id, pos),
@@ -138,6 +145,7 @@ impl ServerWorld {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
         self.step_downed(dt);
+        self.step_dead(dt);
         self.step_bodies(dt);
         self.step_uses(dt);
         self.step_rolls(dt);

@@ -501,7 +501,7 @@ impl ServerWorld {
     /// [designed] Whether `part` would stand into a player or a sleeper, whom its push could
     /// put through a wall.
     fn stands_into_somebody(&self, part: &ReplicatedStructure) -> bool {
-        let players = self.players.values().map(|player| player.pos);
+        let players = self.players.values().filter(|player| !player.is_dead()).map(|player| player.pos);
         players.chain(self.bodies.values().map(|body| body.pos)).any(|feet| part.pushes_player(feet))
     }
 
@@ -824,6 +824,9 @@ impl ServerWorld {
             }
         }
         kept.worn.retain(|worn| !account(worn.item_id));
+        if let Some(death) = &mut kept.death {
+            death.lost.retain(|&(item_id, _)| !account(item_id));
+        }
         kept
     }
 
@@ -878,6 +881,8 @@ impl ServerWorld {
                 player.craft_queue = save.craft_queue.clone();
                 player.craft_context.learned_drawings = learned_drawings;
                 player.restore_kept(kept);
+                let pid = player.player_id;
+                self.settle_death(pid);
             } else {
                 self.saved_players.insert(
                     owner.account_name.clone(),

@@ -1256,6 +1256,18 @@ mod tests {
                 worn: vec![SavedWornItem { item_id: 54001, left: 450 }],
                 quest: SavedQuest { group: 50901, counts: [1, 2, 0, 0] },
                 needs: Some([320, 45]),
+                death: Some(SavedDeath {
+                    map_id: 3,
+                    x: 1.5,
+                    y: 2.0,
+                    z: -3.25,
+                    killer_kind: 1,
+                    killer_name: "Hunter".to_owned(),
+                    weapon_item: 52001,
+                    body_part: 2,
+                    lost: vec![(50001, 120)],
+                    secs_left: 42.5,
+                }),
             },
             deployed_vehicles: vec![SavedVehicle { cfg_id: 86300, hp: 500, fuel: 12.5, map_id: 3, ..Default::default() }],
             ..Default::default()

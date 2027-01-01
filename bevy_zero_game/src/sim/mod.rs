@@ -14,6 +14,7 @@ pub(crate) mod ids;
 pub(crate) mod loot;
 pub(crate) mod monsters;
 pub(crate) mod planting;
+pub(crate) mod rebirth;
 pub(crate) mod roll;
 pub(crate) mod step;
 pub(crate) mod survival;
@@ -228,8 +229,8 @@ impl ServerPlayer {
 }
 
 impl ServerWorld {
-    /// Puts a killed player back `radius` metres from the map hub with `hp` health.
-    /// `wrap_angle` reduces the ring angle by TAU first; a monster kill does not.
+    /// Puts a bot that was killed back `radius` metres from the map hub with `hp` health.
+    /// `wrap_angle` reduces the ring angle by TAU first.
     pub(crate) fn respawn(
         &mut self,
         pid: u16,
@@ -238,6 +239,19 @@ impl ServerWorld {
         reset_velocity: bool,
         wrap_angle: bool,
     ) {
+        let hub = self.terrain.spawn_xz;
+        let mut angle = f32::from(pid) * 1.1;
+        if wrap_angle {
+            angle %= std::f32::consts::TAU;
+        }
+        let rx = hub.x + angle.cos() * radius;
+        let rz = hub.y + angle.sin() * radius;
+        let pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+        self.revive_at(pid, pos, hp, reset_velocity);
+    }
+
+    /// Stands a killed player up at `pos` with `hp` health.
+    pub(crate) fn revive_at(&mut self, pid: u16, pos: Vec3, hp: u16, reset_velocity: bool) {
         let Some(player) = self.players.get_mut(&pid) else {
             return;
         };
@@ -258,14 +272,8 @@ impl ServerWorld {
         if reset_velocity {
             player.velocity = Vec3::ZERO;
         }
-        let hub = self.terrain.spawn_xz;
-        let mut angle = f32::from(pid) * 1.1;
-        if wrap_angle {
-            angle %= std::f32::consts::TAU;
-        }
-        let rx = hub.x + angle.cos() * radius;
-        let rz = hub.y + angle.sin() * radius;
-        player.pos = Vec3::new(rx, self.terrain.ground_y(rx, rz), rz);
+        player.fall = None;
+        player.pos = pos;
     }
 
     /// Grants authoritative Battle XP and advances `battle_level` using `cfg.BattleLevelCfg.json`.

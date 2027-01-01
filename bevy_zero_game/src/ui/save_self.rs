@@ -1,10 +1,9 @@
 //! `BattleSaveSelfPanel`: what a downed player can do, with the pacemaker, the self-rescue
-//! defibrillator and giving up on its three buttons. The line under them and the keys 1, 2 and
-//! 3 are [designed].
+//! defibrillator and giving up on its three buttons. The keys 1, 2 and 3 are [designed].
 
 use bevy::picking::Pickable;
 use bevy::prelude::*;
-use bevy::text::{FontSize, FontSource};
+use bevy::text::FontSource;
 
 use crate::config::LocalizationDb;
 use crate::net::protocol::OP_SELF_RESCUE;
@@ -28,7 +27,6 @@ const BUTTONS: [(&str, KeyCode, u8); 3] = [
 pub(crate) struct SaveSelfView {
     /// The marks over a button whose item the bag lacks.
     missing: [Option<Entity>; 2],
-    line: Entity,
 }
 
 /// Puts the panel, hidden, into the HUD.
@@ -52,7 +50,6 @@ pub(crate) fn spawn(
         ..default()
     };
     let mut missing = [None; 2];
-    let mut line = Entity::PLACEHOLDER;
     let mut layer = hud.spawn((
         Name::new(PANEL),
         Pickable::IGNORE,
@@ -70,26 +67,8 @@ pub(crate) fn spawn(
         let bound = spawn_retained_panel_into(frame, &doc, asset_server, Some(l10n), font, &options);
         missing = [bound.first("m_image_no_saveitem"), bound.first("m_image_no_saveitem_type2")];
         // The heartbeat on a button that can be used is a particle effect, which is not drawn.
-        line = frame
-            .spawn((
-                Pickable::IGNORE,
-                Node {
-                    position_type: PositionType::Absolute,
-                    width: Val::Percent(100.0),
-                    top: Val::Percent(52.0),
-                    justify_content: JustifyContent::Center,
-                    ..default()
-                },
-            ))
-            .with_child((
-                Pickable::IGNORE,
-                Text::default(),
-                TextFont { font: font.clone(), font_size: FontSize::Px(22.0), ..default() },
-                TextColor(Color::WHITE),
-            ))
-            .id();
     });
-    layer.insert(SaveSelfView { missing, line });
+    layer.insert(SaveSelfView { missing });
 }
 
 pub(crate) fn update(
@@ -98,7 +77,6 @@ pub(crate) fn update(
     survival: Res<SurvivalSessionState>,
     mut clicks: MessageReader<BoundUiClick>,
     mut views: Query<(&SaveSelfView, &mut Visibility)>,
-    (lines, mut texts): (Query<&Children>, Query<&mut Text>),
     mut marks: Query<&mut Visibility, Without<SaveSelfView>>,
 ) {
     let down = survival.downed_secs > 0.0;
@@ -126,15 +104,5 @@ pub(crate) fn update(
             let held = client.inventory.get(&item_id).copied().unwrap_or(0) > 0;
             shown.set_if_neq(if held { Visibility::Hidden } else { Visibility::Inherited });
         }
-    }
-    let words = format!(
-        "Down: {:.0} s    [1] Pacemaker    [2] Defibrillator    [3] Give up",
-        survival.downed_secs.ceil()
-    );
-    if let Some(&child) = lines.get(view.line).ok().and_then(|children| children.first())
-        && let Ok(mut text) = texts.get_mut(child)
-        && text.0 != words
-    {
-        text.0 = words;
     }
 }

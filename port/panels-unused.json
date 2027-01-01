@@ -1,12 +1,6 @@
 {
   "groups": [
     {
-      "reason": "Not loaded yet: memory/step10-plan.md names it in P-4, P-15.",
-      "panels": [
-        "DeathPanel"
-      ]
-    },
-    {
       "reason": "OnPassCheck [ARM64 0x17E55EC] shows it only when the server's ladder info has task type 0 and LADDER_NOTICE_SHOW_KEY is 1. No server sends that info, so the pass button opens LadderTaskPanel.",
       "panels": [
         "LadderNoticePanel"

@@ -9,12 +9,14 @@ use bevy::prelude::*;
 
 use super::death::lost_items;
 use super::loot::piles;
+use crate::config::SavedDeath;
 use crate::crafting::ItemAmount;
 use crate::net::protocol::{
-    ContainerKind, KILLER_PLAYER, MAX_CONTAINER_ROWS, NOTICE_BAG_FULL, NetDeathInfo, NetItemRow, NetKill, PacketKind,
+    ContainerKind, KILLER_BLAST, KILLER_PLAYER, MAX_CONTAINER_ROWS, NOTICE_BAG_FULL, NetItemRow, NetKill, PacketKind,
 };
 use crate::net::transport::{ServerPlayer, ServerWorld};
-use crate::sim::DamageSource;
+use crate::sim::rebirth::AUTO_REBIRTH_SECS;
+use crate::sim::{DamageKind, DamageSource};
 use crate::world_physics::PlayerHitbox;
 
 /// How long one lies before his bag opens [observed text].
@@ -88,12 +90,19 @@ impl ServerWorld {
         self.world_rev = self.world_rev.wrapping_add(1);
     }
 
-    /// The death of a sleeper: what a death loses is left in a box, and he is told when he
-    /// comes back.
+    /// The death of a sleeper: what a death loses is left in a box, and he comes back dead,
+    /// to choose where to stand up [designed].
     fn kill_body(&mut self, source: DamageSource, id: u16) {
         let Some(body) = self.bodies.remove(&id) else {
             return;
         };
+        let killer = self.players.get(&source.attacker).map_or_else(String::new, |p| p.role_name.clone());
+        let killer_kind = match source.kind {
+            _ if killer.is_empty() => 0,
+            DamageKind::Blast => KILLER_BLAST,
+            _ => KILLER_PLAYER,
+        };
+        self.pending_kills.push(NetKill { killer: killer.clone(), victim: body.role_name, weapon_item: source.weapon });
         let mut lost = Vec::new();
         if let Some(saved) = self.saved_players.get_mut(&body.account) {
             let droppable = lost_items(&self.craft_catalog, &saved.inventory, &saved.kept.equipment);
@@ -103,25 +112,23 @@ impl ServerWorld {
             }
             // Hunger and thirst start anew.
             saved.kept.needs = None;
+            saved.kept.death = Some(SavedDeath {
+                map_id: self.terrain.map_id,
+                x: body.pos.x,
+                y: body.pos.y,
+                z: body.pos.z,
+                killer_kind,
+                killer_name: killer,
+                weapon_item: source.weapon,
+                body_part: source.body_part.map_or(0, |part| part as u8 + 1),
+                lost: lost.clone(),
+                secs_left: AUTO_REBIRTH_SECS,
+            });
         }
         if !lost.is_empty() {
             let stacks = piles(&self.craft_catalog, &lost);
-            self.drop_death_box(body.pos, stacks, body.account.clone());
+            self.drop_death_box(body.pos, stacks, body.account);
         }
-        let killer = self.players.get(&source.attacker).map_or_else(String::new, |p| p.role_name.clone());
-        self.pending_kills.push(NetKill { killer: killer.clone(), victim: body.role_name, weapon_item: source.weapon });
-        let info = NetDeathInfo {
-            killer_kind: if killer.is_empty() { 0 } else { KILLER_PLAYER },
-            killer_name: killer,
-            level: 0,
-            weapon_item: source.weapon,
-            body_part: source.body_part.map_or(0, |part| part as u8 + 1),
-            page: 0,
-            pages: 1,
-            lost: lost.into_iter().map(|(item_id, amount)| NetItemRow { item_id, amount, wear: 0 }).collect(),
-            respawns: Vec::new(),
-        };
-        self.died_asleep.insert(body.account, info);
     }
 
     /// The looter and the account of the body `id`, when its bag is open to him.
@@ -279,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn a_killed_sleeper_leaves_a_box_and_wakes_at_the_spawn() {
+    fn a_killed_sleeper_leaves_a_box_and_comes_back_dead() {
         let (mut world, _, pid, id) = sleeper();
         let at = world.bodies[&(id as u16)].pos;
         let source = DamageSource { weapon: 52001, ..DamageSource::new(DamageKind::Gun, pid) };
@@ -299,7 +306,8 @@ mod tests {
         let (address, back) = join(&mut world, 31081, "Sleeper");
         let player = &world.players[&back];
         assert_eq!(player.inventory.amount(WOOD_ITEM_ID), 0);
-        assert_ne!(player.pos, at);
+        assert!(player.is_dead());
+        assert_eq!((player.hp, player.pos), (0, at));
         let told = world.step_and_build_snapshots(DT);
         assert!(told.iter().any(|(to, packet)| *to == address
             && matches!(packet, PacketKind::DeathInfo(info) if info.killer_kind == KILLER_PLAYER)));
