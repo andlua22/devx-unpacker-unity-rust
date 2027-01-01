@@ -2492,6 +2492,25 @@ mod tests {
         assert_eq!(weapon_showcase_rotation("models/wq_mg4_1.glb"), Quat::IDENTITY);
     }
 
+    // A profile keeps its weapon as an index into `manifest.props`, so a new entry goes at the end:
+    // one put in the middle moves every later weapon under the saved indices.
+    #[test]
+    fn saved_weapon_indices_keep_their_props() {
+        let manifest: AssetManifest =
+            serde_json::from_str(include_str!("../assets/manifest.json")).unwrap();
+        for (index, name) in [
+            (4, "wq_m4_1"),
+            (18, "component_fadianji"),
+            (26, "wq_jianzaochui"),
+            (28, "wq_tiechui_10001"),
+            (53, "wq_aug_1_10001"),
+            (54, "component_danrenchuang"),
+            (55, "component_shuidai_10001"),
+        ] {
+            assert_eq!(manifest.props[index].name, name, "props[{index}]");
+        }
+    }
+
     // What the code that places the bag and the bed has to know of their GLBs: the node already
     // lays the mesh on its base, and the bed's node carries a scale its metre vertices do not want.
     #[test]
