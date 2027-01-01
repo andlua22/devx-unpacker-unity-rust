@@ -50,7 +50,7 @@ impl HotbarItem {
         &[BuildPieceKind::LStairs],
         &[BuildPieceKind::Roof, BuildPieceKind::TriangleRoof, BuildPieceKind::SlopedRoof],
         &[BuildPieceKind::Fence],
-        &[BuildPieceKind::Turret, BuildPieceKind::ElectricTurret, BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::RefiningDevice, BuildPieceKind::Generator, BuildPieceKind::Battery],
+        &[BuildPieceKind::Turret, BuildPieceKind::ElectricTurret, BuildPieceKind::Workbench, BuildPieceKind::TerritoryCabinet, BuildPieceKind::Furnace, BuildPieceKind::RefiningDevice, BuildPieceKind::Generator, BuildPieceKind::Battery, BuildPieceKind::SleepingBag, BuildPieceKind::Bed],
     ];
 
     #[allow(dead_code)]

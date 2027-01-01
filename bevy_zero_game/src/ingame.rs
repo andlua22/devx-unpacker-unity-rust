@@ -152,6 +152,17 @@ fn hide_node_helpers_system(
     }
 }
 
+/// A part's own texture as the other parts of a base show theirs, without a highlight. Its alpha
+/// is the original's smoothness, so it is drawn opaque.
+fn part_material(asset_server: &AssetServer, texture: &'static str) -> StandardMaterial {
+    StandardMaterial {
+        base_color_texture: Some(asset_server.load(texture)),
+        perceptual_roughness: 1.0,
+        reflectance: 0.0,
+        ..default()
+    }
+}
+
 #[derive(Component)]
 struct SpawnedStructureVisual {
     id: u32,
@@ -257,6 +268,19 @@ pub(crate) struct ArenaSharedAssets {
     /// The node of each scene object that is one, by its instance.
     scene_nodes: std::collections::HashMap<u32, u16>,
     _pinned_node_scenes: Vec<Handle<WorldAsset>>,
+    bag_mat: Handle<StandardMaterial>,
+    bed_mat: Handle<StandardMaterial>,
+}
+
+impl ArenaSharedAssets {
+    /// The material of a part whose model has none.
+    fn bare_part_material(&self, kind: BuildPieceKind) -> Option<&Handle<StandardMaterial>> {
+        match kind {
+            BuildPieceKind::SleepingBag => Some(&self.bag_mat),
+            BuildPieceKind::Bed => Some(&self.bed_mat),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Component)]
@@ -554,6 +578,8 @@ fn enter_ingame_arena(mut commands: Commands, mut ctx: ArenaEnterCtx) {
             alpha_mode: AlphaMode::Mask(0.4), cull_mode: None, double_sided: true, ..default()
         }),
         peer_mesh: ctx.meshes.add(Capsule3d::new(0.34, 1.05)),
+        bag_mat: ctx.materials.add(part_material(&ctx.asset_server, "models/component_shuidai_10001_d.png")),
+        bed_mat: ctx.materials.add(part_material(&ctx.asset_server, "models/component_danrenchuang_d.png")),
         bot_mat: ctx.materials.add(StandardMaterial {
             base_color: Color::srgb(0.28, 0.72, 0.94),
             perceptual_roughness: 0.65,
@@ -1147,6 +1173,7 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_ROLL_NO_HUNGER, NOTICE_ROLL_UNDER_WATER, NOTICE_SKILL_COOLING, NOTICE_SEED_UNSUPPORTED, NOTICE_SUPER_ORE_MADE, NOTICE_BAG_FULL,
             NOTICE_SELF_RESCUING, NOTICE_NO_PACEMAKER, NOTICE_NO_DEFIBRILLATOR, NOTICE_CANNOT_PLACE,
             NOTICE_CANNOT_ROTATE, NOTICE_NO_PRIVILEGES, NOTICE_NO_WAY_OUT, NOTICE_DOORWAY_TAKEN, NOTICE_VEHICLE_LIMIT,
+            NOTICE_BUILD_LIMIT,
         };
         let line = match code {
             // cfg.MultiLanguageCfg: "Unlock in: {0} minutes {1} seconds".
@@ -1198,6 +1225,8 @@ fn handle_ingame_hotkeys_and_actions(
             NOTICE_DOORWAY_TAKEN => Some("Somebody is in the doorway".to_owned()),
             // `cfg.Strings` 580, "At most {0} vehicles at once".
             NOTICE_VEHICLE_LIMIT => Some(ctx.configs.get_string(&ctx.l10n, 580, &[&arg.to_string()])),
+            // `cfg.Strings` 239, the one line with every build limit.
+            NOTICE_BUILD_LIMIT => Some(ctx.configs.get_string(&ctx.l10n, 239, &[])),
             _ => None,
         };
         if let Some(line) = line {
@@ -2445,6 +2474,7 @@ fn sync_replicated_structures_system(
     mut vis_q: Query<&mut Visibility>,
     mut tf_q: Query<&mut Transform>,
     mut leaf_q: Query<&mut DoorLeaf>,
+    mesh_q: Query<(), With<MeshMaterial3d<StandardMaterial>>>,
 ) {
     let mut present = HashMap::new();
     for (entity, mut vis_meta, children_opt, mut clips) in &mut existing_q {
@@ -2562,6 +2592,14 @@ fn sync_replicated_structures_system(
                 .get("TIME_DOOR_ACTION")
                 .and_then(serde_json::Value::as_f64)
                 .map_or(0.65, |secs| secs as f32);
+            // The meshes of the bag and the bed come without a material.
+            if let Some(shared) = ctx.shared_opt.as_deref()
+                && let Some(material) = shared.bare_part_material(rep.kind)
+            {
+                for mesh in children_q.iter_descendants(entity).filter(|&child| mesh_q.contains(child)) {
+                    commands.entity(mesh).try_insert(MeshMaterial3d(material.clone()));
+                }
+            }
             vis_meta.tier = rep.tier;
             vis_meta.is_open = rep.is_open;
             vis_meta.synced = true;
@@ -2607,7 +2645,8 @@ fn sync_replicated_structures_system(
             WorldAssetRoot(h),
             Visibility::default(),
             Transform::from_translation(rep.pos)
-                .with_rotation(Quat::from_rotation_y(rep.yaw_radians())),
+                .with_rotation(Quat::from_rotation_y(rep.yaw_radians()))
+                .with_scale(Vec3::splat(rep.kind.model_scale())),
         ));
         let first_clip = match rep.kind {
             BuildPieceKind::Generator => Some(generator_clip(rep.is_open)),
@@ -3293,7 +3332,7 @@ fn update_build_ghost_and_tracers(
         tf.rotation = Quat::from_rotation_y(
             f32::from(survival.ghost_rot_steps & 3) * std::f32::consts::FRAC_PI_2,
         );
-        tf.scale = Vec3::ONE;
+        tf.scale = Vec3::splat(survival.ghost_kind.model_scale());
         *vis = Visibility::Visible;
 
         if let Some(holo) = holo_opt.as_deref() {
@@ -3894,6 +3933,8 @@ pub(crate) fn add_prompt_system(app: &mut App, avatar: Vec3) {
         .add_message::<ObjectMenuAsked>()
         .insert_resource(ArenaSharedAssets {
             harpoon_preview_mesh: default(),
+            bag_mat: default(),
+            bed_mat: default(),
             harpoon_preview_material: default(),
             peer_mesh: default(),
             bot_mat: default(),

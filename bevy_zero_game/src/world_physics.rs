@@ -304,10 +304,12 @@ pub enum BuildPieceKind {
     TerritoryCabinet = 19,
     Furnace = 20,
     RefiningDevice = 21,
+    SleepingBag = 22,
+    Bed = 23,
 }
 
 impl BuildPieceKind {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 24] = [
         Self::Foundation,
         Self::Wall,
         Self::Roof,
@@ -330,6 +332,8 @@ impl BuildPieceKind {
         Self::TerritoryCabinet,
         Self::Furnace,
         Self::RefiningDevice,
+        Self::SleepingBag,
+        Self::Bed,
     ];
 
     pub fn label(self) -> &'static str {
@@ -356,6 +360,8 @@ impl BuildPieceKind {
             Self::TerritoryCabinet => "Tool Cupboard",
             Self::Furnace => "Furnace",
             Self::RefiningDevice => "Refining Device",
+            Self::SleepingBag => "Sleeping Bag",
+            Self::Bed => "Bed",
         }
     }
 
@@ -376,7 +382,9 @@ impl BuildPieceKind {
             | Self::ElectricTurret
             | Self::TerritoryCabinet
             | Self::Furnace
-            | Self::RefiningDevice => return None,
+            | Self::RefiningDevice
+            | Self::SleepingBag
+            | Self::Bed => return None,
         })
     }
 
@@ -405,6 +413,18 @@ impl BuildPieceKind {
             Self::Furnace => "xiaoronglu_1",
             // [observed cfg.BuildPart 26570 model]
             Self::RefiningDevice => "jinlianzhuangzhi_01",
+            // The meshes that the prefabs of cfg.BuildPart 26022 and 26030 name.
+            Self::SleepingBag => "component_shuidai_10001",
+            Self::Bed => "component_danrenchuang",
+        }
+    }
+
+    /// What the scene of [`Self::glb_stem`] is spawned under: the bed's node has a scale of 100
+    /// that its vertices, already metres, do not want.
+    pub fn model_scale(self) -> f32 {
+        match self {
+            Self::Bed => 0.01,
+            _ => 1.0,
         }
     }
 
@@ -432,6 +452,9 @@ impl BuildPieceKind {
             Self::Furnace => Vec3::new(0.85, 0.95, 0.85),
             // From the bounds of the model.
             Self::RefiningDevice => Vec3::new(0.9, 0.87, 0.72),
+            // The colliders of the prefabs part/shuidai01.ab and part/danrenchuang.ab.
+            Self::SleepingBag => Vec3::new(1.21, 0.08, 0.45),
+            Self::Bed => Vec3::new(1.3, 0.415, 0.75),
         }
     }
 }
@@ -506,7 +529,9 @@ impl ReplicatedStructure {
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
             | BuildPieceKind::Furnace
-            | BuildPieceKind::RefiningDevice => true,
+            | BuildPieceKind::RefiningDevice
+            // The bag lies too flat to be in anybody's way.
+            | BuildPieceKind::Bed => true,
             _ => false,
         };
         let (min, max) = self.world_aabb();
@@ -637,7 +662,9 @@ impl ReplicatedStructure {
             | BuildPieceKind::Fence
             | BuildPieceKind::DoorFrame
             | BuildPieceKind::Door
-            | BuildPieceKind::DoubleDoor => self.pos + Vec3::new(0.0, half.y, 0.0),
+            | BuildPieceKind::DoubleDoor
+            | BuildPieceKind::SleepingBag
+            | BuildPieceKind::Bed => self.pos + Vec3::new(0.0, half.y, 0.0),
             BuildPieceKind::Foundation
             | BuildPieceKind::TriangleFoundation
             | BuildPieceKind::Roof
@@ -2279,7 +2306,9 @@ pub fn compute_build_snap(
         | BuildPieceKind::ElectricTurret
         | BuildPieceKind::TerritoryCabinet
         | BuildPieceKind::Furnace
-        | BuildPieceKind::RefiningDevice => Vec3::new(hit_point.x, gy, hit_point.z),
+        | BuildPieceKind::RefiningDevice
+        | BuildPieceKind::SleepingBag
+        | BuildPieceKind::Bed => Vec3::new(hit_point.x, gy, hit_point.z),
         _ => Vec3::new(gx, gy, gz),
     };
     (pos, rot_steps & 3)
@@ -2382,7 +2411,9 @@ fn snap_relative_to_structure(
         | BuildPieceKind::ElectricTurret
         | BuildPieceKind::TerritoryCabinet
         | BuildPieceKind::Furnace
-        | BuildPieceKind::RefiningDevice => {
+        | BuildPieceKind::RefiningDevice
+        | BuildPieceKind::SleepingBag
+        | BuildPieceKind::Bed => {
             let floor_y = parent
                 .top_walkable_y(hit_point.x, hit_point.z)
                 .unwrap_or(hit_point.y);

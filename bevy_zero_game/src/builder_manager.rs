@@ -200,6 +200,8 @@ impl BuildManager {
                         BuildPieceKind::Battery,
                         BuildPieceKind::Turret,
                         BuildPieceKind::ElectricTurret,
+                        BuildPieceKind::SleepingBag,
+                        BuildPieceKind::Bed,
                     ]
                     .into_iter()
                     .map(|part_type| PartOffset {
@@ -328,6 +330,8 @@ impl BuildManager {
                         BuildPieceKind::Battery,
                         BuildPieceKind::Turret,
                         BuildPieceKind::ElectricTurret,
+                        BuildPieceKind::SleepingBag,
+                        BuildPieceKind::Bed,
                     ]
                     .into_iter()
                     .map(|part_type| PartOffset {
@@ -372,6 +376,8 @@ impl BuildManager {
                     | BuildPieceKind::TerritoryCabinet
                     | BuildPieceKind::Furnace
                     | BuildPieceKind::RefiningDevice
+                    | BuildPieceKind::SleepingBag
+                    | BuildPieceKind::Bed
             );
             if grounded {
                 stabilities[i] = 1.0;
@@ -828,6 +834,8 @@ fn find_best_socket_snap(
             | BuildPieceKind::TerritoryCabinet
             | BuildPieceKind::Furnace
             | BuildPieceKind::RefiningDevice
+            | BuildPieceKind::SleepingBag
+            | BuildPieceKind::Bed
     ) {
         return None;
     }
@@ -909,7 +917,9 @@ fn hangs(kind: BuildPieceKind) -> bool {
 
 /// What holds `part` up, for the preview and for the server: what hangs stands where a socket
 /// of another part takes its kind, the steps hang on a foundation and the stairs stand on a
-/// foundation or floor. Foundations and devices need nothing. A saved base is not asked.
+/// foundation or floor. The bed lies on the top of a foundation or floor, as its prefab may not
+/// stand on the ground (`CanGround` 0, `RequireSockets` 1). Foundations, the sleeping bag and the
+/// other devices need nothing. A saved base is not asked.
 pub(crate) fn supported(structures: &[ReplicatedStructure], part: &ReplicatedStructure) -> bool {
     let mut others = structures.iter().filter(|other| other.id != part.id);
     let floor = |other: &ReplicatedStructure| {
@@ -924,6 +934,10 @@ pub(crate) fn supported(structures: &[ReplicatedStructure], part: &ReplicatedStr
         BuildPieceKind::LStairs => others.any(|other| {
             (floor(other) || matches!(other.kind, BuildPieceKind::Roof | BuildPieceKind::TriangleRoof))
                 && other.pos.distance(part.pos) <= 5.0
+        }),
+        BuildPieceKind::Bed => others.any(|other| {
+            (floor(other) || matches!(other.kind, BuildPieceKind::Roof | BuildPieceKind::TriangleRoof))
+                && other.top_walkable_y(part.pos.x, part.pos.z).is_some_and(|top| (part.pos.y - top).abs() < 0.3)
         }),
         kind if hangs(kind) => others.any(|parent| {
             let yaw = Quat::from_rotation_y(parent.yaw_radians());
@@ -973,7 +987,9 @@ pub fn evaluate_build_placement(
             | BuildPieceKind::ElectricTurret
             | BuildPieceKind::TerritoryCabinet
             | BuildPieceKind::Furnace
-            | BuildPieceKind::RefiningDevice => 100,
+            | BuildPieceKind::RefiningDevice
+            | BuildPieceKind::SleepingBag
+            | BuildPieceKind::Bed => 100,
             BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => 70,
             _ => 85,
         };
@@ -1050,7 +1066,7 @@ pub fn evaluate_build_placement(
         let need = match kind {
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor => "a Doorframe",
             BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => "Walls or Roofs",
-            BuildPieceKind::LStairs => "a Foundation or Floor",
+            BuildPieceKind::LStairs | BuildPieceKind::Bed => "a Foundation or Floor",
             _ => "a Foundation",
         };
         return BuildPlacementEval {
@@ -1221,6 +1237,8 @@ mod tests {
     fn a_device_item_places_the_part_that_costs_it() {
         for (item, part) in [
             (26024, Some((BuildPieceKind::Workbench, 1))),
+            (26022, Some((BuildPieceKind::SleepingBag, 1))),
+            (26030, Some((BuildPieceKind::Bed, 1))),
             (26025, Some((BuildPieceKind::Workbench, 2))),
             (26006, Some((BuildPieceKind::TerritoryCabinet, 1))),
             (26038, Some((BuildPieceKind::Turret, 1))),

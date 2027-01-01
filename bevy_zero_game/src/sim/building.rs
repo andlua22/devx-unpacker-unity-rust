@@ -9,7 +9,7 @@ use crate::crafting::{
     REFINER_FACILITY_KIND,
 };
 use crate::net::protocol::{
-    NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_DOORWAY_TAKEN, NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_NO_PRIVILEGES,
+    NOTICE_BUILD_LIMIT, NOTICE_CANNOT_PLACE, NOTICE_CANNOT_ROTATE, NOTICE_DOORWAY_TAKEN, NOTICE_NOT_ENOUGH_MATERIALS, NOTICE_NO_PRIVILEGES,
     NetEffectBroadcast, NetSoundBroadcast,
 };
 use crate::net::transport::{SavedPlayer, ServerWorld};
@@ -36,6 +36,17 @@ const PART_REACH: f32 = 14.0;
 /// [designed] How far from the player a door is worked: the client names a part from 6 m, and
 /// the rest is room for the lag.
 const DOOR_REACH: f32 = 7.5;
+
+/// How many of a shape one player may have standing: `cfg.Consts` MAX_SLEEPING_BAG_NUMBER and
+/// MAX_BED_NUMBER. `cfg.Strings` 239 names limits for foundations, other parts and cabinets too,
+/// which the port does not hold to.
+pub(crate) fn place_limit(kind: BuildPieceKind) -> Option<usize> {
+    match kind {
+        BuildPieceKind::SleepingBag => Some(5),
+        BuildPieceKind::Bed => Some(2),
+        _ => None,
+    }
+}
 
 /// Whether a placed part of this shape can be turned: its row has the Rotate button and
 /// `canRotateAfterBuild` [observed cfg; that the server holds to it is designed].
@@ -290,6 +301,11 @@ impl ServerWorld {
         let in_reach = p_pos.distance(builder) <= PLACE_REACH;
         if !in_reach {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
+            return;
+        }
+        let standing = || self.structures.iter().filter(|s| s.owner_id == pid && s.kind == kind).count();
+        if place_limit(kind).is_some_and(|limit| standing() >= limit) {
+            self.pending_notices.push((pid, NOTICE_BUILD_LIMIT, 0));
             return;
         }
         let shape = ReplicatedStructure::shape(kind, p_pos, rot_steps((yaw % 360) as u16));

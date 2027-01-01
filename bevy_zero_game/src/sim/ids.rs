@@ -6,7 +6,7 @@
 use crate::world_physics::{BuildPieceKind, EnemyKind, VehicleKind};
 
 /// cfg.BuildPart ids of each shape from lv1 along `nextId`, in [`BuildPieceKind`] order.
-const PART_CHAINS: [&[i32]; 22] = [
+const PART_CHAINS: [&[i32]; 24] = [
     &[24000, 24001, 24002, 24003, 24104], // Foundation
     &[24012, 24013, 24014, 24015, 24107], // Wall
     &[24036, 24037, 24038, 24039, 24113], // Roof
@@ -29,6 +29,8 @@ const PART_CHAINS: [&[i32]; 22] = [
     &[26006],                             // TerritoryCabinet
     &[26508],                             // Furnace
     &[26570],                             // RefiningDevice
+    &[26022],                             // SleepingBag
+    &[26030],                             // Bed
 ];
 
 /// Quarter turns as the degrees the wire and the saves carry.

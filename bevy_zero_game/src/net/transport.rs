@@ -6505,6 +6505,106 @@ mod tests {
         assert!(place(&mut world, BuildPieceKind::Roof, deck + Vec3::Y * 4.0, 0));
     }
 
+    /// Puts a part down by the client's request and says whether it stands, with what was told.
+    fn put(world: &mut ServerWorld, address: &SocketAddr, kind: BuildPieceKind, pos: Vec3) -> (bool, Vec<u8>) {
+        use crate::net::protocol::OP_PLACE_BUILD;
+        world.pending_notices.clear();
+        let before = world.structures.len();
+        let arg = part_id(kind, 1);
+        let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg, pos: pos.to_array() };
+        world.apply_world_request(address, request);
+        (world.structures.len() > before, world.pending_notices.iter().map(|notice| notice.1).collect())
+    }
+
+    /// Two foundations north of the player, whose decks are the ground he stands on.
+    fn two_decks(world: &mut ServerWorld, pid: u16) -> Vec3 {
+        let deck = world.players[&pid].pos + Vec3::Z * 5.0;
+        for (id, x) in [(901, 0.0), (902, 4.0)] {
+            let centre = deck + Vec3::new(x, -2.0, 0.0);
+            world.structures.push(structure(id, pid, BuildPieceKind::Foundation, 1, centre));
+        }
+        deck
+    }
+
+    #[test]
+    fn a_sleeping_bag_is_crafted_from_thirty_cloth() {
+        let (mut world, address, pid) = world_with_player();
+        set_items(&mut world, pid, CLOTH_ITEM_ID, 30);
+        assert!(accepted(world.apply_craft_request(&address, 1, 57169, 1, -1)));
+        world.step_and_build_snapshots(8.1);
+        assert_eq!((held(&world, pid, 26022), held(&world, pid, CLOTH_ITEM_ID)), (1, 0));
+    }
+
+    #[test]
+    fn bag_and_bed_place_and_survive_a_save() {
+        use crate::net::protocol::{NOTICE_CANNOT_PLACE, OP_ROTATE_BUILD};
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        let deck = two_decks(&mut world, pid);
+        set_items(&mut world, pid, 26022, 1);
+        set_items(&mut world, pid, 26030, 1);
+        // The bed only on a foundation or floor, the bag anywhere.
+        let off = at - Vec3::X * 6.0;
+        assert_eq!(put(&mut world, &address, BuildPieceKind::Bed, off), (false, vec![NOTICE_CANNOT_PLACE]));
+        assert_eq!(put(&mut world, &address, BuildPieceKind::Bed, deck + Vec3::Y), (false, vec![NOTICE_CANNOT_PLACE]));
+        assert!(put(&mut world, &address, BuildPieceKind::Bed, deck).0);
+        assert!(put(&mut world, &address, BuildPieceKind::SleepingBag, off).0);
+        assert_eq!((held(&world, pid, 26022), held(&world, pid, 26030)), (0, 0));
+        // The bed turns where it stands, the bag does not.
+        let ids: Vec<u32> = world.structures[2..].iter().map(|part| part.id).collect();
+        for &id in &ids {
+            world.apply_world_op(&address, OP_ROTATE_BUILD, id, 0, 0, [0.0; 3]);
+        }
+        let stood = |world: &ServerWorld| {
+            let mut parts: Vec<_> = world.structures.iter().filter(|part| part.kind != BuildPieceKind::Foundation)
+                .map(|part| (part.kind, part.pos, part.rot_steps, part.hp, part.max_hp))
+                .collect();
+            parts.sort_by_key(|part| part.0 as u8);
+            parts
+        };
+        let kept = stood(&world);
+        assert_eq!(
+            kept,
+            [(BuildPieceKind::SleepingBag, off, 0, 600, 600), (BuildPieceKind::Bed, deck, 1, 2800, 2800)]
+        );
+        let path = save_file("bag_and_bed");
+        let _ = std::fs::remove_file(&path);
+        world.save_base_to(pid, &path).unwrap();
+        let saved = crate::config::BaseSaveData::load_from_disk(&path).unwrap();
+        let _ = std::fs::remove_file(&path);
+        let (mut again, _, _) = bare_world();
+        again.import_saved_base(&saved).unwrap();
+        assert_eq!(stood(&again), kept);
+    }
+
+    #[test]
+    fn a_sixth_bag_and_a_third_bed_are_refused() {
+        use crate::net::protocol::NOTICE_BUILD_LIMIT;
+        let (mut world, address, pid) = bare_world();
+        let at = world.players[&pid].pos;
+        let deck = two_decks(&mut world, pid);
+        set_items(&mut world, pid, 26022, 7);
+        set_items(&mut world, pid, 26030, 3);
+        // Another player's do not count.
+        world.structures.push(structure(903, 999, BuildPieceKind::SleepingBag, 1, at - Vec3::Z * 9.0));
+        let spot = |n: u8| at + Vec3::new(f32::from(n) * 3.0 - 8.0, 0.0, -5.0);
+        for n in 0..5 {
+            assert!(put(&mut world, &address, BuildPieceKind::SleepingBag, spot(n)).0, "bag {n}");
+        }
+        assert_eq!(put(&mut world, &address, BuildPieceKind::SleepingBag, spot(5)), (false, vec![NOTICE_BUILD_LIMIT]));
+        assert_eq!(held(&world, pid, 26022), 2);
+        for offset in [Vec3::Z * -0.9, Vec3::Z * 0.9] {
+            assert!(put(&mut world, &address, BuildPieceKind::Bed, deck + offset).0, "{offset}");
+        }
+        let third = deck + Vec3::X * 4.0;
+        assert_eq!(put(&mut world, &address, BuildPieceKind::Bed, third), (false, vec![NOTICE_BUILD_LIMIT]));
+        assert_eq!(held(&world, pid, 26030), 1);
+        // With one bag gone there is room for another.
+        let gone = world.structures.iter().position(|part| part.owner_id == pid && part.kind == BuildPieceKind::SleepingBag);
+        world.structures.remove(gone.unwrap());
+        assert!(put(&mut world, &address, BuildPieceKind::SleepingBag, spot(5)).0);
+    }
+
     /// A room of another player: four walls round `centre` and a ceiling on them.
     fn closed_room(centre: Vec3) -> Vec<ReplicatedStructure> {
         let part = |id, kind, offset: Vec3, rot| {
@@ -6846,6 +6946,7 @@ mod tests {
                 Some((BuildPieceKind::Wall, Vec3::new(0.0, -4.0, -2.0)))
             }
             BuildPieceKind::Ramp | BuildPieceKind::LStairs => Some((BuildPieceKind::Foundation, Vec3::Z * -4.55)),
+            BuildPieceKind::Bed => Some((BuildPieceKind::Foundation, Vec3::new(0.0, -2.0, 0.0))),
             _ => None,
         };
         let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: 0, param_a: 0, param_b: 0, arg: part_id(kind, 1), pos: at.to_array() };

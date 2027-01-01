@@ -1508,6 +1508,8 @@ fn build_piece_icon_and_short(kind: BuildPieceKind) -> (&'static str, &'static s
         BuildPieceKind::ElectricTurret => ("ui/buildpart/zw_dcp.png", "Tesla"),
         BuildPieceKind::Generator => ("ui/buildpart/dq_fdj.png", "Gen"),
         BuildPieceKind::Battery => ("ui/buildpart/tb_xdc.png", "Battery"),
+        BuildPieceKind::SleepingBag => ("ui/buildpart/zw_sd.png", "Bag"),
+        BuildPieceKind::Bed => ("ui/buildpart/zw_c.png", "Bed"),
     }
 }
 

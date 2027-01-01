@@ -89,7 +89,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535.
-pub const PROTOCOL_VERSION: u16 = 22;
+pub const PROTOCOL_VERSION: u16 = 23;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -563,6 +563,8 @@ pub const NOTICE_NO_WAY_OUT: u8 = 23;
 pub const NOTICE_DOORWAY_TAKEN: u8 = 24;
 /// `Notice` code: as many of one's vehicles stand as the number sent allows.
 pub const NOTICE_VEHICLE_LIMIT: u8 = 25;
+/// `Notice` code: as many of the part stand as one may build.
+pub const NOTICE_BUILD_LIMIT: u8 = 26;
 
 /// The receiving player's own lasting state.
 #[derive(Debug, Clone, PartialEq)]
@@ -3312,7 +3314,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v22, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v23, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });
