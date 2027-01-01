@@ -257,6 +257,8 @@ pub struct ServerWorld {
     field_batch: u32,
     sent_structures: super::structure_pages::StructureSender,
     pub(crate) detached_building_owners: HashMap<u32, String>,
+    /// The seconds until a bag or bed that was used takes its owner back again.
+    pub(crate) rebirth_cooldowns: HashMap<u32, f32>,
     /// How many saved plants of each account stand on other maps; they count toward its limit.
     pub(crate) plants_elsewhere: HashMap<String, usize>,
     /// The account whose personal base this session is, once it has entered it.
@@ -386,6 +388,7 @@ impl ServerWorld {
             field_batch: 0,
             sent_structures: Default::default(),
             detached_building_owners: HashMap::new(),
+            rebirth_cooldowns: HashMap::new(),
             plants_elsewhere: HashMap::new(),
             base_owner: None,
             plants: Vec::new(),

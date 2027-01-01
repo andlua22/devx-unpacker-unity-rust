@@ -89,8 +89,8 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// sends the plants and the super ores in pages of their own. 14 sends every building, in pages.
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535. 24 keeps
-/// a dead player dead until he chooses where to come back.
-pub const PROTOCOL_VERSION: u16 = 24;
+/// a dead player dead until he chooses where to come back. 25 says where he died.
+pub const PROTOCOL_VERSION: u16 = 25;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -660,6 +660,8 @@ pub struct NetDeathInfo {
     pub pages: u8,
     pub lost: Vec<NetItemRow>,
     pub respawns: Vec<NetRespawnPoint>,
+    /// Where the body lies.
+    pub pos: [f32; 3],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1590,6 +1592,7 @@ pub fn encode_packet(env: &PacketEnvelope) -> Vec<u8> {
                 write_pos(out, point.pos);
                 out.extend_from_slice(&point.ready_secs.to_le_bytes());
             });
+            write_pos(&mut out, info.pos);
         }
         PacketKind::Notice { code, arg } => {
             out.push(31);
@@ -2378,6 +2381,7 @@ pub fn decode_packet(bytes: &[u8]) -> Result<PacketEnvelope, String> {
                         ready_secs: read_u16(cur)?,
                     })
                 })?,
+                pos: read_pos(&mut cur)?,
             })
         }
         31 => PacketKind::Notice { code: read_u8(&mut cur)?, arg: read_i32(&mut cur)? },
@@ -3073,6 +3077,7 @@ mod tests {
                     NetRespawnPoint { structure_id: u32::MAX, part_id: 505_117, pos, ready_secs: u16::MAX };
                     MAX_RESPAWN_POINTS
                 ],
+                pos,
             }),
             PacketKind::Notice { code: u8::MAX, arg: i32::MIN },
             PacketKind::CombatEvents {
@@ -3325,7 +3330,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v24, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v25, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

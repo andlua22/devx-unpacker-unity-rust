@@ -637,6 +637,7 @@ impl ServerWorld {
                 lock_code: String::new(),
                 turned_off: false,
                 upkeep_secs: 0,
+                ready_in: self.rebirth_cooldowns.get(&s.id).map_or(0, |left| left.ceil() as u16),
             })
             .collect();
         crate::config::BaseSaveData {
@@ -930,6 +931,7 @@ impl ServerWorld {
             self.generator_fuels.remove(&id);
             self.generator_active.remove(&id);
             self.detached_building_owners.remove(&id);
+            self.rebirth_cooldowns.remove(&id);
         }
         for entry in &save.structures {
             let Some((kind, tier)) = part_from_id(entry.part_id) else {
@@ -956,6 +958,9 @@ impl ServerWorld {
                 max_hp,
                 is_open: entry.is_open,
             });
+            if entry.ready_in > 0 && crate::sim::rebirth::cooldown_secs(kind).is_some() {
+                self.rebirth_cooldowns.insert(id, f32::from(entry.ready_in));
+            }
             if owner_id == 0
                 && let Some(owner) = &save.owner_key
             {

@@ -1231,6 +1231,7 @@ mod tests {
             generator_fuel: 750,
             structures: vec![SavedStructureEntry {
                 part_id: 505_117,
+                ready_in: 42,
                 x: 4.2,
                 y: 12.0,
                 z: -8.4,

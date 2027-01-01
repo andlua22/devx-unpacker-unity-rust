@@ -10,15 +10,16 @@ use crate::audio_mgr::AudioManager;
 use crate::config::{GameConfigs, LocalizationDb};
 use crate::net::protocol::{
     KILLER_BLAST, KILLER_DROWNED, KILLER_FALL, KILLER_MONSTER, KILLER_PARCHED, KILLER_PLAYER, KILLER_SELF,
-    KILLER_STARVED, KILLER_WRECK, NetDeathInfo, OP_REBIRTH,
+    KILLER_STARVED, KILLER_WRECK, NetDeathInfo, NetRespawnPoint, OP_REBIRTH,
 };
 use crate::net::transport::NetClientState;
 use crate::ported::runtime::{Modal, Modals};
 use crate::states::AppState;
 use crate::survival::SurvivalSessionState;
+use crate::world_physics::BuildPieceKind;
 use crate::ui::widgets::ItemIcons;
 use crate::ui::panel_loader::{
-    BoundUiClick, UiPanelDoc, UiPanelGraphicDto, UiPanelNodeDto, UiRetainedOptions,
+    BoundUiClick, BoundUiPanel, UiPanelDoc, UiPanelGraphicDto, UiPanelNodeDto, UiRetainedOptions,
     compute_panel_canvas_metrics, find_panel_node_mut, load_ui_panel_doc, spawn_retained_panel_into,
 };
 
@@ -28,6 +29,8 @@ const SOUND_DIE: i32 = 531;
 /// The lost items stand four across, at the pitch of `scp_loss`; [designed] to fit its width.
 const LOSS_COLUMNS: usize = 4;
 const LOSS_PITCH: Vec2 = Vec2::new(107.5, 108.0);
+/// The height of a row of `scp_rebirth`.
+const POINT_PITCH: f32 = 71.1;
 
 pub struct DeathPanelPlugin;
 
@@ -38,10 +41,31 @@ impl Plugin for DeathPanelPlugin {
     }
 }
 
-/// What the panel on the screen was built from.
+/// What the panel on the screen was built from, and what is chosen on it.
 #[derive(Component)]
 struct DeathView {
     shown: NetDeathInfo,
+    /// The bag or bed that is checked, or 0 for a random place.
+    chosen: u32,
+}
+
+/// The death without its clocks: only a change of this draws the panel anew.
+fn layout_of(info: &NetDeathInfo) -> NetDeathInfo {
+    let mut layout = info.clone();
+    for point in &mut layout.respawns {
+        point.ready_secs = 0;
+    }
+    layout
+}
+
+/// The first point that is ready, else a random place.
+fn first_ready(points: &[NetRespawnPoint]) -> u32 {
+    points.iter().find(|point| point.ready_secs == 0).map_or(0, |point| point.structure_id)
+}
+
+/// The toggle of the row of point `index`.
+fn toggle(index: usize) -> String {
+    format!("ckb_select_{index}")
 }
 
 /// What the dead player reads first: `cfg.Strings` by the cause.
@@ -159,15 +183,49 @@ fn prepare(doc: &mut UiPanelDoc, info: &NetDeathInfo, configs: &GameConfigs, l10
         }
         stretch(content, info.lost.len().div_ceil(LOSS_COLUMNS) as f32 * LOSS_PITCH.y);
     }
-    if let Some((content, mut row)) = list(root, "scp_rebirth") {
-        hide(&mut row, "m_rebirth_pos");
-        content.children.push(row);
+    if let Some((content, template)) = list(root, "scp_rebirth") {
+        for (index, point) in info.respawns.iter().enumerate() {
+            let mut row = template.clone();
+            row.name = format!("point_{index}");
+            // Deleting a point is not ported yet.
+            for name in ["m_random_root", "m_mecha", "btn_delete"] {
+                hide(&mut row, name);
+            }
+            // A bag's or a bed's part has the number of its item.
+            let bed = crate::sim::ids::part_from_id(point.part_id).is_some_and(|(kind, _)| kind == BuildPieceKind::Bed);
+            hide(&mut row, if bed { "m_sleeping_bag" } else { "m_bed" });
+            set_words(&mut row, "txt_name", &crate::builder_manager::item_name(point.part_id, configs, l10n));
+            rename(&mut row, "ckb_select", toggle(index));
+            rename(&mut row, "Background", format!("box_{index}"));
+            rename(&mut row, "Checkmark", format!("check_{index}"));
+            rename(&mut row, "m_time", format!("time_{index}"));
+            rename(&mut row, "txt_time", format!("secs_{index}"));
+            shift(&mut row, Vec2::new(0.0, index as f32 * POINT_PITCH));
+            content.children.push(row);
+        }
+        let mut random = template;
+        hide(&mut random, "m_rebirth_pos");
+        shift(&mut random, Vec2::new(0.0, info.respawns.len() as f32 * POINT_PITCH));
+        content.children.push(random);
+        stretch(content, (info.respawns.len() + 1) as f32 * POINT_PITCH);
     }
 }
 
+/// The parts of the panel that change while it is open.
+#[derive(SystemParam)]
+struct Parts<'w, 's> {
+    views: Views<'w, 's>,
+    shown: Query<'w, 's, &'static mut Visibility>,
+    nodes: Query<'w, 's, &'static mut Node>,
+    texts: Query<'w, 's, &'static mut Text>,
+}
+
+type Views<'w, 's> = Query<'w, 's, (Entity, &'static mut DeathView, Option<&'static BoundUiPanel>)>;
+
 /// What the panel is drawn and heard with.
 #[derive(SystemParam)]
-struct Looks<'w> {
+struct Looks<'w, 's> {
+    windows: Query<'w, 's, &'static Window>,
     audio: Option<ResMut<'w, AudioManager>>,
     configs: Res<'w, GameConfigs>,
     l10n: Res<'w, LocalizationDb>,
@@ -175,7 +233,7 @@ struct Looks<'w> {
     items: ResMut<'w, ItemIcons>,
 }
 
-fn spawn(commands: &mut Commands, info: &NetDeathInfo, looks: &mut Looks, window: Vec2) {
+fn spawn(commands: &mut Commands, info: &NetDeathInfo, chosen: u32, looks: &mut Looks, window: Vec2) {
     let mut doc = match load_ui_panel_doc("ui_panels/DeathPanel.json") {
         Ok(doc) => doc,
         Err(error) => {
@@ -190,13 +248,19 @@ fn spawn(commands: &mut Commands, info: &NetDeathInfo, looks: &mut Looks, window
         viewport_size: Some(window),
         fit_scale: metrics.scale,
         localize_text: true,
-        interactive_whitelist: Some(["btn_rebirth", "ckb_select_random"].map(str::to_owned).into()),
+        interactive_whitelist: Some(
+            ["btn_rebirth", "ckb_select_random"]
+                .map(str::to_owned)
+                .into_iter()
+                .chain((0..info.respawns.len()).map(toggle))
+                .collect(),
+        ),
         ..default()
     };
     let scrim = commands
         .spawn((
             Name::new(PANEL),
-            DeathView { shown: info.clone() },
+            DeathView { shown: layout_of(info), chosen },
             DespawnOnExit(AppState::InGame),
             // Over the HUD, under the ported panels.
             GlobalZIndex(40),
@@ -248,12 +312,13 @@ fn show_death_panel(
     mut looks: Looks,
     mut modals: ResMut<Modals>,
     mut clicks: MessageReader<BoundUiClick>,
-    (views, windows): (Query<(Entity, &DeathView)>, Query<&Window>),
+    mut parts: Parts,
 ) {
-    let view = views.iter().next();
-    let asked = clicks.read().any(|click| click.panel_name == PANEL && click.node_name == "btn_rebirth");
+    let clicked: Vec<String> =
+        clicks.read().filter(|click| click.panel_name == PANEL).map(|click| click.node_name.clone()).collect();
+    let mut view = parts.views.iter_mut().next();
     if survival.dead_secs <= 0.0 {
-        if let Some((view, _)) = view {
+        if let Some((view, ..)) = view {
             commands.entity(view).despawn();
             modals.close(PANEL);
             client.death = None;
@@ -263,8 +328,12 @@ fn show_death_panel(
     let Some(info) = &client.death else {
         return;
     };
-    if view.is_none_or(|(_, view)| view.shown != *info) {
-        if let Some((view, _)) = view {
+    let Some((_, view, bound)) = view.as_mut().filter(|(_, view, _)| view.shown == layout_of(info)) else {
+        // The choice lives on while its point does.
+        let kept = view.as_ref().map(|(_, view, _)| view.chosen).filter(|&chosen| {
+            chosen == 0 || info.respawns.iter().any(|point| point.structure_id == chosen)
+        });
+        if let Some((view, ..)) = view {
             commands.entity(view).despawn();
         } else {
             let Looks { audio, configs, .. } = &mut looks;
@@ -273,12 +342,38 @@ fn show_death_panel(
             }
             modals.open(PANEL, Modal::Held);
         }
-        let window = windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height()));
-        spawn(&mut commands, info, &mut looks, window);
+        let window = looks.windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height()));
+        spawn(&mut commands, info, kept.unwrap_or_else(|| first_ready(&info.respawns)), &mut looks, window);
         return;
+    };
+    for name in &clicked {
+        if name == "btn_rebirth" {
+            client.send_world_op(OP_REBIRTH, view.chosen, 0, 0, Vec3::ZERO);
+            return;
+        }
+        if name == "ckb_select_random" {
+            view.chosen = 0;
+        } else if let Some((_, point)) =
+            info.respawns.iter().enumerate().find(|&(index, _)| *name == toggle(index))
+            && point.ready_secs == 0
+        {
+            view.chosen = point.structure_id;
+        }
     }
-    if asked {
-        client.send_world_op(OP_REBIRTH, 0, 0, 0, Vec3::ZERO);
+    let Some(bound) = bound else {
+        return;
+    };
+    let mut set = |name: String, active: bool| bound.set_active(&name, active, &mut parts.shown, &mut parts.nodes);
+    // The random row stands last, and its mark is the one that no point has renamed.
+    set("Checkmark".to_owned(), view.chosen == 0);
+    for (index, point) in info.respawns.iter().enumerate() {
+        let ready = point.ready_secs == 0;
+        set(format!("box_{index}"), ready);
+        set(format!("time_{index}"), !ready);
+        set(format!("check_{index}"), view.chosen == point.structure_id);
+        if !ready {
+            bound.set_text(&format!("secs_{index}"), &point.ready_secs.to_string(), &mut parts.texts);
+        }
     }
 }
 
@@ -316,6 +411,35 @@ mod tests {
         let words = death_sentence(&shot, &configs, &l10n);
         let weapon = crate::builder_manager::item_name(52001, &configs, &l10n);
         assert!(words.contains(&weapon) && words.contains("Hunter"), "{words}");
+    }
+
+    #[test]
+    fn preselects_the_first_ready_point() {
+        let point = |structure_id, ready_secs| NetRespawnPoint { structure_id, part_id: 26022, pos: [0.0; 3], ready_secs };
+        assert_eq!(first_ready(&[point(3, 20), point(4, 0), point(5, 0)]), 4);
+        assert_eq!(first_ready(&[point(3, 20)]), 0);
+        assert_eq!(first_ready(&[]), 0);
+    }
+
+    #[test]
+    fn a_row_for_every_point_and_the_random_place_last() {
+        let (configs, l10n) = (configs(), LocalizationDb::default());
+        let point = |structure_id, part_id| NetRespawnPoint { structure_id, part_id, pos: [0.0; 3], ready_secs: 0 };
+        let info = NetDeathInfo {
+            killer_kind: KILLER_FALL,
+            respawns: vec![point(3, 26022), point(4, 26030)],
+            ..Default::default()
+        };
+        let mut doc = load_ui_panel_doc("ui_panels/DeathPanel.json").unwrap();
+        prepare(&mut doc, &info, &configs, &l10n);
+        let content = &mut find_panel_node_mut(&mut doc.root, "scp_rebirth").unwrap().children[0];
+        assert_eq!(content.children.len(), 3);
+        let on = |row: &mut UiPanelNodeDto, name: &str| find_panel_node_mut(row, name).unwrap().active_self;
+        let [bag, bed, random] = &mut content.children[..] else { panic!() };
+        assert!(on(bag, "m_sleeping_bag") && !on(bag, "m_bed") && !on(bag, "m_random_root"));
+        assert!(on(bed, "m_bed") && !on(bed, "m_sleeping_bag"));
+        assert!(!on(random, "m_rebirth_pos") && on(random, "ckb_select_random"));
+        assert!((random.canvas_rect[1] - bag.canvas_rect[1] - 2.0 * POINT_PITCH).abs() < 0.01);
     }
 
     #[test]

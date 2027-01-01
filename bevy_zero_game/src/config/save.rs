@@ -273,6 +273,13 @@ pub struct SavedStructureEntry {
     /// Seconds of upkeep paid for.
     #[serde(default)]
     pub upkeep_secs: u32,
+    /// Seconds until a bag or bed takes its owner again.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ready_in: u16,
+}
+
+fn is_zero(secs: &u16) -> bool {
+    *secs == 0
 }
 
 /// The only base save version that is read and written.

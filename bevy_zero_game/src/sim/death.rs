@@ -79,6 +79,7 @@ impl ServerWorld {
         let Some(death) = self.players.get(&pid).and_then(|player| player.kept.death.as_ref()) else {
             return;
         };
+        let (pos, respawns) = ([death.x, death.y, death.z], self.rebirth_points(pid));
         let info = NetDeathInfo {
             killer_kind: death.killer_kind,
             killer_name: death.killer_name.clone(),
@@ -89,7 +90,8 @@ impl ServerWorld {
             page: 0,
             pages: 1,
             lost: death.lost.iter().map(|&(item_id, amount)| NetItemRow { item_id, amount, wear: 0 }).collect(),
-            respawns: Vec::new(),
+            respawns,
+            pos,
         };
         self.pending_deaths.push((pid, info));
     }

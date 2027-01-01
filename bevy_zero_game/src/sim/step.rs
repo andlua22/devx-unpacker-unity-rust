@@ -145,7 +145,7 @@ impl ServerWorld {
         self.tick = self.tick.wrapping_add(1);
         self.step_needs(dt);
         self.step_downed(dt);
-        self.step_dead(dt);
+        self.step_rebirth(dt);
         self.step_bodies(dt);
         self.step_uses(dt);
         self.step_rolls(dt);

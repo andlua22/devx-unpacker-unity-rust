@@ -2,10 +2,11 @@
 
 use bevy::prelude::*;
 
-use crate::net::protocol::PLAYER_ANIM_DEAD;
+use crate::net::protocol::{MAX_RESPAWN_POINTS, NetRespawnPoint, PLAYER_ANIM_DEAD};
 use crate::net::transport::{ServerPlayer, ServerWorld};
+use crate::sim::ids::part_id;
 use crate::sim::{roll, spawn_ring_pos};
-use crate::world_physics::map_world_spec;
+use crate::world_physics::{BuildPieceKind, ReplicatedStructure, map_world_spec};
 
 /// `ConstsBs.AUTO_REBIRTH_TIME`; that the server picks a random place when it runs out is
 /// [designed].
@@ -15,6 +16,16 @@ pub(crate) const AUTO_REBIRTH_SECS: f32 = 60.0;
 const RANDOM_TRIES: u32 = 1000;
 const MONSTER_MARGIN: f32 = 10.0;
 const BUILDING_MARGIN: f32 = 8.0;
+
+/// The seconds before a used bag or bed takes its owner again: `cfg.ConstsBs`
+/// SLEEPING_BED_CD_TIME and BED_CD_TIME. `None` for a part nobody comes back at.
+pub(crate) fn cooldown_secs(kind: BuildPieceKind) -> Option<f32> {
+    match kind {
+        BuildPieceKind::SleepingBag => Some(120.0),
+        BuildPieceKind::Bed => Some(60.0),
+        _ => None,
+    }
+}
 
 impl ServerPlayer {
     pub(crate) fn is_dead(&self) -> bool {
@@ -35,13 +46,49 @@ impl ServerPlayer {
 }
 
 impl ServerWorld {
-    /// A dead player asks to come back: at a random place when `target` is 0.
+    /// A dead player asks to come back: at a random place when `target` is 0, else at that bag
+    /// or bed of his, if it is ready. Only then does its cooldown start.
     pub(crate) fn op_rebirth(&mut self, pid: u16, target: u32) {
-        if !self.players.get(&pid).is_some_and(ServerPlayer::is_dead) || target != 0 {
+        if !self.players.get(&pid).is_some_and(ServerPlayer::is_dead) {
             return;
         }
-        let pos = self.random_rebirth_pos(pid);
+        let pos = if target == 0 {
+            self.random_rebirth_pos(pid)
+        } else {
+            let ready = !self.rebirth_cooldowns.contains_key(&target);
+            let Some(part) = self.points_of(pid).find(|part| part.id == target && ready) else {
+                return;
+            };
+            // [designed] On top of it.
+            let pos = part.pos.with_y(part.world_aabb().1.y + 0.05);
+            let secs = cooldown_secs(part.kind).unwrap_or_default();
+            self.rebirth_cooldowns.insert(target, secs);
+            pos
+        };
         self.rise(pid, pos);
+    }
+
+    /// The standing bags and beds of `pid`.
+    fn points_of(&self, pid: u16) -> impl Iterator<Item = &ReplicatedStructure> {
+        self.structures
+            .iter()
+            .filter(move |part| part.owner_id == pid && part.hp > 0 && cooldown_secs(part.kind).is_some())
+    }
+
+    /// What the dead `pid` may choose from, by part and then by age.
+    pub(crate) fn rebirth_points(&self, pid: u16) -> Vec<NetRespawnPoint> {
+        let mut points: Vec<NetRespawnPoint> = self
+            .points_of(pid)
+            .map(|part| NetRespawnPoint {
+                structure_id: part.id,
+                part_id: part_id(part.kind, part.tier),
+                pos: part.pos.to_array(),
+                ready_secs: self.rebirth_cooldowns.get(&part.id).map_or(0, |left| left.ceil() as u16),
+            })
+            .collect();
+        points.sort_by_key(|point| (point.part_id, point.structure_id));
+        points.truncate(MAX_RESPAWN_POINTS);
+        points
     }
 
     /// Ends the death of `pid`: he stands at `pos` with full health.
@@ -76,8 +123,13 @@ impl ServerWorld {
         self.tell_death(pid);
     }
 
-    /// The clocks of the dead. Each is told anew every second, as a datagram may be lost.
-    pub(crate) fn step_dead(&mut self, dt: f32) {
+    /// The clocks of the dead and of the used bags and beds. The dead are told anew every
+    /// second, as a datagram may be lost.
+    pub(crate) fn step_rebirth(&mut self, dt: f32) {
+        self.rebirth_cooldowns.retain(|_, left| {
+            *left -= dt;
+            *left > dt * 0.5
+        });
         let mut over = Vec::new();
         let mut told = Vec::new();
         for (&pid, player) in &mut self.players {
@@ -232,11 +284,11 @@ mod tests {
         let (mut world, _, pid) = world();
         kill(&mut world, pid);
         for _ in 0..(59.9 / DT) as u32 {
-            world.step_dead(DT);
+            world.step_rebirth(DT);
         }
         assert!(world.players[&pid].is_dead());
         for _ in 0..6 {
-            world.step_dead(DT);
+            world.step_rebirth(DT);
         }
         assert!(!world.players[&pid].is_dead());
     }
@@ -270,6 +322,106 @@ mod tests {
         assert_eq!((bot.is_dead(), bot.hp), (false, 130));
         let off = bot.pos.xz().distance(world.terrain.spawn_xz);
         assert!((off - MAX_RESPAWN_RADIUS).abs() < 0.01, "respawned {off} m out");
+    }
+
+    /// A bag or bed of `pid`, `out` metres from where he stands.
+    fn place(world: &mut ServerWorld, pid: u16, kind: BuildPieceKind, out: f32) -> u32 {
+        let at = world.players[&pid].pos + Vec3::X * out;
+        let id = world.next_build_id;
+        world.next_build_id += 1;
+        world.structures.push(ReplicatedStructure { id, owner_id: pid, kind, tier: 1, pos: at, rot_steps: 0, hp: 600, max_hp: 600, is_open: false });
+        id
+    }
+
+    fn come_back(world: &mut ServerWorld, address: &SocketAddr, target: u32) {
+        world.apply_world_op(address, OP_REBIRTH, target, 0, 0, [0.0; 3]);
+    }
+
+    fn ready_secs(world: &ServerWorld, pid: u16, id: u32) -> u16 {
+        world.rebirth_points(pid).iter().find(|point| point.structure_id == id).unwrap().ready_secs
+    }
+
+    #[test]
+    fn respawn_at_a_bag_starts_120_s() {
+        let (mut world, address, pid) = world();
+        let bag = place(&mut world, pid, BuildPieceKind::SleepingBag, 40.0);
+        assert_eq!(ready_secs(&world, pid, bag), 0, "a new one is ready");
+        kill(&mut world, pid);
+        let at = world.structures.iter().find(|part| part.id == bag).unwrap().pos;
+        come_back(&mut world, &address, bag);
+        let player = &world.players[&pid];
+        assert_eq!((player.is_dead(), player.hp), (false, player.max_hp));
+        assert!(player.pos.xz().distance(at.xz()) < 0.1 && player.pos.y > at.y, "{:?} for {at:?}", player.pos);
+        assert_eq!(ready_secs(&world, pid, bag), 120);
+    }
+
+    #[test]
+    fn a_bed_waits_60_s() {
+        let (mut world, address, pid) = world();
+        let bed = place(&mut world, pid, BuildPieceKind::Bed, 40.0);
+        kill(&mut world, pid);
+        come_back(&mut world, &address, bed);
+        assert_eq!(ready_secs(&world, pid, bed), 60);
+        for _ in 0..(60.1 / DT) as u32 {
+            world.step_rebirth(DT);
+        }
+        assert_eq!(ready_secs(&world, pid, bed), 0);
+    }
+
+    #[test]
+    fn a_cooling_point_is_refused() {
+        let (mut world, address, pid) = world();
+        let bag = place(&mut world, pid, BuildPieceKind::SleepingBag, 40.0);
+        kill(&mut world, pid);
+        come_back(&mut world, &address, bag);
+        kill(&mut world, pid);
+        come_back(&mut world, &address, bag);
+        assert!(world.players[&pid].is_dead());
+        assert_eq!(world.rebirth_points(pid).len(), 1, "it stays in the list");
+    }
+
+    #[test]
+    fn anothers_bag_is_refused() {
+        let (mut world, address, pid) = world();
+        let (_, other) = join(&mut world, 31091);
+        let bag = place(&mut world, other, BuildPieceKind::SleepingBag, 40.0);
+        kill(&mut world, pid);
+        assert!(world.rebirth_points(pid).is_empty());
+        come_back(&mut world, &address, bag);
+        assert!(world.players[&pid].is_dead());
+        assert!(world.rebirth_cooldowns.is_empty());
+    }
+
+    #[test]
+    fn a_destroyed_bag_leaves_the_list() {
+        let (mut world, address, pid) = world();
+        let bed = place(&mut world, pid, BuildPieceKind::Bed, 40.0);
+        let bag = place(&mut world, pid, BuildPieceKind::SleepingBag, 42.0);
+        kill(&mut world, pid);
+        let listed = |world: &ServerWorld| world.rebirth_points(pid).iter().map(|point| point.structure_id).collect::<Vec<_>>();
+        // By part, so the bag stands before the older bed.
+        assert_eq!(listed(&world), [bag, bed]);
+        world.structures.retain(|part| part.id != bag);
+        assert_eq!(listed(&world), [bed]);
+        come_back(&mut world, &address, bag);
+        assert!(world.players[&pid].is_dead());
+    }
+
+    #[test]
+    fn the_dead_are_told_their_points_and_a_save_keeps_the_cooldown() {
+        let (mut world, address, pid) = world();
+        let bag = place(&mut world, pid, BuildPieceKind::SleepingBag, 40.0);
+        kill(&mut world, pid);
+        let at = world.players[&pid].pos;
+        let (_, info) = world.pending_deaths.pop().unwrap();
+        assert_eq!((info.respawns.len(), info.respawns[0].structure_id, info.pos), (1, bag, at.to_array()));
+        come_back(&mut world, &address, bag);
+        let saved = world.export_saved_base(pid);
+        assert_eq!(saved.structures.iter().map(|part| part.ready_in).max(), Some(120));
+        world.import_saved_base(&saved).unwrap();
+        let points = world.rebirth_points(pid);
+        assert_eq!((points.len(), points[0].ready_secs), (1, 120));
+        assert_eq!(world.rebirth_cooldowns.len(), 1, "the replaced part takes its clock with it");
     }
 
     #[test]
