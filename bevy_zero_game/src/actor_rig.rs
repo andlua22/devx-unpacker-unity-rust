@@ -2492,6 +2492,33 @@ mod tests {
         assert_eq!(weapon_showcase_rotation("models/wq_mg4_1.glb"), Quat::IDENTITY);
     }
 
+    // What the code that places the bag and the bed has to know of their GLBs: the node already
+    // lays the mesh on its base, and the bed's node carries a scale its metre vertices do not want.
+    #[test]
+    fn bag_and_bed_nodes_turn_their_meshes_and_only_the_bed_node_is_scaled() {
+        for (glb, scale, height) in [
+            (&include_bytes!("../assets/models/component_shuidai_10001.glb")[..], 1.0_f32, 0.283_f32),
+            (&include_bytes!("../assets/models/component_danrenchuang.glb")[..], 100.0, 1.012),
+        ] {
+            let length = u32::from_le_bytes(glb[12..16].try_into().unwrap()) as usize;
+            let json: serde_json::Value = serde_json::from_slice(&glb[20..20 + length]).unwrap();
+            let read = |value: &serde_json::Value| -> Vec<f32> {
+                let values = value.as_array().unwrap().iter();
+                values.map(|v| v.as_f64().unwrap() as f32).collect()
+            };
+            let node = &json["nodes"][0];
+            assert_eq!(read(&node["scale"]), [scale; 3]);
+            let turn = Quat::from_slice(&read(&node["rotation"]));
+            let position = &json["meshes"][0]["primitives"][0]["attributes"]["POSITION"];
+            let accessor = &json["accessors"][position.as_u64().unwrap() as usize];
+            let a = turn * Vec3::from_slice(&read(&accessor["min"]));
+            let b = turn * Vec3::from_slice(&read(&accessor["max"]));
+            let (low, high) = (a.min(b), a.max(b));
+            assert!(low.y.abs() < 0.01 && (high.y - height).abs() < 0.01, "{low} {high}");
+            assert!((2.0..3.0).contains(&(high.x - low.x)), "the vertices are metres");
+        }
+    }
+
     #[test]
     fn find_hand_socket_prefers_wuqi_guadian_and_waits_for_charpart_body() {
         let mut world = World::default();

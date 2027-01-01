@@ -54,9 +54,13 @@ steps:
     glb: {zero_root: true, skip_secondary_lods: true, max_tex: 512}
   # The sleeping bag 26022 and the bed 26030 (2027-01-01). part/shuidai01.ab and
   # part/danrenchuang.ab hold only colliders and the names of a mesh and a material, which are in
-  # these bundles. The meshes come without a material and lie on their backs (the prefab turns
-  # them -90 degrees about x), so the game has to turn and texture them. Their manifest props
-  # entries are written by hand.
+  # these bundles. The meshes come without a material, so the game has to texture them. Their
+  # vertices are Z-up metres, and the GLB node already turns them -90 degrees about x: do not
+  # turn a spawned #Scene0 again, add only the yaw (turn by hand only a mesh primitive loaded
+  # without its node). The bed's node also has scale 100, which the metre vertices do not want:
+  # spawn its scene under scale 0.01, or the primitive at scale 1. Their manifest props entries
+  # are written by hand, appended at the end: saved profiles keep a weapon as an index into
+  # props.
   - name: base-beds
     input: ../../test/lite4.0.apk
     bundles:
