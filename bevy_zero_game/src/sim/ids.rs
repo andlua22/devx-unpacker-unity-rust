@@ -33,16 +33,6 @@ const PART_CHAINS: [&[i32]; 24] = [
     &[26030],                             // Bed
 ];
 
-/// Quarter turns as the degrees the wire and the saves carry.
-pub(crate) fn yaw_deg(rot_steps: u8) -> u16 {
-    u16::from(rot_steps & 3) * 90
-}
-
-/// The quarter turns of a wire or save yaw.
-pub(crate) fn rot_steps(yaw_deg: u16) -> u8 {
-    (yaw_deg / 90 % 4) as u8
-}
-
 /// Structure HP is `u16` in memory and `u32` on the wire and in saves.
 pub(crate) fn hp_from_u32(hp: u32) -> u16 {
     u16::try_from(hp).unwrap_or(u16::MAX)

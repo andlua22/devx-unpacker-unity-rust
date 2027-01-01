@@ -329,7 +329,7 @@ mod tests {
         let at = world.players[&pid].pos + Vec3::X * out;
         let id = world.next_build_id;
         world.next_build_id += 1;
-        world.structures.push(ReplicatedStructure { id, owner_id: pid, kind, tier: 1, pos: at, rot_steps: 0, hp: 600, max_hp: 600, is_open: false });
+        world.structures.push(ReplicatedStructure { id, owner_id: pid, kind, tier: 1, pos: at, yaw_deg: 0, hp: 600, max_hp: 600, is_open: false });
         id
     }
 

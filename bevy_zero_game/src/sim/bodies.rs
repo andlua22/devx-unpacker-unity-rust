@@ -261,7 +261,7 @@ mod tests {
         world.players.get_mut(&pid).unwrap().pos = at - Vec3::X * 3.0;
         let kind = crate::world_physics::BuildPieceKind::Wall;
         world.structures = (0..3_u8)
-            .map(|i| crate::world_physics::ReplicatedStructure::shape(kind, at - Vec3::X * (0.7 + f32::from(i) * 0.7), 1))
+            .map(|i| crate::world_physics::ReplicatedStructure::shape(kind, at - Vec3::X * (0.7 + f32::from(i) * 0.7), 90))
             .collect();
         let had = wood(&world, pid);
         assert!(world.open_body(&looter, id).is_none());

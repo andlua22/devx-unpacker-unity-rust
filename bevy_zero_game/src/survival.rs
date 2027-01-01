@@ -109,7 +109,7 @@ pub struct SurvivalSessionState {
     pub quick_slot_items: [Option<i32>; 7],
     pub firearm_ids: std::collections::HashSet<i32>,
     pub build_posture_blocked: bool,
-    pub build_rot_steps: u8,
+    pub build_turns: u8,
     pub craft_menu_open: bool,
     pub bag_build_tab: BagBuildTab,
     pub learned_drawings: std::collections::BTreeSet<i32>,
@@ -139,7 +139,7 @@ pub struct SurvivalSessionState {
     pub hit_marker_secs: f32,
     pub ghost_valid: bool,
     pub ghost_pos: Vec3,
-    pub ghost_rot_steps: u8,
+    pub ghost_yaw_deg: u16,
     pub ghost_kind: BuildPieceKind,
     pub aimed_structure_id: Option<u32>,
     pub aimed_loot_drop_id: Option<u16>,
@@ -244,7 +244,7 @@ impl Default for SurvivalSessionState {
             quick_slot_items: [None; 7],
             firearm_ids: std::collections::HashSet::new(),
             build_posture_blocked: false,
-            build_rot_steps: 0,
+            build_turns: 0,
             craft_menu_open: false,
             bag_build_tab: BagBuildTab::Craft,
             learned_drawings: std::collections::BTreeSet::new(),
@@ -266,7 +266,7 @@ impl Default for SurvivalSessionState {
             hit_marker_secs: 0.0,
             ghost_valid: false,
             ghost_pos: Vec3::ZERO,
-            ghost_rot_steps: 0,
+            ghost_yaw_deg: 0,
             ghost_kind: BuildPieceKind::Foundation,
             aimed_structure_id: None,
             aimed_loot_drop_id: None,
@@ -430,7 +430,7 @@ impl SurvivalSessionState {
 
     /// The Move button and key: previews the placed part `id` as a piece in hand, turned as it
     /// stands. While a part is being moved they cancel instead [designed].
-    pub fn toggle_move(&mut self, id: u32, piece: BuildPieceKind, rot_steps: u8) {
+    pub fn toggle_move(&mut self, id: u32, piece: BuildPieceKind, turns: u8) {
         if self.moving.is_some() {
             self.drop_device();
             return;
@@ -438,7 +438,7 @@ impl SurvivalSessionState {
         self.enter_build_mode(piece);
         if self.build_mode {
             (self.device_row, self.device_item, self.moving) = (false, None, Some(id));
-            self.build_rot_steps = rot_steps;
+            self.build_turns = turns;
             self.ghost_valid = false;
             self.ghost_pos = Vec3::ZERO;
         }

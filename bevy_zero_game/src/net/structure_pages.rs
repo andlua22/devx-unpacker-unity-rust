@@ -7,7 +7,7 @@ use bevy::math::Vec3;
 
 use super::inventory::revision_is_newer;
 use super::protocol::{MAX_SYNC_STRUCTURES, MAX_VIEWER_STRUCTURES, NetStructureDto, PacketKind};
-use crate::sim::ids::{hp_from_u32, part_from_id, part_id, rot_steps, yaw_deg};
+use crate::sim::ids::{hp_from_u32, part_from_id, part_id};
 use crate::world_physics::ReplicatedStructure;
 
 /// [designed] Every page is sent again within this many ticks, a few at a time.
@@ -41,7 +41,7 @@ impl StructureSender {
                 id: s.id,
                 owner_id: s.owner_id,
                 part_id: part_id(s.kind, s.tier),
-                yaw_deg: yaw_deg(s.rot_steps),
+                yaw_deg: s.yaw_deg,
                 // Nothing has a lock yet, so anyone may use anything.
                 flags: NetStructureDto::FLAG_MAY_USE
                     | if s.is_open { NetStructureDto::FLAG_OPEN } else { 0 },
@@ -170,13 +170,13 @@ impl StructurePages {
                 kind,
                 tier,
                 pos: Vec3::from_array(dto.pos),
-                rot_steps: rot_steps(dto.yaw_deg),
+                yaw_deg: dto.yaw_deg % 360,
                 hp: hp_from_u32(dto.hp),
                 max_hp: hp_from_u32(dto.max_hp),
                 is_open: dto.is_open(),
             };
             changed |= old.remove(&dto.id).is_none_or(|was| {
-                (was.kind, was.tier, was.pos, was.rot_steps) != (piece.kind, piece.tier, piece.pos, piece.rot_steps)
+                (was.kind, was.tier, was.pos, was.yaw_deg) != (piece.kind, piece.tier, piece.pos, piece.yaw_deg)
             });
             ids.push(dto.id);
             if dto.flags & NetStructureDto::FLAG_NO_DEMOLISH != 0 {
@@ -206,7 +206,7 @@ mod tests {
                 kind: BuildPieceKind::Wall,
                 tier: 1,
                 pos: Vec3::X * id as f32,
-                rot_steps: 0,
+                yaw_deg: 0,
                 hp: 100,
                 max_hp: 100,
                 is_open: false,

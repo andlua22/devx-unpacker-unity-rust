@@ -449,7 +449,7 @@ mod tests {
             kind: BuildPieceKind::Foundation,
             tier: 1,
             pos: floor,
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 100,
             max_hp: 100,
             is_open: false,

@@ -232,7 +232,7 @@ mod tests {
     }
 
     fn part(id: u32, kind: BuildPieceKind, pos: Vec3) -> ReplicatedStructure {
-        ReplicatedStructure { id, ..ReplicatedStructure::shape(kind, pos, 1) }
+        ReplicatedStructure { id, ..ReplicatedStructure::shape(kind, pos, 90) }
     }
 
     #[test]

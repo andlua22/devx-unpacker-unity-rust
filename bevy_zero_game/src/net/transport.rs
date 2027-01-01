@@ -17,7 +17,7 @@ use crate::crafting::{
 #[cfg(test)]
 use crate::crafting::ItemAmount;
 use crate::gun_stats::GunStatsTable;
-use crate::sim::ids::{MonsterRef, hp_from_u32, part_id, yaw_deg};
+use crate::sim::ids::{MonsterRef, hp_from_u32, part_id};
 use crate::sim::loot::{AIRDROP_INTERVAL_SECS, LootRng, node_respawn_setting};
 use crate::sim::building::job_runs;
 use crate::sim::step::WorldOpRequest;
@@ -2246,14 +2246,14 @@ impl NetClientState {
         });
     }
 
-    /// Asks for a lv1 piece of the shape, turned by `rot_steps` quarter turns.
-    pub fn send_place_build(&mut self, kind: crate::world_physics::BuildPieceKind, rot_steps: u8, pos: Vec3) {
-        self.send_place_part(part_id(kind, 1), rot_steps, pos);
+    /// Asks for a lv1 piece of the shape, heading `yaw_deg` degrees.
+    pub fn send_place_build(&mut self, kind: crate::world_physics::BuildPieceKind, yaw_deg: u16, pos: Vec3) {
+        self.send_place_part(part_id(kind, 1), yaw_deg, pos);
     }
 
     /// Places the part `part`: a lv1 shape, or a device of a higher level.
-    pub fn send_place_part(&mut self, part: i32, rot_steps: u8, pos: Vec3) {
-        self.send_world_op_arg(OP_PLACE_BUILD, u32::from(yaw_deg(rot_steps)), 0, 0, part, pos);
+    pub fn send_place_part(&mut self, part: i32, yaw_deg: u16, pos: Vec3) {
+        self.send_world_op_arg(OP_PLACE_BUILD, u32::from(yaw_deg), 0, 0, part, pos);
     }
 
     #[allow(dead_code)]
@@ -2281,9 +2281,9 @@ impl NetClientState {
         self.structure_pages.may_demolish(id)
     }
 
-    /// Asks to put the placed part `target_id` at `pos`, turned by `rot_steps` quarter turns.
-    pub fn send_move_building(&mut self, target_id: u32, rot_steps: u8, pos: Vec3) {
-        self.send_world_op(OP_MOVE_BUILDING, target_id, rot_steps, 0, pos);
+    /// Asks to put the placed part `target_id` at `pos`, heading `yaw_deg` degrees.
+    pub fn send_move_building(&mut self, target_id: u32, yaw_deg: u16, pos: Vec3) {
+        self.send_world_op_arg(OP_MOVE_BUILDING, target_id, 0, 0, i32::from(yaw_deg), pos);
     }
 
     /// Asks what lies in a drop on the ground, or in a sleeper's bag.
@@ -3869,7 +3869,7 @@ mod tests {
         world.nodes[0].pos.z = 1.6;
         world.nodes.reindex();
         world.structures.push(ReplicatedStructure { id: 4, owner_id: pid, kind: BuildPieceKind::Wall, tier: 1,
-            pos: feet + Vec3::Z * 0.5, rot_steps: 0, hp: 100, max_hp: 100, is_open: false });
+            pos: feet + Vec3::Z * 0.5, yaw_deg: 0, hp: 100, max_hp: 100, is_open: false });
         swing(&mut world);
         assert_eq!(world.nodes[0].hp, max_hp);
         world.tick += 16;
@@ -4453,7 +4453,7 @@ mod tests {
             kind: BuildPieceKind::Workbench,
             tier: 2,
             pos: player_pos + Vec3::X * 4.6,
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 100,
             max_hp: 100,
             is_open: false,
@@ -4658,7 +4658,7 @@ mod tests {
                 kind: BuildPieceKind::Foundation,
                 tier: 1,
                 pos: Vec3::new(f32::from(owner_id), 0.0, 0.0),
-                rot_steps: 0,
+                yaw_deg: 0,
                 hp: 100,
                 max_hp: 100,
                 is_open: false,
@@ -5120,7 +5120,7 @@ mod tests {
 
     fn structure(id: u32, owner_id: u16, kind: BuildPieceKind, tier: u8, pos: Vec3) -> ReplicatedStructure {
         let max_hp = part_hp(&GameTables::shared(), kind, tier).unwrap();
-        ReplicatedStructure { id, owner_id, kind, tier, pos, rot_steps: 0, hp: max_hp, max_hp, is_open: false }
+        ReplicatedStructure { id, owner_id, kind, tier, pos, yaw_deg: 0, hp: max_hp, max_hp, is_open: false }
     }
 
     /// Keeps one of the default enemies of \`kind\`, moved to \`pos\`, and removes the others.
@@ -5305,7 +5305,7 @@ mod tests {
             // The deck is 0.75 m over the ground, as one that a player put down.
             let foundation = structure(1, pid, BuildPieceKind::Foundation, 1, at - Vec3::Y * 1.25);
             let mut steps = structure(2, pid, BuildPieceKind::Ramp, 1, foundation.pos - Vec3::X * STEPS_FROM_CENTRE);
-            steps.rot_steps = 3;
+            steps.yaw_deg = 270;
             world.structures = if with_steps { vec![foundation, steps] } else { vec![foundation] };
             world.enemies[0].home_pos = at + Vec3::X * 90.0;
             let mut highest = 0.0_f32;
@@ -5658,11 +5658,12 @@ mod tests {
         ];
         world.structures[0].hp = 7;
         for id in [901, 902, 903] {
-            world.apply_world_op(&address, OP_MOVE_BUILDING, id, 3, 0, to.to_array());
+            let request = WorldOpRequest { op: OP_MOVE_BUILDING, target_id: id, param_a: 0, param_b: 0, arg: 270, pos: to.to_array() };
+            world.apply_world_request(&address, request);
         }
         let moved = &world.structures[0];
-        assert_eq!((moved.id, moved.pos, moved.rot_steps, moved.hp, moved.tier), (901, to, 3, 7, 2));
-        let rest: Vec<_> = world.structures[1..].iter().map(|s| (s.pos, s.rot_steps)).collect();
+        assert_eq!((moved.id, moved.pos, moved.yaw_deg, moved.hp, moved.tier), (901, to, 270, 7, 2));
+        let rest: Vec<_> = world.structures[1..].iter().map(|s| (s.pos, s.yaw_deg)).collect();
         assert_eq!(rest, [(walled, 0), (others, 0)]);
         assert_eq!(*world.players[&pid].inventory.counts(), held_before);
         // Not past the reach of a preview, and not from a part that is out of reach.
@@ -5684,7 +5685,7 @@ mod tests {
         let at = world.players[&pid].pos;
         // Another's wall across x = 0, and the player against it.
         let mut wall = structure(901, 999, BuildPieceKind::Wall, 1, at);
-        wall.rot_steps = 1;
+        wall.yaw_deg = 90;
         let near = at + Vec3::X * 0.66;
         let player = world.players.get_mut(&pid).unwrap();
         (player.pos, player.grounded) = (near, true);
@@ -5720,15 +5721,16 @@ mod tests {
         world.structures = vec![structure(902, pid, BuildPieceKind::Workbench, 1, at + Vec3::Z * 6.0)];
         world.apply_world_op(&address, OP_MOVE_BUILDING, 902, 0, 0, bed.to_array());
         assert_eq!(world.structures[0].pos, at + Vec3::Z * 6.0);
-        // A wall whose turn would reach the player stays as it is.
-        let mut beside = structure(903, pid, BuildPieceKind::Wall, 1, at + Vec3::new(1.5, 0.0, 0.5));
-        beside.rot_steps = 1;
+        // A bench whose turn would reach the player stays as it is.
+        let mut beside = structure(903, pid, BuildPieceKind::Workbench, 1, near + Vec3::X * 1.3);
+        beside.yaw_deg = 90;
         world.structures = vec![beside];
+        world.players.get_mut(&pid).unwrap().pos = near;
         world.op_rotate_build(pid, 903);
-        assert_eq!(world.structures[0].rot_steps, 1);
+        assert_eq!(world.structures[0].yaw_deg, 90);
         world.players.get_mut(&pid).unwrap().pos = at - Vec3::X * 5.0;
         world.op_rotate_build(pid, 903);
-        assert_eq!(world.structures[0].rot_steps, 2);
+        assert_eq!(world.structures[0].yaw_deg, 180);
     }
 
     #[test]
@@ -5741,8 +5743,9 @@ mod tests {
         for id in [901, 902, 903] {
             world.op_rotate_build(pid, id);
         }
-        let turned: Vec<_> = world.structures.iter().filter(|s| s.id > 900).map(|s| s.rot_steps).collect();
-        assert_eq!(turned, [1, 0, 0]);
+        let turned: Vec<_> = world.structures.iter().filter(|s| s.id > 900).map(|s| s.yaw_deg).collect();
+        // A wall turns by its cfg `OnceAngle`.
+        assert_eq!(turned, [180, 0, 0]);
     }
 
     #[test]
@@ -6322,7 +6325,7 @@ mod tests {
         // A wall that runs along z at `x`, or along x at `z`.
         let wall = |id, x: f32, z: f32| {
             let mut part = structure(id, 999, BuildPieceKind::Wall, 1, at + Vec3::new(x, 0.0, z));
-            part.rot_steps = u8::from(x != 0.0);
+            part.yaw_deg = u16::from(x != 0.0) * 90;
             part
         };
         world.gm_spawn_vehicle(VehicleKind::OffroadJeep.vehicle_cfg_id());
@@ -6697,7 +6700,7 @@ mod tests {
         }
         let stood = |world: &ServerWorld| {
             let mut parts: Vec<_> = world.structures.iter().filter(|part| part.kind != BuildPieceKind::Foundation)
-                .map(|part| (part.kind, part.pos, part.rot_steps, part.hp, part.max_hp))
+                .map(|part| (part.kind, part.pos, part.yaw_deg, part.hp, part.max_hp))
                 .collect();
             parts.sort_by_key(|part| part.0 as u8);
             parts
@@ -6705,7 +6708,7 @@ mod tests {
         let kept = stood(&world);
         assert_eq!(
             kept,
-            [(BuildPieceKind::SleepingBag, off, 0, 600, 600), (BuildPieceKind::Bed, deck, 1, 2800, 2800)]
+            [(BuildPieceKind::SleepingBag, off, 0, 600, 600), (BuildPieceKind::Bed, deck, 90, 2800, 2800)]
         );
         let path = save_file("bag_and_bed");
         let _ = std::fs::remove_file(&path);
@@ -6749,14 +6752,14 @@ mod tests {
     fn closed_room(centre: Vec3) -> Vec<ReplicatedStructure> {
         let part = |id, kind, offset: Vec3, rot| {
             let mut part = structure(id, 999, kind, 1, centre + offset);
-            part.rot_steps = rot;
+            part.yaw_deg = rot;
             part
         };
         vec![
             part(801, BuildPieceKind::Wall, Vec3::Z * 2.0, 0),
             part(802, BuildPieceKind::Wall, Vec3::NEG_Z * 2.0, 0),
-            part(803, BuildPieceKind::Wall, Vec3::X * 2.0, 1),
-            part(804, BuildPieceKind::Wall, Vec3::NEG_X * 2.0, 1),
+            part(803, BuildPieceKind::Wall, Vec3::X * 2.0, 90),
+            part(804, BuildPieceKind::Wall, Vec3::NEG_X * 2.0, 90),
             part(805, BuildPieceKind::Roof, Vec3::Y * 4.0, 0),
         ]
     }
@@ -6799,16 +6802,16 @@ mod tests {
         assert_eq!(place(&mut world, at + Vec3::Z * 6.0), room.len() + 1);
         // An own part inside is not turned, painted or carried out through a wall.
         let mut own = structure(902, pid, BuildPieceKind::Wall, 1, inside);
-        own.rot_steps = 1;
+        own.yaw_deg = 90;
         world.structures = closed_room(inside);
         world.structures.push(own);
         let worked = |world: &mut ServerWorld| {
             world.apply_world_op(&address, OP_ROTATE_BUILD, 902, 0, 0, [0.0; 3]);
             world.apply_world_op(&address, OP_CHANGE_BUILDING_SKIN, 902, 0, 7, [0.0; 3]);
-            (world.structures.iter().find(|s| s.id == 902).unwrap().rot_steps, world.structure_skins.get(&902).copied())
+            (world.structures.iter().find(|s| s.id == 902).unwrap().yaw_deg, world.structure_skins.get(&902).copied())
         };
-        assert_eq!(worked(&mut world), (1, None));
-        world.apply_world_op(&address, OP_MOVE_BUILDING, 902, 1, 0, outside.to_array());
+        assert_eq!(worked(&mut world), (90, None));
+        world.apply_world_op(&address, OP_MOVE_BUILDING, 902, 0, 0, outside.to_array());
         assert_eq!(world.structures.iter().find(|s| s.id == 902).unwrap().pos, inside);
         // From inside they are.
         world.players.get_mut(&pid).unwrap().pos = inside - Vec3::X * 1.2;
@@ -6920,22 +6923,22 @@ mod tests {
             hit_enemy(&mut world, &address, enemy, at + Vec3::Y);
             world.enemies[0].hp < 1000
         };
-        for (way, rot_steps) in [(Vec3::Z, 0), (Vec3::X, 1), (Vec3::NEG_Z, 2), (Vec3::NEG_X, 3)] {
+        for (way, yaw) in [(Vec3::Z, 0), (Vec3::X, 90), (Vec3::NEG_Z, 180), (Vec3::NEG_X, 270)] {
             let part = |id, kind, aside: f32| {
                 let across = Vec3::new(way.z, 0.0, -way.x);
                 let mut part = structure(id, pid, kind, 1, feet + way * 5.0 + across * aside);
-                part.rot_steps = rot_steps;
+                part.yaw_deg = yaw;
                 part
             };
             let frame = part(2, BuildPieceKind::DoorFrame, 0.0);
-            assert!(hits(way, vec![frame.clone()]), "doorway {rot_steps}");
-            assert!(!hits(way, vec![part(2, BuildPieceKind::DoorFrame, 1.4)]), "side of the frame {rot_steps}");
-            assert!(!hits(way, vec![part(2, BuildPieceKind::DoorFrame, -1.4)]), "other side {rot_steps}");
+            assert!(hits(way, vec![frame.clone()]), "doorway {yaw}");
+            assert!(!hits(way, vec![part(2, BuildPieceKind::DoorFrame, 1.4)]), "side of the frame {yaw}");
+            assert!(!hits(way, vec![part(2, BuildPieceKind::DoorFrame, -1.4)]), "other side {yaw}");
             for kind in [BuildPieceKind::Door, BuildPieceKind::DoubleDoor] {
                 let mut door = part(1, kind, 0.0);
-                assert!(!hits(way, vec![frame.clone(), door.clone()]), "shut {kind:?} {rot_steps}");
+                assert!(!hits(way, vec![frame.clone(), door.clone()]), "shut {kind:?} {yaw}");
                 door.is_open = true;
-                assert!(hits(way, vec![frame.clone(), door]), "open {kind:?} {rot_steps}");
+                assert!(hits(way, vec![frame.clone(), door]), "open {kind:?} {yaw}");
             }
         }
     }
@@ -7645,11 +7648,11 @@ mod tests {
         let (mut world, address, pid) = world_with_player();
         let at = world.players[&pid].pos;
         let mut generator = structure(1, pid, BuildPieceKind::Generator, 1, at);
-        (generator.rot_steps, generator.hp) = (3, 123);
+        (generator.yaw_deg, generator.hp) = (270, 123);
         let mut wall = structure(2, pid, BuildPieceKind::Wall, 3, at + Vec3::X * 4.0);
-        (wall.rot_steps, wall.hp) = (2, 55);
+        (wall.yaw_deg, wall.hp) = (180, 55);
         let mut door = structure(3, pid, BuildPieceKind::Door, 2, at + Vec3::Z * 4.0);
-        (door.rot_steps, door.is_open, door.hp, door.max_hp) = (1, true, 3, 7);
+        (door.yaw_deg, door.is_open, door.hp, door.max_hp) = (37, true, 3, 7);
         let mut wreck = structure(4, pid, BuildPieceKind::Roof, 1, at);
         wreck.hp = 0;
         world.structures = vec![generator, wall, door, wreck];
@@ -7666,15 +7669,15 @@ mod tests {
         let pieces: Vec<_> = restored
             .structures
             .iter()
-            .map(|s| (s.owner_id, s.kind, s.tier, s.pos, s.rot_steps, s.hp, s.max_hp, s.is_open))
+            .map(|s| (s.owner_id, s.kind, s.tier, s.pos, s.yaw_deg, s.hp, s.max_hp, s.is_open))
             .collect();
         // A piece at 0 HP is not saved. max_hp is cfg's, and a piece keeps the share of HP it had.
         assert_eq!(
             pieces,
             [
-                (owner, BuildPieceKind::Generator, 1, at, 3, 123, 2000, false),
-                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.0, 2, 55, 6000, false),
-                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.0, 1, 514, 1200, true),
+                (owner, BuildPieceKind::Generator, 1, at, 270, 123, 2000, false),
+                (owner, BuildPieceKind::Wall, 3, at + Vec3::X * 4.0, 180, 55, 6000, false),
+                (owner, BuildPieceKind::Door, 2, at + Vec3::Z * 4.0, 37, 514, 1200, true),
             ]
         );
         let gen_id = restored.structures[0].id;
@@ -7694,18 +7697,18 @@ mod tests {
         let (mut world, address, pid) = world_with_player();
         let at = world.players[&pid].pos;
         let mut door = structure(3, pid, BuildPieceKind::Door, 2, at);
-        (door.rot_steps, door.is_open) = (1, true);
+        (door.yaw_deg, door.is_open) = (37, true);
         world.structures = vec![
             structure(1, pid, BuildPieceKind::Generator, 1, at),
             structure(2, pid, BuildPieceKind::Wall, 3, at),
             door,
         ];
-        (world.structures[0].rot_steps, world.structures[1].rot_steps) = (3, 2);
+        (world.structures[0].yaw_deg, world.structures[1].yaw_deg) = (270, 180);
         let mut saved = world.export_saved_base(pid);
         assert_eq!(saved.version, 4);
         assert_eq!(
             saved.structures.iter().map(|s| (s.part_id, s.yaw_deg)).collect::<Vec<_>>(),
-            [(26040, 270), (24014, 180), (24057, 90)]
+            [(26040, 270), (24014, 180), (24057, 37)]
         );
 
         // A lv5 wall, a BuildPart without a shape in the port and HP past `u16`.
@@ -7737,8 +7740,38 @@ mod tests {
         assert!(restored.import_saved_base(&saved).is_err());
     }
 
+    /// A heading of any whole degree stays as it was through placing, moving, the save and the
+    /// client's copy.
     #[test]
-    fn a_piece_is_placed_by_its_lv1_part_id_and_a_right_angle_yaw() {
+    fn a_heading_of_37_degrees_is_kept() {
+        use crate::net::protocol::OP_PLACE_BUILD;
+        let (mut world, address, pid) = world_with_player();
+        let at = world.players[&pid].pos;
+        world.players.get_mut(&pid).unwrap().grounded = true;
+        let (item, num) = crate::sim::building::place_cost(&world.tables, BuildPieceKind::Furnace, 1).unwrap();
+        set_items(&mut world, pid, item, num);
+        world.structures.clear();
+        let request = WorldOpRequest {
+            op: OP_PLACE_BUILD,
+            target_id: 37,
+            param_a: 0,
+            param_b: 0,
+            arg: part_id(BuildPieceKind::Furnace, 1),
+            pos: (at + Vec3::Z * 3.0).to_array(),
+        };
+        world.apply_world_request(&address, request);
+        assert_eq!(world.structures.iter().map(|part| part.yaw_deg).collect::<Vec<_>>(), [37], "{:?}", world.pending_notices);
+        let id = world.structures[0].id;
+        world.op_move_building(pid, id, 301, (at + Vec3::Z * 3.0).to_array());
+        assert_eq!(world.structures[0].yaw_deg, 301);
+        let saved = world.export_saved_base(pid);
+        assert_eq!(saved.structures[0].yaw_deg, 301);
+        world.import_saved_base(&saved).unwrap();
+        assert_eq!(world.structures.iter().map(|part| part.yaw_deg).collect::<Vec<_>>(), [301]);
+    }
+
+    #[test]
+    fn a_piece_is_placed_by_its_lv1_part_id_and_the_yaw_of_its_socket() {
         let (mut world, address, pid) = world_with_player();
         set_items(&mut world, pid, WOOD_ITEM_ID, 500);
         let at = world.players[&pid].pos + Vec3::Z * 3.0;
@@ -7749,7 +7782,7 @@ mod tests {
             let request = WorldOpRequest { op: OP_PLACE_BUILD, target_id: yaw, param_a: 0, param_b: 0, arg: part, pos };
             world.apply_world_request(&address, request);
         };
-        // A lv2 id, a part without a shape, no id at all and yaws that are not right angles.
+        // A lv2 id, a part without a shape, no id at all and yaws that no socket has.
         for (part, yaw) in [(24013, 0), (28000, 0), (0, 0), (24012, 45), (24012, u32::MAX)] {
             place(&mut world, part, yaw);
             assert_eq!(world.structures.len(), 1, "part {part} yaw {yaw}");
@@ -7757,7 +7790,7 @@ mod tests {
         }
         place(&mut world, 24012, 270);
         let piece = &world.structures[1];
-        assert_eq!((piece.kind, piece.tier, piece.rot_steps), (BuildPieceKind::Wall, 1, 3));
+        assert_eq!((piece.kind, piece.tier, piece.yaw_deg), (BuildPieceKind::Wall, 1, 270));
         assert!(held(&world, pid, WOOD_ITEM_ID) < 500);
     }
 
@@ -7912,8 +7945,8 @@ mod tests {
             }).collect(),
         };
         let pieces = |client: &NetClientState| client.structures.values()
-            .map(|s| (s.id, s.kind, s.tier, s.rot_steps, s.hp)).collect::<Vec<_>>();
-        let wall = [(1, BuildPieceKind::Wall, 3, 3, u16::MAX)];
+            .map(|s| (s.id, s.kind, s.tier, s.yaw_deg, s.hp)).collect::<Vec<_>>();
+        let wall = [(1, BuildPieceKind::Wall, 3, 270, u16::MAX)];
 
         send(&mut client, 10, structures(0, 1, &[24014, 28000]));
         assert_eq!(pieces(&client), wall);

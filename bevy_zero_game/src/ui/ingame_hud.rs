@@ -2000,9 +2000,9 @@ fn handle_native_battle_panel_clicks(
             }
             "btn_opMove" => {
                 if let Some(sid) = ctx.survival.aimed_structure_id
-                    && let Some((kind, rot_steps)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.rot_steps))
+                    && let Some((kind, yaw)) = ctx.client.structures.get(&sid).map(|s| (s.kind, s.yaw_deg))
                 {
-                    ctx.survival.toggle_move(sid, kind, rot_steps);
+                    ctx.survival.toggle_move(sid, kind, (yaw / 90) as u8);
                 }
             }
             _ => {}
@@ -3714,7 +3714,7 @@ mod crafting_tests {
                     tier,
                     is_open: false,
                     pos: Vec3::ZERO,
-                    rot_steps: 0,
+                    yaw_deg: 0,
                     hp: 1,
                     max_hp: 1,
                 },

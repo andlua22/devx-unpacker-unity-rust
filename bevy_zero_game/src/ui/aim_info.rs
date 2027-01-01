@@ -288,7 +288,7 @@ mod tests {
         let mut client = NetClientState::default();
         client.structures.insert(1, ReplicatedStructure {
             id: 1, owner_id: 1, kind: BuildPieceKind::Wall, tier: 3, is_open: false,
-            pos: Vec3::new(5.9, 0.0, 0.0), rot_steps: 0, hp: 40, max_hp: 100,
+            pos: Vec3::new(5.9, 0.0, 0.0), yaw_deg: 0, hp: 40, max_hp: 100,
         });
         // The ray meets the far end of the wall, beyond the reach of its pivot.
         let hit = met(WorldHitTarget::Structure(1), 9.0, Vec3::new(7.4, 1.0, 0.0));

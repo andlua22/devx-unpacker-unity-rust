@@ -90,7 +90,7 @@ pub const PROTOCOL_MAGIC: [u8; 4] = *b"BZNP";
 /// 15 says how long each crate on the ground stays locked. 16 names the players near the viewer.
 /// 17 moves a placed part where the pickup was. 22 carries learned drawings past 65535. 24 keeps
 /// a dead player dead until he chooses where to come back. 25 says where he died.
-pub const PROTOCOL_VERSION: u16 = 26;
+pub const PROTOCOL_VERSION: u16 = 27;
 
 /// The wire tag of `Reject`.
 const REJECT_TAG: u8 = 3;
@@ -344,7 +344,7 @@ pub const OP_RELOAD_WEAPON: u8 = 16;
 #[cfg_attr(not(test), allow(dead_code))]
 pub const OP_BUILD_CHILD_PART: u8 = 17;
 pub const OP_CHANGE_BUILDING_SKIN: u8 = 18;
-/// Puts the placed part `target_id` at `pos`, turned by `param_a` quarter turns.
+/// Puts the placed part `target_id` at `pos`, heading `arg` degrees.
 pub const OP_MOVE_BUILDING: u8 = 19;
 pub const OP_SYNC_EFFECT: u8 = 20;
 pub const OP_SYNC_SOUND: u8 = 21;
@@ -3344,7 +3344,7 @@ mod tests {
         let PacketKind::Reject { reason } = decode_packet(&reply).unwrap().kind else {
             panic!("a Reject");
         };
-        assert_eq!(reason, "protocol_version_mismatch: server v26, client v10");
+        assert_eq!(reason, "protocol_version_mismatch: server v27, client v10");
 
         // Neither a foreign Reject (two servers would answer each other for ever) nor noise.
         let mut reject = encode_packet(&PacketEnvelope { seq: 1, kind: PacketKind::Reject { reason: String::new() } });

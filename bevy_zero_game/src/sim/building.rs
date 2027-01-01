@@ -13,7 +13,7 @@ use crate::net::protocol::{
     NetEffectBroadcast, NetSoundBroadcast,
 };
 use crate::net::transport::{SavedPlayer, ServerWorld};
-use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels, rot_steps, yaw_deg};
+use crate::sim::ids::{hp_from_u32, part_from_id, part_id, part_levels};
 use crate::sim::tables::GameTables;
 use crate::world_physics::{BASE_MAP_ID, BuildPieceKind, ReplicatedStructure, WATER_SWIM_DEPTH, hand_gets_at};
 
@@ -185,7 +185,7 @@ impl ServerWorld {
         let found_y = ground_y - 1.25;
         let deck_y = found_y + 2.0;
 
-        let mut push_piece = |kind: BuildPieceKind, pos: Vec3, rot_steps: u8| -> u32 {
+        let mut push_piece = |kind: BuildPieceKind, pos: Vec3, yaw_deg: u16| -> u32 {
             let id = self.next_build_id;
             self.next_build_id = self.next_build_id.wrapping_add(1);
             let max_hp = part_hp(&self.tables, kind, 1).unwrap_or(1);
@@ -196,7 +196,7 @@ impl ServerWorld {
                 tier: 1,
                 is_open: false,
                 pos,
-                rot_steps,
+                yaw_deg,
                 hp: max_hp,
                 max_hp,
             });
@@ -216,7 +216,7 @@ impl ServerWorld {
         push_piece(
             BuildPieceKind::Ramp,
             Vec3::new(base_x - crate::world_physics::STEPS_FROM_CENTRE, found_y, base_z),
-            3,
+            270,
         );
         push_piece(
             BuildPieceKind::Workbench,
@@ -231,7 +231,7 @@ impl ServerWorld {
         push_piece(
             BuildPieceKind::TerritoryCabinet,
             Vec3::new(base_x + step + 0.6, deck_y, base_z + 0.4),
-            3,
+            270,
         );
         let gen_id = push_piece(
             BuildPieceKind::Generator,
@@ -285,9 +285,7 @@ impl ServerWorld {
         let Some((kind, tier)) = part_from_id(part) else {
             return;
         };
-        if !yaw.is_multiple_of(90) {
-            return;
-        }
+        let yaw = (yaw % 360) as u16;
         let (Some(cost), Some(max_hp)) =
             (place_cost(&self.tables, kind, tier), part_hp(&self.tables, kind, tier))
         else {
@@ -308,7 +306,7 @@ impl ServerWorld {
             self.pending_notices.push((pid, NOTICE_BUILD_LIMIT, 0));
             return;
         }
-        let shape = ReplicatedStructure::shape(kind, p_pos, rot_steps((yaw % 360) as u16));
+        let shape = ReplicatedStructure::shape(kind, p_pos, yaw);
         if self.structures.iter().any(|s| shape.overlaps(s)) {
             self.pending_notices.push((pid, NOTICE_CANNOT_PLACE, 0));
             return;
@@ -334,7 +332,7 @@ impl ServerWorld {
             kind,
             tier,
             pos: p_pos,
-            rot_steps: rot_steps((yaw % 360) as u16),
+            yaw_deg: yaw,
             hp: max_hp,
             max_hp,
             is_open,
@@ -490,7 +488,8 @@ impl ServerWorld {
         if !turns_after_build(&self.tables, turned.kind, turned.tier) {
             return;
         }
-        turned.rot_steps = (turned.rot_steps + 1) & 3;
+        let step = part_row(&self.tables, turned.kind, turned.tier).map_or(0, |row| row.once_angle.rem_euclid(360) as u16);
+        turned.yaw_deg = (turned.yaw_deg + step) % 360;
         // A turn does not run it into a part that it was clear of, as a long device beside a wall.
         let stood = &self.structures[index];
         let runs_into = self.structures.iter().any(|s| s.id != target_id && turned.overlaps(s) && !stood.overlaps(s));
@@ -558,7 +557,7 @@ impl ServerWorld {
     /// with it its HP, level, skin, fuel and queued jobs; nothing is paid and nothing goes to the
     /// bag. The original sends `CPickUpBuilding` and cancels with `CCancelPickUpBuilding`; here the
     /// part stands until the new place is sent [designed].
-    pub(crate) fn op_move_building(&mut self, pid: u16, target_id: u32, rot: u8, pos: [f32; 3]) {
+    pub(crate) fn op_move_building(&mut self, pid: u16, target_id: u32, yaw: u32, pos: [f32; 3]) {
         let Some(p_pos) = self.builder_pos(pid) else {
             return;
         };
@@ -571,7 +570,8 @@ impl ServerWorld {
         };
         let (kind, tier) = (self.structures[index].kind, self.structures[index].tier);
         let movable = part_row(&self.tables, kind, tier).is_some_and(|row| row.btns.contains(&BTN_MOVE));
-        let mut shape = ReplicatedStructure::shape(kind, pos, rot & 3);
+        let yaw = (yaw % 360) as u16;
+        let mut shape = ReplicatedStructure::shape(kind, pos, yaw);
         // It does not hide its own new place from the hand.
         shape.id = target_id;
         let taken = self.structures.iter().any(|s| s.id != target_id && shape.overlaps(s));
@@ -589,7 +589,7 @@ impl ServerWorld {
             return;
         }
         let part = &mut self.structures[index];
-        (part.pos, part.rot_steps) = (pos, rot & 3);
+        (part.pos, part.yaw_deg) = (pos, yaw);
         self.pending_effects.push(NetEffectBroadcast {
             effect_id: 35,
             pos: pos.to_array(),
@@ -624,7 +624,7 @@ impl ServerWorld {
                 x: s.pos.x,
                 y: s.pos.y,
                 z: s.pos.z,
-                yaw_deg: yaw_deg(s.rot_steps),
+                yaw_deg: s.yaw_deg,
                 hp: u32::from(s.hp),
                 max_hp: u32::from(s.max_hp),
                 is_open: s.is_open,
@@ -958,7 +958,7 @@ impl ServerWorld {
                 kind,
                 tier,
                 pos: Vec3::new(entry.x, entry.y, entry.z),
-                rot_steps: rot_steps(entry.yaw_deg),
+                yaw_deg: entry.yaw_deg % 360,
                 hp: hp.clamp(1, u64::from(max_hp)) as u16,
                 max_hp,
                 is_open: entry.is_open,

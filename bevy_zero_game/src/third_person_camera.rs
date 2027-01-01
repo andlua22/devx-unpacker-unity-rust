@@ -789,7 +789,7 @@ mod tests {
             kind: BuildPieceKind::Wall,
             tier: 1,
             pos: Vec3::new(0.0, 0.0, 2.5),
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 250,
             max_hp: 250,
             is_open: false,

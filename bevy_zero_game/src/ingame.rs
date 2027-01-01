@@ -1378,14 +1378,7 @@ fn handle_ingame_hotkeys_and_actions(
         }
     }
     if !modal_open && ctx.survival.build_mode && ctx.actions.down(719) {
-        let delta = match ctx.survival.active_item() {
-            HotbarItem::Build(kind) => ctx
-                .catalog_opt
-                .as_deref()
-                .map_or(1, |c| c.rot_step_delta(kind)),
-            _ => 1,
-        };
-        ctx.survival.build_rot_steps = (ctx.survival.build_rot_steps + delta) & 3;
+        ctx.survival.build_turns = (ctx.survival.build_turns + 1) % crate::builder_manager::TURNS;
         if !matches!(ctx.survival.active_item(), HotbarItem::Build(_))
             && let Some(sid) = ctx.survival.aimed_structure_id
             && let Some(st) = ctx.client.structures.get(&sid)
@@ -1790,7 +1783,7 @@ fn handle_ingame_hotkeys_and_actions(
         let ops = part_ops(&part, &ctx.client);
         let mut short = None;
         if ctx.actions.down(717) && ops.relocate {
-            ctx.survival.toggle_move(sid, part.kind, part.rot_steps);
+            ctx.survival.toggle_move(sid, part.kind, (part.yaw_deg / 90) as u8);
         } else if ctx.actions.down(716) && ops.upgrade {
             short = part_shortage(BuilderOpKind::Upgrade, &part, &ctx.client.inventory, &ctx.configs, &ctx.l10n);
             if short.is_none() {
@@ -2074,17 +2067,17 @@ fn handle_ingame_hotkeys_and_actions(
                 player_pos,
                 &build_hit,
                 kind,
-                ctx.survival.build_rot_steps,
+                ctx.catalog_opt.as_deref().map_or(0, |catalog| catalog.turned(kind, ctx.survival.build_turns)),
                 free_build,
                 &stock,
             );
             // The server refuses a part that would stand into anybody.
-            let part = crate::world_physics::ReplicatedStructure::shape(kind, eval.pos, eval.rot_steps);
+            let part = crate::world_physics::ReplicatedStructure::shape(kind, eval.pos, eval.yaw_deg);
             let somebody = eval.valid
                 && ctx.client.visible_peers.values().any(|peer| part.pushes_player(Vec3::from_array(peer.pos)));
             let can_place = eval.valid && !somebody;
             let snap_pos = eval.pos;
-            let snap_rot = eval.rot_steps;
+            let snap_yaw = eval.yaw_deg;
             let reason = if somebody {
                 "Cannot place in this location".to_owned()
             } else {
@@ -2093,7 +2086,7 @@ fn handle_ingame_hotkeys_and_actions(
             if let Some(ref mut builder) = ctx.builder_opt {
                 builder.last_preview_valid = can_place;
                 builder.last_preview_pos = snap_pos;
-                builder.last_preview_rot_steps = snap_rot;
+                builder.last_preview_yaw_deg = snap_yaw;
                 builder.last_preview_reason.clone_from(&reason);
                 builder.last_snapped_to_socket = eval.snapped_to_socket;
                 builder.last_stability_pct = eval.stability_pct;
@@ -2103,7 +2096,7 @@ fn handle_ingame_hotkeys_and_actions(
             ctx.survival.aim_info = None;
             ctx.survival.ghost_valid = can_place;
             ctx.survival.ghost_pos = snap_pos;
-            ctx.survival.ghost_rot_steps = snap_rot;
+            ctx.survival.ghost_yaw_deg = snap_yaw;
             ctx.survival.ghost_kind = kind;
             let key = |id| crate::settings::action_label(&ctx.configs, &ctx.profile, id);
             let mut prompt = if let Some(part) = &moving {
@@ -2140,11 +2133,11 @@ fn handle_ingame_hotkeys_and_actions(
                 && !any_ui_hovered
             {
                 if let Some(part) = &moving {
-                    ctx.client.send_move_building(part.id, snap_rot, snap_pos);
+                    ctx.client.send_move_building(part.id, snap_yaw, snap_pos);
                     // Nothing is left in hand, so that a second click places nothing.
                     ctx.survival.drop_device();
                 } else {
-                    ctx.client.send_place_part(part_id(kind, tier), snap_rot, snap_pos);
+                    ctx.client.send_place_part(part_id(kind, tier), snap_yaw, snap_pos);
                 }
                 ctx.audio.play_at_pos(486, snap_pos, Some(&ctx.configs));
                 ctx.fx
@@ -3330,9 +3323,7 @@ fn update_build_ghost_and_tracers(
         }
 
         tf.translation = survival.ghost_pos;
-        tf.rotation = Quat::from_rotation_y(
-            f32::from(survival.ghost_rot_steps & 3) * std::f32::consts::FRAC_PI_2,
-        );
+        tf.rotation = Quat::from_rotation_y(f32::from(survival.ghost_yaw_deg).to_radians());
         tf.scale = Vec3::splat(survival.ghost_kind.model_scale());
         *vis = Visibility::Visible;
 
@@ -4377,7 +4368,7 @@ mod tests {
         use crate::world_physics::ReplicatedStructure;
         let mut app = modal_app();
         let part = |id, kind, pos| ReplicatedStructure {
-            id, owner_id: 1, kind, tier: 1, is_open: false, pos, rot_steps: 0, hp: 100, max_hp: 100,
+            id, owner_id: 1, kind, tier: 1, is_open: false, pos, yaw_deg: 0, hp: 100, max_hp: 100,
         };
         let mut client = app.world_mut().resource_mut::<NetClientState>();
         client.vehicles.clear();
@@ -4445,7 +4436,7 @@ mod tests {
                 tier: 1,
                 is_open: false,
                 pos: Vec3::new(0.0, 200.5, -2.0),
-                rot_steps: 0,
+                yaw_deg: 0,
                 hp: 100,
                 max_hp: 100,
             },
@@ -4575,7 +4566,7 @@ mod tests {
                 tier: 1,
                 is_open: false,
                 pos: Vec3::new(0.0, 200.5, -2.0),
-                rot_steps: 0,
+                yaw_deg: 0,
                 hp: 100,
                 max_hp: 100,
             },
@@ -4707,7 +4698,7 @@ mod tests {
                 tier: 1,
                 is_open: false,
                 pos: Vec3::new(0.0, 200.5, -2.0),
-                rot_steps: 0,
+                yaw_deg: 0,
                 hp: 100,
                 max_hp: 100,
             },
@@ -4884,7 +4875,7 @@ mod tests {
             let terrain = TerrainColliderGrid::default();
             let floor: Vec<_> = (0..8).map(|tile| crate::world_physics::ReplicatedStructure {
                 id: tile + 1, owner_id: 1, kind: BuildPieceKind::Foundation, tier: 1, pos: Vec3::new(0.0, 18.0, tile as f32 * 4.0),
-                rot_steps: 0, hp: 100, max_hp: 100, is_open: false,
+                yaw_deg: 0, hp: 100, max_hp: 100, is_open: false,
             }).collect();
             for frame in 0..hz * 3 {
                 let next = frame * 30 / hz;

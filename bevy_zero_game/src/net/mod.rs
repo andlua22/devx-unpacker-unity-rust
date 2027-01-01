@@ -153,7 +153,7 @@ mod tests {
                     kind: BuildPieceKind::Foundation,
                     tier: 1,
                     pos: at + Vec3::new((i % 30) as f32 * 4.0, -2.0, (i / 30) as f32 * 4.0),
-                    rot_steps: 0,
+                    yaw_deg: 0,
                     hp: 100,
                     max_hp: 100,
                     is_open: false,
@@ -219,7 +219,7 @@ mod tests {
                     kind: crate::world_physics::BuildPieceKind::Foundation,
                     tier: 1,
                     pos: pos + Vec3::X * (i as f32 * 4.0),
-                    rot_steps: 0,
+                    yaw_deg: 0,
                     hp: 100,
                     max_hp: 100,
                     is_open: false,
@@ -487,7 +487,7 @@ mod tests {
         }
         {
             let mut client = app.world_mut().resource_mut::<NetClientState>();
-            client.send_place_build(crate::world_physics::BuildPieceKind::Foundation, 1, at + Vec3::new(5.0, -1.25, 0.0));
+            client.send_place_build(crate::world_physics::BuildPieceKind::Foundation, 90, at + Vec3::new(5.0, -1.25, 0.0));
             client.send_place_build(crate::world_physics::BuildPieceKind::Door, 0, at + Vec3::Z * 3.0);
         }
         for _ in 0..10 {

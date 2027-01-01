@@ -44,7 +44,8 @@ pub enum SocketType {
 pub struct PartOffset {
     pub part_type: BuildPieceKind,
     pub position: Vec3,
-    pub rotation_steps: u8,
+    /// Its heading against the parent's.
+    pub yaw_deg: u16,
     pub scale: Vec3,
 }
 
@@ -124,7 +125,7 @@ impl BuildManager {
     /// Generates `EasyBuildSystem` sockets for a placed `ReplicatedStructure`.
     pub fn sockets_for_structure(s: &ReplicatedStructure) -> Vec<SocketBehaviour> {
         let mut out = Vec::new();
-        let yaw = Quat::from_rotation_y(f32::from(s.rot_steps & 3) * std::f32::consts::FRAC_PI_2);
+        let yaw = Quat::from_rotation_y(s.yaw_radians());
         let wall_kinds = [
             BuildPieceKind::Wall,
             BuildPieceKind::HalfWall,
@@ -152,26 +153,26 @@ impl BuildManager {
                         offsets.push(PartOffset {
                             part_type: wk,
                             position: edge_off,
-                            rotation_steps: i as u8,
+                            yaw_deg: i as u16 * 90,
                             scale: Vec3::ONE,
                         });
                     }
                     offsets.push(PartOffset {
                         part_type: BuildPieceKind::Foundation,
                         position: adj_off,
-                        rotation_steps: 0,
+                        yaw_deg: 0,
                         scale: Vec3::ONE,
                     });
                     offsets.push(PartOffset {
                         part_type: BuildPieceKind::TriangleFoundation,
                         position: adj_off,
-                        rotation_steps: 0,
+                        yaw_deg: 0,
                         scale: Vec3::ONE,
                     });
                     offsets.push(PartOffset {
                         part_type: BuildPieceKind::Ramp,
                         position: adj_off.normalize() * crate::world_physics::STEPS_FROM_CENTRE,
-                        rotation_steps: i as u8,
+                        yaw_deg: i as u16 * 90,
                         scale: Vec3::ONE,
                     });
                     out.push(SocketBehaviour {
@@ -207,7 +208,7 @@ impl BuildManager {
                     .map(|part_type| PartOffset {
                         part_type,
                         position: center_off,
-                        rotation_steps: 0,
+                        yaw_deg: 0,
                         scale: Vec3::ONE,
                     })
                     .collect(),
@@ -228,13 +229,13 @@ impl BuildManager {
                     top_offsets.push(PartOffset {
                         part_type: rk,
                         position: Vec3::new(0.0, story_h, half),
-                        rotation_steps: 0,
+                        yaw_deg: 0,
                         scale: Vec3::ONE,
                     });
                     top_offsets.push(PartOffset {
                         part_type: rk,
                         position: Vec3::new(0.0, story_h, -half),
-                        rotation_steps: 2,
+                        yaw_deg: 180,
                         scale: Vec3::ONE,
                     });
                 }
@@ -242,7 +243,7 @@ impl BuildManager {
                     top_offsets.push(PartOffset {
                         part_type: wk,
                         position: Vec3::new(0.0, story_h, 0.0),
-                        rotation_steps: 0,
+                        yaw_deg: 0,
                         scale: Vec3::ONE,
                     });
                 }
@@ -265,13 +266,13 @@ impl BuildManager {
                             PartOffset {
                                 part_type: BuildPieceKind::Door,
                                 position: Vec3::ZERO,
-                                rotation_steps: 0,
+                                yaw_deg: 0,
                                 scale: Vec3::ONE,
                             },
                             PartOffset {
                                 part_type: BuildPieceKind::DoubleDoor,
                                 position: Vec3::ZERO,
-                                rotation_steps: 0,
+                                yaw_deg: 0,
                                 scale: Vec3::ONE,
                             },
                         ],
@@ -293,7 +294,7 @@ impl BuildManager {
                         offsets.push(PartOffset {
                             part_type: rk,
                             position: off,
-                            rotation_steps: 0,
+                            yaw_deg: 0,
                             scale: Vec3::ONE,
                         });
                     }
@@ -301,7 +302,7 @@ impl BuildManager {
                         offsets.push(PartOffset {
                             part_type: wk,
                             position: wall_off,
-                            rotation_steps: i as u8,
+                            yaw_deg: i as u16 * 90,
                             scale: Vec3::ONE,
                         });
                     }
@@ -337,7 +338,7 @@ impl BuildManager {
                     .map(|part_type| PartOffset {
                         part_type,
                         position: Vec3::ZERO,
-                        rotation_steps: 0,
+                        yaw_deg: 0,
                         scale: Vec3::ONE,
                     })
                     .collect(),
@@ -576,30 +577,36 @@ impl BuildPartCatalog {
         self.by_kind.get(&(kind as u8))
     }
 
-    /// Rotation step count (`1` step = `90°` by default, or `once_angle / 90` from config).
-    pub fn rot_step_delta(&self, kind: BuildPieceKind) -> u8 {
-        self.entry_for(kind)
-            .map(|e| {
-                let step = (e.once_angle / 90).clamp(1, 2) as u8;
-                if step == 0 { 1 } else { step }
-            })
-            .unwrap_or(1)
+    /// How far one press of the turn key turns a part of `kind`, in degrees: cfg `OnceAngle`,
+    /// none for the steps.
+    pub fn turn_step(&self, kind: BuildPieceKind) -> u16 {
+        self.entry_for(kind).map_or(90, |e| e.once_angle.rem_euclid(360) as u16)
+    }
+
+    /// The heading that `turns` presses of the turn key give a part of `kind`.
+    pub fn turned(&self, kind: BuildPieceKind, turns: u8) -> u16 {
+        (u32::from(turns) * u32::from(self.turn_step(kind)) % 360) as u16
     }
 }
+
+/// After this many presses of the turn key every part is as it was: a full turn in steps of 90,
+/// 120 or 180 degrees.
+pub const TURNS: u8 = 12;
 
 /// Live client-side `BuildManager` / `BuilderBehaviour` placement and operation state.
 #[derive(Resource)]
 pub struct BuilderManagerState {
     pub mode: BuilderMode,
     pub selected_piece: BuildPieceKind,
-    pub rotation_steps: u8,
+    /// Presses of the turn key, of [`TURNS`].
+    pub turns: u8,
     pub free_build_mode: bool,
     pub build_bar_expanded: bool,
     pub aimed_structure_id: Option<u32>,
     pub aimed_structure_dist: f32,
     pub last_preview_valid: bool,
     pub last_preview_pos: Vec3,
-    pub last_preview_rot_steps: u8,
+    pub last_preview_yaw_deg: u16,
     pub last_preview_reason: String,
     pub last_snapped_to_socket: bool,
     pub last_stability_pct: u8,
@@ -611,14 +618,14 @@ impl Default for BuilderManagerState {
         Self {
             mode: BuilderMode::Inactive,
             selected_piece: BuildPieceKind::Foundation,
-            rotation_steps: 0,
+            turns: 0,
             free_build_mode: false,
             build_bar_expanded: false,
             aimed_structure_id: None,
             aimed_structure_dist: f32::MAX,
             last_preview_valid: false,
             last_preview_pos: Vec3::ZERO,
-            last_preview_rot_steps: 0,
+            last_preview_yaw_deg: 0,
             last_preview_reason: String::new(),
             last_snapped_to_socket: false,
             last_stability_pct: 100,
@@ -811,7 +818,7 @@ pub fn upgrade_offer(
 pub struct BuildPlacementEval {
     pub valid: bool,
     pub pos: Vec3,
-    pub rot_steps: u8,
+    pub yaw_deg: u16,
     pub snapped_to_socket: bool,
     pub stability_pct: u8,
     pub reason: String,
@@ -821,8 +828,8 @@ fn find_best_socket_snap(
     structures: &[ReplicatedStructure],
     hit_point: Vec3,
     kind: BuildPieceKind,
-    user_rot_steps: u8,
-) -> Option<(Vec3, u8, u8)> {
+    user_yaw: u16,
+) -> Option<(Vec3, u16, u8)> {
     // Deployables place freely on floors/terrain rather than locking solely to the tile center.
     if matches!(
         kind,
@@ -844,7 +851,7 @@ fn find_best_socket_snap(
     let max_snap_radius = if is_door { 3.2 } else { 2.65 };
     // By the distance to the socket or to the part's place, whichever is nearer, and then to
     // the place: one socket of a wall's top holds the ceiling on either side.
-    let mut best: Option<((f32, f32), Vec3, u8, u8)> = None;
+    let mut best: Option<((f32, f32), Vec3, u16, u8)> = None;
 
     for parent in structures {
         let yaw = Quat::from_rotation_y(parent.yaw_radians());
@@ -860,7 +867,7 @@ fn find_best_socket_snap(
                     continue;
                 }
                 let cand_rot = if is_door {
-                    parent.rot_steps & 3
+                    parent.yaw_deg
                 } else if matches!(
                     kind,
                     BuildPieceKind::Foundation
@@ -870,9 +877,9 @@ fn find_best_socket_snap(
                         | BuildPieceKind::SlopedRoof
                         | BuildPieceKind::LStairs
                 ) {
-                    user_rot_steps & 3
+                    user_yaw
                 } else {
-                    (parent.rot_steps + po.rotation_steps) & 3
+                    (parent.yaw_deg + po.yaw_deg) % 360
                 };
                 let candidate = ReplicatedStructure::shape(kind, cand_pos, cand_rot);
                 if structures.iter().any(|existing| candidate.overlaps(existing)) {
@@ -945,8 +952,8 @@ pub(crate) fn supported(structures: &[ReplicatedStructure], part: &ReplicatedStr
                 // A wall or door stands along its socket; a ceiling or roof may face any way.
                 let along = match kind {
                     BuildPieceKind::Roof | BuildPieceKind::TriangleRoof | BuildPieceKind::SlopedRoof => true,
-                    BuildPieceKind::Door | BuildPieceKind::DoubleDoor => (part.rot_steps ^ parent.rot_steps) & 1 == 0,
-                    _ => (part.rot_steps ^ (parent.rot_steps + offer.rotation_steps)) & 1 == 0,
+                    BuildPieceKind::Door | BuildPieceKind::DoubleDoor => (part.yaw_deg + 360 - parent.yaw_deg) % 180 == 0,
+                    _ => (part.yaw_deg + 720 - parent.yaw_deg - offer.yaw_deg) % 180 == 0,
                 };
                 offer.part_type == kind && along && part.pos.distance(parent.pos + yaw * offer.position) < 0.05
             })
@@ -963,19 +970,19 @@ pub fn evaluate_build_placement(
     player_pos: Vec3,
     hit: &WorldRayHit,
     kind: BuildPieceKind,
-    rot_steps: u8,
+    yaw_deg: u16,
     free_build_mode: bool,
     stock: &PlacementStock,
 ) -> BuildPlacementEval {
     // What hangs goes into its socket in either mode: there is no building without one.
-    let (pos, snapped_rot, snapped_to_socket, stability_pct) = if free_build_mode && !hangs(kind) && kind != BuildPieceKind::Ramp {
-        (hit.point, rot_steps & 3, false, 100)
+    let (pos, snapped_yaw, snapped_to_socket, stability_pct) = if free_build_mode && !hangs(kind) && kind != BuildPieceKind::Ramp {
+        (hit.point, yaw_deg, false, 100)
     } else if let Some((s_pos, s_rot, stab)) =
-        find_best_socket_snap(structures, hit.point, kind, rot_steps)
+        find_best_socket_snap(structures, hit.point, kind, yaw_deg)
     {
         (s_pos, s_rot, true, stab)
     } else {
-        let (p, r) = compute_build_snap(terrain, structures, hit.point, hit.target, kind, rot_steps);
+        let (p, r) = compute_build_snap(terrain, structures, hit.point, hit.target, kind, yaw_deg);
         let stab = match kind {
             BuildPieceKind::Foundation
             | BuildPieceKind::TriangleFoundation
@@ -1000,7 +1007,7 @@ pub fn evaluate_build_placement(
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason: stock.short.clone(),
@@ -1011,7 +1018,7 @@ pub fn evaluate_build_placement(
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason: "Too far to build here".to_owned(),
@@ -1022,7 +1029,7 @@ pub fn evaluate_build_placement(
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason: format!("Cannot build {} deep underwater", kind.label()),
@@ -1039,7 +1046,7 @@ pub fn evaluate_build_placement(
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason: "Slope too steep for Foundation".to_owned(),
@@ -1047,7 +1054,7 @@ pub fn evaluate_build_placement(
     }
 
     // No two parts in one place, and no device in a wall, door or ceiling.
-    let candidate = ReplicatedStructure::shape(kind, pos, snapped_rot);
+    let candidate = ReplicatedStructure::shape(kind, pos, snapped_yaw);
     if let Some(other) = structures.iter().find(|s| candidate.overlaps(s)) {
         let reason = if candidate.is_device() == other.is_device() {
             format!("{} socket already occupied", kind.label())
@@ -1057,7 +1064,7 @@ pub fn evaluate_build_placement(
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason,
@@ -1077,7 +1084,7 @@ pub fn evaluate_build_placement(
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason: format!("{} requires {need} socket support", kind.label()),
@@ -1085,12 +1092,12 @@ pub fn evaluate_build_placement(
     }
 
     // The server refuses it too: out of the builder's sight, or into him.
-    let shape = ReplicatedStructure::shape(kind, pos, snapped_rot);
+    let shape = ReplicatedStructure::shape(kind, pos, snapped_yaw);
     if !hand_gets_at(terrain, structures, player_pos, &shape, PLACE_REACH) || shape.pushes_player(player_pos) {
         return BuildPlacementEval {
             valid: false,
             pos,
-            rot_steps: snapped_rot,
+            yaw_deg: snapped_yaw,
             snapped_to_socket,
             stability_pct,
             reason: "Cannot place in this location".to_owned(),
@@ -1107,7 +1114,7 @@ pub fn evaluate_build_placement(
     BuildPlacementEval {
         valid: true,
         pos,
-        rot_steps: snapped_rot,
+        yaw_deg: snapped_yaw,
         snapped_to_socket,
         stability_pct,
         reason: format!(
@@ -1173,7 +1180,7 @@ fn sync_builder_manager_state(
             };
         }
     }
-    builder.rotation_steps = survival.build_rot_steps & 3;
+    builder.turns = survival.build_turns;
     builder.aimed_structure_id = survival.aimed_structure_id;
     builder.aimed_structure_dist = survival
         .aimed_structure_id
@@ -1216,12 +1223,16 @@ mod tests {
                 "BuildPieceKind::{kind:?} must map to a decoded BuildPart record"
             );
         }
-        assert_eq!(catalog.rot_step_delta(BuildPieceKind::Foundation), 1);
+        assert_eq!(catalog.turn_step(BuildPieceKind::Foundation), 90);
+        assert_eq!(catalog.turn_step(BuildPieceKind::TriangleFoundation), 120);
+        assert_eq!(catalog.turn_step(BuildPieceKind::Wall), 180);
+        assert_eq!(catalog.turn_step(BuildPieceKind::Ramp), 0);
+        assert_eq!(catalog.turned(BuildPieceKind::TriangleFoundation, 2), 240);
         for kind in BuildPieceKind::ALL {
             assert_eq!(catalog.entry_for(kind).unwrap().id, part_id(kind, 1), "{kind:?}");
         }
-        assert_eq!(catalog.rot_step_delta(BuildPieceKind::Generator), 1);
-        assert_eq!(catalog.rot_step_delta(BuildPieceKind::Battery), 1);
+        assert_eq!(catalog.turn_step(BuildPieceKind::Generator), 90);
+        assert_eq!(catalog.turn_step(BuildPieceKind::Battery), 90);
     }
 
     #[test]
@@ -1311,7 +1322,7 @@ mod tests {
             kind,
             tier,
             pos: Vec3::ZERO,
-            rot_steps: 0,
+            yaw_deg: 0,
             hp,
             max_hp: 100,
             is_open: false,
@@ -1375,7 +1386,7 @@ mod tests {
             kind: BuildPieceKind::Foundation,
             tier: 1,
             pos: Vec3::new(0.0, SEA_LEVEL_Y + 2.0, 0.0),
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 250,
             max_hp: 250,
             is_open: false,
@@ -1405,7 +1416,7 @@ mod tests {
             kind: BuildPieceKind::Wall,
             tier: 1,
             pos: eval_ok.pos,
-            rot_steps: eval_ok.rot_steps,
+            yaw_deg: eval_ok.yaw_deg,
             hp: 250,
             max_hp: 250,
             is_open: false,
@@ -1512,11 +1523,11 @@ mod tests {
             };
             evaluate_build_placement(&terrain, structures, parent.pos, &hit, BuildPieceKind::Ramp, 0, false, &stock)
         };
-        for (aim, out, steps) in [(Vec3::X, Vec3::X, 1), (Vec3::NEG_X, Vec3::NEG_X, 3), (Vec3::Z, Vec3::Z, 0), (Vec3::NEG_Z, Vec3::NEG_Z, 2)] {
+        for (aim, out, yaw) in [(Vec3::X, Vec3::X, 90), (Vec3::NEG_X, Vec3::NEG_X, 270), (Vec3::Z, Vec3::Z, 0), (Vec3::NEG_Z, Vec3::NEG_Z, 180)] {
             let eval = place(std::slice::from_ref(&parent), aim * 4.0 + Vec3::Y);
             assert!(eval.valid, "{aim}: {}", eval.reason);
             assert!((eval.pos - parent.pos).abs_diff_eq(out * 4.55, 1e-3), "{aim}: {}", eval.pos - parent.pos);
-            assert_eq!(eval.rot_steps, steps);
+            assert_eq!(eval.yaw_deg, yaw);
         }
         assert!(!place(&[], Vec3::X * 4.0).valid);
     }
@@ -1589,7 +1600,7 @@ mod tests {
     fn aim_detection_selects_closest_placed_structure_for_operations() {
         let survival = SurvivalSessionState {
             aimed_structure_id: Some(7),
-            build_rot_steps: 2,
+            build_turns: 2,
             active_slot: 0,
             ..default()
         };
@@ -1604,7 +1615,7 @@ mod tests {
                 kind: BuildPieceKind::Foundation,
                 tier: 1,
                 pos: Vec3::new(0.0, SEA_LEVEL_Y + 2.0, 5.0),
-                rot_steps: 0,
+                yaw_deg: 0,
                 hp: 250,
                 max_hp: 250,
                 is_open: false,
@@ -1621,7 +1632,7 @@ mod tests {
         let b = app.world().resource::<BuilderManagerState>();
         assert_eq!(b.mode, BuilderMode::Operate);
         assert_eq!(b.aimed_structure_id, Some(7));
-        assert_eq!(b.rotation_steps, 2);
+        assert_eq!(b.turns, 2);
 
         app.world_mut()
             .resource_mut::<SurvivalSessionState>()
@@ -1640,7 +1651,7 @@ mod tests {
             kind: BuildPieceKind::Foundation,
             tier: 1,
             pos: Vec3::ZERO,
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 250,
             max_hp: 250,
             is_open: false,
@@ -1704,7 +1715,7 @@ mod tests {
             kind,
             tier: 1,
             pos: Vec3::new(x, -0.1, z),
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 100,
             max_hp: 100,
             is_open: false,
@@ -1731,7 +1742,7 @@ mod tests {
             kind: BuildPieceKind::Foundation,
             tier: 1,
             pos: Vec3::new(0.0, 15.0, 0.0),
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 250,
             max_hp: 250,
             is_open: false,
@@ -1780,12 +1791,12 @@ mod tests {
             Vec3::new(0.0, 17.0, 0.0),
             &door_hit,
             BuildPieceKind::DoubleDoor,
-            2,
+            180,
             false,
             &stock(200),
         );
         assert!(d_eval.valid && d_eval.snapped_to_socket);
-        assert_eq!(d_eval.rot_steps, 0);
+        assert_eq!(d_eval.yaw_deg, 0);
 
         let roof_hit = WorldRayHit {
             dist: 3.0,

@@ -478,7 +478,8 @@ pub struct ReplicatedStructure {
     pub kind: BuildPieceKind,
     pub tier: u8,
     pub pos: Vec3,
-    pub rot_steps: u8,
+    /// Its heading in whole degrees, below 360.
+    pub yaw_deg: u16,
     pub hp: u16,
     pub max_hp: u16,
     pub is_open: bool,
@@ -486,8 +487,8 @@ pub struct ReplicatedStructure {
 
 impl ReplicatedStructure {
     /// A closed part of this shape that is not yet built, to ask where it would stand.
-    pub fn shape(kind: BuildPieceKind, pos: Vec3, rot_steps: u8) -> Self {
-        Self { id: 0, owner_id: 0, kind, tier: 1, pos, rot_steps, hp: 1, max_hp: 1, is_open: false }
+    pub fn shape(kind: BuildPieceKind, pos: Vec3, yaw_deg: u16) -> Self {
+        Self { id: 0, owner_id: 0, kind, tier: 1, pos, yaw_deg, hp: 1, max_hp: 1, is_open: false }
     }
 
     /// Whether it is a device, which stands anywhere it has room, and no part of the shell of
@@ -516,7 +517,7 @@ impl ReplicatedStructure {
     fn doorframe_sides(&self) -> [(Vec3, Vec3); 2] {
         let (min, max) = self.world_aabb();
         // The doorway is cut out of the width, which an odd turn lays along z.
-        let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+        let across = if self.quarter_turned() { 2 } else { 0 };
         let (mut low_max, mut high_min) = (max, min);
         low_max[across] = self.pos[across] - DOORWAY_HALF;
         high_min[across] = self.pos[across] + DOORWAY_HALF;
@@ -586,7 +587,7 @@ impl ReplicatedStructure {
         let stops = match self.kind {
             BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => max.y - feet.y > MONSTER_STEP_UP,
             BuildPieceKind::DoorFrame => {
-                let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+                let across = if self.quarter_turned() { 2 } else { 0 };
                 radius > DOORWAY_HALF || (feet[across] - self.pos[across]).abs() > DOORWAY_HALF
             }
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
@@ -629,7 +630,7 @@ impl ReplicatedStructure {
             && match self.kind {
                 BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
                 BuildPieceKind::DoorFrame => {
-                    let across = if self.rot_steps % 2 == 1 { 2 } else { 0 };
+                    let across = if self.quarter_turned() { 2 } else { 0 };
                     (point[across] - self.pos[across]).abs() > DOORWAY_HALF
                 }
                 BuildPieceKind::Ramp | BuildPieceKind::LStairs | BuildPieceKind::SlopedRoof => false,
@@ -668,7 +669,12 @@ impl ReplicatedStructure {
     }
 
     pub fn yaw_radians(&self) -> f32 {
-        f32::from(self.rot_steps & 3) * std::f32::consts::FRAC_PI_2
+        f32::from(self.yaw_deg).to_radians()
+    }
+
+    /// Whether its width lies along z.
+    fn quarter_turned(&self) -> bool {
+        (self.yaw_deg + 45) / 90 % 2 == 1
     }
 
     /// The kind the production queue knows the structure by, if it is a workbench, a furnace
@@ -725,7 +731,7 @@ impl ReplicatedStructure {
 
     pub fn world_aabb(&self) -> (Vec3, Vec3) {
         let half = self.kind.local_half_extents();
-        let rotated_half = if self.rot_steps % 2 == 1 {
+        let rotated_half = if self.quarter_turned() {
             Vec3::new(half.z, half.y, half.x)
         } else {
             half
@@ -2349,15 +2355,15 @@ pub fn doorway_aim(
     doorway.map(|(_, met)| met).or(hit)
 }
 
-/// Computes snapped world placement transform `(pos, rot_steps)` for a building ghost preview.
+/// Computes snapped world placement transform `(pos, yaw_deg)` for a building ghost preview.
 pub fn compute_build_snap(
     terrain: &TerrainColliderGrid,
     structures: &[ReplicatedStructure],
     hit_point: Vec3,
     hit_target: WorldHitTarget,
     kind: BuildPieceKind,
-    rot_steps: u8,
-) -> (Vec3, u8) {
+    yaw_deg: u16,
+) -> (Vec3, u16) {
     // A foundation lines up with foundations only: over anything else it goes on the grid.
     let ground_part = matches!(kind, BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation);
     if let WorldHitTarget::Structure(sid) = hit_target
@@ -2365,7 +2371,7 @@ pub fn compute_build_snap(
         && (!ground_part
             || matches!(parent.kind, BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation))
     {
-        return snap_relative_to_structure(terrain, parent, hit_point, kind, rot_steps);
+        return snap_relative_to_structure(terrain, parent, hit_point, kind, yaw_deg);
     }
 
     let gx = (hit_point.x / BUILD_GRID_SIZE).round() * BUILD_GRID_SIZE;
@@ -2388,7 +2394,7 @@ pub fn compute_build_snap(
         | BuildPieceKind::Bed => Vec3::new(hit_point.x, gy, hit_point.z),
         _ => Vec3::new(gx, gy, gz),
     };
-    (pos, rot_steps & 3)
+    (pos, yaw_deg)
 }
 
 fn snap_relative_to_structure(
@@ -2396,8 +2402,8 @@ fn snap_relative_to_structure(
     parent: &ReplicatedStructure,
     hit_point: Vec3,
     kind: BuildPieceKind,
-    rot_steps: u8,
-) -> (Vec3, u8) {
+    yaw_deg: u16,
+) -> (Vec3, u16) {
     let p = parent.pos;
     let half = BUILD_GRID_SIZE * 0.5;
     let delta = hit_point - p;
@@ -2408,7 +2414,7 @@ fn snap_relative_to_structure(
             } else {
                 Vec3::new(0.0, 0.0, delta.z.signum() * BUILD_GRID_SIZE)
             };
-            (p + step, rot_steps & 3)
+            (p + step, yaw_deg)
         }
         BuildPieceKind::Ramp => {
             // Outward from the edge that the aim is nearest to.
@@ -2421,9 +2427,9 @@ fn snap_relative_to_structure(
                 terrain.ground_y(p.x, p.z) - 1.25
             };
             let (out, steps) = if delta.x.abs() >= delta.z.abs() {
-                (Vec3::X * delta.x.signum(), if delta.x >= 0.0 { 1 } else { 3 })
+                (Vec3::X * delta.x.signum(), if delta.x >= 0.0 { 90 } else { 270 })
             } else {
-                (Vec3::Z * delta.z.signum(), if delta.z >= 0.0 { 0 } else { 2 })
+                (Vec3::Z * delta.z.signum(), if delta.z >= 0.0 { 0 } else { 180 })
             };
             let at = p + out * STEPS_FROM_CENTRE;
             (Vec3::new(at.x, base_y, at.z), steps)
@@ -2441,7 +2447,7 @@ fn snap_relative_to_structure(
             if delta.x.abs() >= delta.z.abs() {
                 (
                     Vec3::new(p.x + delta.x.signum() * half, base_y, p.z),
-                    1,
+                    90,
                 )
             } else {
                 (
@@ -2450,7 +2456,7 @@ fn snap_relative_to_structure(
                 )
             }
         }
-        BuildPieceKind::Door | BuildPieceKind::DoubleDoor => (p, parent.rot_steps),
+        BuildPieceKind::Door | BuildPieceKind::DoubleDoor => (p, parent.yaw_deg),
         BuildPieceKind::Roof
         | BuildPieceKind::TriangleRoof
         | BuildPieceKind::SlopedRoof => {
@@ -2478,7 +2484,7 @@ fn snap_relative_to_structure(
             } else {
                 p
             };
-            (Vec3::new(base.x, top_y, base.z), rot_steps & 3)
+            (Vec3::new(base.x, top_y, base.z), yaw_deg)
         }
         BuildPieceKind::LStairs
         | BuildPieceKind::Workbench
@@ -2499,7 +2505,7 @@ fn snap_relative_to_structure(
             } else {
                 Vec3::new(hit_point.x, floor_y, hit_point.z)
             };
-            (snap_xz, rot_steps & 3)
+            (snap_xz, yaw_deg)
         }
     }
 }
@@ -4599,7 +4605,7 @@ mod tests {
             kind: BuildPieceKind::Wall,
             tier: 1,
             pos: Vec3::new(0.0, 10.0, 3.0),
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 200,
             max_hp: 200,
             is_open: false,
@@ -4755,7 +4761,7 @@ mod tests {
             kind,
             tier: 1,
             pos: Vec3::Y * height,
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 100,
             max_hp: 100,
             is_open: false,
@@ -5126,7 +5132,7 @@ mod tests {
     #[test]
     fn steps_go_down_and_outward_from_the_deck() {
         let ground = ReplicatedStructure::shape(BuildPieceKind::Foundation, Vec3::new(3.0, 10.0, 5.0), 0);
-        let steps = ReplicatedStructure::shape(BuildPieceKind::Ramp, ground.pos - Vec3::X * STEPS_FROM_CENTRE, 3);
+        let steps = ReplicatedStructure::shape(BuildPieceKind::Ramp, ground.pos - Vec3::X * STEPS_FROM_CENTRE, 270);
         let deck = ground.top_walkable_y(3.0, 5.0).unwrap();
         assert!((steps.top_walkable_y(1.0, 5.0).unwrap() - deck).abs() < 0.01);
         let outer = steps.top_walkable_y(1.0 - 5.1, 5.0).unwrap();
@@ -5143,7 +5149,7 @@ mod tests {
         let found_y = parked.pos.y - 1.25;
         let parts = [
             ReplicatedStructure::shape(BuildPieceKind::Foundation, Vec3::new(0.0, found_y, STEPS_FROM_CENTRE), 0),
-            ReplicatedStructure::shape(BuildPieceKind::Ramp, Vec3::new(0.0, found_y, 0.0), 2),
+            ReplicatedStructure::shape(BuildPieceKind::Ramp, Vec3::new(0.0, found_y, 0.0), 180),
         ];
         let (mut pos, mut velocity, mut grounded) = (Vec3::new(0.0, parked.pos.y, -4.0), Vec3::ZERO, true);
         for _ in 0..60 {
@@ -5157,7 +5163,7 @@ mod tests {
     #[test]
     fn a_foundation_does_not_line_up_with_the_steps() {
         let terrain = TerrainColliderGrid::load_default();
-        let steps = ReplicatedStructure { id: 5, ..ReplicatedStructure::shape(BuildPieceKind::Ramp, Vec3::new(3.45, 20.0, 8.0), 3) };
+        let steps = ReplicatedStructure { id: 5, ..ReplicatedStructure::shape(BuildPieceKind::Ramp, Vec3::new(3.45, 20.0, 8.0), 270) };
         let (pos, _) = compute_build_snap(&terrain, std::slice::from_ref(&steps), Vec3::new(3.5, 20.0, 7.0), WorldHitTarget::Structure(5), BuildPieceKind::Foundation, 0);
         assert_eq!(pos.xz(), Vec2::new(4.0, 8.0));
     }

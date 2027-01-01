@@ -362,7 +362,7 @@ mod tests {
             tier,
             is_open,
             pos: Vec3::ZERO,
-            rot_steps: 0,
+            yaw_deg: 0,
             hp: 1,
             max_hp: 1,
         }
