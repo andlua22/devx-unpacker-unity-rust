@@ -255,10 +255,10 @@ impl BattleMapState {
     }
 }
 
-const MIN_ZOOM: f32 = 1.0;
-const MAX_ZOOM: f32 = 4.0;
+pub(super) const MIN_ZOOM: f32 = 1.0;
+pub(super) const MAX_ZOOM: f32 = 4.0;
 /// One press of the slider's buttons. [DESIGNED]
-const ZOOM_STEP: f32 = 0.5;
+pub(super) const ZOOM_STEP: f32 = 0.5;
 /// The fill's left, width and top and the handle's top at a zoom, from where
 /// the prefab has them with the slider full. The fill shrinks about its middle,
 /// so the middle moves down by half of what is missing.
@@ -271,6 +271,52 @@ fn slider_places([left, width, top, at]: [f32; 4], zoom: f32) -> [f32; 4] {
         top + 50.0 * missing,
         at + 100.0 * missing,
     ]
+}
+
+/// The zoom slider of a map panel: its fill, its handle and where the prefab has them.
+pub(super) struct ZoomSlider {
+    fill: Entity,
+    handle: Entity,
+    rest: Option<[f32; 4]>,
+}
+
+impl ZoomSlider {
+    pub(super) fn of(bound: &BoundUiPanel) -> Option<Self> {
+        let owner = bound.first("m_map_slide")?;
+        let within = |name: &str| {
+            let all = bound.all(name);
+            bound.subtree_entities(owner).into_iter().find(|entity| all.contains(entity))
+        };
+        Some(Self { fill: within("Fill")?, handle: within("Handle")?, rest: None })
+    }
+
+    /// The slider runs from the bottom up. Its fill is a level bar that the prefab turns
+    /// upright.
+    pub(super) fn show<F: bevy::ecs::query::QueryFilter>(&mut self, zoom: f32, nodes: &mut Query<&mut Node, F>) {
+        let percent = |value: Val| match value {
+            Val::Percent(percent) => Some(percent),
+            _ => None,
+        };
+        if self.rest.is_none()
+            && let Ok([fill, handle]) = nodes.get_many_mut([self.fill, self.handle])
+            && let (Some(left), Some(width), Some(top), Some(at)) =
+                (percent(fill.left), percent(fill.width), percent(fill.top), percent(handle.top))
+        {
+            self.rest = Some([left, width, top, at]);
+        }
+        let Some(rest) = self.rest else {
+            return;
+        };
+        let [left, width, top, at] = slider_places(rest, zoom);
+        if let Ok(mut node) = nodes.get_mut(self.fill) {
+            node.left = Val::Percent(left);
+            node.width = Val::Percent(width);
+            node.top = Val::Percent(top);
+        }
+        if let Ok(mut node) = nodes.get_mut(self.handle) {
+            node.top = Val::Percent(at);
+        }
+    }
 }
 
 /// "Not open yet". [cfg.Strings]
@@ -377,12 +423,7 @@ struct BattleMapOverlayRoot {
     mark_type_text: Option<Entity>,
     /// Each check box's name and its tick.
     ticks: Vec<(&'static str, Entity)>,
-    /// The filled part and the handle of the zoom slider.
-    slide_fill: Option<Entity>,
-    slide_handle: Option<Entity>,
-    /// Where the prefab has them: the fill's left, width and top, and the
-    /// handle's top, in percent. Read on the first frame.
-    slide_rest: Option<[f32; 4]>,
+    slider: Option<ZoomSlider>,
     player_pin: Option<Entity>,
     pin_pool: Vec<MapPinWidgets>,
     /// The bar of countdowns at the top of the map, and its text.
@@ -815,8 +856,7 @@ fn spawn_battle_map_overlay(
                         .into_iter()
                         .filter_map(|name| Some((name, within(name, "Checkmark")?)))
                         .collect();
-                    let slide_fill = within("m_map_slide", "Fill");
-                    let slide_handle = within("m_map_slide", "Handle");
+                    let slider = ZoomSlider::of(&bound);
 
                     overlay_info = Some(BattleMapOverlayRoot {
                         bound,
@@ -825,9 +865,7 @@ fn spawn_battle_map_overlay(
                         palette_entity,
                         mark_type_text,
                         ticks,
-                        slide_fill,
-                        slide_handle,
-                        slide_rest: None,
+                        slider,
                         player_pin,
                         pin_pool,
                         timers,
@@ -1397,35 +1435,8 @@ fn sync_battle_map_overlay(
     for &(name, tick) in &overlay.ticks {
         BoundUiPanel::set_entity_active(tick, map_state.check_box_on(name), &mut vis_q, &mut nodes_q);
     }
-    // The zoom slider runs from the bottom up. Its fill is a level bar that the
-    // prefab turns upright.
-    if let (Some(fill), Some(handle)) = (overlay.slide_fill, overlay.slide_handle) {
-        let percent = |value: Val| match value {
-            Val::Percent(percent) => Some(percent),
-            _ => None,
-        };
-        if overlay.slide_rest.is_none()
-            && let Ok([fill, handle]) = nodes_q.get_many_mut([fill, handle])
-            && let (Some(left), Some(width), Some(top), Some(at)) = (
-                percent(fill.left),
-                percent(fill.width),
-                percent(fill.top),
-                percent(handle.top),
-            )
-        {
-            overlay.slide_rest = Some([left, width, top, at]);
-        }
-        if let Some(rest) = overlay.slide_rest {
-            let [left, width, top, at] = slider_places(rest, map_state.zoom);
-            if let Ok(mut node) = nodes_q.get_mut(fill) {
-                node.left = Val::Percent(left);
-                node.width = Val::Percent(width);
-                node.top = Val::Percent(top);
-            }
-            if let Ok(mut node) = nodes_q.get_mut(handle) {
-                node.top = Val::Percent(at);
-            }
-        }
+    if let Some(slider) = &mut overlay.slider {
+        slider.show(map_state.zoom, &mut nodes_q);
     }
 
     if let Some((bar, text)) = overlay.timers {

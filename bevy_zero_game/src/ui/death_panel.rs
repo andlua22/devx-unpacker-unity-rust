@@ -2,7 +2,9 @@
 //! back. The tree is the original's; who is hidden in it, and the scrim under it, is [designed].
 
 use bevy::ecs::system::SystemParam;
+use bevy::input::mouse::AccumulatedMouseScroll;
 use bevy::picking::Pickable;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
 use bevy::text::FontSource;
 
@@ -16,6 +18,8 @@ use crate::net::transport::NetClientState;
 use crate::ported::runtime::{Modal, Modals};
 use crate::states::AppState;
 use crate::survival::SurvivalSessionState;
+use crate::ui::battle_map::BattleMapState;
+use crate::ui::death_map::{self, DeathMap};
 use crate::world_physics::BuildPieceKind;
 use crate::ui::widgets::ItemIcons;
 use crate::ui::panel_loader::{
@@ -23,7 +27,7 @@ use crate::ui::panel_loader::{
     compute_panel_canvas_metrics, find_panel_node_mut, load_ui_panel_doc, spawn_retained_panel_into,
 };
 
-const PANEL: &str = "DeathPanel";
+pub(super) const PANEL: &str = "DeathPanel";
 /// `cfg.SoundCfg` 531, `ui_die`.
 const SOUND_DIE: i32 = 531;
 /// The lost items stand four across, at the pitch of `scp_loss`; [designed] to fit its width.
@@ -64,7 +68,7 @@ fn first_ready(points: &[NetRespawnPoint]) -> u32 {
 }
 
 /// The toggle of the row of point `index`.
-fn toggle(index: usize) -> String {
+pub(super) fn toggle(index: usize) -> String {
     format!("ckb_select_{index}")
 }
 
@@ -156,10 +160,15 @@ fn rename(root: &mut UiPanelNodeDto, from: &str, to: String) {
 /// Dresses the exported tree for one death.
 fn prepare(doc: &mut UiPanelDoc, info: &NetDeathInfo, configs: &GameConfigs, l10n: &LocalizationDb) {
     let root = &mut doc.root;
-    // Not drawn: the map, the queue window, a second tab and button that are off the screen,
-    // the report of a player, and the close button the original hides too.
-    for name in ["m_map_scroll", "zuo", "m_QueueUp", "btn_rebirth_tab", "btn_rebirth_rander", "btn_report", "btn_close"] {
+    // Not drawn: the queue window, a second tab and button that are off the screen, the report
+    // of a player, and the close button the original hides too.
+    for name in ["m_QueueUp", "btn_rebirth_tab", "btn_rebirth_rander", "btn_report", "btn_close"] {
         hide(root, name);
+    }
+    // The map is drawn by `death_map` into an empty window.
+    if let Some(map) = find_panel_node_mut(root, "m_map_scroll") {
+        map.children.clear();
+        map.widget_kind = None;
     }
     set_words(root, "txt_dead_desc", &death_sentence(info, configs, l10n));
     if matches!(info.killer_kind, KILLER_PLAYER | KILLER_BLAST) {
@@ -215,6 +224,8 @@ fn prepare(doc: &mut UiPanelDoc, info: &NetDeathInfo, configs: &GameConfigs, l10
 #[derive(SystemParam)]
 struct Parts<'w, 's> {
     views: Views<'w, 's>,
+    maps: Query<'w, 's, (&'static mut DeathMap, &'static mut death_map::View, &'static Hovered, &'static ComputedNode)>,
+    images: Query<'w, 's, &'static mut ImageNode>,
     shown: Query<'w, 's, &'static mut Visibility>,
     nodes: Query<'w, 's, &'static mut Node>,
     texts: Query<'w, 's, &'static mut Text>,
@@ -225,6 +236,8 @@ type Views<'w, 's> = Query<'w, 's, (Entity, &'static mut DeathView, Option<&'sta
 /// What the panel is drawn and heard with.
 #[derive(SystemParam)]
 struct Looks<'w, 's> {
+    map: Res<'w, BattleMapState>,
+    scroll: Res<'w, AccumulatedMouseScroll>,
     windows: Query<'w, 's, &'static Window>,
     audio: Option<ResMut<'w, AudioManager>>,
     configs: Res<'w, GameConfigs>,
@@ -233,7 +246,14 @@ struct Looks<'w, 's> {
     items: ResMut<'w, ItemIcons>,
 }
 
-fn spawn(commands: &mut Commands, info: &NetDeathInfo, chosen: u32, looks: &mut Looks, window: Vec2) {
+fn spawn(
+    commands: &mut Commands,
+    info: &NetDeathInfo,
+    chosen: u32,
+    looks: &mut Looks,
+    window: Vec2,
+    map_view: death_map::View,
+) {
     let mut doc = match load_ui_panel_doc("ui_panels/DeathPanel.json") {
         Ok(doc) => doc,
         Err(error) => {
@@ -249,7 +269,7 @@ fn spawn(commands: &mut Commands, info: &NetDeathInfo, chosen: u32, looks: &mut 
         fit_scale: metrics.scale,
         localize_text: true,
         interactive_whitelist: Some(
-            ["btn_rebirth", "ckb_select_random"]
+            ["btn_rebirth", "ckb_select_random", "btn_up", "btn_down"]
                 .map(str::to_owned)
                 .into_iter()
                 .chain((0..info.respawns.len()).map(toggle))
@@ -293,6 +313,7 @@ fn spawn(commands: &mut Commands, info: &NetDeathInfo, chosen: u32, looks: &mut 
                         commands.entity(entity).insert(ImageNode::new(looks.assets.load(path)));
                     }
                 }
+                death_map::spawn(&mut commands, &bound, info, &looks.map, &looks.assets, metrics.scale, map_view);
                 commands.entity(scrim).insert(bound);
             });
     });
@@ -343,7 +364,9 @@ fn show_death_panel(
             modals.open(PANEL, Modal::Held);
         }
         let window = looks.windows.iter().next().map_or(Vec2::new(1280.0, 720.0), |w| Vec2::new(w.width(), w.height()));
-        spawn(&mut commands, info, kept.unwrap_or_else(|| first_ready(&info.respawns)), &mut looks, window);
+        let map_view = parts.maps.iter().next().map_or_else(default, |(_, view, ..)| *view);
+        let chosen = kept.unwrap_or_else(|| first_ready(&info.respawns));
+        spawn(&mut commands, info, chosen, &mut looks, window, map_view);
         return;
     };
     for name in &clicked {
@@ -360,6 +383,7 @@ fn show_death_panel(
             view.chosen = point.structure_id;
         }
     }
+    death_map::show(info, view.chosen, &clicked, &looks.scroll, &looks.assets, &mut parts.maps, &mut parts.nodes, &mut parts.images);
     let Some(bound) = bound else {
         return;
     };
