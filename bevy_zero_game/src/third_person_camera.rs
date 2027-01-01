@@ -606,8 +606,10 @@ impl VThirdPersonCamera {
 
             for s in structures {
                 if s.hp == 0 || (s.is_open && matches!(s.kind, crate::world_physics::BuildPieceKind::Door | crate::world_physics::BuildPieceKind::DoubleDoor)) { continue; }
-                let (s_min, s_max) = s.world_aabb();
-                if let Some(hit_d) = ray_aabb_intersect(origin, ray_dir, s_min, s_max, best_dist) {
+                if let Some((hit_d, _)) = s.solid().ray(origin, ray_dir)
+                    && hit_d > 0.05
+                    && hit_d <= best_dist
+                {
                     best_dist = best_dist.min((hit_d - 0.15).max(0.12));
                 }
             }

@@ -148,13 +148,10 @@ impl ServerWorld {
             && spot.xz().cmple(max).all()
             && !self.plants.iter().any(|plant| plant.pos.xz().distance(spot.xz()) < PLANT_SPACING_M)
             && !self.structures.iter().any(|structure| {
-                let (low_corner, high_corner) = structure.world_aabb();
-                spot.x >= low_corner.x
-                    && spot.x <= high_corner.x
-                    && spot.z >= low_corner.z
-                    && spot.z <= high_corner.z
-                    && low_corner.y < spot.y + PLANT_HEIGHT_M
-                    && high_corner.y > spot.y - 0.5
+                let solid = structure.solid();
+                solid.distance_xz(spot.xz()) <= 0.0
+                    && solid.bottom < spot.y + PLANT_HEIGHT_M
+                    && solid.top > spot.y - 0.5
             })
             // A felled tree or a mined ore comes back where it stood.
             && !self.nodes.near(spot.xz(), 0.5).any(|node| node.closest_point(low).distance(low) < 0.5)

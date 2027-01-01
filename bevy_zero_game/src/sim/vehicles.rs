@@ -9,7 +9,7 @@ use crate::net::protocol::{
 use crate::net::transport::ServerWorld;
 use crate::sim::{DamageKind, DamageSource, WOOD_ITEM_ID};
 use crate::world_physics::{
-    LootDropKind, PLAYER_RADIUS, ReplicatedVehicle, WATER_SWIM_DEPTH, hand_origin, reach_is_clear, sample_surface_height,
+    LootDropKind, PLAYER_RADIUS, Prism, ReplicatedVehicle, WATER_SWIM_DEPTH, hand_origin, reach_is_clear, sample_surface_height,
 };
 
 /// The most vehicles of one's own that stand at once, as every vehicle item's line says.
@@ -232,10 +232,8 @@ impl ServerWorld {
             let near = feet.clamp(min, max);
             (feet.y - near.y).abs() < 1.8 && feet.xz().distance(near.xz()) < PLAYER_RADIUS
         });
-        let taken = somebody || self.structures.iter().any(|part| {
-            let (part_min, part_max) = part.world_aabb();
-            min.cmplt(part_max).all() && part_min.cmplt(max).all()
-        }) || self.vehicles.iter().any(|other| other.pos.distance(pos) < half.z + other.kind.half_extents().z);
+        let body = Prism::rectangle(half.xz(), Vec2::ZERO, pos, vehicle.yaw, min.y, max.y);
+        let taken = somebody || self.structures.iter().any(|part| body.meets(&part.solid(), 0.0)) || self.vehicles.iter().any(|other| other.pos.distance(pos) < half.z + other.kind.half_extents().z);
         (open && !taken).then_some(pos)
     }
 

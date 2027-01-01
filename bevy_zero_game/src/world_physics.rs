@@ -29,6 +29,8 @@ use crate::vehicle_combat::VehicleCombatSpec;
 pub mod scene_collision;
 use scene_collision::SceneCollider;
 mod vehicle_contact;
+mod prism;
+pub(crate) use prism::Prism;
 use vehicle_contact::{
     Handling, deflect_along_obstacle, slide_at_edge, wheel_support,
 };
@@ -428,6 +430,37 @@ impl BuildPieceKind {
         }
     }
 
+    pub(crate) fn is_triangle(self) -> bool {
+        matches!(self, Self::TriangleFoundation | Self::TriangleRoof)
+    }
+
+    /// Where the middle of the part's solid is from the part's position, in its own frame.
+    fn solid_middle(self) -> Vec3 {
+        let half = self.local_half_extents();
+        match self {
+            Self::Wall
+            | Self::HalfWall
+            | Self::WindowWall
+            | Self::Fence
+            | Self::DoorFrame
+            | Self::Door
+            | Self::DoubleDoor
+            | Self::SleepingBag
+            | Self::Bed => Vec3::new(0.0, half.y, 0.0),
+            Self::Foundation | Self::TriangleFoundation | Self::Roof | Self::TriangleRoof | Self::Ramp => Vec3::ZERO,
+            Self::LStairs
+            | Self::SlopedRoof
+            | Self::Workbench
+            | Self::Turret
+            | Self::Generator
+            | Self::Battery
+            | Self::ElectricTurret
+            | Self::TerritoryCabinet
+            | Self::Furnace
+            | Self::RefiningDevice => Vec3::new(0.0, half.y * 0.75, 0.0),
+        }
+    }
+
     /// Half-extents `(hx, hy, hz)` in local piece coordinates (`+Z` forward, `+Y` up).
     pub fn local_half_extents(self) -> Vec3 {
         match self {
@@ -500,28 +533,49 @@ impl ReplicatedStructure {
     /// [designed] Whether the device reaches into what is solid of a foundation, wall, door or
     /// ceiling. Touching does not count, nor does a door's being open.
     fn pokes_into(&self, part: &Self) -> bool {
-        let (mut min, max) = self.world_aabb();
+        let mut device = self.solid();
         // The box of a device starts a little below the floor it stands on, and the top of a
         // ceiling is 0.06 m above where one stands on it.
-        min.y = self.pos.y + 0.1;
-        let (low, high) = part.world_aabb();
-        let slack = Vec3::splat(0.05);
-        let meets = |(low, high): (Vec3, Vec3)| (min + slack).cmplt(high).all() && (low + slack).cmplt(max).all();
+        device.bottom = self.pos.y + 0.1;
+        let meets = |other: Prism| device.meets(&other, 0.05);
         match part.kind {
             BuildPieceKind::DoorFrame => part.doorframe_sides().into_iter().any(meets),
-            _ => meets((low, high)),
+            _ => meets(part.solid()),
         }
     }
 
     /// The boxes of a doorframe on both sides of the way through it.
-    fn doorframe_sides(&self) -> [(Vec3, Vec3); 2] {
-        let (min, max) = self.world_aabb();
-        // The doorway is cut out of the width, which an odd turn lays along z.
-        let across = if self.quarter_turned() { 2 } else { 0 };
-        let (mut low_max, mut high_min) = (max, min);
-        low_max[across] = self.pos[across] - DOORWAY_HALF;
-        high_min[across] = self.pos[across] + DOORWAY_HALF;
-        [(min, low_max), (high_min, max)]
+    fn doorframe_sides(&self) -> [Prism; 2] {
+        let half = self.kind.local_half_extents();
+        // The doorway is cut out of the width.
+        let side = (half.x - DOORWAY_HALF) * 0.5;
+        let (bottom, top) = (self.pos.y, self.pos.y + 2.0 * half.y);
+        [-1.0, 1.0].map(|way| {
+            let middle = Vec2::new(way * (DOORWAY_HALF + side), 0.0);
+            Prism::rectangle(Vec2::new(side, half.z), middle, self.pos, self.yaw_radians(), bottom, top)
+        })
+    }
+
+    /// The solid of the part: its outline on the ground, turned as it heads, from its bottom to
+    /// its top.
+    pub(crate) fn solid(&self) -> Prism {
+        let (half, middle) = (self.kind.local_half_extents(), self.kind.solid_middle());
+        let (bottom, top) = (self.pos.y + middle.y - half.y, self.pos.y + middle.y + half.y);
+        if self.kind.is_triangle() {
+            let outline = [
+                Vec2::new(-TRIANGLE_HALF_SIDE, -TRIANGLE_INRADIUS),
+                Vec2::new(TRIANGLE_HALF_SIDE, -TRIANGLE_INRADIUS),
+                Vec2::new(0.0, 2.0 * TRIANGLE_INRADIUS),
+            ];
+            Prism::new(&outline, self.pos, self.yaw_radians(), bottom, top)
+        } else {
+            Prism::rectangle(half.xz(), middle.xz(), self.pos, self.yaw_radians(), bottom, top)
+        }
+    }
+
+    /// A point of the world as the part sees it: from its position, against its heading.
+    fn to_local(&self, point: Vec3) -> Vec3 {
+        Quat::from_rotation_y(-self.yaw_radians()) * (point - self.pos)
     }
 
     /// [designed] Whether the two cannot both stand: two parts that fill one place at one spot,
@@ -529,11 +583,7 @@ impl ReplicatedStructure {
     /// wall, door or ceiling.
     pub fn overlaps(&self, other: &Self) -> bool {
         // Boxes that only touch do not count.
-        let boxes_meet = || {
-            let ((min, max), (other_min, other_max)) = (self.world_aabb(), other.world_aabb());
-            let slack = Vec3::splat(0.05);
-            (min + slack).cmplt(other_max).all() && (other_min + slack).cmplt(max).all()
-        };
+        let boxes_meet = || self.solid().meets(&other.solid(), 0.05);
         match (self.kind.place(), other.kind.place()) {
             // Foundations and steps share the ground: they may touch and no more.
             (Some(PartPlace::Steps | PartPlace::Ground), Some(PartPlace::Steps | PartPlace::Ground))
@@ -552,12 +602,8 @@ impl ReplicatedStructure {
     pub fn pushes_player(&self, feet: Vec3) -> bool {
         let blocks = match self.kind {
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
-            BuildPieceKind::DoorFrame => {
-                // Keep side pillars solid while allowing center doorway passage.
-                let inv = Quat::from_rotation_y(-self.yaw_radians());
-                let local = inv * (Vec3::new(feet.x, 0.0, feet.z) - Vec3::new(self.pos.x, 0.0, self.pos.z));
-                local.x.abs() > DOORWAY_HALF
-            }
+            // Keep side pillars solid while allowing center doorway passage.
+            BuildPieceKind::DoorFrame => self.to_local(feet).x.abs() > DOORWAY_HALF,
             BuildPieceKind::Wall
             | BuildPieceKind::HalfWall
             | BuildPieceKind::WindowWall
@@ -572,24 +618,21 @@ impl ReplicatedStructure {
             | BuildPieceKind::Bed => true,
             _ => false,
         };
-        let (min, max) = self.world_aabb();
+        let solid = self.solid();
         blocks
-            && feet.y + 1.65 >= min.y
-            && feet.y <= max.y - 0.15
-            && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < PLAYER_RADIUS * PLAYER_RADIUS
+            && feet.y + 1.65 >= solid.bottom
+            && feet.y <= solid.top - 0.15
+            && solid.distance_xz(feet.xz()) < PLAYER_RADIUS
     }
 
     /// [designed] Whether the part stands in the way of a walking monster of this size whose
     /// feet are at `feet`. It is what stops a player, and a foundation too high to step onto,
     /// as a monster does not jump. One too wide for a doorway is stopped by the whole frame.
     pub(crate) fn in_monsters_way(&self, feet: Vec3, radius: f32, height: f32) -> bool {
-        let (min, max) = self.world_aabb();
+        let solid = self.solid();
         let stops = match self.kind {
-            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => max.y - feet.y > MONSTER_STEP_UP,
-            BuildPieceKind::DoorFrame => {
-                let across = if self.quarter_turned() { 2 } else { 0 };
-                radius > DOORWAY_HALF || (feet[across] - self.pos[across]).abs() > DOORWAY_HALF
-            }
+            BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => solid.top - feet.y > MONSTER_STEP_UP,
+            BuildPieceKind::DoorFrame => radius > DOORWAY_HALF || self.to_local(feet).x.abs() > DOORWAY_HALF,
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
             BuildPieceKind::Wall
             | BuildPieceKind::HalfWall
@@ -604,10 +647,7 @@ impl ReplicatedStructure {
             | BuildPieceKind::Bed => true,
             _ => false,
         };
-        stops
-            && feet.y + height >= min.y
-            && feet.y <= max.y - 0.15
-            && feet.xz().distance_squared(feet.xz().clamp(min.xz(), max.xz())) < radius * radius
+        stops && feet.y + height >= solid.bottom && feet.y <= solid.top - 0.15 && solid.distance_xz(feet.xz()) < radius
     }
 
     /// [designed] Whether the part stops a monster on its way from `from` to `to`. One that
@@ -616,23 +656,18 @@ impl ReplicatedStructure {
         if !self.in_monsters_way(Vec3::new(to.x, from.y, to.z), radius, height) {
             return false;
         }
-        let (min, max) = self.world_aabb();
-        let (middle, half) = (((min + max) * 0.5).xz(), ((max - min) * 0.5).xz());
-        let off_middle = |at: Vec3| ((at.xz() - middle).abs() / half).max_element();
+        let (middle, half) = (self.kind.solid_middle().xz(), self.kind.local_half_extents().xz());
+        let off_middle = |at: Vec3| ((self.to_local(at).xz() - middle).abs() / half).max_element();
         !self.in_monsters_way(from, radius, height) || off_middle(to) <= off_middle(from)
     }
 
     /// Whether `point` is inside what is solid of the part: not an open door, nor the way
     /// through a doorframe, nor the steps, stairs and sloped roof that one stands within.
     fn fills(&self, point: Vec3) -> bool {
-        let (min, max) = self.world_aabb();
-        point.clamp(min, max) == point
+        self.solid().contains(point)
             && match self.kind {
                 BuildPieceKind::Door | BuildPieceKind::DoubleDoor => !self.is_open,
-                BuildPieceKind::DoorFrame => {
-                    let across = if self.quarter_turned() { 2 } else { 0 };
-                    (point[across] - self.pos[across]).abs() > DOORWAY_HALF
-                }
+                BuildPieceKind::DoorFrame => self.to_local(point).x.abs() > DOORWAY_HALF,
                 BuildPieceKind::Ramp | BuildPieceKind::LStairs | BuildPieceKind::SlopedRoof => false,
                 _ => true,
             }
@@ -641,16 +676,15 @@ impl ReplicatedStructure {
     /// Where a ray from `origin` along `dir` first meets what is solid of the part: nothing of
     /// an open door, and of a doorframe its two sides.
     pub fn ray_hit(&self, origin: Vec3, dir: Vec3) -> Option<(f32, Vec3)> {
-        let (min, max) = self.world_aabb();
         match self.kind {
             BuildPieceKind::Door | BuildPieceKind::DoubleDoor if self.is_open => None,
             BuildPieceKind::DoorFrame => {
                 self.doorframe_sides()
                     .into_iter()
-                    .filter_map(|(min, max)| ray_aabb_intersect(origin, dir, min, max))
+                    .filter_map(|side| side.ray(origin, dir))
                     .min_by(|a, b| a.0.total_cmp(&b.0))
             }
-            _ => ray_aabb_intersect(origin, dir, min, max),
+            _ => self.solid().ray(origin, dir),
         }
     }
 
@@ -661,8 +695,8 @@ impl ReplicatedStructure {
             && match self.kind {
                 // One stands and lies on these, inside their boxes.
                 BuildPieceKind::Ramp | BuildPieceKind::LStairs | BuildPieceKind::SlopedRoof => {
-                    let (min, max) = self.world_aabb();
-                    [from, to].into_iter().all(|end| end.clamp(min, max) != end)
+                    let solid = self.solid();
+                    [from, to].into_iter().all(|end| !solid.contains(end))
                 }
                 _ => true,
             }
@@ -670,11 +704,6 @@ impl ReplicatedStructure {
 
     pub fn yaw_radians(&self) -> f32 {
         f32::from(self.yaw_deg).to_radians()
-    }
-
-    /// Whether its width lies along z.
-    fn quarter_turned(&self) -> bool {
-        (self.yaw_deg + 45) / 90 % 2 == 1
     }
 
     /// The kind the production queue knows the structure by, if it is a workbench, a furnace
@@ -700,12 +729,10 @@ impl ReplicatedStructure {
     }
 
     pub fn top_walkable_y(&self, x: f32, z: f32) -> Option<f32> {
-        let inv_rot = Quat::from_rotation_y(-self.yaw_radians());
-        let local = inv_rot * (Vec3::new(x, 0.0, z) - Vec3::new(self.pos.x, 0.0, self.pos.z));
-        let half = self.kind.local_half_extents();
-        if local.x.abs() > half.x + 0.15 || local.z.abs() > half.z + 0.15 {
+        if self.solid().distance_xz(Vec2::new(x, z)) > 0.15 {
             return None;
         }
+        let local = self.to_local(Vec3::new(x, self.pos.y, z));
         match self.kind {
             BuildPieceKind::Foundation | BuildPieceKind::TriangleFoundation => {
                 Some(self.pos.y + 2.0)
@@ -729,40 +756,9 @@ impl ReplicatedStructure {
         }
     }
 
+    /// The upright box that holds the part's solid.
     pub fn world_aabb(&self) -> (Vec3, Vec3) {
-        let half = self.kind.local_half_extents();
-        let rotated_half = if self.quarter_turned() {
-            Vec3::new(half.z, half.y, half.x)
-        } else {
-            half
-        };
-        let center = match self.kind {
-            BuildPieceKind::Wall
-            | BuildPieceKind::HalfWall
-            | BuildPieceKind::WindowWall
-            | BuildPieceKind::Fence
-            | BuildPieceKind::DoorFrame
-            | BuildPieceKind::Door
-            | BuildPieceKind::DoubleDoor
-            | BuildPieceKind::SleepingBag
-            | BuildPieceKind::Bed => self.pos + Vec3::new(0.0, half.y, 0.0),
-            BuildPieceKind::Foundation
-            | BuildPieceKind::TriangleFoundation
-            | BuildPieceKind::Roof
-            | BuildPieceKind::TriangleRoof
-            | BuildPieceKind::Ramp => self.pos,
-            BuildPieceKind::LStairs
-            | BuildPieceKind::SlopedRoof
-            | BuildPieceKind::Workbench
-            | BuildPieceKind::Turret
-            | BuildPieceKind::Generator
-            | BuildPieceKind::Battery
-            | BuildPieceKind::ElectricTurret
-            | BuildPieceKind::TerritoryCabinet
-            | BuildPieceKind::Furnace
-            | BuildPieceKind::RefiningDevice => self.pos + Vec3::new(0.0, half.y * 0.75, 0.0),
-        };
-        (center - rotated_half, center + rotated_half)
+        self.solid().bounds()
     }
 }
 
@@ -2018,16 +2014,13 @@ pub fn hand_gets_at(
         return false;
     }
     let hand = hand_origin(feet, false, false);
-    let (min, max) = part.world_aabb();
-    let center = (min + max) * 0.5;
+    let solid = part.solid();
+    let inner = solid.drawn_in(0.05);
     // A part whose box the hand is in, as one stands in a generator, hides nothing.
-    let holds_hand = |other: &ReplicatedStructure| {
-        let (min, max) = other.world_aabb();
-        other.kind != BuildPieceKind::DoorFrame && hand.clamp(min, max) == hand
-    };
+    let holds_hand = |other: &ReplicatedStructure| other.kind != BuildPieceKind::DoorFrame && other.solid().contains(hand);
     let seen = |point: Vec3| {
         // Just inside the part, off the edges it shares with its neighbours.
-        let to = point.clamp(min + Vec3::splat(0.05), max - Vec3::splat(0.05));
+        let to = inner.closest_point(point);
         // Short of the end by more for the ground, which a part may be flush with.
         let far = hand.distance(to);
         terrain.raycast(hand, to - hand, far - 0.2).is_none()
@@ -2036,14 +2029,22 @@ pub fn hand_gets_at(
             })
     };
     // The nearest place of the part, then its middle, faces, edges and corners.
-    let ends = [min, center, max];
-    seen(hand.clamp(min, max))
-        || (0..27).any(|n| seen(Vec3::new(ends[n / 9].x, ends[n / 3 % 3].y, ends[n % 3].z)))
+    let (corners, middle) = (solid.corners(), solid.middle());
+    let heights = [solid.bottom, (solid.bottom + solid.top) * 0.5, solid.top];
+    seen(solid.closest_point(hand))
+        || heights.into_iter().any(|y| {
+            let places = (0..corners.len()).flat_map(|i| [corners[i], (corners[i] + corners[(i + 1) % corners.len()]) * 0.5]);
+            places.chain([middle]).any(|at| seen(Vec3::new(at.x, y, at.y)))
+        })
 }
 
 // A player's jump and fall, and his speed in water (m/s, m/s2): the original's
 // client (CrouchState, FallState, SwimState) and its Unity gravity.
 pub const PLAYER_RADIUS: f32 = 0.42;
+/// The half side of the triangle foundation and ceiling, and how far their middle is from a side
+/// [observed socket table and models].
+const TRIANGLE_HALF_SIDE: f32 = 2.0;
+const TRIANGLE_INRADIUS: f32 = 1.154_700_5;
 /// [designed] Half the width of the way through a doorframe.
 const DOORWAY_HALF: f32 = 0.72;
 /// [designed] How high a walking monster steps up, as a walking player does.
@@ -2133,8 +2134,7 @@ fn step_player_part<'a>(
     terrain.resolve_static_circle_xz(&mut pos.x, &mut pos.z, radius, feet_y + 0.35, feet_y + 1.68);
     for st in structures {
         if st.pushes_player(*pos) {
-            let (bmin, bmax) = st.world_aabb();
-            push_circle_out_of_aabb(&mut pos.x, &mut pos.z, radius, bmin, bmax);
+            st.solid().push_out_circle(&mut pos.x, &mut pos.z, radius);
         }
     }
 
@@ -2333,8 +2333,7 @@ pub fn doorway_aim(
         if !door && st.kind != BuildPieceKind::DoorFrame {
             continue;
         }
-        let (min, max) = st.world_aabb();
-        let Some((dist, normal)) = ray_aabb_intersect(ray.origin, *ray.direction, min, max) else {
+        let Some((dist, normal)) = st.solid().ray(ray.origin, *ray.direction) else {
             continue;
         };
         // A door stands a little behind the face of its frame.
@@ -3881,13 +3880,12 @@ pub fn step_vehicle_kinematics_with_impact(
             {
                 continue;
             }
-            let (bmin, bmax) = st.world_aabb();
-            if next_pos.y + half.y * 2.0 < bmin.y || next_pos.y > bmax.y + 0.5 {
+            let solid = st.solid();
+            if next_pos.y + half.y * 2.0 < solid.bottom || next_pos.y > solid.top + 0.5 {
                 continue;
             }
             let r = half.x.max(1.0);
-            let cx = next_pos.x.clamp(bmin.x, bmax.x);
-            let cz = next_pos.z.clamp(bmin.z, bmax.z);
+            let Vec2 { x: cx, y: cz } = solid.closest_xz(next_pos.xz());
             let dx = next_pos.x - cx;
             let dz = next_pos.z - cz;
             let d2 = dx * dx + dz * dz;
@@ -4265,38 +4263,6 @@ fn is_terrain_chunk_name(name: &str) -> bool {
         && num.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn push_circle_out_of_aabb(px: &mut f32, pz: &mut f32, radius: f32, min: Vec3, max: Vec3) {
-    let cx = px.clamp(min.x, max.x);
-    let cz = pz.clamp(min.z, max.z);
-    let dx = *px - cx;
-    let dz = *pz - cz;
-    let d2 = dx * dx + dz * dz;
-    if d2 >= radius * radius {
-        return;
-    }
-    if d2 > 1e-6 {
-        let d = d2.sqrt();
-        let push = radius - d;
-        *px += (dx / d) * push;
-        *pz += (dz / d) * push;
-    } else {
-        // Center is inside the box; eject along nearest face.
-        let left = (*px - min.x).abs();
-        let right = (max.x - *px).abs();
-        let back = (*pz - min.z).abs();
-        let front = (max.z - *pz).abs();
-        let min_pen = left.min(right).min(back).min(front);
-        if (min_pen - left).abs() < 1e-4 {
-            *px = min.x - radius;
-        } else if (min_pen - right).abs() < 1e-4 {
-            *px = max.x + radius;
-        } else if (min_pen - back).abs() < 1e-4 {
-            *pz = min.z - radius;
-        } else {
-            *pz = max.z + radius;
-        }
-    }
-}
 
 use devx_unity_runtime::physics::{ray_aabb_intersect, ray_triangle_intersect, sample_triangle_xz_height};
 
@@ -5096,6 +5062,24 @@ mod tests {
         let bench = at(BuildPieceKind::Workbench, 0.0, 2.0, 0.0);
         assert!(bench.overlaps(&at(BuildPieceKind::Furnace, 1.0, 2.0, 0.0)));
         assert!(!bench.overlaps(&at(BuildPieceKind::Furnace, 3.0, 2.0, 0.0)));
+    }
+
+    /// Turned parts meet, push and stop by their own sides, not by the upright box about them.
+    #[test]
+    fn a_turned_part_is_solid_where_it_stands() {
+        let at = |kind, pos| ReplicatedStructure::shape(kind, pos, 37);
+        let ground = at(BuildPieceKind::Foundation, Vec3::new(3.0, 10.0, 5.0));
+        let along = Quat::from_rotation_y(ground.yaw_radians()) * Vec3::X;
+        assert!(!ground.overlaps(&at(BuildPieceKind::Foundation, ground.pos + along * 4.0)));
+        assert!(ground.overlaps(&at(BuildPieceKind::Foundation, ground.pos + along * 3.0)));
+        let wall = ReplicatedStructure::shape(BuildPieceKind::Wall, Vec3::ZERO, 45);
+        let normal = Quat::from_rotation_y(wall.yaw_radians()) * Vec3::Z;
+        let (distance, face) = wall.ray_hit(normal * 3.0 + Vec3::Y, -normal).unwrap();
+        assert!((distance - 2.76).abs() < 1e-4 && face.abs_diff_eq(normal, 1e-4));
+        assert!(wall.pushes_player(normal * 0.6) && !wall.pushes_player(normal * 0.7));
+        // Along the wall it reaches 2.1 m and no farther.
+        let side = Quat::from_rotation_y(wall.yaw_radians()) * Vec3::X;
+        assert!(wall.pushes_player(side * 2.4) && !wall.pushes_player(side * 2.6));
     }
 
     /// A device does not reach into a foundation, wall, door or ceiling, and stands against one.
